@@ -2,10 +2,6 @@ import { query } from "./db.js";
 import { withCliItensVw } from "./cliItensVw.js";
 
 /**
- * Tela real do modulo PPCP, com dados de producao ja restaurados localmente.
- * Adaptacao em relacao ao .mkq original, forcada pela ausencia de objetos no
- * banco local:
- *
  *  - PPCP ("Analise de Ordens vs Refugos" / ordens_refugos.mkq): a view
  *    CLI_ITENS_VW existe mas esta INVALID (ORA-01031, privilegios
  *    insuficientes para criar view sobre grants recebidos via role) - fora
@@ -147,27 +143,6 @@ export async function fiscalNotasEntrada({ empresaId, dtIni, dtFim }) {
         AND te.EMPR_ID = :empresaId
       ORDER BY te.DT_ENT, te.NUM_NF, tn.NUM_ITE`,
     { dtIni, dtFim, empresaId },
-  );
-}
-
-export async function suprimentosContratos({ empresaId, exibirEncerrados }) {
-  return query(
-    `SELECT c.EMPR_ID, f.COD_FOR || ' - ' || f.DESCRICAO FORNECEDOR, c.COD_CONTRATO,
-            DECODE(c.STATUS_PEDIDO, 'AT', 'Atendido', 'Pendente') ST_PEDIDO,
-            DECODE(c.STATUS_NOTA_FISCAL, 'RP', 'Recebido Parcial', 'P', 'Pendente', c.STATUS_NOTA_FISCAL) ST_NF,
-            c.DT_ABERTURA, c.DT_VALIDADE, c.DT_ENCERRAMENTO,
-            (SELECT SUM(ci.QTDE * ci.PRECO_UNITARIO) FROM TCONTRATOS_ITEM ci WHERE ci.TCTR_ID = c.ID) VLR_TOTAL,
-            (SELECT SUM(ci.QTDE_SALDO_RECEB * ci.PRECO_UNITARIO) FROM TCONTRATOS_ITEM ci WHERE ci.TCTR_ID = c.ID) VLR_RECEBER
-       FROM TCONTRATOS c
-       JOIN TFORNECEDORES f ON c.FORN_ID = f.ID
-      WHERE c.EMPR_ID = :empresaId
-        AND (
-          c.DT_ENCERRAMENTO IS NULL
-          OR c.DT_ENCERRAMENTO > SYSDATE
-          OR (:exibirEncerrados = 1 AND c.DT_ENCERRAMENTO <= SYSDATE)
-        )
-      ORDER BY c.EMPR_ID, c.COD_CONTRATO`,
-    { empresaId, exibirEncerrados: exibirEncerrados ? 1 : 0 },
   );
 }
 
@@ -319,9 +294,7 @@ export async function ppcpAnalisePlanejamentoPrincipal({ empresaId }) {
   );
 }
 
-const ANALISE_PLANEJAMENTO_TIPOS = new Set([
-  "PV", "PDV_LIB", "PDV_BLQ", "DEM", "ORD", "ORD_ENT", "PDC", "NFS_MED3M", "NFS_MES",
-]);
+const ANALISE_PLANEJAMENTO_TIPOS = new Set(["PV", "PDV_LIB", "PDV_BLQ", "DEM", "ORD", "ORD_ENT", "PDC", "NFS_MED3M", "NFS_MES"]);
 
 export async function ppcpAnalisePlanejamentoDrill({ itemprId, tmascItemId, tipo }) {
   if (!ANALISE_PLANEJAMENTO_TIPOS.has(tipo)) throw new Error("tipo_invalido");
