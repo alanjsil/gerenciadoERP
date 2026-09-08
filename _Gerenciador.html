@@ -7639,6 +7639,10 @@
           var d = new Date();
           return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
         }
+        function primeiroDiaMesISO() {
+          var d = new Date();
+          return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-01";
+        }
         var RELATORIOS = [
           {
             id: "ppcpAnalisePlanejamentoPrincipal",
@@ -7649,7 +7653,27 @@
             id: "ppcpOrdensAnalisePlanejador",
             label: "Ordens em Aberto (Análise do Planejador)",
             endpoint: "/api/ppcp/ordens-analise-planejador",
-            params: [{ nome: "data_fim", label: "Entrega até", tipo: "date", padrao: hojeISO() }],
+            params: [{ nome: "data_fim", label: "Entrega até", tipo: "date", padrao: hojeISO(), obrigatorio: true }],
+          },
+          {
+            id: "fiscalNotasEntrada",
+            label: "Notas Fiscais de Entrada",
+            endpoint: "/api/fiscal/notas-entrada",
+            params: [
+              { nome: "dt_ini", label: "De", tipo: "date", padrao: primeiroDiaMesISO(), obrigatorio: true },
+              { nome: "dt_fim", label: "Até", tipo: "date", padrao: hojeISO(), obrigatorio: true },
+              { nome: "cod_item", label: "Código", tipo: "text", padrao: "" },
+              { nome: "descricao", label: "Descrição", tipo: "text", padrao: "" },
+            ],
+          },
+          {
+            id: "ppcpDadosPlanejamento",
+            label: "Dados de Planejamento (Listagem de Itens)",
+            endpoint: "/api/ppcp/dados-planejamento",
+            params: [
+              { nome: "cod_item", label: "Código", tipo: "text", padrao: "" },
+              { nome: "descricao", label: "Descrição", tipo: "text", padrao: "" },
+            ],
           },
         ];
         var M = null;
@@ -7750,9 +7774,10 @@
         }
         async function buscar(rel) {
           var valores = valoresParametros(rel);
-          for (var chave in valores) {
-            if (!valores[chave]) {
-              feedback("Preencha todos os parâmetros.");
+          for (var i = 0; i < (rel.params || []).length; i++) {
+            var p = rel.params[i];
+            if (p.obrigatorio && !valores[p.nome]) {
+              feedback("Preencha o campo \"" + p.label + "\".");
               return;
             }
           }

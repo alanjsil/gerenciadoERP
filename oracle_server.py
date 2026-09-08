@@ -324,6 +324,123 @@ async def ppcp_ordens_analise_planejador(data_fim: str, empresa_id: int = 1):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@app.get("/api/fiscal/notas-entrada")
+async def fiscal_notas_entrada(dt_ini: str, dt_fim: str, empresa_id: int = 1, cod_item: str = None, descricao: str = None):
+    """
+    Portado de reports.js:fiscalNotasEntrada. Substitui CLI_INFE_VW (join
+    CLI_ITENS_VW), ambas INVALID localmente por grant - mesmo join, direto nas
+    tabelas base. Cobre os dois itens identicos do menu Fiscal (Nota Fiscal de
+    Entrada / NF Entrada Servico).
+
+    Filtros por codigo/descricao do item (cod_item, descricao) foram adicionados
+    aqui - nao existem no .mkq original - para nao obrigar a trazer todas as NF
+    do periodo de uma vez.
+    """
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT te.EMPR_ID, te.DT_ENT, te.NUM_NF, f.COD_FOR, f.DESCRICAO FORNECEDOR,
+                   tn.NUM_ITE, it.COD_ITEM, it.DESC_TECNICA ITEM_DESC, tn.TMASC_ITEM_ID,
+                   tn.QTDE, te.DT_EMIS, to2.NAT_OPER, tn.VLR_TOTAL,
+                   tc2.CTA COD_CTA_CTAB, tc2.DESCRICAO DESC_CTA_CTAB,
+                   tcc.COD COD_CC, tcc.DESCRICAO DESC_CC
+              FROM FOCCO3I.TNFS_ENTRADA te
+              JOIN FOCCO3I.TITENS_NFE tn ON tn.NFE_ID = te.ID
+              JOIN FOCCO3I.TFORNECEDORES f ON te.TFOR_ID = f.ID
+              JOIN FOCCO3I.TITENS_SUPRIMENTOS its ON tn.ITES_ID = its.ID
+              JOIN FOCCO3I.TITENS_EMPR ite2 ON its.ITEMPR_ID = ite2.ID
+              JOIN FOCCO3I.TITENS it ON ite2.ITEM_ID = it.ID
+              JOIN FOCCO3I.TTIPOS_NF_ENT tne ON tn.TTP_NF_ENT_ID = tne.ID
+              LEFT JOIN FOCCO3I.TNATUREZAS_OPERACAO to2 ON tne.NAOP_ID = to2.ID
+              LEFT JOIN FOCCO3I.TEMP_CC tc ON tn.EMP_CC_ID = tc.ID
+              LEFT JOIN FOCCO3I.TCC tcc ON tc.CC_ID = tcc.ID
+              LEFT JOIN FOCCO3I.TEMP_CTA_CTAB ecc ON tn.EMP_CTA_ID = ecc.ID
+              LEFT JOIN FOCCO3I.TCTA_CTAB tc2 ON ecc.CTA_CTAB_ID = tc2.CTA
+             WHERE te.DT_ENT BETWEEN TO_DATE(:dt_ini, 'YYYY-MM-DD') AND TO_DATE(:dt_fim, 'YYYY-MM-DD')
+               AND te.EMPR_ID = :empresa_id
+               AND (:cod_item IS NULL OR UPPER(it.COD_ITEM) LIKE UPPER('%' || :cod_item || '%'))
+               AND (:descricao IS NULL OR UPPER(it.DESC_TECNICA) LIKE UPPER('%' || :descricao || '%'))
+             ORDER BY te.DT_ENT, te.NUM_NF, tn.NUM_ITE
+        """, {
+            "dt_ini": dt_ini,
+            "dt_fim": dt_fim,
+            "empresa_id": empresa_id,
+            "cod_item": cod_item or None,
+            "descricao": descricao or None,
+        })
+        col_desc = [d[0] for d in (cursor.description or [])]
+        rows = [list(row) for row in cursor.fetchall()]
+        cursor.close()
+        conn.close()
+        for row in rows:
+            for i, val in enumerate(row):
+                if val is not None and hasattr(val, "isoformat"):
+                    row[i] = str(val)
+        return {"columns": col_desc, "rows": rows, "count": len(rows)}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/ppcp/dados-planejamento")
+async def ppcp_dados_planejamento(empresa_id: int = 1, cod_item: str = None, descricao: str = None):
+    """
+    Portado de reports.js:ppcpDadosPlanejamento (dados_planejamento_v2.mkq,
+    "Listagem de Itens"). O parametro somenteAtivos do original ficou fixo em
+    ativos (i.sit = 1) - nao exposto na tela.
+
+    Filtros por codigo/descricao do item (cod_item, descricao) foram adicionados
+    aqui - nao existem no .mkq original - para nao obrigar a trazer o cadastro
+    inteiro da empresa de uma vez.
+    """
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT ID, EMPR_ID, COD_ITEM, DESC_TECNICA, COD_UNID_MED, TIPO, CONF, SIT,
+                   COD_GRP_ITE, DESCRICAO, LLC, TEMPO_REP, COB_SEG, CONS_MEDIO,
+                   ESTQ_SEG, LOTE_MIN, LOTE_MAX, LOTE_MULT, AGRUPAMENTO
+              FROM (
+                SELECT P.ID, IE.EMPR_ID, I.COD_ITEM, IE.ID ITEMPR_ID, I.DESC_TECNICA, UM.COD_UNID_MED,
+                       DECODE(eng.TP_ITEM, 'C', 'Comprado', 'F', 'Fabricado', 'T', 'Terceirizado') TIPO,
+                       DECODE(i.CONFIGURADO, 1, 'Sim', 'Não') CONF,
+                       CASE WHEN i.sit + ie.sit < 2 THEN 'Inativo' ELSE 'Ativo' END SIT,
+                       G.COD_GRP_ITE, G.DESCRICAO, P.LLC, P.TEMPO_REP, P.COB_SEG, P.CONS_MEDIO,
+                       P.ESTQ_SEG, P.LOTE_MIN, P.LOTE_MAX, P.LOTE_MULT, P.AGRUPAMENTO
+                  FROM FOCCO3I.titens i, FOCCO3I.titens_empr ie, FOCCO3I.titens_planejamento p,
+                       FOCCO3I.titens_engenharia eng, FOCCO3I.tgrp_clas_ite g, FOCCO3I.tunid_med um,
+                       FOCCO3I.titens_estoque est
+                 WHERE i.id = ie.item_id
+                   AND p.itempr_id = ie.id
+                   AND eng.ITEMPR_ID = ie.id
+                   AND g.id = p.GRP_CLAS_ID
+                   AND est.ITEMPR_ID = ie.id
+                   AND um.id = est.UNID_MED_ID
+                   AND i.CONFIGURADO = 0
+                   AND ie.empr_id = :empresa_id
+                   AND i.sit = 1
+                   AND (:cod_item IS NULL OR UPPER(i.COD_ITEM) LIKE UPPER('%' || :cod_item || '%'))
+                   AND (:descricao IS NULL OR UPPER(i.DESC_TECNICA) LIKE UPPER('%' || :descricao || '%'))
+              ) x
+             ORDER BY COD_ITEM
+        """, {
+            "empresa_id": empresa_id,
+            "cod_item": cod_item or None,
+            "descricao": descricao or None,
+        })
+        col_desc = [d[0] for d in (cursor.description or [])]
+        rows = [list(row) for row in cursor.fetchall()]
+        cursor.close()
+        conn.close()
+        for row in rows:
+            for i, val in enumerate(row):
+                if val is not None and hasattr(val, "isoformat"):
+                    row[i] = str(val)
+        return {"columns": col_desc, "rows": rows, "count": len(rows)}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @app.get("/api/test")
 async def test_connection():
     try:
