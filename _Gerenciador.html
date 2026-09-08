@@ -1847,7 +1847,8 @@
         gap: 10px;
         margin-bottom: 10px;
       }
-      #janela-config .config-secao-titulo i {
+      #janela-config .config-secao-titulo i,
+      #janela-relatorios .config-secao-titulo i {
         color: var(--accent);
       }
       #janela-config .config-secao-perigo .config-secao-titulo i {
@@ -1863,7 +1864,8 @@
         color: var(--text);
         font-size: 0.85em;
       }
-      #janela-config .config-secao-desc {
+      #janela-config .config-secao-desc,
+      #janela-relatorios .config-secao-desc {
         color: var(--text2);
         font-size: 0.85rem;
         line-height: 1.6;
@@ -1952,7 +1954,10 @@
       }
       #janela-config .btn-perigo,
       #janela-config .btn-salvar,
-      #janela-config .btn-secundario {
+      #janela-config .btn-secundario,
+      #janela-relatorios .btn-perigo,
+      #janela-relatorios .btn-salvar,
+      #janela-relatorios .btn-secundario {
         border: none;
         padding: 10px 20px;
         border-radius: 8px;
@@ -1976,25 +1981,46 @@
         background: var(--accent);
         color: #fff;
       }
-      #janela-config .btn-secundario {
+      #janela-config .btn-secundario,
+      #janela-relatorios .btn-secundario {
         background: var(--bg);
         color: var(--text);
         border: 1px solid var(--border);
       }
-      #janela-config button:hover {
+      #janela-config button:hover,
+      #janela-relatorios button:hover {
         opacity: 0.9;
       }
-      #janela-config .config-feedback {
+      #janela-config .config-feedback,
+      #janela-relatorios .config-feedback {
         margin-left: 12px;
         font-size: 0.82rem;
         color: var(--green);
         font-weight: 600;
       }
-      #janela-config .config-export-lista {
+      #janela-config .config-export-lista,
+      #janela-relatorios .config-export-lista {
         display: flex;
         flex-wrap: wrap;
         gap: 10px;
         margin-bottom: 4px;
+      }
+      #janela-relatorios .relatorios-toolbar {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        margin-bottom: 16px;
+      }
+      #janela-relatorios .relatorios-toolbar h2 {
+        font-size: 1.05rem;
+        font-weight: 700;
+        color: var(--heading);
+      }
+      #janela-relatorios .relatorios-vazio {
+        color: var(--text2);
+        font-size: 0.85rem;
+        font-style: italic;
+        padding: 20px 4px;
       }
       .dataline input[type="time"] {
         padding: 8px 12px;
@@ -2044,6 +2070,9 @@
           <button class="sidebar-item" data-janela="estoque"><i class="fa-solid fa-warehouse icone"></i><span class="rotulo">Estoque</span><span class="sidebar-dot" id="dot-estoque"></span></button>
           <button class="sidebar-item" data-janela="pdvenda">
             <i class="fa-solid fa-file-invoice icone"></i><span class="rotulo">Pedidos de Venda</span><span class="sidebar-dot" id="dot-pdvenda"></span>
+          </button>
+          <button class="sidebar-item" data-janela="relatorios">
+            <i class="fa-solid fa-chart-line icone"></i><span class="rotulo">Relatórios</span><span class="sidebar-dot" id="dot-relatorios"></span>
           </button>
           <button class="sidebar-item" data-janela="config"><i class="fa-solid fa-gear icone"></i><span class="rotulo">Configurações</span><span class="sidebar-dot" id="dot-config"></span></button>
         </div>
@@ -2663,6 +2692,38 @@
               </div>
               <footer>Relatorio de Pedidos de Compras gerado automaticamente via upload do arquivo XML &mdash; MAZI</footer>
             </div>
+          </div>
+        </div>
+        <!-- ===================== JANELA: RELATÓRIOS ==================== -->
+        <div id="janela-relatorios" class="janela" style="display: none">
+          <div class="container">
+            <header>
+              <h1><span>Relatórios</span></h1>
+            </header>
+            <div id="relatorios-hub">
+              <div class="config-secao">
+                <div class="config-secao-titulo"><i class="fa-solid fa-industry"></i> PPCP</div>
+                <p class="config-secao-desc">Relatórios lidos direto do Oracle via oracle_server.py (conexão em tempo real, sem upload de XML).</p>
+                <div class="config-export-lista" id="relatorios-listaBotoes"></div>
+              </div>
+            </div>
+            <div id="relatorios-visualizacao" style="display: none">
+              <div class="relatorios-toolbar">
+                <button class="btn-secundario" id="relatorios-btnVoltar" type="button"><i class="fa-solid fa-arrow-left"></i> Voltar</button>
+                <h2 id="relatorios-tituloRelatorio"></h2>
+              </div>
+              <div class="dataline" id="relatorios-parametros" style="display: none"></div>
+              <div class="tabela-grupos-wrap" id="relatorios-resultadoWrap">
+                <table class="tabela-grupos">
+                  <thead>
+                    <tr id="relatorios-theadRow"></tr>
+                  </thead>
+                  <tbody id="relatorios-tbody"></tbody>
+                </table>
+              </div>
+              <span class="config-feedback" id="relatorios-feedback"></span>
+            </div>
+            <footer>Relatórios via conexão direta ao Oracle (oracle_server.py) &mdash; MAZI</footer>
           </div>
         </div>
         <!-- ===================== JANELA: CONFIGURAÇÕES ================ -->
@@ -3965,6 +4026,7 @@
           pdcompra: "Pedidos de Compra",
           pdvenda: "Pedidos de Venda",
           estrutura: "Estrutura",
+          relatorios: "Relatórios",
           config: "Configurações",
         };
         var WindowManager = {
@@ -4105,7 +4167,7 @@
           });
         })();
         function iniciarShell() {
-          var JANELAS_VALIDAS = ["estoque", "ordens", "estrutura", "pdvenda", "pdcompra", "config"];
+          var JANELAS_VALIDAS = ["estoque", "ordens", "estrutura", "pdvenda", "pdcompra", "relatorios", "config"];
           var salva = localStorage.getItem("mazi_janela_atual");
           var inicial = salva && JANELAS_VALIDAS.indexOf(salva) !== -1 ? salva : "estoque";
           WindowManager.ativarJanela(inicial);
@@ -7542,6 +7604,154 @@
           $("config-btnExportarEstrutura").addEventListener("click", exportarComFeedback("Estrutura", exportarEstrutura));
           $("config-btnExportarPdvenda").addEventListener("click", exportarComFeedback("Pedidos de Venda", exportarPdvenda));
           $("config-btnExportarPdcompra").addEventListener("click", exportarComFeedback("Pedidos de Compra", exportarPdcompra));
+        }
+        function ativar() {}
+        function desativar() {}
+        return { montar: montar, ativar: ativar, desativar: desativar };
+      })();
+    </script>
+    <!-- ===================== JANELA: RELATÓRIOS ==================== -->
+    <script>
+      window.Janelas = window.Janelas || {};
+      window.Janelas.relatorios = (function () {
+        // Se a pagina foi aberta via http(s) (servida pelo proprio oracle_server.py em "/"),
+        // usa caminho relativo - assim funciona em qualquer porta/maquina (TESTE=3000, PROD=1666).
+        // So cai no fallback fixo se o arquivo for aberto direto (file://); ajuste a porta abaixo
+        // se abrir assim e o servidor nao estiver em 8000.
+        var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
+        function hojeISO() {
+          var d = new Date();
+          return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+        }
+        var RELATORIOS = [
+          {
+            id: "ppcpAnalisePlanejamentoPrincipal",
+            label: "Análise de Planejamento (Principal)",
+            endpoint: "/api/ppcp/analise-planejamento-principal",
+          },
+          {
+            id: "ppcpOrdensAnalisePlanejador",
+            label: "Ordens em Aberto (Análise do Planejador)",
+            endpoint: "/api/ppcp/ordens-analise-planejador",
+            params: [{ nome: "data_fim", label: "Entrega até", tipo: "date", padrao: hojeISO() }],
+          },
+        ];
+        var M = null;
+        function $(id) {
+          return document.getElementById(id);
+        }
+        function feedback(texto) {
+          $("relatorios-feedback").textContent = texto || "";
+        }
+        function montarHub() {
+          var wrap = $("relatorios-listaBotoes");
+          wrap.innerHTML = "";
+          RELATORIOS.forEach(function (rel) {
+            var btn = document.createElement("button");
+            btn.className = "btn-secundario";
+            btn.type = "button";
+            btn.innerHTML = '<i class="fa-solid fa-table"></i> ' + rel.label;
+            btn.addEventListener("click", function () {
+              abrirRelatorio(rel);
+            });
+            wrap.appendChild(btn);
+          });
+        }
+        function renderTabela(colunas, linhas) {
+          var theadRow = $("relatorios-theadRow");
+          var tbody = $("relatorios-tbody");
+          theadRow.innerHTML = "";
+          tbody.innerHTML = "";
+          (colunas || []).forEach(function (col) {
+            var th = document.createElement("th");
+            th.textContent = col;
+            theadRow.appendChild(th);
+          });
+          (linhas || []).forEach(function (linha) {
+            var tr = document.createElement("tr");
+            linha.forEach(function (val) {
+              var td = document.createElement("td");
+              td.textContent = val === null || val === undefined ? "" : val;
+              tr.appendChild(td);
+            });
+            tbody.appendChild(tr);
+          });
+        }
+        function valoresParametros(rel) {
+          var valores = {};
+          (rel.params || []).forEach(function (p) {
+            var el = $("relatorios-param-" + p.nome);
+            valores[p.nome] = el ? el.value : p.padrao;
+          });
+          return valores;
+        }
+        function montarParametros(rel) {
+          var wrap = $("relatorios-parametros");
+          wrap.innerHTML = "";
+          if (!rel.params || !rel.params.length) {
+            wrap.style.display = "none";
+            return;
+          }
+          rel.params.forEach(function (p) {
+            var label = document.createElement("label");
+            label.textContent = p.label;
+            var input = document.createElement("input");
+            input.type = p.tipo;
+            input.id = "relatorios-param-" + p.nome;
+            input.value = p.padrao || "";
+            wrap.appendChild(label);
+            wrap.appendChild(input);
+          });
+          var btnBuscar = document.createElement("button");
+          btnBuscar.type = "button";
+          btnBuscar.className = "btn-secundario";
+          btnBuscar.innerHTML = '<i class="fa-solid fa-magnifying-glass"></i> Buscar';
+          btnBuscar.addEventListener("click", function () {
+            buscar(rel);
+          });
+          wrap.appendChild(btnBuscar);
+          wrap.style.display = "flex";
+        }
+        async function buscar(rel) {
+          var valores = valoresParametros(rel);
+          for (var chave in valores) {
+            if (!valores[chave]) {
+              feedback("Preencha todos os parâmetros.");
+              return;
+            }
+          }
+          feedback("");
+          M.showLoading("Consultando " + rel.label + "...");
+          try {
+            var qs = new URLSearchParams(valores).toString();
+            var res = await fetch(API_BASE + rel.endpoint + (qs ? "?" + qs : ""));
+            var data = await res.json();
+            if (!res.ok) throw new Error(data.detail || "Falha ao consultar.");
+            renderTabela(data.columns, data.rows);
+            feedback(data.rows.length ? data.count + " registro(s)." : "Nenhum registro encontrado.");
+          } catch (e) {
+            feedback("Erro: " + e.message);
+          } finally {
+            M.hideLoading();
+          }
+        }
+        function abrirRelatorio(rel) {
+          $("relatorios-hub").style.display = "none";
+          $("relatorios-visualizacao").style.display = "block";
+          $("relatorios-tituloRelatorio").textContent = rel.label;
+          renderTabela([], []);
+          feedback("");
+          montarParametros(rel);
+          buscar(rel);
+        }
+        function voltar() {
+          $("relatorios-visualizacao").style.display = "none";
+          $("relatorios-hub").style.display = "block";
+        }
+        function montar() {
+          M = window.Mazi;
+          montarHub();
+          $("relatorios-btnVoltar").addEventListener("click", voltar);
         }
         function ativar() {}
         function desativar() {}

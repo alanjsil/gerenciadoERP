@@ -59,7 +59,7 @@ def get_connection():
 
 @app.get("/", response_class=HTMLResponse)
 async def root():
-    return FileResponse("index.html")
+    return FileResponse("_Gerenciador.html")
 
 
 @app.get("/api/tables")
@@ -214,6 +214,110 @@ async def tordens_bkp(limit: int = 1000):
                 elif hasattr(val, 'isoformat'):
                     row[i] = str(val)
                 else:
+                    row[i] = str(val)
+        return {"columns": col_desc, "rows": rows, "count": len(rows)}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/ppcp/analise-planejamento-principal")
+async def ppcp_analise_planejamento_principal(empresa_id: int = 1):
+    """
+    Portado de reports.js:ppcpAnalisePlanejamentoPrincipal (analise_planejamento.mkq,
+    bloco Principal). Os almoxarifados de "disponivel p/ venda" e "assistencia tecnica"
+    sao fixos por empresa no original (join hardcoded 1/3/5) - mantido identico.
+    """
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT EMPR_ID, ITEMPR_ID, TMASC_ITEM_ID, COD_ITEM, ITEM_DESC_TECNICA, MASCARA,
+                    NVL(EST_VENDA, 0) + NVL(ORD, 0) - NVL(PDV_LIB, 0) ESTQ_PROJ_INI,
+                    CASE WHEN NVL(PV, 0) > NVL(PDV_LIB, 0)
+                         THEN NVL(PV, 0) - NVL(ORD_ENT, 0) - (NVL(EST_VENDA, 0) + NVL(ORD, 0) - NVL(PDV_LIB, 0))
+                         ELSE (NVL(EST_VENDA, 0) + NVL(ORD, 0) - NVL(PDV_LIB, 0)) * -1 END SUG_PROD,
+                    ITEG_TP_ITEM, COD_UNID_MED,
+                    PV, ORD_ENT, PDV_LIB, DEM,
+                    DECODE(EST_VENDA, 0, NULL, EST_VENDA) EST_VENDA,
+                    DECODE(EST_AT, 0, NULL, EST_AT) EST_AT,
+                    ORD, DECODE(PDC, 0, NULL, PDC) PDC,
+                    (GREATEST(NVL(PV, 0), NVL(PDV_LIB, 0)) + NVL(DEM, 0)) - (NVL(EST_VENDA, 0) + NVL(ORD, 0) + NVL(PDC, 0)) PRODUZIR,
+                    NFS_MES, NFS_MED3M, PDV_BLQ
+               FROM (
+                 SELECT x.EMPR_ID, civ.COD_ITEM, civ.ITEM_DESC_TECNICA, x.TMASC_ITEM_ID,
+                        (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = x.TMASC_ITEM_ID) MASCARA,
+                        civ.ITEG_TP_ITEM, civ.COD_UNID_MED, x.ITEMPR_ID,
+                        SUM(CASE WHEN tipo = 'PV' THEN qtde END) PV,
+                        SUM(CASE WHEN tipo = 'PDV_LIB' THEN qtde END) PDV_LIB,
+                        SUM(CASE WHEN tipo = 'DEM' THEN qtde END) DEM,
+                        OTIMIZA.MAZ_RET_SLD_ESTQ_FC(x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID, ax_disp_venda.ax) EST_VENDA,
+                        OTIMIZA.MAZ_RET_SLD_ESTQ_FC(x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID, ax_at.ax) EST_AT,
+                        SUM(CASE WHEN tipo = 'ORD' THEN qtde END) ORD,
+                        SUM(CASE WHEN tipo = 'ORD_ENT' THEN qtde END) ORD_ENT,
+                        SUM(CASE WHEN tipo = 'PDC' THEN qtde END) PDC,
+                        SUM(CASE WHEN tipo = 'NFS_MED3M' THEN qtde END) NFS_MED3M,
+                        SUM(CASE WHEN tipo = 'PDV_BLQ' THEN qtde END) PDV_BLQ,
+                        SUM(CASE WHEN tipo = 'NFS_MES' THEN qtde END) NFS_MES
+                   FROM MAZ_PLANEJAMENTO_PRODUCAO_VW x
+                   JOIN CLI_ITENS_VW civ ON x.ITEMPR_ID = civ.ITEMPR_ID
+                   JOIN (SELECT '513,3119,3120,3628' ax, 1 empr_id FROM DUAL UNION ALL
+                         SELECT '631' ax, 3 empr_id FROM DUAL UNION ALL
+                         SELECT '769' ax, 5 empr_id FROM DUAL) ax_disp_venda ON x.EMPR_ID = ax_disp_venda.empr_id
+                   JOIN (SELECT '657,1689' ax, 1 empr_id FROM DUAL UNION ALL
+                         SELECT '632,1690' ax, 3 empr_id FROM DUAL UNION ALL
+                         SELECT '1809' ax, 5 empr_id FROM DUAL) ax_at ON x.EMPR_ID = ax_at.empr_id
+                  WHERE x.EMPR_ID = :empresa_id
+                  GROUP BY x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID, civ.COD_ITEM, civ.ITEM_DESC_TECNICA,
+                           civ.ITEG_TP_ITEM, civ.COD_UNID_MED, x.ITEMPR_ID, ax_disp_venda.ax, ax_at.ax
+               )
+              ORDER BY COD_ITEM
+        """, {"empresa_id": empresa_id})
+        col_desc = [d[0] for d in (cursor.description or [])]
+        rows = [list(row) for row in cursor.fetchall()]
+        cursor.close()
+        conn.close()
+        for row in rows:
+            for i, val in enumerate(row):
+                if val is not None and hasattr(val, "isoformat"):
+                    row[i] = str(val)
+        return {"columns": col_desc, "rows": rows, "count": len(rows)}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/ppcp/ordens-analise-planejador")
+async def ppcp_ordens_analise_planejador(data_fim: str, empresa_id: int = 1):
+    """
+    Portado de reports.js:ppcpOrdensAnalisePlanejador (ordens_analise_planejador.mkq,
+    bloco Principal apenas - os 6 blocos de drill/impressao do original nao foram
+    portados). Filtros avancados do original (planejador, materia-prima, texto livre
+    de ordens) tambem ficaram de fora; mostra todas as ordens em aberto da empresa
+    com entrega ate a data informada.
+
+    CLI_ITENS_VW e consultada direto (ver nota em ppcpAnalisePlanejamentoPrincipal em
+    reports.js: a view ficou VALID apos o restore do banco).
+    """
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT O.ID, O.EMPR_ID, NUM_ORDEM, O.DT_INICIAL, O.DT_FINAL, O.DT_LIBERACAO,
+                   DECODE(O.IMPRESSA, 1, 'S', 0, 'N') IMPRESSA, O.QTDE, O.QTDE_PENDENTE,
+                   z.itpl_cod_func, z.llc, Z.itpl_tempo_rep, z.cod_item, o.tmasc_item_id, z.item_desc_tecnica
+              FROM FOCCO3I.TORDENS o
+              JOIN CLI_ITENS_VW z ON (o.itpl_id = z.itpl_id)
+             WHERE o.empr_id = :empresa_id
+               AND o.final = 0
+               AND o.dt_final <= TO_DATE(:data_fim, 'YYYY-MM-DD')
+             ORDER BY o.dt_inicial
+        """, {"empresa_id": empresa_id, "data_fim": data_fim})
+        col_desc = [d[0] for d in (cursor.description or [])]
+        rows = [list(row) for row in cursor.fetchall()]
+        cursor.close()
+        conn.close()
+        for row in rows:
+            for i, val in enumerate(row):
+                if val is not None and hasattr(val, "isoformat"):
                     row[i] = str(val)
         return {"columns": col_desc, "rows": rows, "count": len(rows)}
     except Exception as e:
