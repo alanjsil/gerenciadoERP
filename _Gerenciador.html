@@ -288,6 +288,10 @@
         width: 95%;
         max-width: 1500px;
       }
+      #janela-relatorios .container {
+        width: 97%;
+        max-width: 1900px;
+      }
       header {
         display: flex;
         justify-content: space-between;
@@ -2712,7 +2716,19 @@
                 <button class="btn-secundario" id="relatorios-btnVoltar" type="button"><i class="fa-solid fa-arrow-left"></i> Voltar</button>
                 <h2 id="relatorios-tituloRelatorio"></h2>
               </div>
-              <div class="dataline" id="relatorios-parametros" style="display: none"></div>
+              <div class="filtros">
+                <div class="filtros-esq">
+                  <div class="filtros-titulo"><i class="fa-solid fa-filter"></i> Filtros</div>
+                  <div class="atalhos-grupo">
+                    <div class="filtros-busca">
+                      <i class="fa-solid fa-magnifying-glass"></i>
+                      <input id="relatorios-busca" placeholder="Buscar em qualquer coluna..." />
+                    </div>
+                    <div class="dataline" id="relatorios-parametros"></div>
+                    <button class="btn-limpar" id="relatorios-btnLimpar" type="button"><i class="fa-solid fa-xmark"></i> Limpar</button>
+                  </div>
+                </div>
+              </div>
               <div class="tabela-grupos-wrap" id="relatorios-resultadoWrap">
                 <table class="tabela-grupos">
                   <thead>
@@ -7657,6 +7673,15 @@
             wrap.appendChild(btn);
           });
         }
+        var dadosAtuais = { colunas: [], linhas: [] };
+        function formatarValor(val) {
+          if (val === null || val === undefined) return "";
+          if (typeof val === "string") {
+            var m = val.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T]\d{2}:\d{2}:\d{2})?$/);
+            if (m) return m[3] + "/" + m[2] + "/" + m[1];
+          }
+          return val;
+        }
         function renderTabela(colunas, linhas) {
           var theadRow = $("relatorios-theadRow");
           var tbody = $("relatorios-tbody");
@@ -7671,11 +7696,26 @@
             var tr = document.createElement("tr");
             linha.forEach(function (val) {
               var td = document.createElement("td");
-              td.textContent = val === null || val === undefined ? "" : val;
+              td.textContent = formatarValor(val);
               tr.appendChild(td);
             });
             tbody.appendChild(tr);
           });
+        }
+        function aplicarFiltroBusca() {
+          var termo = $("relatorios-busca").value.trim().toLowerCase();
+          if (!termo) {
+            renderTabela(dadosAtuais.colunas, dadosAtuais.linhas);
+            feedback(dadosAtuais.linhas.length ? dadosAtuais.linhas.length + " registro(s)." : "Nenhum registro encontrado.");
+            return;
+          }
+          var filtradas = dadosAtuais.linhas.filter(function (linha) {
+            return linha.some(function (val) {
+              return val !== null && val !== undefined && String(val).toLowerCase().indexOf(termo) !== -1;
+            });
+          });
+          renderTabela(dadosAtuais.colunas, filtradas);
+          feedback(filtradas.length ? filtradas.length + " de " + dadosAtuais.linhas.length + " registro(s)." : "Nenhum registro encontrado para a busca.");
         }
         function valoresParametros(rel) {
           var valores = {};
@@ -7688,10 +7728,7 @@
         function montarParametros(rel) {
           var wrap = $("relatorios-parametros");
           wrap.innerHTML = "";
-          if (!rel.params || !rel.params.length) {
-            wrap.style.display = "none";
-            return;
-          }
+          if (!rel.params || !rel.params.length) return;
           rel.params.forEach(function (p) {
             var label = document.createElement("label");
             label.textContent = p.label;
@@ -7710,7 +7747,6 @@
             buscar(rel);
           });
           wrap.appendChild(btnBuscar);
-          wrap.style.display = "flex";
         }
         async function buscar(rel) {
           var valores = valoresParametros(rel);
@@ -7727,6 +7763,8 @@
             var res = await fetch(API_BASE + rel.endpoint + (qs ? "?" + qs : ""));
             var data = await res.json();
             if (!res.ok) throw new Error(data.detail || "Falha ao consultar.");
+            dadosAtuais = { colunas: data.columns, linhas: data.rows };
+            $("relatorios-busca").value = "";
             renderTabela(data.columns, data.rows);
             feedback(data.rows.length ? data.count + " registro(s)." : "Nenhum registro encontrado.");
           } catch (e) {
@@ -7739,6 +7777,8 @@
           $("relatorios-hub").style.display = "none";
           $("relatorios-visualizacao").style.display = "block";
           $("relatorios-tituloRelatorio").textContent = rel.label;
+          dadosAtuais = { colunas: [], linhas: [] };
+          $("relatorios-busca").value = "";
           renderTabela([], []);
           feedback("");
           montarParametros(rel);
@@ -7752,6 +7792,11 @@
           M = window.Mazi;
           montarHub();
           $("relatorios-btnVoltar").addEventListener("click", voltar);
+          $("relatorios-busca").addEventListener("input", aplicarFiltroBusca);
+          $("relatorios-btnLimpar").addEventListener("click", function () {
+            $("relatorios-busca").value = "";
+            aplicarFiltroBusca();
+          });
         }
         function ativar() {}
         function desativar() {}

@@ -11,7 +11,7 @@
     // =========================================================
     "files.exclude": {
       // Arquivos
-      //".env": true,
+      /*       ".env": true,
       ".next": true,
       ".claude": true,
       ".vercel": true,
@@ -33,7 +33,7 @@
       "vitest.config.js": true,
       "eslint.config.mjs": true,
       "oracle-mcp-server": true,
-      "package-lock.json": true,
+      "package-lock.json": true, */
     },
 
     // =========================================================

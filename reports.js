@@ -158,7 +158,8 @@ export async function fiscalNotasEntrada({ empresaId, dtIni, dtFim }) {
  * "Perfil do Item" e "Analise Planejamento" estavam bloqueadas por views/
  * procedures INVALID (grant do FOCCO3I via role, nao direto) - um restore do
  * banco corrigiu os grants e validou tudo; agora sao implementadas
- * normalmente (ver perfilItem.js e ppcpAnalisePlanejamentoPrincipal abaixo).
+ * normalmente (ver perfilItem.js; ppcpAnalisePlanejamentoPrincipal e
+ * ppcpOrdensAnalisePlanejador ja foram portadas pro oracle_server.py).
  *
  * "Ordens com demandas diferentes da estrutura" continua bloqueada, mas por
  * outro motivo: FOCCO3I.MAN_PLA_SELECIONA_FILHOS_ITEM (o objeto que estava
@@ -243,57 +244,6 @@ export async function ppcpOrdensDemandasDiferentesEstrutura({ empresaId, dtIni, 
   );
 }
 
-/**
- * analise_planejamento.mkq - bloco Principal. Os almoxarifados de
- * "disponivel p/ venda" e "assistencia tecnica" sao fixos por empresa no
- * original (join hardcoded 1/3/5) - mantido identico.
- */
-export async function ppcpAnalisePlanejamentoPrincipal({ empresaId }) {
-  return query(
-    `SELECT EMPR_ID, ITEMPR_ID, TMASC_ITEM_ID, COD_ITEM, ITEM_DESC_TECNICA, MASCARA,
-            NVL(EST_VENDA, 0) + NVL(ORD, 0) - NVL(PDV_LIB, 0) ESTQ_PROJ_INI,
-            CASE WHEN NVL(PV, 0) > NVL(PDV_LIB, 0)
-                 THEN NVL(PV, 0) - NVL(ORD_ENT, 0) - (NVL(EST_VENDA, 0) + NVL(ORD, 0) - NVL(PDV_LIB, 0))
-                 ELSE (NVL(EST_VENDA, 0) + NVL(ORD, 0) - NVL(PDV_LIB, 0)) * -1 END SUG_PROD,
-            ITEG_TP_ITEM, COD_UNID_MED,
-            PV, ORD_ENT, PDV_LIB, DEM,
-            DECODE(EST_VENDA, 0, NULL, EST_VENDA) EST_VENDA,
-            DECODE(EST_AT, 0, NULL, EST_AT) EST_AT,
-            ORD, DECODE(PDC, 0, NULL, PDC) PDC,
-            (GREATEST(NVL(PV, 0), NVL(PDV_LIB, 0)) + NVL(DEM, 0)) - (NVL(EST_VENDA, 0) + NVL(ORD, 0) + NVL(PDC, 0)) PRODUZIR,
-            NFS_MES, NFS_MED3M, PDV_BLQ
-       FROM (
-         SELECT x.EMPR_ID, civ.COD_ITEM, civ.ITEM_DESC_TECNICA, x.TMASC_ITEM_ID,
-                (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = x.TMASC_ITEM_ID) MASCARA,
-                civ.ITEG_TP_ITEM, civ.COD_UNID_MED, x.ITEMPR_ID,
-                SUM(CASE WHEN tipo = 'PV' THEN qtde END) PV,
-                SUM(CASE WHEN tipo = 'PDV_LIB' THEN qtde END) PDV_LIB,
-                SUM(CASE WHEN tipo = 'DEM' THEN qtde END) DEM,
-                OTIMIZA.MAZ_RET_SLD_ESTQ_FC(x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID, ax_disp_venda.ax) EST_VENDA,
-                OTIMIZA.MAZ_RET_SLD_ESTQ_FC(x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID, ax_at.ax) EST_AT,
-                SUM(CASE WHEN tipo = 'ORD' THEN qtde END) ORD,
-                SUM(CASE WHEN tipo = 'ORD_ENT' THEN qtde END) ORD_ENT,
-                SUM(CASE WHEN tipo = 'PDC' THEN qtde END) PDC,
-                SUM(CASE WHEN tipo = 'NFS_MED3M' THEN qtde END) NFS_MED3M,
-                SUM(CASE WHEN tipo = 'PDV_BLQ' THEN qtde END) PDV_BLQ,
-                SUM(CASE WHEN tipo = 'NFS_MES' THEN qtde END) NFS_MES
-           FROM MAZ_PLANEJAMENTO_PRODUCAO_VW x
-           JOIN CLI_ITENS_VW civ ON x.ITEMPR_ID = civ.ITEMPR_ID
-           JOIN (SELECT '513,3119,3120,3628' ax, 1 empr_id FROM DUAL UNION ALL
-                 SELECT '631' ax, 3 empr_id FROM DUAL UNION ALL
-                 SELECT '769' ax, 5 empr_id FROM DUAL) ax_disp_venda ON x.EMPR_ID = ax_disp_venda.empr_id
-           JOIN (SELECT '657,1689' ax, 1 empr_id FROM DUAL UNION ALL
-                 SELECT '632,1690' ax, 3 empr_id FROM DUAL UNION ALL
-                 SELECT '1809' ax, 5 empr_id FROM DUAL) ax_at ON x.EMPR_ID = ax_at.empr_id
-          WHERE x.EMPR_ID = :empresaId
-          GROUP BY x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID, civ.COD_ITEM, civ.ITEM_DESC_TECNICA,
-                   civ.ITEG_TP_ITEM, civ.COD_UNID_MED, x.ITEMPR_ID, ax_disp_venda.ax, ax_at.ax
-       )
-      ORDER BY COD_ITEM`,
-    { empresaId },
-  );
-}
-
 const ANALISE_PLANEJAMENTO_TIPOS = new Set(["PV", "PDV_LIB", "PDV_BLQ", "DEM", "ORD", "ORD_ENT", "PDC", "NFS_MED3M", "NFS_MES"]);
 
 export async function ppcpAnalisePlanejamentoDrill({ itemprId, tmascItemId, tipo }) {
@@ -371,26 +321,5 @@ export async function ppcpOrdensAnaliseEntrega({ empresaId, tipoAnalise, dataIni
          AND me.TMVES_ID IN (SELECT ID FROM TTP_MOV_ESTQ WHERE SIGLA IN ('EPP', 'PPE'))
        ORDER BY o.DT_FINAL`),
     { empresaId, dataIni, dataFim },
-  );
-}
-
-/** "Analise de ordens de fabricacao" (ordens_analise_planejador.mkq, bloco
- * Principal apenas - os 6 blocos de drill/impressao do original nao estao
- * implementados). Filtros avancados do original (planejador, materia-prima,
- * texto livre de ordens) ficaram de fora desta primeira versao; mostra
- * todas as ordens em aberto da empresa com entrega ate a data informada. */
-export async function ppcpOrdensAnalisePlanejador({ empresaId, dataFim }) {
-  return query(
-    withCliItensVw(`
-      SELECT O.ID, O.EMPR_ID, NUM_ORDEM, O.DT_INICIAL, O.DT_FINAL, O.DT_LIBERACAO,
-             DECODE(O.IMPRESSA, 1, 'S', 0, 'N') IMPRESSA, O.QTDE, O.QTDE_PENDENTE,
-             z.itpl_cod_func, z.llc, Z.itpl_tempo_rep, z.cod_item, o.tmasc_item_id, z.item_desc_tecnica
-        FROM focco3i.tordens o
-        JOIN cli_itens_vw z ON (o.itpl_id = z.itpl_id)
-       WHERE o.empr_id = :empresaId
-         AND o.final = 0
-         AND o.dt_final <= :dataFim
-       ORDER BY o.dt_inicial`),
-    { empresaId, dataFim },
   );
 }

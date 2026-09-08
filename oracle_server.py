@@ -301,7 +301,7 @@ async def ppcp_ordens_analise_planejador(data_fim: str, empresa_id: int = 1):
         conn = get_connection()
         cursor = conn.cursor()
         cursor.execute("""
-            SELECT O.ID, O.EMPR_ID, NUM_ORDEM, O.DT_INICIAL, O.DT_FINAL, O.DT_LIBERACAO,
+            SELECT O.EMPR_ID, NUM_ORDEM, O.DT_INICIAL, O.DT_FINAL, O.DT_LIBERACAO,
                    DECODE(O.IMPRESSA, 1, 'S', 0, 'N') IMPRESSA, O.QTDE, O.QTDE_PENDENTE,
                    z.itpl_cod_func, z.llc, Z.itpl_tempo_rep, z.cod_item, o.tmasc_item_id, z.item_desc_tecnica
               FROM FOCCO3I.TORDENS o
