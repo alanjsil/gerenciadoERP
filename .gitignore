@@ -1,0 +1,21 @@
+
+# Env
+.env
+.env.*
+!.env.example
+
+# PyInstaller
+**/__pycache__/
+build/
+dist/
+*.spec
+
+# Binaries
+linux/bin/
+Server/binaries/decryptor
+Server/binaries/gonnacry
+
+# virtualenv
+.venv
+venv/
+ENV/
