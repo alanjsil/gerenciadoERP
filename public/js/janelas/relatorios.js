@@ -9,10 +9,6 @@ window.Janelas.relatorios = (function () {
     var d = new Date();
     return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
   }
-  function primeiroDiaMesISO() {
-    var d = new Date();
-    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-01";
-  }
   function primeiroDiaMesesAtrasISO(quantidade) {
     var hoje = new Date();
     var d = new Date(hoje.getFullYear(), hoje.getMonth() - quantidade, 1);
@@ -31,6 +27,33 @@ window.Janelas.relatorios = (function () {
         ESTQ_PROJ_INI: "Estq Inicial",
         ITEG_TP_ITEM: "Procedência",
         COD_UNID_MED: "UM.",
+      },
+      filtroSoCodigo: true,
+    },
+    {
+      id: "ppcpMps",
+      grupo: "PPCP",
+      label: "MPS - Plano Mestre de Produção",
+      endpoint: "/api/ppcp/mps",
+      semMoldura: true,
+      colunasLabels: {
+        COD_ITEM: "Código",
+        ITEM_DESC_TECNICA: "Descrição",
+        ESTOQUE: "Estoque",
+        ORDENS: "Ordens",
+        PEDIDOS_VENDA: "Pedidos Venda",
+        PREVISAO: "Previsão",
+        MED_VENDA: "Med Venda",
+        TR: "TR",
+        L_MIN: "L Min",
+        L_ECON: "L Econ",
+        DIAS_POLITICA: "Dias Política",
+        ESTOQUE_POLITICA: "Estoque Política",
+        PROJ_QTDE: "Projeção Estoque",
+        PROJ_DURAR_DIAS: "Projeção Dias",
+        NEC_PRODUCAO: "Nec. Produção",
+        NEC_PROD_POLITICA: "Nec. Prod. Política",
+        LP_SUGERIDO: "Data Sugerida",
       },
       filtroSoCodigo: true,
     },
@@ -65,6 +88,8 @@ window.Janelas.relatorios = (function () {
         MASCARA: "Máscara",
       },
       filtroSoCodigo: true,
+      linhaClicavel: true,
+      aviso: "Clique numa ordem para ver o detalhamento das demandas (componentes) dela.",
     },
     {
       id: "ppcpDadosPlanejamento",
@@ -150,6 +175,9 @@ window.Janelas.relatorios = (function () {
   function $(id) {
     return document.getElementById(id);
   }
+  function esc(s) {
+    return M ? M.esc(s) : s === null || s === undefined ? "" : String(s);
+  }
   function feedback(texto) {
     $("relatorios-feedback").textContent = texto || "";
   }
@@ -202,6 +230,7 @@ window.Janelas.relatorios = (function () {
     });
   }
   var dadosAtuais = { colunas: [], linhas: [] };
+  var buscaToken = 0;
   var ordenacao = { col: -1, asc: true };
   var relatorioAtual = null;
   var buscaSoCodigo = false;
@@ -249,15 +278,110 @@ window.Janelas.relatorios = (function () {
       });
       theadRow.appendChild(th);
     });
+    var idxNumOrdemClique = relatorioAtual && relatorioAtual.linhaClicavel ? (colunas || []).indexOf("NUM_ORDEM") : -1;
     (linhas || []).forEach(function (linha) {
       var tr = document.createElement("tr");
       linha.forEach(function (val, idx) {
         var td = document.createElement("td");
         td.textContent = formatarValor(val, colunas[idx]);
+        var numBruto = valorNumericoBruto(val);
+        if (numBruto !== null && numBruto < 0 && !ehColunaIdentificadora(colunas[idx])) {
+          td.classList.add("valor-negativo");
+        }
         tr.appendChild(td);
       });
+      if (idxNumOrdemClique !== -1) {
+        tr.classList.add("linha-grupo");
+        tr.title = "Clique para ver as demandas desta ordem";
+        tr.addEventListener("click", function () {
+          abrirModalDemandas(linha[idxNumOrdemClique]);
+        });
+      }
       tbody.appendChild(tr);
     });
+  }
+  function tipoItemLabel(tp) {
+    return tp === "C" ? "Comprado" : tp === "T" ? "Terceirizado" : tp === "F" ? "Fabricado" : tp || "—";
+  }
+  async function abrirModalDemandas(numOrdem) {
+    $("relatorios-modalDemandasTitulo").innerHTML = '<i class="fa-solid fa-diagram-project" style="color:var(--accent)"></i> Demandas da Ordem ' + esc(numOrdem);
+    $("relatorios-modalDemandasBody").innerHTML = "<p>Carregando...</p>";
+    $("relatorios-modalDemandas").classList.add("aberto");
+    try {
+      var res = await fetch(API_BASE + "/api/ppcp/ordem-demandas?num_ordem=" + encodeURIComponent(numOrdem));
+      var data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Falha ao consultar.");
+      renderModalDemandas(data);
+    } catch (e) {
+      $("relatorios-modalDemandasBody").innerHTML = "<p>Erro: " + esc(e.message) + "</p>";
+    }
+  }
+  function renderModalDemandas(data) {
+    var cab = data.cabecalho || {};
+    var html =
+      '<div class="linha"><b>Item:</b> ' +
+      esc(cab.cod_item) +
+      " — " +
+      esc(cab.item_desc_tecnica) +
+      (cab.mascara ? " (" + esc(cab.mascara) + ")" : "") +
+      "</div>" +
+      '<div class="linha"><b>Período:</b> ' +
+      esc(formatarValor(cab.dt_inicial)) +
+      " &rarr; " +
+      esc(formatarValor(cab.dt_final)) +
+      "</div>" +
+      '<div class="linha"><b>Quantidade:</b> ' +
+      formatarValor(cab.qtde) +
+      " (pendente: " +
+      formatarValor(cab.qtde_pendente) +
+      ")</div>";
+    var colunas = data.columns || [];
+    var linhas = data.rows || [];
+    var idx = {
+      codItem: colunas.indexOf("COD_ITEM"),
+      config: colunas.indexOf("TMASC_ITEM_ID"),
+      desc: colunas.indexOf("DESC_TECNICA"),
+      tipo: colunas.indexOf("TP_ITEM"),
+      qtde: colunas.indexOf("QTDE"),
+      qtdePendente: colunas.indexOf("QTDE_PENDENTE"),
+      situacaoEstoque: colunas.indexOf("SITUACAO_ESTOQUE"),
+      estoqueAtual: colunas.indexOf("ESTOQUE_ATUAL"),
+      um: colunas.indexOf("UM"),
+      mensagem: colunas.indexOf("MENSAGEM"),
+    };
+    if (!linhas.length) {
+      html += '<div class="vazio-aviso">Nenhuma demanda/componente encontrado para esta ordem.</div>';
+    } else {
+      html +=
+        '<div class="tabela-grupos-wrap" style="margin-top:10px"><table class="comp-tabela" style="border:none;border-radius:0;margin:0">' +
+        "<thead><tr><th>Código</th><th>Descrição</th><th>Tipo</th><th class=\"text-right\">Qtd. Total</th><th class=\"text-right\">Qtd. Pendente</th>" +
+        '<th class="text-right">Estoque</th><th>Situação</th></tr></thead><tbody>';
+      linhas.forEach(function (linha) {
+        var faltando = linha[idx.situacaoEstoque] === "INSUFICIENTE";
+        var estoqueTxt = formatarValor(linha[idx.estoqueAtual]) + (linha[idx.um] ? " " + linha[idx.um] : "");
+        var codigo = esc(linha[idx.codItem]) + (linha[idx.config] ? "." + esc(linha[idx.config]) : "");
+        html +=
+          "<tr><td>" +
+          codigo +
+          "</td><td>" +
+          esc(linha[idx.desc]) +
+          "</td><td>" +
+          esc(tipoItemLabel(linha[idx.tipo])) +
+          '</td><td class="text-right">' +
+          formatarValor(linha[idx.qtde]) +
+          '</td><td class="text-right">' +
+          formatarValor(linha[idx.qtdePendente]) +
+          '</td><td class="text-right"' +
+          (faltando ? ' style="color:var(--red);font-weight:700"' : "") +
+          ">" +
+          estoqueTxt +
+          "</td><td>" +
+          esc(linha[idx.mensagem] || "—") +
+          "</td></tr>";
+      });
+      html += "</tbody></table></div>";
+    }
+    $("relatorios-modalDemandasBody").innerHTML = html;
   }
   function linhasFiltradas() {
     var termo = $("relatorios-busca").value.trim().toLowerCase();
@@ -398,19 +522,22 @@ window.Janelas.relatorios = (function () {
     }
     feedback("");
     M.showLoading("Consultando " + rel.label + "...");
+    var minhaBusca = ++buscaToken;
     try {
       var qs = new URLSearchParams(valores).toString();
       var res = await fetch(API_BASE + rel.endpoint + (qs ? "?" + qs : ""));
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Falha ao consultar.");
+      if (minhaBusca !== buscaToken) return; // uma busca mais nova ja comecou - descarta esta resposta atrasada
       dadosAtuais = { colunas: data.columns, linhas: data.rows };
       ordenacao = { col: -1, asc: true };
       $("relatorios-busca").value = "";
       renderizarComFiltroEOrdenacao();
     } catch (e) {
+      if (minhaBusca !== buscaToken) return;
       feedback("Erro: " + e.message);
     } finally {
-      M.hideLoading();
+      if (minhaBusca === buscaToken) M.hideLoading();
     }
   }
   async function abrirRelatorio(rel) {
@@ -432,6 +559,7 @@ window.Janelas.relatorios = (function () {
     feedback("");
     $("relatorios-aviso").style.display = rel.aviso ? "flex" : "none";
     $("relatorios-aviso").textContent = rel.aviso || "";
+    $("relatorios-resultadoWrap").classList.toggle("sem-moldura", !!rel.semMoldura);
     await montarParametros(rel);
     if (rel.buscarAoAbrir === false) {
       feedback("Informe os filtros desejados e clique em Buscar.");
@@ -445,6 +573,7 @@ window.Janelas.relatorios = (function () {
   }
   var graficoMensal = null;
   var graficosBarra = {};
+  var faturamentoToken = 0;
   function corGrafico() {
     return getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#3b82f6";
   }
@@ -519,21 +648,31 @@ window.Janelas.relatorios = (function () {
   }
   async function atualizarFaturamento() {
     faturamentoFeedback("Carregando...");
+    var minhaExec = ++faturamentoToken;
+    function aindaValido() {
+      return minhaExec === faturamentoToken;
+    }
     try {
       var dtIni = $("faturamento-dtIni").value;
       var dtFim = $("faturamento-dtFim").value;
       var mensal = await carregarFaturamentoMensal();
+      if (!aindaValido()) return; // clique/atualizacao mais nova em andamento - descarta esta rodada inteira
       renderizarGraficoMensal(mensal);
       var porValor = await carregarFaturamentoAgrupado("/api/fiscal/faturamento-por-produto", "valor", dtIni, dtFim);
+      if (!aindaValido()) return;
       renderizarGraficoBarra("faturamento-chartValor", porValor, 2, "Top produtos por valor faturado");
       var porQtde = await carregarFaturamentoAgrupado("/api/fiscal/faturamento-por-produto", "qtde", dtIni, dtFim);
+      if (!aindaValido()) return;
       renderizarGraficoBarra("faturamento-chartQtde", porQtde, 3, "Top produtos por quantidade faturada");
       var mascaraPorValor = await carregarFaturamentoAgrupado("/api/fiscal/faturamento-por-mascara", "valor", dtIni, dtFim);
+      if (!aindaValido()) return;
       renderizarGraficoBarra("faturamento-chartMascaraValor", mascaraPorValor, 1, "Top item + máscara por valor faturado");
       var mascaraPorQtde = await carregarFaturamentoAgrupado("/api/fiscal/faturamento-por-mascara", "qtde", dtIni, dtFim);
+      if (!aindaValido()) return;
       renderizarGraficoBarra("faturamento-chartMascaraQtde", mascaraPorQtde, 2, "Top item + máscara por quantidade faturada");
       faturamentoFeedback("");
     } catch (e) {
+      if (!aindaValido()) return;
       faturamentoFeedback("Erro: " + e.message);
     }
   }
@@ -565,6 +704,12 @@ window.Janelas.relatorios = (function () {
     });
     $("faturamento-btnVoltar").addEventListener("click", voltarFaturamento);
     $("faturamento-btnAtualizar").addEventListener("click", atualizarFaturamento);
+    $("relatorios-fecharModalDemandas").addEventListener("click", function () {
+      $("relatorios-modalDemandas").classList.remove("aberto");
+    });
+    $("relatorios-modalDemandas").addEventListener("click", function (e) {
+      if (e.target === e.currentTarget) e.currentTarget.classList.remove("aberto");
+    });
   }
   function ativar() {}
   function desativar() {}

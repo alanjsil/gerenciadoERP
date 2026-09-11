@@ -32,11 +32,6 @@ window.Janelas.ordens = (function () {
       }, delay);
     };
   }
-  function parseDateInput(val) {
-    if (!val) return null;
-    var parts = val.split("-");
-    return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-  }
   function bloquearUI(bloquear) {
     state.processando = bloquear;
     document.querySelectorAll("#janela-ordens .btn-limpar").forEach(function (el) {

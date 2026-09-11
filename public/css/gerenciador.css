@@ -1022,6 +1022,14 @@ table {
   overflow-x: auto;
   margin-bottom: 20px;
 }
+/* Relatórios que pedem o máximo de espaço, sem moldura de card (ex.: MPS). */
+.tabela-grupos-wrap.sem-moldura {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  margin: 0;
+  width: 100%;
+}
 .faturamento-card {
   background: var(--card);
   border: 1px solid var(--border);
@@ -1151,6 +1159,10 @@ tbody tr:last-child td {
 }
 .text-right {
   text-align: right;
+}
+.valor-negativo {
+  color: var(--red);
+  font-weight: 600;
 }
 .text-center {
   text-align: center;

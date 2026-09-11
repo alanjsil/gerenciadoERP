@@ -1,0 +1,124 @@
+# MPS - Plano Mestre de Produção — Cálculos e Origens
+
+> Documentação do relatório `/api/ppcp/mps` (função `ppcp_mps` em `oracle_server.py`).
+> Relatório **novo**, criado para replicar (com os dados do FOCCO3I/OTIMIZA) uma tela
+> equivalente de outro sistema (Soprano/Nesher) que o usuário usa em paralelo. Não existe
+> um `.mkq` original do OTM para este relatório — as fórmulas de projeção/necessidade
+> foram adaptadas pelo desenvolvimento e devem ser validadas pelo PCP.
+>
+> Última atualização: 11/09/2026.
+
+## Fonte de dados
+
+Quase todas as colunas vêm de duas fontes já existentes no sistema:
+
+- **`MAZ_PLANEJAMENTO_PRODUCAO_VW`** — view que retorna uma linha por (item, tipo), onde
+  `tipo` identifica a origem da quantidade: `PDV_LIB` (pedido de venda liberado),
+  `PDV_BLQ` (pedido de venda bloqueado), `ORD` (ordem de fabricação aberta), `DEM`
+  (demanda de componente dentro de ordem aberta), `PDC` (pedido de compra aberto), `PV`
+  (previsão de vendas do mês), entre outros. É a mesma fonte usada pelo relatório
+  "Análise de Planejamento (Principal)".
+- **`CLI_ITENS_VW`** — view com os dados cadastrais e de planejamento do item (tempo de
+  reposição, lote mínimo/múltiplo, estoque de segurança, consumo médio etc.), vindos de
+  `FOCCO3I.TITENS_PLANEJAMENTO`.
+
+O relatório só lista itens com alguma posição diferente de zero (Estoque, Ordens, Pedidos
+Venda, Previsão ou Nec. Produção) — itens totalmente parados não aparecem.
+
+## Colunas, cálculo e origem
+
+1. **Estoque** — saldo atual em todos os almoxarifados.
+   Origem: função `OTIMIZA.MAZ_RET_SLD_ESTQ_FC` (mesma função já usada no relatório de
+   Análise de Planejamento).
+
+2. **Ordens** — soma de duas coisas: (a) `QTDE_PENDENTE` das ordens de fabricação abertas
+   (`FOCCO3I.TORDENS`, `FINAL = 0`, tipo `ORD` na view) **+** (b) saldo em aberto de
+   pedidos de compra (`QTDE_SALDO` de `CLI_IPDC_VW`, que vem de `FOCCO3I.TPED_COMPRA` /
+   `TPEDC_ITEM`, tipo `PDC` na view — a mesma fonte do `.mkq` de Pedidos de Compra em
+   `OTM/queries/cli/sup`).
+   Motivo de somar os dois: item de procedência comprada normalmente só tem `PDC` (não
+   tem ordem de fabricação) e item fabricado normalmente só tem `ORD` — somando os dois,
+   cobre os dois casos sem precisar checar a procedência do item.
+
+3. **Pedidos Venda** — soma de `PDV_LIB` (liberado) + `PDV_BLQ` (bloqueado), campo
+   `QTDE_SLDO` de `CLI_IPDV_VW`. É só para exibição — nos cálculos de projeção/necessidade
+   abaixo entra apenas o liberado (`PDV_LIB`), pedido bloqueado não é considerado demanda
+   firme.
+
+4. **Previsão** — tipo `PV` na view: `QTDE_TOTAL` de `FOCCO3I.TPREV_VENDAS` referente ao
+   mês corrente (`ANO_MES` = mês atual).
+
+5. **Med Venda** (Consumo Médio) — **não é calculado**, é o campo cadastrado
+   `TITENS_PLANEJAMENTO.CONS_MEDIO` (via `CLI_ITENS_VW`), mantido pelo planejador.
+
+6. **TR** (Tempo de Reposição) — campo cadastrado `TITENS_PLANEJAMENTO.TEMPO_REP` (via
+   `CLI_ITENS_VW`).
+
+7. **L Min** (Lote Mínimo) — campo cadastrado `TITENS_PLANEJAMENTO.LOTE_MIN` (via
+   `CLI_ITENS_VW`).
+
+8. **L Econ** (Lote Econômico) — assumido como o campo cadastrado
+   `TITENS_PLANEJAMENTO.LOTE_MULT` (lote múltiplo). **Suposição a confirmar**: não há
+   garantia de que "L Econ" no sistema original seja este mesmo conceito.
+
+9. **Dias Política** — **fixo em 30 para todos os itens**, por decisão do usuário
+   (11/09/2026), como valor de exercício enquanto o dado cadastrado `ITPL_COB_SEG`
+   (cobertura de segurança em dias) não está calibrado/confiável. É só exibição — **não
+   entra em nenhuma fórmula abaixo**. Ajustar no código quando os dias de cobertura forem
+   revisados por item.
+
+10. **Estoque Política** — campo cadastrado `TITENS_PLANEJAMENTO.ESTQ_SEG` (estoque de
+    segurança, via `CLI_ITENS_VW`). Este sim entra nos cálculos de necessidade (item 14).
+
+11. **Projeção de Estoque (Quantidade)** — `Estoque + Ordens − MAIOR(Previsão, Pedido
+    Venda Liberado)`.
+    Origem: cálculo próprio (adaptado), mesma fórmula do campo `ESTQ_PROJ_INI` já usado no
+    relatório de Análise de Planejamento.
+
+12. **Projeção de Estoque (Dias)** — `Quantidade projetada × 30 ÷ Med Venda`, assumindo
+    Med Venda como consumo **mensal**.
+    Origem: cálculo próprio (adaptado).
+
+13. **Nec. Produção** — `MAIOR(0, (MAIOR(Previsão, Pedido Venda Liberado) + Demanda de
+    componente) − (Estoque + Ordens))`.
+    A "Demanda de componente" é o tipo `DEM` da view: quantidade pendente deste item como
+    **componente dentro de ordens de fabricação abertas de outros produtos**
+    (`FOCCO3I.TDEMANDAS` cruzada com `TORDENS` aberta) — ou seja, demanda dependente
+    (estrutura de produto), não demanda direta de venda.
+    Origem: cálculo próprio (adaptado), mesma fórmula do campo `PRODUZIR` já usado no
+    relatório de Análise de Planejamento — com a diferença de que aqui "Ordens" já soma
+    ordem de fabricação + pedido de compra (ver item 2).
+
+14. **Nec. Prod. Política** — pega a Nec. Produção e garante cobrir também o Estoque
+    Política (não só zerar a falta bruta); depois arredonda pela política de lote: se
+    ficar abaixo do Lote Mínimo usa o Lote Mínimo, senão sobe em múltiplos do Lote
+    Múltiplo (item 8).
+    Origem: cálculo próprio (adaptado).
+
+15. **Data Sugerida (LP)** — `hoje + Tempo de Reposição` (item 6).
+    Origem: cálculo próprio (adaptado). Aproximação simples — não considera calendário de
+    fábrica nem feriados.
+
+## Resumo — o que é dado real cadastrado vs. o que é fórmula adaptada
+
+| # | Coluna | Tipo |
+|---|--------|------|
+| 1 | Estoque | Dado real (função de saldo) |
+| 2 | Ordens | Dado real (ordens + pedidos de compra abertos) |
+| 3 | Pedidos Venda | Dado real |
+| 4 | Previsão | Dado real (cadastro de previsão) |
+| 5 | Med Venda | Dado real (cadastrado) |
+| 6 | TR | Dado real (cadastrado) |
+| 7 | L Min | Dado real (cadastrado) |
+| 8 | L Econ | Dado real, mas **mapeamento assumido** (Lote Múltiplo) |
+| 9 | Dias Política | **Fixo/placeholder (30)** — não vem do cadastro |
+| 10 | Estoque Política | Dado real (cadastrado) |
+| 11 | Projeção Estoque (Qtde) | **Fórmula adaptada** |
+| 12 | Projeção Estoque (Dias) | **Fórmula adaptada** |
+| 13 | Nec. Produção | **Fórmula adaptada** |
+| 14 | Nec. Prod. Política | **Fórmula adaptada** |
+| 15 | Data Sugerida (LP) | **Fórmula adaptada** |
+
+Os itens marcados como "fórmula adaptada" (11 a 15) são os pontos mais importantes para o
+PCP validar — não são fórmulas oficiais do FOCCO3I/OTIMIZA, foram construídas para tentar
+reproduzir o comportamento da tela do outro sistema.

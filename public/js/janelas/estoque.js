@@ -29,9 +29,6 @@ window.Janelas.estoque = (function () {
       })
     );
   }
-  function fmtBRL0(v) {
-    return "R$ " + Math.round(v).toLocaleString("pt-BR", { maximumFractionDigits: 0 });
-  }
   function fmtN(v) {
     return Number(v || 0).toLocaleString("pt-BR", {
       minimumFractionDigits: 2,

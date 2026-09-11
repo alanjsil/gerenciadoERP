@@ -45,9 +45,6 @@ window.Janelas.pdvenda = (function () {
       })
     );
   }
-  function fmtBRL0(v) {
-    return "R$ " + Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 0 });
-  }
   function achatarItens(pedidos) {
     var itens = [];
     pedidos.forEach(function (p) {

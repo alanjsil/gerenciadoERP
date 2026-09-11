@@ -2,13 +2,6 @@ window.Janelas = window.Janelas || {};
 window.Janelas.config = (function () {
   var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
   var M = null;
-  var CHAVE_MRP = "mrp";
-  var PADRAO_MRP = {
-    depositos: null,
-    considerarBloqueados: true,
-    considerarPrevisaoVenda: true,
-  };
-  var depositosDisponiveis = [];
   function $(id) {
     return document.getElementById(id);
   }

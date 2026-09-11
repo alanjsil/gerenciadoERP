@@ -13,12 +13,15 @@
       // Arquivos
       ".env": true,
       ".vscode": true,
+      "Versão*": true,
       ".mcp.json": true,
       ".gitignore": true,
+      "sqlnet.log": true,
       "__pycache__": true,
       "opencode.json": true,
       ".gitattributes": true,
       "oracle-mcp-server": true,
+      "instantclient-basic-windows.x64-21.22.0.0.0dbru/": true,
     },
 
     // =========================================================

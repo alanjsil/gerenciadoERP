@@ -75,6 +75,21 @@ def get_connection():
     return oracledb.connect(user=DB_USER, password=DB_PASS, dsn=dsn)
 
 
+def _close_db(conn):
+    # Fecha a conexao Oracle SEMPRE, mesmo quando cursor.execute() (ou algo
+    # depois) lanca excecao no meio do try - sem isso, cada erro de SQL/bind
+    # deixava a conexao/sessao aberta pra sempre (vazamento), ate o GC do
+    # Python agir em timing nao garantido. Chamado a partir de um "finally"
+    # em todo endpoint; o try/except aqui dentro evita erro de double-close
+    # quando o proprio corpo do endpoint ja fechou a conexao no caminho de
+    # sucesso.
+    if conn is not None:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
 # CLI_ITENS_VW existe no Oracle (OTIMIZA) mas pode ficar INVALID: ORA-01031
 # (privilegios insuficientes) - a view faz SELECT em varias tabelas do schema
 # FOCCO3I, e o grant que o usuario OTIMIZA tem sobre elas veio via ROLE, nao
@@ -203,6 +218,7 @@ app.mount("/js", StaticFiles(directory="public/js"), name="js")
 async def list_tables():
     # Lista as tabelas do schema DB_USER (dicionario de dados ALL_TABLES).
     # Sem parametros de entrada.
+    conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -221,6 +237,8 @@ async def list_tables():
         return {"tables": tables, "count": len(tables), "schema": DB_USER.upper()}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
 
 
 @app.get("/api/views")
@@ -228,6 +246,7 @@ async def list_views():
     # Lista as views do schema DB_USER. O texto (DDL) de cada view vem
     # truncado em 500 caracteres so para preview; o texto completo esta
     # disponivel em GET /api/view/{view_name}. Sem parametros de entrada.
+    conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -246,6 +265,8 @@ async def list_views():
         return {"views": views, "count": len(views), "schema": DB_USER.upper()}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
 
 
 @app.get("/api/view/{view_name}")
@@ -253,6 +274,7 @@ async def view_definition(view_name: str):
     # Retorna a definicao (DDL) completa de uma view especifica.
     # Entrada: view_name (path) - nome da view, case-insensitive (convertido
     # para maiusculo na query). 404 se a view nao existir no schema DB_USER.
+    conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -271,6 +293,8 @@ async def view_definition(view_name: str):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
 
 
 @app.get("/api/table/{table_name}")
@@ -278,6 +302,7 @@ async def table_columns(table_name: str):
     # Retorna a estrutura (colunas, tipos, tamanho, nulabilidade, default)
     # de uma tabela do schema DB_USER.
     # Entrada: table_name (path) - nome da tabela, case-insensitive.
+    conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -302,6 +327,8 @@ async def table_columns(table_name: str):
         return {"table": table_name.upper(), "columns": columns, "count": len(columns)}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
 
 
 @app.get("/api/data/{name}")
@@ -319,6 +346,7 @@ async def table_data(name: str, limit: int = 500):
     # problema e so o `name`. Se este endpoint for exposto fora de uma rede
     # confiavel, validar `safe_name` contra a lista de tabelas/views reais
     # (ex.: consultando all_tables/all_views) antes de monta a query.
+    conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -342,6 +370,8 @@ async def table_data(name: str, limit: int = 500):
         return {"columns": col_desc, "rows": rows, "count": len(rows), "name": safe_name}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
 
 
 @app.get("/api/tordens-bkp")
@@ -355,6 +385,7 @@ async def tordens_bkp(limit: int = 1000):
     Entrada: limit (query, default 1000). Filtros de EMPR_ID e datas sao fixos
     no codigo, nao vem da requisicao.
     """
+    conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -382,6 +413,8 @@ async def tordens_bkp(limit: int = 1000):
         return {"columns": col_desc, "rows": rows, "count": len(rows)}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
 
 
 @app.get("/api/ppcp/analise-planejamento-principal")
@@ -395,6 +428,7 @@ async def ppcp_analise_planejamento_principal(empresa_id: int = 1):
     sugestao de producao/compra por item, cruzando saldo em estoque, ordens
     em aberto, pedidos de venda e demanda.
     """
+    conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -451,6 +485,8 @@ async def ppcp_analise_planejamento_principal(empresa_id: int = 1):
         return {"columns": col_desc, "rows": rows, "count": len(rows)}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
 
 
 @app.get("/api/ppcp/ordens-analise-planejador")
@@ -467,6 +503,7 @@ async def ppcp_ordens_analise_planejador(data_fim: str, empresa_id: int = 1, pla
     data_fim e' interpolado num TO_DATE via bind, entao formato invalido gera
     erro Oracle (500), nao SQL injection.
     """
+    conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -496,6 +533,265 @@ async def ppcp_ordens_analise_planejador(data_fim: str, empresa_id: int = 1, pla
         return {"columns": col_desc, "rows": rows, "count": len(rows)}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
+
+
+@app.get("/api/ppcp/ordem-demandas")
+async def ppcp_ordem_demandas(num_ordem: str, empresa_id: int = 1):
+    """
+    Detalhamento das demandas (componentes) de UMA ordem de fabricacao aberta -
+    portado de reports.js/ordens_analise_planejador.mkq, bloco "DRILL DEMANDAS"
+    (no OTM original, abria ao clicar numa ordem do relatorio "Ordens em
+    Aberto (Analise do Planejador)"). Usado pelo modal de detalhe da mesma
+    tela em relatorios.js.
+
+    Le a demanda JA EXPLODIDA em FOCCO3I.TDEMANDAS (uma linha por componente
+    da ordem, gravada pelo core do ERP quando a ordem foi criada/planejada) -
+    este endpoint nao recalcula a explosao da estrutura, so exibe o que ja
+    esta gravado.
+
+    Para cada componente retorna tipo (Comprado/Fabricado/Terceirizado), qtde
+    total/pendente, saldo em estoque (e se esse saldo e insuficiente pra
+    pendencia) e uma mensagem de situacao (em estoque, sem ordem, em producao
+    em qual OF/operacao, requisitada, em transito ou item comprado) -
+    replicando a logica de MAZ_RET_SIT_DEM_ORD_FC do .mkq original.
+
+    Simplificacoes assumidas em relacao ao .mkq original: nao inclui o
+    indicador de cor (coluna "Sin" - so fazia sentido no grid do OTM) nem o
+    horario do ultimo apontamento (HORA_INICIO de TORDENS_MOVTO) junto da
+    mensagem "em producao" - a mensagem ainda diz em qual OF/operacao, so sem
+    o timestamp exato.
+
+    Entrada: num_ordem (query, obrigatorio - o NUM_ORDEM da ordem, nao o ID
+    interno) e empresa_id (query, default 1). 404 se nao existir ordem aberta
+    (FINAL=0) com esse NUM_ORDEM para essa empresa.
+    """
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute(with_cli_itens_vw("""
+            SELECT O.ID, O.NUM_ORDEM, z.COD_ITEM, z.ITEM_DESC_TECNICA,
+                   (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = O.TMASC_ITEM_ID) MASCARA,
+                   O.DT_INICIAL, O.DT_FINAL, O.QTDE, O.QTDE_PENDENTE
+              FROM FOCCO3I.TORDENS O
+              JOIN CLI_ITENS_VW z ON (O.ITPL_ID = z.ITPL_ID)
+             WHERE O.NUM_ORDEM = :num_ordem
+               AND O.EMPR_ID = :empresa_id
+               AND O.FINAL = 0
+        """), {"num_ordem": num_ordem, "empresa_id": empresa_id})
+        cab = cursor.fetchone()
+        if not cab:
+            raise HTTPException(status_code=404, detail="Ordem aberta nao encontrada para essa empresa/numero.")
+        ordem_id = cab[0]
+        cabecalho = {
+            "id": cab[0],
+            "num_ordem": cab[1],
+            "cod_item": cab[2],
+            "item_desc_tecnica": cab[3],
+            "mascara": cab[4],
+            "dt_inicial": str(cab[5]) if cab[5] else None,
+            "dt_final": str(cab[6]) if cab[6] else None,
+            "qtde": cab[7],
+            "qtde_pendente": cab[8],
+        }
+
+        cursor.execute("""
+            SELECT COD_ITEM, TMASC_ITEM_ID, DESC_TECNICA, TP_ITEM, QTDE, QTDE_PENDENTE,
+                   CASE WHEN OTIMIZA.MAZ_RET_SLD_ESTQ_FC(EMPR_ID, ITEM_ID, TMASC_ITEM_ID, NULL, 1) < QTDE_PENDENTE
+                        THEN 'INSUFICIENTE' ELSE 'OK' END SITUACAO_ESTOQUE,
+                   OTIMIZA.MAZ_RET_SLD_ESTQ_FC(EMPR_ID, ITEM_ID, TMASC_ITEM_ID, NULL, 1) ESTOQUE_ATUAL,
+                   (SELECT tm.COD_UNID_MED
+                      FROM FOCCO3I.TITENS_ESTOQUE te JOIN FOCCO3I.TUNID_MED tm ON (te.UNID_MED_ID = tm.ID)
+                     WHERE te.ITEMPR_ID = x.ITEMPR_ID) UM,
+                   CASE WHEN IND = -1 THEN NULL
+                        WHEN IND = 0 THEN 'Requisitada'
+                        WHEN IND = 4 THEN 'Em trânsito'
+                        WHEN IND = 1 THEN 'Em estoque'
+                        WHEN IND = 3 THEN 'Sem ordem'
+                        WHEN IND = 9 THEN 'Item comprado'
+                        ELSE 'Em produção ' ||
+                             CASE WHEN IND > 0 THEN
+                                 (SELECT 'na OF ' || NUM_ORDEM || ' (sem apontamento)' FROM FOCCO3I.TORDENS WHERE ID = IND)
+                             ELSE
+                                 (SELECT 'na OF ' || NUM_ORDEM || ' (' || OP.COD_OPERACAO || '-' || OP.DESCRICAO || ')'
+                                    FROM FOCCO3I.TORDENS O, FOCCO3I.TORDENS_ROT R, FOCCO3I.TOPERACAO OP
+                                   WHERE R.ID = -IND AND O.ID = R.ORDEM_ID AND OP.ID = R.OPERACAO_ID)
+                             END
+                   END MENSAGEM
+              FROM (
+                SELECT
+                    I.COD_ITEM, D.TMASC_ITEM_ID, I.DESC_TECNICA, D.FINAL, D.QTDE_PENDENTE, D.QTDE,
+                    ENG.TP_ITEM, IE.EMPR_ID, IE.ITEM_ID, P.ITEMPR_ID,
+                    CASE WHEN D.FINAL = 0 AND D.QTDE_PENDENTE > 0
+                         THEN OTIMIZA.MAZ_RET_SIT_DEM_ORD_FC(NULL, D.ID, ENG.TP_ITEM)
+                         ELSE -1 END IND,
+                    D.ID
+                FROM FOCCO3I.TDEMANDAS D, FOCCO3I.TITENS_PLANEJAMENTO P, FOCCO3I.TITENS_EMPR IE,
+                     FOCCO3I.TITENS I, FOCCO3I.TITENS_ENGENHARIA ENG
+               WHERE D.ORDEM_ID = :ordem_id
+                 AND P.ID = D.ITPL_ID
+                 AND IE.ID = P.ITEMPR_ID
+                 AND I.ID = IE.ITEM_ID
+                 AND ENG.ITEMPR_ID = IE.ID
+              ) x
+             ORDER BY TP_ITEM, COD_ITEM
+        """, {"ordem_id": ordem_id})
+        col_desc = [d[0] for d in (cursor.description or [])]
+        rows = [list(row) for row in cursor.fetchall()]
+        cursor.close()
+        conn.close()
+        for row in rows:
+            for i, val in enumerate(row):
+                if val is not None and hasattr(val, "isoformat"):
+                    row[i] = str(val)
+        return {"cabecalho": cabecalho, "columns": col_desc, "rows": rows, "count": len(rows)}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
+
+
+@app.get("/api/ppcp/mps")
+async def ppcp_mps(empresa_id: int = 1):
+    """
+    MPS - Plano Mestre de Producao, visao consolidada por item. Relatorio NOVO
+    (nao e' porte de nenhum .mkq do OTM) - foi pedido para replicar, com os
+    dados do FOCCO3I/OTIMIZA, uma tela equivalente de outro sistema (Soprano/
+    Nesher) que o usuario tem em paralelo. Reaproveita a mesma fonte de dados
+    de ppcp_analise_planejamento_principal (MAZ_PLANEJAMENTO_PRODUCAO_VW) e os
+    campos de politica de planejamento ja expostos por CLI_ITENS_VW (tempo de
+    reposicao, lote minimo/multiplo, estoque/cobertura de seguranca).
+
+    Como o layout original e' de um sistema de terceiros (sem acesso ao codigo/
+    formulas dele), as colunas abaixo foram definidas com regras proprias,
+    documentadas aqui para poderem ser ajustadas depois:
+      - Estoque: saldo atual em todos os almoxarifados (MAZ_RET_SLD_ESTQ_FC).
+      - Ordens: soma do QTDE_PENDENTE das ordens de fabricacao ABERTAS (FINAL=0,
+        tipo 'ORD' na view) MAIS o saldo em aberto de pedidos de compra (tipo
+        'PDC' na view, mesma origem de CLI_IPDC_VW/FOCCO3I.TPED_COMPRA+
+        TPEDC_ITEM usada em OTM/queries/cli/sup/Pedidos_Compra*.mkq). Um item
+        de procedencia COMPRADA normalmente so tem pedido de compra (nao tem
+        ordem de fabricacao) e um FABRICADO normalmente so tem ordem de
+        fabricacao - por isso soma os dois em vez de escolher um: cobre os
+        dois casos sem precisar checar o tipo do item.
+      - Pedidos Venda: soma dos pedidos de venda liberados + bloqueados (so
+        para exibicao); a projecao/necessidade abaixo usa SO o liberado
+        (mesma logica de ppcp_analise_planejamento_principal - pedido
+        bloqueado nao e' demanda firme).
+      - Previsao: previsao de vendas do mes corrente (TPREV_VENDAS).
+      - Med Venda: NAO e' recalculada a partir do faturamento - e' o parametro
+        TITENS_PLANEJAMENTO.CONS_MEDIO (consumo medio) que o planejador
+        mantem cadastrado.
+      - TR / L Min / Estoque Politica: tempo de reposicao, lote minimo e
+        estoque de seguranca, todos cadastrados em TITENS_PLANEJAMENTO.
+        L Econ: assumido como o LOTE_MULT (lote multiplo) cadastrado - o
+        layout original nao deixa claro se "L Econ" e' outro campo; ajustar
+        aqui se for diferente.
+      - Dias Politica: FIXO em 30 para todos os itens por enquanto (valor de
+        exercicio - o dado cadastrado ITPL_COB_SEG nao esta confiavel/
+        calibrado ainda). E' so exibicao, nao entra em nenhuma formula
+        abaixo (quem entra na formula e' o Estoque Politica, cadastrado
+        separadamente). Ajustar aqui quando a cobertura de seguranca em
+        dias for revisada por item.
+      - Projecao de Estoque (Quantidade): Estoque + Ordens (ja somando ordem de
+        fabricacao + pedido de compra, ver acima) - MAIOR(Previsao, Pedido
+        Venda Liberado) - mesma formula do ESTQ_PROJ_INI do relatorio de
+        Analise de Planejamento. Dias: a projecao convertida em dias de
+        consumo, assumindo Med Venda como consumo MENSAL (Quantidade*30/Med
+        Venda).
+      - Nec Producao: falta liquida sem lote (mesma formula do PRODUZIR do
+        relatorio de Analise de Planejamento, agora usando o Ordens ja
+        combinado acima), zerada quando negativa. Nec Prod Politica: Nec
+        Producao ajustada pela politica de lote (arredonda para o Lote
+        Minimo e, acima dele, para multiplos do Lote Multiplo), garantindo
+        tambem cobrir o Estoque Politica quando a projecao ficar abaixo dele
+        mesmo sem falta bruta.
+      - Plano de Producao (Quant/LP): Quant = Nec Prod Politica (sugestao, NAO
+        e' uma ordem de producao ja liberada/gravada). LP = data sugerida de
+        liberacao = hoje + Tempo de Reposicao - aproximacao simples, nao
+        considera calendario de fabrica/feriados.
+
+    Removidos de uma versao anterior deste relatorio, por nao fazerem sentido
+    ainda: Categoria (classificacao do item) e Tend (tendencia de consumo).
+
+    So retorna itens com alguma posicao diferente de zero (estoque, ordem,
+    pedido de venda, previsao ou necessidade de producao), para nao poluir a
+    tela com itens totalmente parados.
+
+    Entrada: empresa_id (query, default 1).
+    """
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute(with_cli_itens_vw("""
+            SELECT COD_ITEM, ITEM_DESC_TECNICA,
+                   ESTOQUE, ORDENS, PEDIDOS_VENDA, PREVISAO, MED_VENDA,
+                   TR, L_MIN, L_ECON, DIAS_POLITICA, ESTOQUE_POLITICA,
+                   PROJ_QTDE,
+                   CASE WHEN MED_VENDA IS NULL OR MED_VENDA = 0 THEN NULL
+                        ELSE ROUND(PROJ_QTDE * 30 / MED_VENDA) END PROJ_DURAR_DIAS,
+                   NEC_PRODUCAO,
+                   CASE WHEN NEC_COM_SEGURANCA <= 0 THEN 0
+                        WHEN NEC_COM_SEGURANCA <= NVL(L_MIN, 0) THEN NVL(L_MIN, 0)
+                        WHEN NVL(L_ECON, 0) = 0 THEN CEIL(NEC_COM_SEGURANCA)
+                        ELSE NVL(L_MIN, 0) + CEIL((NEC_COM_SEGURANCA - NVL(L_MIN, 0)) / L_ECON) * L_ECON
+                   END NEC_PROD_POLITICA,
+                   TRUNC(SYSDATE) + NVL(TR, 0) LP_SUGERIDO
+              FROM (
+                SELECT d.*,
+                       GREATEST(NEC_PRODUCAO, NVL(ESTOQUE_POLITICA, 0) - PROJ_QTDE, 0) NEC_COM_SEGURANCA
+                  FROM (
+                    SELECT c.*,
+                           NVL(ESTOQUE, 0) + NVL(ORDENS, 0) - GREATEST(NVL(PREVISAO, 0), NVL(PDV_LIB_NET, 0)) PROJ_QTDE,
+                           GREATEST(0, (GREATEST(NVL(PREVISAO, 0), NVL(PDV_LIB_NET, 0)) + NVL(DEM, 0))
+                                       - (NVL(ESTOQUE, 0) + NVL(ORDENS, 0))) NEC_PRODUCAO
+                      FROM (
+                        SELECT civ.COD_ITEM, civ.ITEM_DESC_TECNICA,
+                               OTIMIZA.MAZ_RET_SLD_ESTQ_FC(x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID, NULL, 1) ESTOQUE,
+                               NVL(SUM(CASE WHEN tipo = 'ORD' THEN qtde END), 0)
+                                 + NVL(SUM(CASE WHEN tipo = 'PDC' THEN qtde END), 0) ORDENS,
+                               SUM(CASE WHEN tipo IN ('PDV_LIB', 'PDV_BLQ') THEN qtde END) PEDIDOS_VENDA,
+                               SUM(CASE WHEN tipo = 'PDV_LIB' THEN qtde END) PDV_LIB_NET,
+                               SUM(CASE WHEN tipo = 'PV' THEN qtde END) PREVISAO,
+                               SUM(CASE WHEN tipo = 'DEM' THEN qtde END) DEM,
+                               civ.ITPL_CONS_MEDIO MED_VENDA,
+                               civ.ITPL_TEMPO_REP TR,
+                               civ.LOTE_MIN L_MIN,
+                               civ.LOTE_MULT L_ECON,
+                               30 DIAS_POLITICA,
+                               civ.ITPL_ESTQ_SEG ESTOQUE_POLITICA
+                          FROM MAZ_PLANEJAMENTO_PRODUCAO_VW x
+                          JOIN CLI_ITENS_VW civ ON (x.ITEMPR_ID = civ.ITEMPR_ID)
+                         WHERE x.EMPR_ID = :empresa_id
+                         GROUP BY civ.COD_ITEM, civ.ITEM_DESC_TECNICA,
+                                  x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID, civ.ITPL_CONS_MEDIO,
+                                  civ.ITPL_TEMPO_REP, civ.LOTE_MIN, civ.LOTE_MULT,
+                                  civ.ITPL_ESTQ_SEG
+                      ) c
+                  ) d
+              )
+             WHERE NVL(ESTOQUE, 0) != 0 OR NVL(ORDENS, 0) != 0 OR NVL(PEDIDOS_VENDA, 0) != 0
+                OR NVL(PREVISAO, 0) != 0 OR NVL(NEC_PRODUCAO, 0) != 0
+             ORDER BY COD_ITEM
+        """), {"empresa_id": empresa_id})
+        col_desc = [d[0] for d in (cursor.description or [])]
+        rows = [list(row) for row in cursor.fetchall()]
+        cursor.close()
+        conn.close()
+        for row in rows:
+            for i, val in enumerate(row):
+                if val is not None and hasattr(val, "isoformat"):
+                    row[i] = str(val)
+        return {"columns": col_desc, "rows": rows, "count": len(rows)}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
 
 
 @app.get("/api/ppcp/planejadores")
@@ -507,6 +803,7 @@ async def ppcp_planejadores(empresa_id: int = 1):
 
     Entrada: empresa_id (query, default 1).
     """
+    conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -522,6 +819,8 @@ async def ppcp_planejadores(empresa_id: int = 1):
         return {"rows": rows}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
 
 
 @app.get("/api/fiscal/notas-entrada")
@@ -541,6 +840,7 @@ async def fiscal_notas_entrada(empresa_id: int = 1, cod_item: str = None, descri
     opcionais - filtro LIKE case-insensitive) e dt_ini/dt_fim (query,
     opcionais, YYYY-MM-DD - filtram por DT_ENT quando informados).
     """
+    conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -579,6 +879,8 @@ async def fiscal_notas_entrada(empresa_id: int = 1, cod_item: str = None, descri
         return {"columns": col_desc, "rows": rows, "count": len(rows)}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
 
 
 @app.get("/api/ppcp/dados-planejamento")
@@ -595,6 +897,7 @@ async def ppcp_dados_planejamento(empresa_id: int = 1, cod_item: str = None, des
     Entrada: empresa_id (query, default 1), cod_item e descricao (query,
     opcionais - filtro LIKE case-insensitive, via bind).
     """
+    conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -641,6 +944,8 @@ async def ppcp_dados_planejamento(empresa_id: int = 1, cod_item: str = None, des
         return {"columns": col_desc, "rows": rows, "count": len(rows)}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
 
 
 @app.get("/api/fiscal/notas-saida")
@@ -655,6 +960,7 @@ async def fiscal_notas_saida(empresa_id: int = 1, cod_item: str = None, descrica
     opcionais - filtro LIKE case-insensitive) e dt_ini/dt_fim (query,
     opcionais, YYYY-MM-DD - filtram por DT_EMIS quando informados).
     """
+    conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -695,6 +1001,8 @@ async def fiscal_notas_saida(empresa_id: int = 1, cod_item: str = None, descrica
         return {"columns": col_desc, "rows": rows, "count": len(rows)}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
 
 
 # Codigo de item sempre fora dos rankings do dashboard de Faturamento (nao
@@ -735,6 +1043,7 @@ async def fiscal_faturamento_mensal(empresa_id: int = 1):
 
     Entrada: empresa_id (query, default 1).
     """
+    conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -755,6 +1064,8 @@ async def fiscal_faturamento_mensal(empresa_id: int = 1):
         return {"rows": rows}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
 
 
 @app.get("/api/fiscal/faturamento-por-produto")
@@ -777,6 +1088,7 @@ async def fiscal_faturamento_por_produto(empresa_id: int = 1, dt_ini: str = None
     dt_ini_efetivo = dt_ini or primeiro_dia_meses_atras(11)
     dt_fim_efetivo = dt_fim or datetime.now().strftime("%Y-%m-%d")
     order_col = "VLR_TOTAL" if order_by == "valor" else "QTDE_TOTAL"
+    conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -813,6 +1125,8 @@ async def fiscal_faturamento_por_produto(empresa_id: int = 1, dt_ini: str = None
         return {"columns": col_desc, "rows": rows}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
 
 
 @app.get("/api/fiscal/faturamento-por-mascara")
@@ -838,6 +1152,7 @@ async def fiscal_faturamento_por_mascara(empresa_id: int = 1, dt_ini: str = None
     dt_ini_efetivo = dt_ini or primeiro_dia_meses_atras(11)
     dt_fim_efetivo = dt_fim or datetime.now().strftime("%Y-%m-%d")
     order_col = "VLR_TOTAL" if order_by == "valor" else "QTDE_TOTAL"
+    conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -875,6 +1190,8 @@ async def fiscal_faturamento_por_mascara(empresa_id: int = 1, dt_ini: str = None
         return {"columns": col_desc, "rows": rows}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
 
 
 @app.get("/api/fiscal/faturamento-detalhado")
@@ -892,6 +1209,7 @@ async def fiscal_faturamento_detalhado(empresa_id: int = 1, dt_ini: str = None, 
     """
     dt_ini_efetivo = dt_ini or primeiro_dia_meses_atras(11)
     dt_fim_efetivo = dt_fim or datetime.now().strftime("%Y-%m-%d")
+    conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -934,6 +1252,8 @@ async def fiscal_faturamento_detalhado(empresa_id: int = 1, dt_ini: str = None, 
         return {"columns": col_desc, "rows": rows}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
 
 
 @app.get("/api/perfil-item/planos")
@@ -945,6 +1265,7 @@ async def perfil_item_planos(empresa_id: int = 1):
 
     Entrada: empresa_id (query, default 1).
     """
+    conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -961,6 +1282,8 @@ async def perfil_item_planos(empresa_id: int = 1):
         return {"columns": col_desc, "rows": rows, "count": len(rows)}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
 
 
 @app.get("/api/perfil-item/listar")
@@ -998,6 +1321,7 @@ async def perfil_item_listar(
     proprio CLI_PERFIL_PR, default vazio), posicao (query, default 0), estoq
     (query, default 1).
     """
+    conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -1026,6 +1350,13 @@ async def perfil_item_listar(
         """)
         col_desc = [d[0] for d in (cursor.description or [])]
         rows = [list(row) for row in cursor.fetchall()]
+        # Commit so depois de ja termos lido as linhas da GTT pra memoria (Python):
+        # se CLI_PERFIL_PR gravar algo em tabela permanente (log/auditoria), sem
+        # este commit isso seria descartado por rollback implicito no conn.close()
+        # logo abaixo, silenciosamente. Fazer isso ANTES do fetchall (ou com a GTT
+        # declarada ON COMMIT DELETE ROWS) apagaria os dados antes de le-los -
+        # por isso o commit vem depois, nao antes.
+        conn.commit()
         cursor.close()
         conn.close()
         for row in rows:
@@ -1035,12 +1366,15 @@ async def perfil_item_listar(
         return {"columns": col_desc, "rows": rows, "count": len(rows)}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
 
 
 @app.get("/api/test")
 async def test_connection():
     # Healthcheck: testa a conexao com o Oracle e retorna a versao do banco.
     # Sem parametros de entrada.
+    conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -1051,6 +1385,8 @@ async def test_connection():
         return {"status": "ok", "oracle_version": version}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
 
 
 if __name__ == "__main__":

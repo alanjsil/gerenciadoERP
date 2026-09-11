@@ -11,9 +11,6 @@
   };
   var WindowManager = {
     atual: null,
-    registrar: function (nome, modulo) {
-      window.Janelas[nome] = modulo;
-    },
     ativarJanela: function (nome) {
       if (!document.getElementById("janela-" + nome)) return;
       if (this.atual === nome) return;
