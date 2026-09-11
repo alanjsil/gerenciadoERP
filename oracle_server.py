@@ -525,30 +525,29 @@ async def ppcp_planejadores(empresa_id: int = 1):
 
 
 @app.get("/api/fiscal/notas-entrada")
-async def fiscal_notas_entrada(dt_ini: str, dt_fim: str, empresa_id: int = 1, cod_item: str = None, descricao: str = None):
+async def fiscal_notas_entrada(empresa_id: int = 1, cod_item: str = None, descricao: str = None, dt_ini: str = None, dt_fim: str = None):
     """
     Portado de reports.js:fiscalNotasEntrada. Substitui CLI_INFE_VW (join
     CLI_ITENS_VW), ambas INVALID localmente por grant - mesmo join, direto nas
     tabelas base. Cobre os dois itens identicos do menu Fiscal (Nota Fiscal de
     Entrada / NF Entrada Servico).
 
-    Filtros por codigo/descricao do item (cod_item, descricao) foram adicionados
-    aqui - nao existem no .mkq original - para nao obrigar a trazer todas as NF
-    do periodo de uma vez.
+    Filtro por codigo do item (cod_item) e periodo (dt_ini/dt_fim) foram
+    adicionados aqui - nao existem no .mkq original. Todos opcionais e
+    combinaveis (ex.: so item, so periodo, ou os dois - "item X no periodo Y").
+    Sem nenhum filtro, traz todo o historico da empresa.
 
-    Entrada: dt_ini, dt_fim (query, obrigatorios, YYYY-MM-DD), empresa_id
-    (query, default 1), cod_item e descricao (query, opcionais - filtro LIKE
-    case-insensitive, todos via bind).
+    Entrada: empresa_id (query, default 1), cod_item e descricao (query,
+    opcionais - filtro LIKE case-insensitive) e dt_ini/dt_fim (query,
+    opcionais, YYYY-MM-DD - filtram por DT_ENT quando informados).
     """
     try:
         conn = get_connection()
         cursor = conn.cursor()
         cursor.execute("""
-            SELECT te.EMPR_ID, te.DT_ENT, te.NUM_NF, f.COD_FOR, f.DESCRICAO FORNECEDOR,
-                   tn.NUM_ITE, it.COD_ITEM, it.DESC_TECNICA ITEM_DESC, tn.TMASC_ITEM_ID,
-                   tn.QTDE, te.DT_EMIS, to2.NAT_OPER, tn.VLR_TOTAL,
-                   tc2.CTA COD_CTA_CTAB, tc2.DESCRICAO DESC_CTA_CTAB,
-                   tcc.COD COD_CC, tcc.DESCRICAO DESC_CC
+            SELECT it.COD_ITEM, it.DESC_TECNICA ITEM_DESC,
+                   te.DT_ENT, te.NUM_NF, f.DESCRICAO FORNECEDOR,
+                   tn.NUM_ITE, tn.QTDE, te.DT_EMIS, tn.VLR_TOTAL
               FROM FOCCO3I.TNFS_ENTRADA te
               JOIN FOCCO3I.TITENS_NFE tn ON tn.NFE_ID = te.ID
               JOIN FOCCO3I.TFORNECEDORES f ON te.TFOR_ID = f.ID
@@ -556,19 +555,15 @@ async def fiscal_notas_entrada(dt_ini: str, dt_fim: str, empresa_id: int = 1, co
               JOIN FOCCO3I.TITENS_EMPR ite2 ON its.ITEMPR_ID = ite2.ID
               JOIN FOCCO3I.TITENS it ON ite2.ITEM_ID = it.ID
               JOIN FOCCO3I.TTIPOS_NF_ENT tne ON tn.TTP_NF_ENT_ID = tne.ID
-              LEFT JOIN FOCCO3I.TNATUREZAS_OPERACAO to2 ON tne.NAOP_ID = to2.ID
-              LEFT JOIN FOCCO3I.TEMP_CC tc ON tn.EMP_CC_ID = tc.ID
-              LEFT JOIN FOCCO3I.TCC tcc ON tc.CC_ID = tcc.ID
-              LEFT JOIN FOCCO3I.TEMP_CTA_CTAB ecc ON tn.EMP_CTA_ID = ecc.ID
-              LEFT JOIN FOCCO3I.TCTA_CTAB tc2 ON ecc.CTA_CTAB_ID = tc2.CTA
-             WHERE te.DT_ENT BETWEEN TO_DATE(:dt_ini, 'YYYY-MM-DD') AND TO_DATE(:dt_fim, 'YYYY-MM-DD')
-               AND te.EMPR_ID = :empresa_id
+             WHERE te.EMPR_ID = :empresa_id
+               AND (:dt_ini IS NULL OR te.DT_ENT >= TO_DATE(:dt_ini, 'YYYY-MM-DD'))
+               AND (:dt_fim IS NULL OR te.DT_ENT <= TO_DATE(:dt_fim, 'YYYY-MM-DD'))
                AND (:cod_item IS NULL OR UPPER(it.COD_ITEM) LIKE UPPER('%' || :cod_item || '%'))
                AND (:descricao IS NULL OR UPPER(it.DESC_TECNICA) LIKE UPPER('%' || :descricao || '%'))
              ORDER BY te.DT_ENT, te.NUM_NF, tn.NUM_ITE
         """, {
-            "dt_ini": dt_ini,
-            "dt_fim": dt_fim,
+            "dt_ini": dt_ini or None,
+            "dt_fim": dt_fim or None,
             "empresa_id": empresa_id,
             "cod_item": cod_item or None,
             "descricao": descricao or None,
@@ -648,150 +643,47 @@ async def ppcp_dados_planejamento(empresa_id: int = 1, cod_item: str = None, des
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.get("/api/contabil/relatorio-nf")
-async def contabil_relatorio_nf(tipo: str, dt_ini: str, dt_fim: str, empresa_id: int = 1, cfop: str = None):
+@app.get("/api/fiscal/notas-saida")
+async def fiscal_notas_saida(empresa_id: int = 1, cod_item: str = None, descricao: str = None, dt_ini: str = None, dt_fim: str = None):
     """
-    Portado de reports.js:contabilRelatorioNf. tipo="entrada" usa o join de NF
-    de entrada; qualquer outro valor (ex. "saida") usa o join de NF de saida,
-    replicando o if/else do original.
+    Par simetrico de /api/fiscal/notas-entrada, para NF de saida - reaproveita
+    o join que antes vivia em contabil_relatorio_nf (ramo tipo != "entrada"),
+    so que sem o parametro tipo (esta rota so cobre saida) e com os mesmos
+    filtros opcionais/combinaveis de item e periodo do par de entrada.
 
-    Entrada: tipo (query, obrigatorio), dt_ini, dt_fim (query, obrigatorios,
-    YYYY-MM-DD), empresa_id (query, default 1), cfop (query, opcional - filtra
-    NAT_OPER exato quando informado).
-    """
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        if tipo == "entrada":
-            cursor.execute("""
-                SELECT a.NUM_NF, a.DT_EMIS, a.DT_ENT, it.COD_ITEM, it.DESC_TECNICA ITEM_DESC,
-                       e.NAT_OPER, d.COD_TP_NF,
-                       b.VLR_CONTABIL, b.BASE_CALC_ICMS,
-                       b.VLR_ICMS + NVL(b.VLR_ICMS_FRETE, 0) VLR_ICMS,
-                       b.BASE_CALC_PIS, b.VLR_PIS,
-                       b.VLR_IPI + NVL(b.VLR_IPI_FRETE, 0) VLR_IPI, b.VLR_COFINS,
-                       inv.COD_GRP_INVENT, inv.DESCRICAO GRP_INVENT_DESC
-                  FROM TNFS_ENTRADA a
-                  JOIN TITENS_NFE b ON a.ID = b.NFE_ID
-                  JOIN TITENS_SUPRIMENTOS ie ON b.ITES_ID = ie.ID
-                  JOIN TTIPOS_NF_ENT d ON d.ID = b.TTP_NF_ENT_ID
-                  JOIN TNATUREZAS_OPERACAO e ON e.ID = d.NAOP_ID
-                  JOIN TITENS_EMPR ite ON ie.ITEMPR_ID = ite.ID
-                  JOIN TITENS_CONTABIL ic ON ie.ITEMPR_ID = ic.ITEMPR_ID
-                  JOIN TITENS it ON it.ID = ite.ITEM_ID
-                  JOIN TGRP_INVENT inv ON ic.GRP_INVENT_ID = inv.ID
-                 WHERE a.DT_ENT BETWEEN TO_DATE(:dt_ini, 'YYYY-MM-DD') AND TO_DATE(:dt_fim, 'YYYY-MM-DD')
-                   AND a.CANCELADA = 0
-                   AND a.EMPR_ID = :empresa_id
-                   AND d.COD_TP_NF <> '5039'
-                   AND (:cfop IS NULL OR e.NAT_OPER = :cfop)
-                 ORDER BY a.DT_ENT, a.NUM_NF
-            """, {"dt_ini": dt_ini, "dt_fim": dt_fim, "empresa_id": empresa_id, "cfop": cfop or None})
-        else:
-            cursor.execute("""
-                SELECT ts.NUM_NF, ts.DT_EMIS, t4.COD_ITEM, t4.DESC_TECNICA ITEM_DESC,
-                       to2.NAT_OPER, tn2.COD_TP_NF,
-                       tn.VLR_CONTABIL, tn.BASE_ICMS, tn.VLR_ICMS,
-                       tn.BASE_PIS, tn.VLR_PIS, tn.VLR_COFINS
-                  FROM FOCCO3I.TNFS_SAIDA ts
-                  JOIN FOCCO3I.TITENS_NFS tn ON ts.ID = tn.NFS_ID
-                  JOIN FOCCO3I.TITENS_COMERCIAL tc ON tn.ITCM_ID = tc.ID
-                  JOIN FOCCO3I.TTIPOS_NF tn2 ON tn.TPNF_ID = tn2.ID
-                  JOIN FOCCO3I.TNATUREZAS_OPERACAO to2 ON tn2.NAOP_ID = to2.ID
-                  JOIN FOCCO3I.TITENS_EMPR te ON tc.ITEMPR_ID = te.ID
-                  JOIN FOCCO3I.TITENS t4 ON te.ITEM_ID = t4.ID
-                 WHERE ts.DT_CANC IS NULL
-                   AND ts.DT_EMIS BETWEEN TO_DATE(:dt_ini, 'YYYY-MM-DD') AND TO_DATE(:dt_fim, 'YYYY-MM-DD')
-                   AND ts.EMPR_ID = :empresa_id
-                   AND (:cfop IS NULL OR to2.NAT_OPER = :cfop)
-                 ORDER BY ts.DT_EMIS, ts.NUM_NF
-            """, {"dt_ini": dt_ini, "dt_fim": dt_fim, "empresa_id": empresa_id, "cfop": cfop or None})
-        col_desc = [d[0] for d in (cursor.description or [])]
-        rows = [list(row) for row in cursor.fetchall()]
-        cursor.close()
-        conn.close()
-        for row in rows:
-            for i, val in enumerate(row):
-                if val is not None and hasattr(val, "isoformat"):
-                    row[i] = str(val)
-        return {"columns": col_desc, "rows": rows, "count": len(rows)}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.get("/api/financeiro/nf-entrada-sem-estoque")
-async def financeiro_nf_entrada_sem_estoque(dt_ini: str, dt_fim: str, empresa_id: int = 1):
-    """
-    Portado de reports.js:financeiroNfEntradaSemEstoque. NF de entrada cujo
-    tipo nao movimenta estoque (ESTOQUE = 'NB'), nas naturezas de operacao
-    1101/1102/2101/2102.
-
-    Entrada: dt_ini, dt_fim (query, obrigatorios, YYYY-MM-DD), empresa_id
-    (query, default 1).
+    Entrada: empresa_id (query, default 1), cod_item e descricao (query,
+    opcionais - filtro LIKE case-insensitive) e dt_ini/dt_fim (query,
+    opcionais, YYYY-MM-DD - filtram por DT_EMIS quando informados).
     """
     try:
         conn = get_connection()
         cursor = conn.cursor()
         cursor.execute("""
-            SELECT tn.COD_TP_NF, nop.NAT_OPER, nfe.NUM_NF, nfe.DT_ENT,
-                   fo.COD_FOR, fo.DESCRICAO FORNECEDOR, its.COD_ITEM, ite.DESC_TECNICA ITEM_DESC
-              FROM TNFS_ENTRADA nfe, TITENS_NFE it, TITENS_SUPRIMENTOS its, TITENS ite,
-                   TITENS_EMPR iemp, TFORNECEDORES fo, TTIPOS_NF_ENT tn, TNATUREZAS_OPERACAO nop
-             WHERE nfe.ID = it.NFE_ID
-               AND fo.ID = nfe.TFOR_ID
-               AND it.ITES_ID = its.ID
-               AND its.ITEMPR_ID = iemp.ID
-               AND iemp.ITEM_ID = ite.ID
-               AND tn.ID = it.TTP_NF_ENT_ID
-               AND nop.ID = tn.NAOP_ID
-               AND tn.ESTOQUE = 'NB'
-               AND nop.NAT_OPER IN (1101, 1102, 2101, 2102)
-               AND nfe.EMPR_ID = :empresa_id
-               AND nfe.DT_ENT BETWEEN TO_DATE(:dt_ini, 'YYYY-MM-DD') AND TO_DATE(:dt_fim, 'YYYY-MM-DD')
-             ORDER BY nfe.DT_ENT
-        """, {"empresa_id": empresa_id, "dt_ini": dt_ini, "dt_fim": dt_fim})
-        col_desc = [d[0] for d in (cursor.description or [])]
-        rows = [list(row) for row in cursor.fetchall()]
-        cursor.close()
-        conn.close()
-        for row in rows:
-            for i, val in enumerate(row):
-                if val is not None and hasattr(val, "isoformat"):
-                    row[i] = str(val)
-        return {"columns": col_desc, "rows": rows, "count": len(rows)}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.get("/api/suprimentos/contratos")
-async def suprimentos_contratos(empresa_id: int = 1, exibir_encerrados: bool = False):
-    """
-    Portado de reports.js:suprimentosContratos. Lista contratos de fornecedor;
-    por padrao mostra so os vigentes (sem DT_ENCERRAMENTO ou ainda nao vencidos).
-
-    Entrada: empresa_id (query, default 1), exibir_encerrados (query, default
-    false - quando true, inclui tambem contratos ja encerrados).
-    """
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute("""
-            SELECT c.EMPR_ID, f.COD_FOR || ' - ' || f.DESCRICAO FORNECEDOR, c.COD_CONTRATO,
-                   DECODE(c.STATUS_PEDIDO, 'AT', 'Atendido', 'Pendente') ST_PEDIDO,
-                   DECODE(c.STATUS_NOTA_FISCAL, 'RP', 'Recebido Parcial', 'P', 'Pendente', c.STATUS_NOTA_FISCAL) ST_NF,
-                   c.DT_ABERTURA, c.DT_VALIDADE, c.DT_ENCERRAMENTO,
-                   (SELECT SUM(ci.QTDE * ci.PRECO_UNITARIO) FROM TCONTRATOS_ITEM ci WHERE ci.TCTR_ID = c.ID) VLR_TOTAL,
-                   (SELECT SUM(ci.QTDE_SALDO_RECEB * ci.PRECO_UNITARIO) FROM TCONTRATOS_ITEM ci WHERE ci.TCTR_ID = c.ID) VLR_RECEBER
-              FROM TCONTRATOS c
-              JOIN TFORNECEDORES f ON c.FORN_ID = f.ID
-             WHERE c.EMPR_ID = :empresa_id
-               AND (
-                 c.DT_ENCERRAMENTO IS NULL
-                 OR c.DT_ENCERRAMENTO > SYSDATE
-                 OR (:exibir_encerrados = 1 AND c.DT_ENCERRAMENTO <= SYSDATE)
-               )
-             ORDER BY c.EMPR_ID, c.COD_CONTRATO
-        """, {"empresa_id": empresa_id, "exibir_encerrados": 1 if exibir_encerrados else 0})
+            SELECT t4.COD_ITEM, t4.DESC_TECNICA ITEM_DESC,
+                   ts.DT_EMIS, ts.NUM_NF,
+                   tn.VLR_CONTABIL, tn.BASE_ICMS, tn.VLR_ICMS,
+                   tn.BASE_PIS, tn.VLR_PIS, tn.VLR_COFINS
+              FROM FOCCO3I.TNFS_SAIDA ts
+              JOIN FOCCO3I.TITENS_NFS tn ON ts.ID = tn.NFS_ID
+              JOIN FOCCO3I.TITENS_COMERCIAL tc ON tn.ITCM_ID = tc.ID
+              JOIN FOCCO3I.TTIPOS_NF tn2 ON tn.TPNF_ID = tn2.ID
+              JOIN FOCCO3I.TNATUREZAS_OPERACAO to2 ON tn2.NAOP_ID = to2.ID
+              JOIN FOCCO3I.TITENS_EMPR te ON tc.ITEMPR_ID = te.ID
+              JOIN FOCCO3I.TITENS t4 ON te.ITEM_ID = t4.ID
+             WHERE ts.DT_CANC IS NULL
+               AND ts.EMPR_ID = :empresa_id
+               AND (:dt_ini IS NULL OR ts.DT_EMIS >= TO_DATE(:dt_ini, 'YYYY-MM-DD'))
+               AND (:dt_fim IS NULL OR ts.DT_EMIS <= TO_DATE(:dt_fim, 'YYYY-MM-DD'))
+               AND (:cod_item IS NULL OR UPPER(t4.COD_ITEM) LIKE UPPER('%' || :cod_item || '%'))
+               AND (:descricao IS NULL OR UPPER(t4.DESC_TECNICA) LIKE UPPER('%' || :descricao || '%'))
+             ORDER BY ts.DT_EMIS, ts.NUM_NF
+        """, {
+            "dt_ini": dt_ini or None,
+            "dt_fim": dt_fim or None,
+            "empresa_id": empresa_id,
+            "cod_item": cod_item or None,
+            "descricao": descricao or None,
+        })
         col_desc = [d[0] for d in (cursor.description or [])]
         rows = [list(row) for row in cursor.fetchall()]
         cursor.close()

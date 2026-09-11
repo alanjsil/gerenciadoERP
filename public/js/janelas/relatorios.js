@@ -80,47 +80,33 @@ window.Janelas.relatorios = (function () {
       label: "Notas Fiscais de Entrada",
       endpoint: "/api/fiscal/notas-entrada",
       params: [
-        { nome: "dt_ini", label: "De", tipo: "date", padrao: primeiroDiaMesISO(), obrigatorio: true },
-        { nome: "dt_fim", label: "Até", tipo: "date", padrao: hojeISO(), obrigatorio: true },
+        { nome: "cod_item", label: "Buscar por código do item...", tipo: "busca" },
+        { nome: "dt_ini", label: "De", tipo: "date", padrao: "1900-01-01" },
+        { nome: "dt_fim", label: "Até", tipo: "date" },
       ],
+      buscarAoAbrir: false,
+      ocultarBuscaGeral: true,
+      colunasLabels: {
+        COD_ITEM: "Código",
+        ITEM_DESC: "Descrição",
+      },
     },
     {
-      id: "contabilRelatorioNf",
-      grupo: "Contábil",
-      label: "Notas Fiscais (Entrada/Saída)",
-      endpoint: "/api/contabil/relatorio-nf",
+      id: "fiscalNotasSaida",
+      grupo: "Fiscal",
+      label: "Notas Fiscais de Saída",
+      endpoint: "/api/fiscal/notas-saida",
       params: [
-        {
-          nome: "tipo",
-          label: "Tipo",
-          tipo: "select",
-          obrigatorio: true,
-          padrao: "entrada",
-          opcoes: [
-            { value: "entrada", label: "Entrada" },
-            { value: "saida", label: "Saída" },
-          ],
-        },
-        { nome: "dt_ini", label: "De", tipo: "date", padrao: primeiroDiaMesISO(), obrigatorio: true },
-        { nome: "dt_fim", label: "Até", tipo: "date", padrao: hojeISO(), obrigatorio: true },
+        { nome: "cod_item", label: "Buscar por código do item...", tipo: "busca" },
+        { nome: "dt_ini", label: "De", tipo: "date", padrao: "1900-01-01" },
+        { nome: "dt_fim", label: "Até", tipo: "date" },
       ],
-    },
-    {
-      id: "financeiroNfEntradaSemEstoque",
-      grupo: "Financeiro",
-      label: "NF de Entrada sem Estoque",
-      endpoint: "/api/financeiro/nf-entrada-sem-estoque",
-      params: [
-        { nome: "dt_ini", label: "De", tipo: "date", padrao: primeiroDiaMesISO(), obrigatorio: true },
-        { nome: "dt_fim", label: "Até", tipo: "date", padrao: hojeISO(), obrigatorio: true },
-      ],
-    },
-    {
-      id: "suprimentosContratos",
-      grupo: "Suprimentos",
-      label: "Contratos",
-      endpoint: "/api/suprimentos/contratos",
-      params: [{ nome: "exibir_encerrados", label: "Exibir encerrados", tipo: "checkbox", padrao: false }],
+      buscarAoAbrir: false,
+      ocultarBuscaGeral: true,
+      colunasLabels: {
+        COD_ITEM: "Código",
+        ITEM_DESC: "Descrição",
+      },
     },
     {
       id: "perfilItemListar",
@@ -154,7 +140,6 @@ window.Janelas.relatorios = (function () {
   var GRUPOS_ICONE = {
     PPCP: "fa-industry",
     Fiscal: "fa-file-invoice-dollar",
-    Contábil: "fa-calculator",
     Financeiro: "fa-sack-dollar",
     Suprimentos: "fa-truck-field",
     "Perfil do Item": "fa-id-card",
@@ -325,6 +310,21 @@ window.Janelas.relatorios = (function () {
     if (!rel.params || !rel.params.length) return;
     for (var i = 0; i < rel.params.length; i++) {
       var p = rel.params[i];
+      if (p.tipo === "busca") {
+        var buscaWrap = document.createElement("div");
+        buscaWrap.className = "filtros-busca";
+        var icone = document.createElement("i");
+        icone.className = "fa-solid fa-magnifying-glass";
+        var campoBusca = document.createElement("input");
+        campoBusca.type = "text";
+        campoBusca.placeholder = p.label;
+        campoBusca.value = p.padrao || "";
+        campoBusca.id = "relatorios-param-" + p.nome;
+        buscaWrap.appendChild(icone);
+        buscaWrap.appendChild(campoBusca);
+        wrap.appendChild(buscaWrap);
+        continue;
+      }
       var label = document.createElement("label");
       label.textContent = p.label;
       wrap.appendChild(label);
@@ -360,7 +360,7 @@ window.Janelas.relatorios = (function () {
     }
     var btnBuscar = document.createElement("button");
     btnBuscar.type = "button";
-    btnBuscar.className = "btn-secundario";
+    btnBuscar.className = "btn-limpar";
     btnBuscar.innerHTML = '<i class="fa-solid fa-magnifying-glass"></i> Buscar';
     btnBuscar.addEventListener("click", function () {
       buscar(rel);
@@ -406,12 +406,18 @@ window.Janelas.relatorios = (function () {
     var toggleSoCodigo = $("relatorios-toggleSoCodigo");
     toggleSoCodigo.classList.remove("ativo");
     toggleSoCodigo.style.display = rel.filtroSoCodigo ? "" : "none";
+    $("relatorios-buscaWrap").style.display = rel.ocultarBuscaGeral ? "none" : "";
+    $("relatorios-btnLimpar").style.display = rel.ocultarBuscaGeral ? "none" : "";
     renderTabela([], []);
     feedback("");
     $("relatorios-aviso").style.display = rel.aviso ? "flex" : "none";
     $("relatorios-aviso").textContent = rel.aviso || "";
     await montarParametros(rel);
-    buscar(rel);
+    if (rel.buscarAoAbrir === false) {
+      feedback("Informe os filtros desejados e clique em Buscar.");
+    } else {
+      buscar(rel);
+    }
   }
   function voltar() {
     $("relatorios-visualizacao").style.display = "none";
