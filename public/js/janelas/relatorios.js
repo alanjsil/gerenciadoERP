@@ -28,56 +28,52 @@ window.Janelas.relatorios = (function () {
         ITEG_TP_ITEM: "Procedência",
         COD_UNID_MED: "UM.",
       },
+      filtroSoCodigo: true,
     },
     {
       id: "ppcpOrdensAnalisePlanejador",
       grupo: "PPCP",
       label: "Ordens em Aberto (Análise do Planejador)",
       endpoint: "/api/ppcp/ordens-analise-planejador",
-      params: [{ nome: "data_fim", label: "Entrega até", tipo: "date", padrao: hojeISO(), obrigatorio: true }],
+      params: [
+        { nome: "data_fim", label: "Entrega até", tipo: "date", padrao: hojeISO(), obrigatorio: true },
+        {
+          nome: "planejador",
+          label: "Planejador",
+          tipo: "select",
+          padrao: "",
+          carregarOpcoes: async function () {
+            var res = await fetch(API_BASE + "/api/ppcp/planejadores?empresa_id=1");
+            var data = await res.json();
+            var opcoes = [{ value: "", label: "Todos" }];
+            (data.rows || []).forEach(function (r) {
+              opcoes.push({ value: r[0], label: r[0] + " - " + r[1] });
+            });
+            return opcoes;
+          },
+        },
+      ],
+      colunasLabels: {
+        COD_ITEM: "Código",
+        ITEM_DESC_TECNICA: "Descrição",
+        NUM_ORDEM: "Ordem",
+        ITPL_COD_FUNC: "Planejador",
+        MASCARA: "Máscara",
+      },
+      filtroSoCodigo: true,
     },
     {
       id: "ppcpDadosPlanejamento",
       grupo: "PPCP",
       label: "Dados de Planejamento (Listagem de Itens)",
       endpoint: "/api/ppcp/dados-planejamento",
-    },
-    {
-      id: "ppcpOrdensComRefugo",
-      grupo: "PPCP",
-      label: "Ordens com Refugo",
-      endpoint: "/api/ppcp/ordens-com-refugo",
-      params: [
-        { nome: "dt_ini", label: "De", tipo: "date", padrao: primeiroDiaMesISO(), obrigatorio: true },
-        { nome: "dt_fim", label: "Até", tipo: "date", padrao: hojeISO(), obrigatorio: true },
-      ],
-    },
-    {
-      id: "ppcpVisaoCadastroItens",
-      grupo: "PPCP",
-      label: "Visão do Cadastro de Itens",
-      endpoint: "/api/ppcp/visao-cadastro-itens",
-    },
-    {
-      id: "ppcpOrdensAnaliseEntrega",
-      grupo: "PPCP",
-      label: "Análise de Entrega de Ordens",
-      endpoint: "/api/ppcp/ordens-analise-entrega",
-      params: [
-        {
-          nome: "tipo_analise",
-          label: "Tipo",
-          tipo: "select",
-          obrigatorio: true,
-          padrao: "entregues",
-          opcoes: [
-            { value: "entregues", label: "Entregas no período" },
-            { value: "atrasadas", label: "Atrasadas (pendentes)" },
-          ],
-        },
-        { nome: "data_ini", label: "De", tipo: "date", padrao: primeiroDiaMesISO() },
-        { nome: "data_fim", label: "Até", tipo: "date", padrao: hojeISO() },
-      ],
+      colunasLabels: {
+        COD_ITEM: "Código",
+        DESC_TECNICA: "Descrição",
+        COD_UNID_MED: "UM.",
+        COD_GRP_ITE: "Cód. Grupo",
+        DESCRICAO: "Desc. do Grupo",
+      },
     },
     {
       id: "ppcpAnalisePlanejamentoDrill",
@@ -235,6 +231,7 @@ window.Janelas.relatorios = (function () {
   var dadosAtuais = { colunas: [], linhas: [] };
   var ordenacao = { col: -1, asc: true };
   var relatorioAtual = null;
+  var buscaSoCodigo = false;
   function ehColunaIdentificadora(nomeCol) {
     var n = nomeCol || "";
     return /(^|_)ID$/i.test(n) || /^NUM_/i.test(n) || /COD_/i.test(n);
@@ -292,6 +289,13 @@ window.Janelas.relatorios = (function () {
   function linhasFiltradas() {
     var termo = $("relatorios-busca").value.trim().toLowerCase();
     if (!termo) return dadosAtuais.linhas;
+    var idxCodigo = buscaSoCodigo ? dadosAtuais.colunas.indexOf("COD_ITEM") : -1;
+    if (idxCodigo !== -1) {
+      return dadosAtuais.linhas.filter(function (linha) {
+        var val = linha[idxCodigo];
+        return val !== null && val !== undefined && String(val).toLowerCase().indexOf(termo) !== -1;
+      });
+    }
     return dadosAtuais.linhas.filter(function (linha) {
       return linha.some(function (val) {
         return val !== null && val !== undefined && String(val).toLowerCase().indexOf(termo) !== -1;
@@ -429,6 +433,11 @@ window.Janelas.relatorios = (function () {
     dadosAtuais = { colunas: [], linhas: [] };
     ordenacao = { col: -1, asc: true };
     $("relatorios-busca").value = "";
+    buscaSoCodigo = false;
+    $("relatorios-busca").placeholder = "Buscar em qualquer coluna...";
+    var toggleSoCodigo = $("relatorios-toggleSoCodigo");
+    toggleSoCodigo.classList.remove("ativo");
+    toggleSoCodigo.style.display = rel.filtroSoCodigo ? "" : "none";
     renderTabela([], []);
     feedback("");
     $("relatorios-aviso").style.display = rel.aviso ? "flex" : "none";
@@ -447,6 +456,12 @@ window.Janelas.relatorios = (function () {
     $("relatorios-busca").addEventListener("input", aplicarFiltroBusca);
     $("relatorios-btnLimpar").addEventListener("click", function () {
       $("relatorios-busca").value = "";
+      aplicarFiltroBusca();
+    });
+    $("relatorios-toggleSoCodigo").addEventListener("click", function () {
+      buscaSoCodigo = !buscaSoCodigo;
+      this.classList.toggle("ativo", buscaSoCodigo);
+      $("relatorios-busca").placeholder = buscaSoCodigo ? "Buscar só no código..." : "Buscar em qualquer coluna...";
       aplicarFiltroBusca();
     });
   }

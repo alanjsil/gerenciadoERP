@@ -454,32 +454,37 @@ async def ppcp_analise_planejamento_principal(empresa_id: int = 1):
 
 
 @app.get("/api/ppcp/ordens-analise-planejador")
-async def ppcp_ordens_analise_planejador(data_fim: str, empresa_id: int = 1):
+async def ppcp_ordens_analise_planejador(data_fim: str, empresa_id: int = 1, planejador: str = None):
     """
     Portado de reports.js:ppcpOrdensAnalisePlanejador (ordens_analise_planejador.mkq,
     bloco Principal apenas - os 6 blocos de drill/impressao do original nao foram
-    portados). Filtros avancados do original (planejador, materia-prima, texto livre
-    de ordens) tambem ficaram de fora; mostra todas as ordens em aberto da empresa
-    com entrega ate a data informada.
+    portados). Filtro avancado de planejador do original foi adicionado (materia-prima
+    e texto livre de ordens continuam de fora); mostra todas as ordens em aberto da
+    empresa com entrega ate a data informada.
 
-    Entrada: data_fim (query, obrigatorio, formato YYYY-MM-DD) e empresa_id
-    (query, default 1). data_fim e' interpolado num TO_DATE via bind, entao
-    formato invalido gera erro Oracle (500), nao SQL injection.
+    Entrada: data_fim (query, obrigatorio, formato YYYY-MM-DD), empresa_id
+    (query, default 1) e planejador (query, opcional - filtra por ITPL_COD_FUNC).
+    data_fim e' interpolado num TO_DATE via bind, entao formato invalido gera
+    erro Oracle (500), nao SQL injection.
     """
     try:
         conn = get_connection()
         cursor = conn.cursor()
         cursor.execute(with_cli_itens_vw("""
-            SELECT O.EMPR_ID, NUM_ORDEM, O.DT_INICIAL, O.DT_FINAL, O.DT_LIBERACAO,
+            SELECT z.cod_item, z.item_desc_tecnica,
+                   (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = o.tmasc_item_id) MASCARA,
+                   z.itpl_cod_func,
+                   NUM_ORDEM, O.DT_INICIAL, O.DT_FINAL, O.DT_LIBERACAO,
                    DECODE(O.IMPRESSA, 1, 'S', 0, 'N') IMPRESSA, O.QTDE, O.QTDE_PENDENTE,
-                   z.itpl_cod_func, z.llc, Z.itpl_tempo_rep, z.cod_item, o.tmasc_item_id, z.item_desc_tecnica
+                   z.llc, Z.itpl_tempo_rep
               FROM FOCCO3I.TORDENS o
               JOIN CLI_ITENS_VW z ON (o.itpl_id = z.itpl_id)
              WHERE o.empr_id = :empresa_id
                AND o.final = 0
                AND o.dt_final <= TO_DATE(:data_fim, 'YYYY-MM-DD')
+               AND (:planejador IS NULL OR z.itpl_cod_func = :planejador)
              ORDER BY o.dt_inicial
-        """), {"empresa_id": empresa_id, "data_fim": data_fim})
+        """), {"empresa_id": empresa_id, "data_fim": data_fim, "planejador": planejador or None})
         col_desc = [d[0] for d in (cursor.description or [])]
         rows = [list(row) for row in cursor.fetchall()]
         cursor.close()
@@ -489,6 +494,32 @@ async def ppcp_ordens_analise_planejador(data_fim: str, empresa_id: int = 1):
                 if val is not None and hasattr(val, "isoformat"):
                     row[i] = str(val)
         return {"columns": col_desc, "rows": rows, "count": len(rows)}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/ppcp/planejadores")
+async def ppcp_planejadores(empresa_id: int = 1):
+    """
+    Lista de planejadores (ITPL_COD_FUNC/ITPL_NOME_FUNC) distintos em
+    CLI_ITENS_VW, usada para popular o filtro de planejador do relatorio
+    Ordens em Aberto (Analise do Planejador).
+
+    Entrada: empresa_id (query, default 1).
+    """
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute(with_cli_itens_vw("""
+            SELECT DISTINCT ITPL_COD_FUNC, ITPL_NOME_FUNC
+              FROM CLI_ITENS_VW
+             WHERE EMPR_ID = :empresa_id AND ITPL_COD_FUNC IS NOT NULL
+             ORDER BY ITPL_NOME_FUNC
+        """), {"empresa_id": empresa_id})
+        rows = [list(row) for row in cursor.fetchall()]
+        cursor.close()
+        conn.close()
+        return {"rows": rows}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -573,8 +604,8 @@ async def ppcp_dados_planejamento(empresa_id: int = 1, cod_item: str = None, des
         conn = get_connection()
         cursor = conn.cursor()
         cursor.execute("""
-            SELECT ID, EMPR_ID, COD_ITEM, DESC_TECNICA, COD_UNID_MED, TIPO, CONF, SIT,
-                   COD_GRP_ITE, DESCRICAO, LLC, TEMPO_REP, COB_SEG, CONS_MEDIO,
+            SELECT COD_ITEM, DESC_TECNICA, COD_UNID_MED, TIPO, CONF, SIT,
+                   COD_GRP_ITE, DESCRICAO, TEMPO_REP, COB_SEG, CONS_MEDIO,
                    ESTQ_SEG, LOTE_MIN, LOTE_MAX, LOTE_MULT, AGRUPAMENTO
               FROM (
                 SELECT P.ID, IE.EMPR_ID, I.COD_ITEM, IE.ID ITEMPR_ID, I.DESC_TECNICA, UM.COD_UNID_MED,
@@ -604,50 +635,6 @@ async def ppcp_dados_planejamento(empresa_id: int = 1, cod_item: str = None, des
             "cod_item": cod_item or None,
             "descricao": descricao or None,
         })
-        col_desc = [d[0] for d in (cursor.description or [])]
-        rows = [list(row) for row in cursor.fetchall()]
-        cursor.close()
-        conn.close()
-        for row in rows:
-            for i, val in enumerate(row):
-                if val is not None and hasattr(val, "isoformat"):
-                    row[i] = str(val)
-        return {"columns": col_desc, "rows": rows, "count": len(rows)}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.get("/api/ppcp/ordens-com-refugo")
-async def ppcp_ordens_com_refugo(dt_ini: str, dt_fim: str, empresa_id: int = 1):
-    """
-    Portado de reports.js:ppcpOrdensComRefugo ("Analise de Ordens vs Refugos" /
-    ordens_refugos.mkq). CLI_ITENS_VW existe mas pode ficar INVALID (ORA-01031,
-    privilegios insuficientes) - substituido pelo mesmo join que a view faria,
-    direto nas tabelas base FOCCO3I.
-
-    Entrada: dt_ini, dt_fim (query, obrigatorios, YYYY-MM-DD), empresa_id
-    (query, default 1). Mostra ordens com QTDE_REFUGO > 0 no periodo.
-    """
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute("""
-            SELECT ie.EMPR_ID, i.COD_ITEM, i.DESC_TECNICA ITEM_DESC_TECNICA,
-                   i.CONFIGURADO ITEM_CONFIGURADO, tm.COD_UNID_MED,
-                   o.NUM_ORDEM, o.DT_INICIAL, o.DT_FINAL,
-                   o.QTDE, o.QTDE_PENDENTE, o.QTDE_REFUGO
-              FROM FOCCO3I.TITENS i
-              JOIN FOCCO3I.TITENS_EMPR ie ON i.ID = ie.ITEM_ID
-              JOIN FOCCO3I.TITENS_PLANEJAMENTO ipla ON ie.ID = ipla.ITEMPR_ID
-              JOIN FOCCO3I.TITENS_ESTOQUE iest ON ie.ID = iest.ITEMPR_ID
-              JOIN FOCCO3I.TUNID_MED tm ON iest.UNID_MED_ID = tm.ID
-              JOIN FOCCO3I.TORDENS o ON o.ITPL_ID = ipla.ID
-             WHERE i.SIT = 1
-               AND o.DT_FINAL BETWEEN TO_DATE(:dt_ini, 'YYYY-MM-DD') AND TO_DATE(:dt_fim, 'YYYY-MM-DD')
-               AND o.QTDE_REFUGO > 0
-               AND ie.EMPR_ID = :empresa_id
-             ORDER BY o.DT_FINAL DESC
-        """, {"empresa_id": empresa_id, "dt_ini": dt_ini, "dt_fim": dt_fim})
         col_desc = [d[0] for d in (cursor.description or [])]
         rows = [list(row) for row in cursor.fetchall()]
         cursor.close()
@@ -818,58 +805,6 @@ async def suprimentos_contratos(empresa_id: int = 1, exibir_encerrados: bool = F
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.get("/api/ppcp/visao-cadastro-itens")
-async def ppcp_visao_cadastro_itens(empresa_id: int = 1):
-    """
-    Portado de reports.js:ppcpVisaoCadastroItens ("Visao do Cadastro de
-    Itens"). O menu original (ppcp.myo, item A.1) apontava para
-    itens_analise.mkq, que nao existe em lugar nenhum do export - referencia
-    morta. Substituido por dados_planejamento_v2.mkq ("Listagem de Itens"), a
-    unica tela do modulo com escopo equivalente (cadastro + config de mascara
-    via CLI_CONF_ITENS_VW / CLI_ITENS_VW); a edicao em massa do original fica
-    de fora (tela de escrita, fora do escopo de uma replica de leitura).
-
-    Entrada: empresa_id (query, default 1).
-    """
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute(with_cli_itens_vw("""
-            SELECT ID, EMPR_ID, COD_ITEM, DESC_TECNICA, TMASC_ITEM_ID, COD_UNID_MED, TP_ITEM, CONF,
-                   LLC, CONS_MEDIO, TEMPO_REP, TEMPO_SEG, COB_SEG, ESTQ_SEG, LOTE_MIN, LOTE_MAX,
-                   LOTE_MULT, AGRUPAMENTO, PLANEJADOR
-              FROM (
-                SELECT -TMASC_ITEM_ID ID, EMPR_ID, COD_ITEM, DESC_TECNICA, TMASC_ITEM_ID,
-                       IC.COD_UNID_MED, IC.TP_ITEM, 1 CONF, IC.LLC,
-                       IC.CONS_MEDIO, IC.TEMPO_REP, IC.TEMPO_SEG, IC.COB_SEG, IC.ESTQ_SEG,
-                       IC.LOTE_MIN, IC.LOTE_MAX, IC.LOTE_MULT, 0 AGRUPAMENTO,
-                       COD_FUNC || ' ' || NOME_FUNC PLANEJADOR
-                  FROM CLI_CONF_ITENS_VW IC
-                 WHERE ITEM_SIT = 1 AND EMPR_ID = :empresa_id
-                UNION ALL
-                SELECT ITEMPR_ID, EMPR_ID, COD_ITEM, ITEM_DESC_TECNICA, NULL,
-                       COD_UNID_MED, ITEG_TP_ITEM, ITEM_CONFIGURADO, LLC,
-                       ITPL_CONS_MEDIO, ITPL_TEMPO_REP, ITPL_TEMPO_SEG, ITPL_COB_SEG, ITPL_ESTQ_SEG,
-                       LOTE_MIN, LOTE_MAX, LOTE_MULT, AGRUPAMENTO,
-                       ITPL_COD_FUNC || ' ' || ITPL_NOME_FUNC
-                  FROM CLI_ITENS_VW
-                 WHERE ITEM_SIT = 1 AND EMPR_ID = :empresa_id
-              )
-             ORDER BY COD_ITEM, TMASC_ITEM_ID
-        """), {"empresa_id": empresa_id})
-        col_desc = [d[0] for d in (cursor.description or [])]
-        rows = [list(row) for row in cursor.fetchall()]
-        cursor.close()
-        conn.close()
-        for row in rows:
-            for i, val in enumerate(row):
-                if val is not None and hasattr(val, "isoformat"):
-                    row[i] = str(val)
-        return {"columns": col_desc, "rows": rows, "count": len(rows)}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
 @app.get("/api/ppcp/ordens-demandas-diferentes-estrutura")
 async def ppcp_ordens_demandas_diferentes_estrutura(dt_ini: str, dt_fim: str, empresa_id: int = 1):
     """
@@ -963,64 +898,6 @@ async def ppcp_analise_planejamento_drill(itempr_id: int, tipo: str, tmasc_item_
                AND x.ITEMPR_ID = :itempr_id
                AND NVL(x.TMASC_ITEM_ID, 0) = NVL(:tmasc_item_id, 0)
         """), {"itempr_id": itempr_id, "tmasc_item_id": tmasc_item_id, "tipo": tipo})
-        col_desc = [d[0] for d in (cursor.description or [])]
-        rows = [list(row) for row in cursor.fetchall()]
-        cursor.close()
-        conn.close()
-        for row in rows:
-            for i, val in enumerate(row):
-                if val is not None and hasattr(val, "isoformat"):
-                    row[i] = str(val)
-        return {"columns": col_desc, "rows": rows, "count": len(rows)}
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.get("/api/ppcp/ordens-analise-entrega")
-async def ppcp_ordens_analise_entrega(tipo_analise: str = "entregues", empresa_id: int = 1, data_ini: str = None, data_fim: str = None):
-    """
-    Portado de reports.js:ppcpOrdensAnaliseEntrega. tipo_analise="atrasadas"
-    lista ordens em aberto com entrega ja vencida (QTDE_PENDENTE > 0, sem
-    filtro de periodo); qualquer outro valor lista movimentos de entrega de
-    producao (EPP/PPE) no periodo data_ini/data_fim.
-
-    Entrada: tipo_analise (query, default "entregues"), empresa_id (query,
-    default 1), data_ini/data_fim (query, obrigatorios apenas quando
-    tipo_analise != "atrasadas", formato YYYY-MM-DD).
-    """
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        if tipo_analise == "atrasadas":
-            cursor.execute(with_cli_itens_vw("""
-                SELECT o.EMPR_ID, NUM_ORDEM, O.DT_INICIAL, O.DT_FINAL, O.QTDE, O.QTDE_PENDENTE,
-                       z.itpl_cod_func, z.llc, Z.itpl_tempo_rep, z.cod_item, z.item_desc_tecnica
-                  FROM focco3i.tordens o
-                  JOIN cli_itens_vw z ON (o.itpl_id = z.itpl_id)
-                 WHERE o.empr_id = :empresa_id
-                   AND o.final = 0
-                   AND o.QTDE_PENDENTE > 0
-                   AND o.DT_FINAL <= TRUNC(SYSDATE)
-                 ORDER BY o.dt_final
-            """), {"empresa_id": empresa_id})
-        else:
-            if not data_ini or not data_fim:
-                raise HTTPException(status_code=400, detail="data_ini e data_fim sao obrigatorios quando tipo_analise != 'atrasadas'")
-            cursor.execute(with_cli_itens_vw("""
-                SELECT o.EMPR_ID, NUM_ORDEM, O.DT_INICIAL, O.DT_FINAL, O.DT_LIBERACAO,
-                       O.QTDE, O.QTDE_PENDENTE, z.itpl_cod_func, Z.itpl_tempo_rep,
-                       z.cod_item, o.tmasc_item_id, z.item_desc_tecnica,
-                       me.QTDE * DECODE(ENT_SAI, 'S', -1, 1) ENTREGA_QTDE
-                  FROM tmov_estq me
-                  JOIN TORDENS o ON (me.ORDEM_ID = o.id)
-                  JOIN cli_itens_vw z ON (o.itpl_id = z.itpl_id)
-                 WHERE me.DT BETWEEN TO_DATE(:data_ini, 'YYYY-MM-DD') AND TO_DATE(:data_fim, 'YYYY-MM-DD')
-                   AND o.empr_id = :empresa_id
-                   AND me.TMVES_ID IN (SELECT ID FROM TTP_MOV_ESTQ WHERE SIGLA IN ('EPP', 'PPE'))
-                 ORDER BY o.DT_FINAL
-            """), {"empresa_id": empresa_id, "data_ini": data_ini, "data_fim": data_fim})
         col_desc = [d[0] for d in (cursor.description or [])]
         rows = [list(row) for row in cursor.fetchall()]
         cursor.close()
