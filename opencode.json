@@ -3,6 +3,17 @@
 
   "lsp": true,
 
+  "mcp": {
+    "oracle": {
+      "type": "local",
+      "command": [
+        "node",
+        "C:\\Users\\alan_\\OneDrive\\Mazi\\Projeto Injetion\\oracle-mcp-server\\dist\\index.js"
+      ],
+      "enabled": true
+    }
+  },
+
   "default_agent": "plan",
 
   "permission": {

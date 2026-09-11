@@ -17,3 +17,4 @@ ENV/
 
 src/
 .vscode/
+oracle-mcp-server/

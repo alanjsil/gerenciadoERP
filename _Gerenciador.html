@@ -2020,6 +2020,23 @@
         font-weight: 700;
         color: var(--heading);
       }
+      #janela-relatorios .relatorios-aviso {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        background: rgba(234, 179, 8, 0.12);
+        border: 1px solid rgba(234, 179, 8, 0.35);
+        border-radius: 10px;
+        padding: 10px 14px;
+        margin-bottom: 16px;
+        font-size: 0.82rem;
+        color: var(--text);
+      }
+      #janela-relatorios .relatorios-aviso::before {
+        font: var(--fa-font-solid);
+        content: "\f071";
+        color: var(--yellow);
+      }
       #janela-relatorios .relatorios-vazio {
         color: var(--text2);
         font-size: 0.85rem;
@@ -2704,18 +2721,14 @@
             <header>
               <h1><span>Relatórios</span></h1>
             </header>
-            <div id="relatorios-hub">
-              <div class="config-secao">
-                <div class="config-secao-titulo"><i class="fa-solid fa-industry"></i> PPCP</div>
-                <p class="config-secao-desc">Relatórios lidos direto do Oracle via oracle_server.py (conexão em tempo real, sem upload de XML).</p>
-                <div class="config-export-lista" id="relatorios-listaBotoes"></div>
-              </div>
-            </div>
+            <p class="config-secao-desc">Relatórios lidos direto do Oracle via oracle_server.py (conexão em tempo real, sem upload de XML).</p>
+            <div id="relatorios-hub"></div>
             <div id="relatorios-visualizacao" style="display: none">
               <div class="relatorios-toolbar">
                 <button class="btn-secundario" id="relatorios-btnVoltar" type="button"><i class="fa-solid fa-arrow-left"></i> Voltar</button>
                 <h2 id="relatorios-tituloRelatorio"></h2>
               </div>
+              <div class="relatorios-aviso" id="relatorios-aviso" style="display: none"></div>
               <div class="filtros">
                 <div class="filtros-esq">
                   <div class="filtros-titulo"><i class="fa-solid fa-filter"></i> Filtros</div>
@@ -7643,20 +7656,98 @@
           var d = new Date();
           return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-01";
         }
+        var TIPOS_DRILL_PLANEJAMENTO = ["PV", "PDV_LIB", "PDV_BLQ", "DEM", "ORD", "ORD_ENT", "PDC", "NFS_MED3M", "NFS_MES"];
         var RELATORIOS = [
           {
             id: "ppcpAnalisePlanejamentoPrincipal",
+            grupo: "PPCP",
             label: "Análise de Planejamento (Principal)",
             endpoint: "/api/ppcp/analise-planejamento-principal",
           },
           {
             id: "ppcpOrdensAnalisePlanejador",
+            grupo: "PPCP",
             label: "Ordens em Aberto (Análise do Planejador)",
             endpoint: "/api/ppcp/ordens-analise-planejador",
             params: [{ nome: "data_fim", label: "Entrega até", tipo: "date", padrao: hojeISO(), obrigatorio: true }],
           },
           {
+            id: "ppcpDadosPlanejamento",
+            grupo: "PPCP",
+            label: "Dados de Planejamento (Listagem de Itens)",
+            endpoint: "/api/ppcp/dados-planejamento",
+          },
+          {
+            id: "ppcpOrdensComRefugo",
+            grupo: "PPCP",
+            label: "Ordens com Refugo",
+            endpoint: "/api/ppcp/ordens-com-refugo",
+            params: [
+              { nome: "dt_ini", label: "De", tipo: "date", padrao: primeiroDiaMesISO(), obrigatorio: true },
+              { nome: "dt_fim", label: "Até", tipo: "date", padrao: hojeISO(), obrigatorio: true },
+            ],
+          },
+          {
+            id: "ppcpVisaoCadastroItens",
+            grupo: "PPCP",
+            label: "Visão do Cadastro de Itens",
+            endpoint: "/api/ppcp/visao-cadastro-itens",
+          },
+          {
+            id: "ppcpOrdensAnaliseEntrega",
+            grupo: "PPCP",
+            label: "Análise de Entrega de Ordens",
+            endpoint: "/api/ppcp/ordens-analise-entrega",
+            params: [
+              {
+                nome: "tipo_analise",
+                label: "Tipo",
+                tipo: "select",
+                obrigatorio: true,
+                padrao: "entregues",
+                opcoes: [
+                  { value: "entregues", label: "Entregas no período" },
+                  { value: "atrasadas", label: "Atrasadas (pendentes)" },
+                ],
+              },
+              { nome: "data_ini", label: "De", tipo: "date", padrao: primeiroDiaMesISO() },
+              { nome: "data_fim", label: "Até", tipo: "date", padrao: hojeISO() },
+            ],
+          },
+          {
+            id: "ppcpAnalisePlanejamentoDrill",
+            grupo: "PPCP",
+            label: "Detalhe da Análise de Planejamento (Drill)",
+            endpoint: "/api/ppcp/analise-planejamento-drill",
+            params: [
+              { nome: "itempr_id", label: "ITEMPR_ID", tipo: "text", obrigatorio: true },
+              {
+                nome: "tipo",
+                label: "Tipo",
+                tipo: "select",
+                obrigatorio: true,
+                padrao: TIPOS_DRILL_PLANEJAMENTO[0],
+                opcoes: TIPOS_DRILL_PLANEJAMENTO.map(function (t) {
+                  return { value: t, label: t };
+                }),
+              },
+              { nome: "tmasc_item_id", label: "Máscara (opcional)", tipo: "text" },
+            ],
+          },
+          {
+            id: "ppcpOrdensDemandasDiferentesEstrutura",
+            grupo: "PPCP",
+            label: "Ordens com Demandas Diferentes da Estrutura ⚠",
+            endpoint: "/api/ppcp/ordens-demandas-diferentes-estrutura",
+            aviso: "Bloqueado no banco atual: FOCCO3I.FOCCO3I_UTIL (pacote do próprio ERP, fora do nosso alcance) está INVALID e a consulta tende a falhar com ORA-04063/ORA-06508.",
+            params: [
+              { nome: "dt_ini", label: "De", tipo: "date", padrao: primeiroDiaMesISO(), obrigatorio: true },
+              { nome: "dt_fim", label: "Até", tipo: "date", padrao: hojeISO(), obrigatorio: true },
+            ],
+          },
+          {
             id: "fiscalNotasEntrada",
+            grupo: "Fiscal",
             label: "Notas Fiscais de Entrada",
             endpoint: "/api/fiscal/notas-entrada",
             params: [
@@ -7665,9 +7756,63 @@
             ],
           },
           {
-            id: "ppcpDadosPlanejamento",
-            label: "Dados de Planejamento (Listagem de Itens)",
-            endpoint: "/api/ppcp/dados-planejamento",
+            id: "contabilRelatorioNf",
+            grupo: "Contábil",
+            label: "Notas Fiscais (Entrada/Saída)",
+            endpoint: "/api/contabil/relatorio-nf",
+            params: [
+              {
+                nome: "tipo",
+                label: "Tipo",
+                tipo: "select",
+                obrigatorio: true,
+                padrao: "entrada",
+                opcoes: [
+                  { value: "entrada", label: "Entrada" },
+                  { value: "saida", label: "Saída" },
+                ],
+              },
+              { nome: "dt_ini", label: "De", tipo: "date", padrao: primeiroDiaMesISO(), obrigatorio: true },
+              { nome: "dt_fim", label: "Até", tipo: "date", padrao: hojeISO(), obrigatorio: true },
+            ],
+          },
+          {
+            id: "financeiroNfEntradaSemEstoque",
+            grupo: "Financeiro",
+            label: "NF de Entrada sem Estoque",
+            endpoint: "/api/financeiro/nf-entrada-sem-estoque",
+            params: [
+              { nome: "dt_ini", label: "De", tipo: "date", padrao: primeiroDiaMesISO(), obrigatorio: true },
+              { nome: "dt_fim", label: "Até", tipo: "date", padrao: hojeISO(), obrigatorio: true },
+            ],
+          },
+          {
+            id: "suprimentosContratos",
+            grupo: "Suprimentos",
+            label: "Contratos",
+            endpoint: "/api/suprimentos/contratos",
+            params: [{ nome: "exibir_encerrados", label: "Exibir encerrados", tipo: "checkbox", padrao: false }],
+          },
+          {
+            id: "perfilItemListar",
+            grupo: "Perfil do Item",
+            label: "Perfil do Item (por Plano)",
+            endpoint: "/api/perfil-item/listar",
+            params: [
+              {
+                nome: "plano",
+                label: "Plano",
+                tipo: "select",
+                obrigatorio: true,
+                carregarOpcoes: async function () {
+                  var res = await fetch(API_BASE + "/api/perfil-item/planos?empresa_id=1");
+                  var data = await res.json();
+                  return (data.rows || []).map(function (r) {
+                    return { value: r[0], label: r[1] + " - " + r[2] };
+                  });
+                },
+              },
+            ],
           },
         ];
         var M = null;
@@ -7677,18 +7822,49 @@
         function feedback(texto) {
           $("relatorios-feedback").textContent = texto || "";
         }
+        var GRUPOS_ICONE = {
+          PPCP: "fa-industry",
+          Fiscal: "fa-file-invoice-dollar",
+          Contábil: "fa-calculator",
+          Financeiro: "fa-sack-dollar",
+          Suprimentos: "fa-truck-field",
+          "Perfil do Item": "fa-id-card",
+        };
         function montarHub() {
-          var wrap = $("relatorios-listaBotoes");
-          wrap.innerHTML = "";
+          var hub = $("relatorios-hub");
+          hub.innerHTML = "";
+          var porGrupo = {};
+          var ordemGrupos = [];
           RELATORIOS.forEach(function (rel) {
-            var btn = document.createElement("button");
-            btn.className = "btn-secundario";
-            btn.type = "button";
-            btn.innerHTML = '<i class="fa-solid fa-table"></i> ' + rel.label;
-            btn.addEventListener("click", function () {
-              abrirRelatorio(rel);
+            var grupo = rel.grupo || "Outros";
+            if (!porGrupo[grupo]) {
+              porGrupo[grupo] = [];
+              ordemGrupos.push(grupo);
+            }
+            porGrupo[grupo].push(rel);
+          });
+          ordemGrupos.forEach(function (grupo) {
+            var secao = document.createElement("div");
+            secao.className = "config-secao";
+            var titulo = document.createElement("div");
+            titulo.className = "config-secao-titulo";
+            titulo.innerHTML = '<i class="fa-solid ' + (GRUPOS_ICONE[grupo] || "fa-table") + '"></i> ' + grupo;
+            secao.appendChild(titulo);
+            var lista = document.createElement("div");
+            lista.className = "config-export-lista";
+            porGrupo[grupo].forEach(function (rel) {
+              var btn = document.createElement("button");
+              btn.className = "btn-secundario";
+              btn.type = "button";
+              btn.title = rel.aviso || "";
+              btn.innerHTML = '<i class="fa-solid fa-table"></i> ' + rel.label;
+              btn.addEventListener("click", function () {
+                abrirRelatorio(rel);
+              });
+              lista.appendChild(btn);
             });
-            wrap.appendChild(btn);
+            secao.appendChild(lista);
+            hub.appendChild(secao);
           });
         }
         var dadosAtuais = { colunas: [], linhas: [] };
@@ -7794,24 +7970,55 @@
           var valores = {};
           (rel.params || []).forEach(function (p) {
             var el = $("relatorios-param-" + p.nome);
-            valores[p.nome] = el ? el.value : p.padrao;
+            if (!el) {
+              valores[p.nome] = p.padrao;
+            } else if (p.tipo === "checkbox") {
+              valores[p.nome] = el.checked ? "true" : "false";
+            } else {
+              valores[p.nome] = el.value;
+            }
           });
           return valores;
         }
-        function montarParametros(rel) {
+        async function montarParametros(rel) {
           var wrap = $("relatorios-parametros");
           wrap.innerHTML = "";
           if (!rel.params || !rel.params.length) return;
-          rel.params.forEach(function (p) {
+          for (var i = 0; i < rel.params.length; i++) {
+            var p = rel.params[i];
             var label = document.createElement("label");
             label.textContent = p.label;
-            var input = document.createElement("input");
-            input.type = p.tipo;
-            input.id = "relatorios-param-" + p.nome;
-            input.value = p.padrao || "";
             wrap.appendChild(label);
-            wrap.appendChild(input);
-          });
+            var campo;
+            if (p.tipo === "select") {
+              campo = document.createElement("select");
+              var opcoes = p.opcoes;
+              if (!opcoes && typeof p.carregarOpcoes === "function") {
+                try {
+                  opcoes = await p.carregarOpcoes();
+                } catch (e) {
+                  opcoes = [];
+                }
+              }
+              (opcoes || []).forEach(function (op) {
+                var opt = document.createElement("option");
+                opt.value = op.value;
+                opt.textContent = op.label;
+                campo.appendChild(opt);
+              });
+              if (p.padrao !== undefined) campo.value = p.padrao;
+            } else if (p.tipo === "checkbox") {
+              campo = document.createElement("input");
+              campo.type = "checkbox";
+              campo.checked = !!p.padrao;
+            } else {
+              campo = document.createElement("input");
+              campo.type = p.tipo;
+              campo.value = p.padrao || "";
+            }
+            campo.id = "relatorios-param-" + p.nome;
+            wrap.appendChild(campo);
+          }
           var btnBuscar = document.createElement("button");
           btnBuscar.type = "button";
           btnBuscar.className = "btn-secundario";
@@ -7847,7 +8054,7 @@
             M.hideLoading();
           }
         }
-        function abrirRelatorio(rel) {
+        async function abrirRelatorio(rel) {
           $("relatorios-hub").style.display = "none";
           $("relatorios-visualizacao").style.display = "block";
           $("relatorios-tituloRelatorio").textContent = rel.label;
@@ -7856,7 +8063,9 @@
           $("relatorios-busca").value = "";
           renderTabela([], []);
           feedback("");
-          montarParametros(rel);
+          $("relatorios-aviso").style.display = rel.aviso ? "flex" : "none";
+          $("relatorios-aviso").textContent = rel.aviso || "";
+          await montarParametros(rel);
           buscar(rel);
         }
         function voltar() {
