@@ -524,9 +524,9 @@ window.Janelas.relatorios = (function () {
       var porQtde = await carregarFaturamentoAgrupado("/api/fiscal/faturamento-por-produto", "qtde", dtIni, dtFim);
       renderizarGraficoBarra("faturamento-chartQtde", porQtde, 3, "Top produtos por quantidade faturada");
       var mascaraPorValor = await carregarFaturamentoAgrupado("/api/fiscal/faturamento-por-mascara", "valor", dtIni, dtFim);
-      renderizarGraficoBarra("faturamento-chartMascaraValor", mascaraPorValor, 1, "Top máscaras por valor faturado");
+      renderizarGraficoBarra("faturamento-chartMascaraValor", mascaraPorValor, 1, "Top item + máscara por valor faturado");
       var mascaraPorQtde = await carregarFaturamentoAgrupado("/api/fiscal/faturamento-por-mascara", "qtde", dtIni, dtFim);
-      renderizarGraficoBarra("faturamento-chartMascaraQtde", mascaraPorQtde, 2, "Top máscaras por quantidade faturada");
+      renderizarGraficoBarra("faturamento-chartMascaraQtde", mascaraPorQtde, 2, "Top item + máscara por quantidade faturada");
       faturamentoFeedback("");
     } catch (e) {
       faturamentoFeedback("Erro: " + e.message);

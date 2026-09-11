@@ -790,11 +790,13 @@ async def fiscal_faturamento_por_produto(empresa_id: int = 1, dt_ini: str = None
 @app.get("/api/fiscal/faturamento-por-mascara")
 async def fiscal_faturamento_por_mascara(empresa_id: int = 1, dt_ini: str = None, dt_fim: str = None, order_by: str = "valor", limit: int = 15):
     """
-    Faturamento de NF de saida agrupado somente por mascara (TMASC_ITEM_ID em
-    TITENS_NFS, resolvida via TMASC_ITEM) - sem passar pelos joins de item,
-    ja que a mascara fica direto na linha da NF. Alimenta o segundo par de
-    graficos (por valor e por quantidade) do dashboard de Faturamento, abaixo
-    dos graficos por produto. Linhas sem mascara viram "(Sem mascara)".
+    Faturamento de NF de saida agrupado por COD_ITEM + mascara (TMASC_ITEM_ID
+    em TITENS_NFS, resolvida via TMASC_ITEM) - cada barra e' uma combinacao
+    item+mascara (a mesma peca pode sair por mascaras/moldes diferentes).
+    O rotulo (LABEL) traz "COD_ITEM - MASCARA", sem a descricao do item (fica
+    curto demais pra caber 15 barras). Alimenta o segundo par de graficos
+    (por valor e por quantidade) do dashboard de Faturamento, abaixo dos
+    graficos por produto. Linhas sem mascara viram "(Sem máscara)".
 
     Entrada: empresa_id (query, default 1), dt_ini/dt_fim (query, opcionais,
     YYYY-MM-DD - sem eles, usa os ultimos 12 meses), order_by ("valor" ou
@@ -809,17 +811,20 @@ async def fiscal_faturamento_por_mascara(empresa_id: int = 1, dt_ini: str = None
         conn = get_connection()
         cursor = conn.cursor()
         cursor.execute(f"""
-            SELECT MASCARA, VLR_TOTAL, QTDE_TOTAL FROM (
-              SELECT NVL(mt.MASCARA, '(Sem máscara)') MASCARA,
+            SELECT LABEL, VLR_TOTAL, QTDE_TOTAL FROM (
+              SELECT t4.COD_ITEM || ' - ' || NVL(mt.MASCARA, '(Sem máscara)') LABEL,
                      SUM(tn.VLR_CONTABIL) VLR_TOTAL, SUM(tn.QTDE) QTDE_TOTAL
                 FROM FOCCO3I.TNFS_SAIDA ts
                 JOIN FOCCO3I.TITENS_NFS tn ON ts.ID = tn.NFS_ID
+                JOIN FOCCO3I.TITENS_COMERCIAL tc ON tn.ITCM_ID = tc.ID
+                JOIN FOCCO3I.TITENS_EMPR te ON tc.ITEMPR_ID = te.ID
+                JOIN FOCCO3I.TITENS t4 ON te.ITEM_ID = t4.ID
                 LEFT JOIN FOCCO3I.TMASC_ITEM mt ON mt.ID = tn.TMASC_ITEM_ID
                WHERE ts.DT_CANC IS NULL
                  AND ts.EMPR_ID = :empresa_id
                  AND ts.DT_EMIS >= TO_DATE(:dt_ini, 'YYYY-MM-DD')
                  AND ts.DT_EMIS <= TO_DATE(:dt_fim, 'YYYY-MM-DD')
-               GROUP BY NVL(mt.MASCARA, '(Sem máscara)')
+               GROUP BY t4.COD_ITEM, NVL(mt.MASCARA, '(Sem máscara)')
                ORDER BY {order_col} DESC
             )
              WHERE ROWNUM <= :limit
