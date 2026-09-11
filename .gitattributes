@@ -4,17 +4,21 @@
 # Sempre LF
 *.js text eol=lf
 *.ts text eol=lf
+*.py text eol=lf
+*.html text eol=lf
 *.md text eol=lf
 *.sql text eol=lf
 *.yml text eol=lf
-*.env text eol=lf
-*.txt text eol=lf
-*.json text eol=lf
 *.yaml text eol=lf
-package-lock.json -text
+*.json text eol=lf
+*.txt text eol=lf
+*.code-workspace text eol=lf
+.env text eol=lf
+.env.* text eol=lf
 
 # Windows
 *.bat text eol=crlf
+*.cmd text eol=crlf
 
 # Binários
 *.ico binary

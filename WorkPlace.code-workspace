@@ -11,29 +11,11 @@
     // =========================================================
     "files.exclude": {
       // Arquivos
-      /*       ".env": true,
-      ".next": true,
-      ".claude": true,
-      ".vercel": true,
+      ".env": true,
       ".vscode": true,
-      ".mcp.json": true,
-      "AGENTS.md": true,
-      "CLAUDE.md": true,
-      "README.md": true,
-      ".env.local": true,
       ".gitignore": true,
-      "vercel.json": true,
-      "node_modules": true,
-      ".env.local-db": true,
-      "jsconfig.json": true,
       "opencode.json": true,
-      ".env.base-nova": true,
       ".gitattributes": true,
-      "next.config.js": true,
-      "vitest.config.js": true,
-      "eslint.config.mjs": true,
-      "oracle-mcp-server": true,
-      "package-lock.json": true, */
     },
 
     // =========================================================

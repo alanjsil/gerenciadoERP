@@ -7662,18 +7662,12 @@
             params: [
               { nome: "dt_ini", label: "De", tipo: "date", padrao: primeiroDiaMesISO(), obrigatorio: true },
               { nome: "dt_fim", label: "Até", tipo: "date", padrao: hojeISO(), obrigatorio: true },
-              { nome: "cod_item", label: "Código", tipo: "text", padrao: "" },
-              { nome: "descricao", label: "Descrição", tipo: "text", padrao: "" },
             ],
           },
           {
             id: "ppcpDadosPlanejamento",
             label: "Dados de Planejamento (Listagem de Itens)",
             endpoint: "/api/ppcp/dados-planejamento",
-            params: [
-              { nome: "cod_item", label: "Código", tipo: "text", padrao: "" },
-              { nome: "descricao", label: "Descrição", tipo: "text", padrao: "" },
-            ],
           },
         ];
         var M = null;
@@ -7698,11 +7692,33 @@
           });
         }
         var dadosAtuais = { colunas: [], linhas: [] };
-        function formatarValor(val) {
+        var ordenacao = { col: -1, asc: true };
+        function ehColunaIdentificadora(nomeCol) {
+          var n = nomeCol || "";
+          return /(^|_)ID$/i.test(n) || /^NUM_/i.test(n) || /COD_/i.test(n);
+        }
+        function ehColunaMonetaria(nomeCol) {
+          return /^(VLR|BASE)_/i.test(nomeCol || "");
+        }
+        function valorNumericoBruto(val) {
+          if (val === null || val === undefined || val === "") return null;
+          if (typeof val === "number") return val;
+          var texto = String(val).trim();
+          if (!/^-?\d+([.,]\d+)?$/.test(texto)) return null;
+          return Number(texto.replace(",", "."));
+        }
+        function formatarValor(val, nomeCol) {
           if (val === null || val === undefined) return "";
           if (typeof val === "string") {
             var m = val.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T]\d{2}:\d{2}:\d{2})?$/);
             if (m) return m[3] + "/" + m[2] + "/" + m[1];
+          }
+          if (!ehColunaIdentificadora(nomeCol)) {
+            var n = valorNumericoBruto(val);
+            if (n !== null) {
+              var formatado = n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+              return ehColunaMonetaria(nomeCol) ? "R$ " + formatado : formatado;
+            }
           }
           return val;
         }
@@ -7711,35 +7727,68 @@
           var tbody = $("relatorios-tbody");
           theadRow.innerHTML = "";
           tbody.innerHTML = "";
-          (colunas || []).forEach(function (col) {
+          (colunas || []).forEach(function (col, idx) {
             var th = document.createElement("th");
             th.textContent = col;
+            if (ordenacao.col === idx) th.classList.add(ordenacao.asc ? "sorted-asc" : "sorted-desc");
+            th.addEventListener("click", function () {
+              alternarOrdenacao(idx);
+            });
             theadRow.appendChild(th);
           });
           (linhas || []).forEach(function (linha) {
             var tr = document.createElement("tr");
-            linha.forEach(function (val) {
+            linha.forEach(function (val, idx) {
               var td = document.createElement("td");
-              td.textContent = formatarValor(val);
+              td.textContent = formatarValor(val, colunas[idx]);
               tr.appendChild(td);
             });
             tbody.appendChild(tr);
           });
         }
-        function aplicarFiltroBusca() {
+        function linhasFiltradas() {
           var termo = $("relatorios-busca").value.trim().toLowerCase();
-          if (!termo) {
-            renderTabela(dadosAtuais.colunas, dadosAtuais.linhas);
-            feedback(dadosAtuais.linhas.length ? dadosAtuais.linhas.length + " registro(s)." : "Nenhum registro encontrado.");
-            return;
-          }
-          var filtradas = dadosAtuais.linhas.filter(function (linha) {
+          if (!termo) return dadosAtuais.linhas;
+          return dadosAtuais.linhas.filter(function (linha) {
             return linha.some(function (val) {
               return val !== null && val !== undefined && String(val).toLowerCase().indexOf(termo) !== -1;
             });
           });
-          renderTabela(dadosAtuais.colunas, filtradas);
-          feedback(filtradas.length ? filtradas.length + " de " + dadosAtuais.linhas.length + " registro(s)." : "Nenhum registro encontrado para a busca.");
+        }
+        function linhasOrdenadas(linhas) {
+          if (ordenacao.col === -1) return linhas;
+          var col = ordenacao.col;
+          var asc = ordenacao.asc;
+          var copia = linhas.slice();
+          copia.sort(function (a, b) {
+            var va = valorNumericoBruto(a[col]);
+            var vb = valorNumericoBruto(b[col]);
+            if (va !== null && vb !== null) return asc ? va - vb : vb - va;
+            var ta = a[col] === null || a[col] === undefined ? "" : String(a[col]);
+            var tb = b[col] === null || b[col] === undefined ? "" : String(b[col]);
+            return asc ? ta.localeCompare(tb, "pt-BR") : tb.localeCompare(ta, "pt-BR");
+          });
+          return copia;
+        }
+        function renderizarComFiltroEOrdenacao() {
+          var termo = $("relatorios-busca").value.trim();
+          var filtradas = linhasFiltradas();
+          renderTabela(dadosAtuais.colunas, linhasOrdenadas(filtradas));
+          if (!dadosAtuais.linhas.length) feedback("Nenhum registro encontrado.");
+          else if (termo) feedback(filtradas.length + " de " + dadosAtuais.linhas.length + " registro(s).");
+          else feedback(dadosAtuais.linhas.length + " registro(s).");
+        }
+        function alternarOrdenacao(col) {
+          if (ordenacao.col === col) {
+            ordenacao.asc = !ordenacao.asc;
+          } else {
+            ordenacao.col = col;
+            ordenacao.asc = true;
+          }
+          renderizarComFiltroEOrdenacao();
+        }
+        function aplicarFiltroBusca() {
+          renderizarComFiltroEOrdenacao();
         }
         function valoresParametros(rel) {
           var valores = {};
@@ -7777,7 +7826,7 @@
           for (var i = 0; i < (rel.params || []).length; i++) {
             var p = rel.params[i];
             if (p.obrigatorio && !valores[p.nome]) {
-              feedback("Preencha o campo \"" + p.label + "\".");
+              feedback('Preencha o campo "' + p.label + '".');
               return;
             }
           }
@@ -7789,9 +7838,9 @@
             var data = await res.json();
             if (!res.ok) throw new Error(data.detail || "Falha ao consultar.");
             dadosAtuais = { colunas: data.columns, linhas: data.rows };
+            ordenacao = { col: -1, asc: true };
             $("relatorios-busca").value = "";
-            renderTabela(data.columns, data.rows);
-            feedback(data.rows.length ? data.count + " registro(s)." : "Nenhum registro encontrado.");
+            renderizarComFiltroEOrdenacao();
           } catch (e) {
             feedback("Erro: " + e.message);
           } finally {
@@ -7803,6 +7852,7 @@
           $("relatorios-visualizacao").style.display = "block";
           $("relatorios-tituloRelatorio").textContent = rel.label;
           dadosAtuais = { colunas: [], linhas: [] };
+          ordenacao = { col: -1, asc: true };
           $("relatorios-busca").value = "";
           renderTabela([], []);
           feedback("");

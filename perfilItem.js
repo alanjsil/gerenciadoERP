@@ -31,40 +31,25 @@ async function stageSessao(conn) {
 
 export async function listarPlanos(empresaId) {
   return withConnection(async (conn) => {
-    const r = await conn.execute(
-      `SELECT ID, COD_PLANO, DESCRICAO FROM FOCCO3I.TPLANOS WHERE EMPR_ID = :empresaId ORDER BY COD_PLANO`,
-      { empresaId },
-    );
+    const r = await conn.execute(`SELECT ID, COD_PLANO, DESCRICAO FROM FOCCO3I.TPLANOS WHERE EMPR_ID = :empresaId ORDER BY COD_PLANO`, { empresaId });
     return r.rows ?? [];
   });
 }
 
-export async function listarPerfilItens({
-  empresaId,
-  plano,
-  tipoItem = "X",
-  llc = 0,
-  descricao = "",
-  posicao = 0,
-  estoq = 1,
-  horizonte = null,
-}) {
+export async function listarPerfilItens({ empresaId, plano, tipoItem = "X", llc = 0, descricao = "", posicao = 0, estoq = 1, horizonte = null }) {
   return withConnection(async (conn) => {
     const sessao = await stageSessao(conn);
-    await conn.execute(
-      `begin CLI_PERFIL_PR(:sessao, :empresaId, :plano, :tipoItem, '0', '0', 'MRP', :llc, :descricao, :posicao, :estoq, null, :horizonte); end;`,
-      {
-        sessao,
-        empresaId,
-        plano,
-        tipoItem,
-        llc: String(llc),
-        descricao,
-        posicao,
-        estoq,
-        horizonte: horizonte ?? new Date(2999, 0, 1),
-      },
-    );
+    await conn.execute(`begin CLI_PERFIL_PR(:sessao, :empresaId, :plano, :tipoItem, '0', '0', 'MRP', :llc, :descricao, :posicao, :estoq, null, :horizonte); end;`, {
+      sessao,
+      empresaId,
+      plano,
+      tipoItem,
+      llc: String(llc),
+      descricao,
+      posicao,
+      estoq,
+      horizonte: horizonte ?? new Date(2999, 0, 1),
+    });
     const r = await conn.execute(
       `SELECT X.ID, X.LLC, X.COD_ITEM, X.TMASC_ITEM_ID, X.DESC_ITEM, X.ITEMPR_ID,
               (SELECT TCI.COD_GRP_ITE FROM FOCCO3I.TITENS_SUPRIMENTOS S
@@ -92,10 +77,7 @@ function classificarNatureza(tp) {
 export async function detalharPerfilItem({ empresaId, plano, tipoItem = "X", itemKey }) {
   return withConnection(async (conn) => {
     const sessao = await stageSessao(conn);
-    await conn.execute(
-      `begin CLI_PERFIL_PR(:sessao, :empresaId, :plano, :tipoItem, '0', '0', 'MRP', '-1', '', 1, 0, :itemKey); end;`,
-      { sessao, empresaId, plano, tipoItem, itemKey },
-    );
+    await conn.execute(`begin CLI_PERFIL_PR(:sessao, :empresaId, :plano, :tipoItem, '0', '0', 'MRP', '-1', '', 1, 0, :itemKey); end;`, { sessao, empresaId, plano, tipoItem, itemKey });
 
     const idRow = await conn.execute(`SELECT MAX(ID) X FROM CLI_PERFIL_WK`);
     const id = idRow.rows[0].X;
@@ -180,9 +162,7 @@ export async function detalharPerfilItem({ empresaId, plano, tipoItem = "X", ite
         saldoProjetado: r.SALDO_PROJETADO,
         mensagem: r.MENSAGEM,
       })),
-      resumo: [...resumo.entries()]
-        .map(([natureza, quantidade]) => ({ natureza: natureza.slice(3), quantidade }))
-        .sort((a, b) => a.natureza.localeCompare(b.natureza)),
+      resumo: [...resumo.entries()].map(([natureza, quantidade]) => ({ natureza: natureza.slice(3), quantidade })).sort((a, b) => a.natureza.localeCompare(b.natureza)),
       estoquePorAlmoxarifado: (almoxarifados.rows ?? []).filter((r) => Number(r.SALDO) !== 0),
     };
   });

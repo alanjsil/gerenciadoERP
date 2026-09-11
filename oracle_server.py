@@ -1,8 +1,13 @@
+# Servidor HTTP (FastAPI) que expoe consultas Oracle do schema FOCCO3I (ERP)
+# via API REST e serve o front-end estatico _Gerenciador.html.
 import os
 from pathlib import Path
 
 
 def load_env(filename=".env"):
+    # Parser minimo de .env (evita depender do pacote python-dotenv).
+    # Usa setdefault: variaveis ja definidas no ambiente do processo tem prioridade
+    # sobre o que estiver no arquivo .env.
     env_path = Path(__file__).resolve().parent / filename
     if not env_path.exists():
         return
@@ -18,6 +23,8 @@ load_env()
 
 import oracledb
 
+# Modo "thick" do driver oracledb: necessario para versoes antigas do Oracle
+# ou quando se precisa de recursos nao suportados pelo modo "thin" padrao.
 ORACLE_LIB_DIR = os.environ.get("ORACLE_LIB_DIR")
 if ORACLE_LIB_DIR:
     oracledb.init_oracle_client(
@@ -32,6 +39,10 @@ import uvicorn
 
 app = FastAPI(title="Oracle Table Explorer")
 
+# CORS liberado para qualquer origem/metodo/header - adequado para uso
+# interno/local; se este servidor for exposto fora da rede local, restringir
+# allow_origins para evitar que qualquer site chame a API usando o navegador
+# do usuario.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -39,7 +50,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Configuracao Oracle (via .env)
+# Configuracao Oracle (via .env). DB_HOST, DB_USER e DB_PASS sao obrigatorios:
+# a leitura via os.environ[...] (sem default) faz o processo falhar na
+# importacao do modulo se alguma delas nao estiver definida.
 DB_HOST = os.environ["DB_HOST"]
 DB_PORT = int(os.environ.get("DB_PORT", "1521"))
 DB_SID = os.environ.get("DB_SID") or None
@@ -50,6 +63,8 @@ SERVER_PORT = int(os.environ.get("SERVER_PORT", "8000"))
 
 
 def get_connection():
+    # Abre uma conexao nova por chamada (sem pool); usa SID se configurado,
+    # senao usa SERVICE_NAME. Cada endpoint abre/fecha sua propria conexao.
     if DB_SID:
         dsn = oracledb.makedsn(DB_HOST, DB_PORT, sid=DB_SID)
     else:
@@ -59,11 +74,14 @@ def get_connection():
 
 @app.get("/", response_class=HTMLResponse)
 async def root():
+    # Front-end unico servido de forma estatica.
     return FileResponse("_Gerenciador.html")
 
 
 @app.get("/api/tables")
 async def list_tables():
+    # Lista as tabelas do schema DB_USER (dicionario de dados ALL_TABLES).
+    # Sem parametros de entrada.
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -86,6 +104,9 @@ async def list_tables():
 
 @app.get("/api/views")
 async def list_views():
+    # Lista as views do schema DB_USER. O texto (DDL) de cada view vem
+    # truncado em 500 caracteres so para preview; o texto completo esta
+    # disponivel em GET /api/view/{view_name}. Sem parametros de entrada.
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -108,6 +129,9 @@ async def list_views():
 
 @app.get("/api/view/{view_name}")
 async def view_definition(view_name: str):
+    # Retorna a definicao (DDL) completa de uma view especifica.
+    # Entrada: view_name (path) - nome da view, case-insensitive (convertido
+    # para maiusculo na query). 404 se a view nao existir no schema DB_USER.
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -130,6 +154,9 @@ async def view_definition(view_name: str):
 
 @app.get("/api/table/{table_name}")
 async def table_columns(table_name: str):
+    # Retorna a estrutura (colunas, tipos, tamanho, nulabilidade, default)
+    # de uma tabela do schema DB_USER.
+    # Entrada: table_name (path) - nome da tabela, case-insensitive.
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -158,6 +185,19 @@ async def table_columns(table_name: str):
 
 @app.get("/api/data/{name}")
 async def table_data(name: str, limit: int = 500):
+    # Dump generico das primeiras `limit` linhas de qualquer tabela/view do
+    # schema DB_USER. Entrada: name (path, nome da tabela/view) e limit (query,
+    # default 500).
+    #
+    # ATENCAO - SQL INJECTION: `safe_name` so remove aspas duplas de `name`;
+    # o valor continua interpolado direto na string SQL (f-string), entao
+    # qualquer outro caractere/keyword SQL passa. Isso permite tanto ler
+    # qualquer tabela do schema (nao ha checagem contra all_tables) quanto,
+    # dependendo do que o driver aceitar em uma unica execucao, injetar SQL
+    # arbitrario. `limit` e' passado via bind (:1) e portanto e' seguro; o
+    # problema e so o `name`. Se este endpoint for exposto fora de uma rede
+    # confiavel, validar `safe_name` contra a lista de tabelas/views reais
+    # (ex.: consultando all_tables/all_views) antes de monta a query.
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -190,6 +230,9 @@ async def tordens_bkp(limit: int = 1000):
       - TIPO_ORDEM <> 'OFE'
       - EMPR_ID = 1
       - DT_EMISSAO > 01/01/2026
+
+    Entrada: limit (query, default 1000). Filtros de EMPR_ID e datas sao fixos
+    no codigo, nao vem da requisicao.
     """
     try:
         conn = get_connection()
@@ -226,6 +269,10 @@ async def ppcp_analise_planejamento_principal(empresa_id: int = 1):
     Portado de reports.js:ppcpAnalisePlanejamentoPrincipal (analise_planejamento.mkq,
     bloco Principal). Os almoxarifados de "disponivel p/ venda" e "assistencia tecnica"
     sao fixos por empresa no original (join hardcoded 1/3/5) - mantido identico.
+
+    Entrada: empresa_id (query, default 1). Calcula estoque projetado e
+    sugestao de producao/compra por item, cruzando saldo em estoque, ordens
+    em aberto, pedidos de venda e demanda.
     """
     try:
         conn = get_connection()
@@ -296,6 +343,10 @@ async def ppcp_ordens_analise_planejador(data_fim: str, empresa_id: int = 1):
 
     CLI_ITENS_VW e consultada direto (ver nota em ppcpAnalisePlanejamentoPrincipal em
     reports.js: a view ficou VALID apos o restore do banco).
+
+    Entrada: data_fim (query, obrigatorio, formato YYYY-MM-DD) e empresa_id
+    (query, default 1). data_fim e' interpolado num TO_DATE via bind, entao
+    formato invalido gera erro Oracle (500), nao SQL injection.
     """
     try:
         conn = get_connection()
@@ -335,6 +386,10 @@ async def fiscal_notas_entrada(dt_ini: str, dt_fim: str, empresa_id: int = 1, co
     Filtros por codigo/descricao do item (cod_item, descricao) foram adicionados
     aqui - nao existem no .mkq original - para nao obrigar a trazer todas as NF
     do periodo de uma vez.
+
+    Entrada: dt_ini, dt_fim (query, obrigatorios, YYYY-MM-DD), empresa_id
+    (query, default 1), cod_item e descricao (query, opcionais - filtro LIKE
+    case-insensitive, todos via bind).
     """
     try:
         conn = get_connection()
@@ -392,6 +447,9 @@ async def ppcp_dados_planejamento(empresa_id: int = 1, cod_item: str = None, des
     Filtros por codigo/descricao do item (cod_item, descricao) foram adicionados
     aqui - nao existem no .mkq original - para nao obrigar a trazer o cadastro
     inteiro da empresa de uma vez.
+
+    Entrada: empresa_id (query, default 1), cod_item e descricao (query,
+    opcionais - filtro LIKE case-insensitive, via bind).
     """
     try:
         conn = get_connection()
@@ -443,6 +501,8 @@ async def ppcp_dados_planejamento(empresa_id: int = 1, cod_item: str = None, des
 
 @app.get("/api/test")
 async def test_connection():
+    # Healthcheck: testa a conexao com o Oracle e retorna a versao do banco.
+    # Sem parametros de entrada.
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -458,4 +518,5 @@ async def test_connection():
 if __name__ == "__main__":
     print("Iniciando Oracle Table Explorer...")
     print(f"Conectando em {DB_USER}@{DB_HOST}:{DB_PORT}/{DB_SID or DB_SERVICE_NAME}")
+    # host="0.0.0.0": escuta em todas as interfaces de rede, nao so localhost.
     uvicorn.run(app, host="0.0.0.0", port=SERVER_PORT)
