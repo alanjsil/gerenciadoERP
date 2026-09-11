@@ -139,6 +139,11 @@ window.Janelas.relatorios = (function () {
           },
         },
       ],
+      colunasLabels: {
+        COD_ITEM: "Código",
+        DESC_ITEM: "Descrição",
+        MASCARA: "Máscara",
+      },
     },
   ];
   var M = null;

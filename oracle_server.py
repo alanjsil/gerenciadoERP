@@ -965,8 +965,8 @@ async def perfil_item_planos(empresa_id: int = 1):
 
 @app.get("/api/perfil-item/listar")
 async def perfil_item_listar(
-    empresa_id: int,
     plano: int,
+    empresa_id: int = 1,
     tipo_item: str = "X",
     llc: int = 0,
     descricao: str = "",
@@ -1017,7 +1017,8 @@ async def perfil_item_listar(
             },
         )
         cursor.execute("""
-            SELECT X.ID, X.LLC, X.COD_ITEM, X.TMASC_ITEM_ID, X.DESC_ITEM, X.ITEMPR_ID,
+            SELECT X.LLC, X.COD_ITEM, X.DESC_ITEM,
+                   (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = X.TMASC_ITEM_ID) MASCARA,
                    (SELECT TCI.COD_GRP_ITE FROM FOCCO3I.TITENS_SUPRIMENTOS S
                       JOIN FOCCO3I.TGRP_CLAS_ITE TCI ON S.GRP_CLAS_ID = TCI.ID
                      WHERE S.ITEMPR_ID = X.ITEMPR_ID) CLASSE
