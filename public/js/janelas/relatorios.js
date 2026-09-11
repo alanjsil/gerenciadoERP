@@ -439,8 +439,7 @@ window.Janelas.relatorios = (function () {
     $("relatorios-hub").style.display = "block";
   }
   var graficoMensal = null;
-  var graficoValor = null;
-  var graficoQtde = null;
+  var graficosBarra = {};
   function corGrafico() {
     return getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#3b82f6";
   }
@@ -465,11 +464,11 @@ window.Janelas.relatorios = (function () {
     }
     return { labels: labels, valores: valores };
   }
-  async function carregarFaturamentoPorProduto(ordem, dtIni, dtFim) {
-    var qs = new URLSearchParams({ empresa_id: "1", order_by: ordem, limit: "10" });
+  async function carregarFaturamentoAgrupado(endpoint, ordem, dtIni, dtFim) {
+    var qs = new URLSearchParams({ empresa_id: "1", order_by: ordem, limit: "15" });
     if (dtIni) qs.set("dt_ini", dtIni);
     if (dtFim) qs.set("dt_fim", dtFim);
-    var res = await fetch(API_BASE + "/api/fiscal/faturamento-por-produto?" + qs.toString());
+    var res = await fetch(API_BASE + endpoint + "?" + qs.toString());
     var data = await res.json();
     return data.rows || [];
   }
@@ -486,8 +485,9 @@ window.Janelas.relatorios = (function () {
       },
     });
   }
-  function renderizarGraficoProduto(canvasId, rows, valorIdx, titulo) {
-    var config = {
+  function renderizarGraficoBarra(canvasId, rows, valorIdx, titulo) {
+    if (graficosBarra[canvasId]) graficosBarra[canvasId].destroy();
+    graficosBarra[canvasId] = new Chart($(canvasId).getContext("2d"), {
       type: "bar",
       data: {
         labels: rows.map(function (r) {
@@ -510,14 +510,7 @@ window.Janelas.relatorios = (function () {
         plugins: { legend: { display: false }, title: { display: true, text: titulo } },
         scales: { x: { beginAtZero: true } },
       },
-    };
-    if (canvasId === "faturamento-chartValor") {
-      if (graficoValor) graficoValor.destroy();
-      graficoValor = new Chart($(canvasId).getContext("2d"), config);
-    } else {
-      if (graficoQtde) graficoQtde.destroy();
-      graficoQtde = new Chart($(canvasId).getContext("2d"), config);
-    }
+    });
   }
   async function atualizarFaturamento() {
     faturamentoFeedback("Carregando...");
@@ -526,10 +519,14 @@ window.Janelas.relatorios = (function () {
       var dtFim = $("faturamento-dtFim").value;
       var mensal = await carregarFaturamentoMensal();
       renderizarGraficoMensal(mensal);
-      var porValor = await carregarFaturamentoPorProduto("valor", dtIni, dtFim);
-      renderizarGraficoProduto("faturamento-chartValor", porValor, 2, "Top produtos por valor faturado");
-      var porQtde = await carregarFaturamentoPorProduto("qtde", dtIni, dtFim);
-      renderizarGraficoProduto("faturamento-chartQtde", porQtde, 3, "Top produtos por quantidade faturada");
+      var porValor = await carregarFaturamentoAgrupado("/api/fiscal/faturamento-por-produto", "valor", dtIni, dtFim);
+      renderizarGraficoBarra("faturamento-chartValor", porValor, 2, "Top produtos por valor faturado");
+      var porQtde = await carregarFaturamentoAgrupado("/api/fiscal/faturamento-por-produto", "qtde", dtIni, dtFim);
+      renderizarGraficoBarra("faturamento-chartQtde", porQtde, 3, "Top produtos por quantidade faturada");
+      var mascaraPorValor = await carregarFaturamentoAgrupado("/api/fiscal/faturamento-por-mascara", "valor", dtIni, dtFim);
+      renderizarGraficoBarra("faturamento-chartMascaraValor", mascaraPorValor, 1, "Top máscaras por valor faturado");
+      var mascaraPorQtde = await carregarFaturamentoAgrupado("/api/fiscal/faturamento-por-mascara", "qtde", dtIni, dtFim);
+      renderizarGraficoBarra("faturamento-chartMascaraQtde", mascaraPorQtde, 2, "Top máscaras por quantidade faturada");
       faturamentoFeedback("");
     } catch (e) {
       faturamentoFeedback("Erro: " + e.message);

@@ -702,9 +702,12 @@
                 <button class="btn-secundario" id="faturamento-btnVoltar" type="button"><i class="fa-solid fa-arrow-left"></i> Voltar</button>
                 <h2>Faturamento</h2>
               </div>
+              <div class="faturamento-card">
+                <canvas id="faturamento-chartMensal"></canvas>
+              </div>
               <div class="filtros">
                 <div class="filtros-esq">
-                  <div class="filtros-titulo"><i class="fa-solid fa-filter"></i> Período dos gráficos por produto</div>
+                  <div class="filtros-titulo"><i class="fa-solid fa-filter"></i> Período dos gráficos por produto e por máscara (abaixo)</div>
                   <div class="atalhos-grupo">
                     <div class="dataline">
                       <label>De</label>
@@ -716,15 +719,20 @@
                   </div>
                 </div>
               </div>
-              <div class="faturamento-card">
-                <canvas id="faturamento-chartMensal"></canvas>
-              </div>
               <div class="faturamento-grid">
                 <div class="faturamento-card">
                   <canvas id="faturamento-chartValor"></canvas>
                 </div>
                 <div class="faturamento-card">
                   <canvas id="faturamento-chartQtde"></canvas>
+                </div>
+              </div>
+              <div class="faturamento-grid">
+                <div class="faturamento-card">
+                  <canvas id="faturamento-chartMascaraValor"></canvas>
+                </div>
+                <div class="faturamento-card">
+                  <canvas id="faturamento-chartMascaraQtde"></canvas>
                 </div>
               </div>
               <span class="config-feedback" id="faturamento-feedback"></span>

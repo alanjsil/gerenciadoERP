@@ -1026,18 +1026,21 @@ table {
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 12px;
-  padding: 16px;
-  margin-bottom: 20px;
-  height: 320px;
+  padding: 20px;
+  margin-bottom: 24px;
+  height: 460px;
   position: relative;
+  min-width: 0;
 }
 .faturamento-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 20px;
+  gap: 24px;
+  margin-bottom: 24px;
 }
 .faturamento-grid .faturamento-card {
   margin-bottom: 0;
+  height: 520px;
 }
 @media (max-width: 900px) {
   .faturamento-grid {
