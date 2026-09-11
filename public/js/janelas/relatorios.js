@@ -13,7 +13,6 @@ window.Janelas.relatorios = (function () {
     var d = new Date();
     return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-01";
   }
-  var TIPOS_DRILL_PLANEJAMENTO = ["PV", "PDV_LIB", "PDV_BLQ", "DEM", "ORD", "ORD_ENT", "PDC", "NFS_MED3M", "NFS_MES"];
   var RELATORIOS = [
     {
       id: "ppcpAnalisePlanejamentoPrincipal",
@@ -74,37 +73,6 @@ window.Janelas.relatorios = (function () {
         COD_GRP_ITE: "Cód. Grupo",
         DESCRICAO: "Desc. do Grupo",
       },
-    },
-    {
-      id: "ppcpAnalisePlanejamentoDrill",
-      grupo: "PPCP",
-      label: "Detalhe da Análise de Planejamento (Drill)",
-      endpoint: "/api/ppcp/analise-planejamento-drill",
-      params: [
-        { nome: "itempr_id", label: "ITEMPR_ID", tipo: "text", obrigatorio: true },
-        {
-          nome: "tipo",
-          label: "Tipo",
-          tipo: "select",
-          obrigatorio: true,
-          padrao: TIPOS_DRILL_PLANEJAMENTO[0],
-          opcoes: TIPOS_DRILL_PLANEJAMENTO.map(function (t) {
-            return { value: t, label: t };
-          }),
-        },
-        { nome: "tmasc_item_id", label: "Máscara (opcional)", tipo: "text" },
-      ],
-    },
-    {
-      id: "ppcpOrdensDemandasDiferentesEstrutura",
-      grupo: "PPCP",
-      label: "Ordens com Demandas Diferentes da Estrutura ⚠",
-      endpoint: "/api/ppcp/ordens-demandas-diferentes-estrutura",
-      aviso: "Bloqueado no banco atual: FOCCO3I.FOCCO3I_UTIL (pacote do próprio ERP, fora do nosso alcance) está INVALID e a consulta tende a falhar com ORA-04063/ORA-06508.",
-      params: [
-        { nome: "dt_ini", label: "De", tipo: "date", padrao: primeiroDiaMesISO(), obrigatorio: true },
-        { nome: "dt_fim", label: "Até", tipo: "date", padrao: hojeISO(), obrigatorio: true },
-      ],
     },
     {
       id: "fiscalNotasEntrada",
