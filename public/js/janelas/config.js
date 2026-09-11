@@ -1,5 +1,6 @@
 window.Janelas = window.Janelas || {};
 window.Janelas.config = (function () {
+  var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
   var M = null;
   var CHAVE_MRP = "mrp";
   var PADRAO_MRP = {
@@ -215,6 +216,93 @@ window.Janelas.config = (function () {
     M.exportarCSV("pedidosCompra", colunas, linhas);
     return true;
   }
+  async function exportarFaturamento() {
+    M.showLoading("Consultando faturamento...");
+    try {
+      var dtIni = $("config-faturamentoDtIni").value;
+      var dtFim = $("config-faturamentoDtFim").value;
+      var qs = new URLSearchParams({ empresa_id: "1" });
+      if (dtIni) qs.set("dt_ini", dtIni);
+      if (dtFim) qs.set("dt_fim", dtFim);
+      var res = await fetch(API_BASE + "/api/fiscal/faturamento-detalhado?" + qs.toString());
+      var data = await res.json();
+      var linhas = data.rows || [];
+      if (!linhas.length) return false;
+      var colunas = [
+        { titulo: "N. NF", tipo: "cru" },
+        { titulo: "Data", tipo: "cru" },
+        { titulo: "Cód. Cliente", tipo: "cru" },
+        { titulo: "Cliente", tipo: "texto" },
+        { titulo: "Código", tipo: "cru" },
+        { titulo: "Descrição", tipo: "texto" },
+        { titulo: "Máscara", tipo: "texto" },
+        { titulo: "Qtde", tipo: "numero" },
+        { titulo: "Preço Unit.", tipo: "numero" },
+        { titulo: "Vlr. Bruto", tipo: "numero" },
+        { titulo: "Vlr. Desconto", tipo: "numero" },
+        { titulo: "Vlr. Líquido", tipo: "numero" },
+        { titulo: "Vlr. ICMS", tipo: "numero" },
+        { titulo: "Vlr. IPI", tipo: "numero" },
+        { titulo: "Vlr. PIS", tipo: "numero" },
+        { titulo: "Vlr. COFINS", tipo: "numero" },
+        { titulo: "Vlr. Contábil", tipo: "numero" },
+        { titulo: "Faturamento (oficial)", tipo: "numero" },
+      ];
+      M.exportarCSV("faturamento", colunas, linhas);
+      return true;
+    } finally {
+      M.hideLoading();
+    }
+  }
+  async function exportarNfEntrada() {
+    M.showLoading("Consultando notas de entrada...");
+    try {
+      var res = await fetch(API_BASE + "/api/fiscal/notas-entrada?empresa_id=1");
+      var data = await res.json();
+      var linhas = data.rows || [];
+      if (!linhas.length) return false;
+      var colunas = [
+        { titulo: "Código", tipo: "cru" },
+        { titulo: "Descrição", tipo: "texto" },
+        { titulo: "Data Entrada", tipo: "cru" },
+        { titulo: "N. NF", tipo: "cru" },
+        { titulo: "Fornecedor", tipo: "texto" },
+        { titulo: "Item NF", tipo: "cru" },
+        { titulo: "Qtde", tipo: "numero" },
+        { titulo: "Emissão", tipo: "cru" },
+        { titulo: "Valor Total", tipo: "numero" },
+      ];
+      M.exportarCSV("nfEntrada", colunas, linhas);
+      return true;
+    } finally {
+      M.hideLoading();
+    }
+  }
+  async function exportarNfSaida() {
+    M.showLoading("Consultando notas de saída...");
+    try {
+      var res = await fetch(API_BASE + "/api/fiscal/notas-saida?empresa_id=1");
+      var data = await res.json();
+      var linhas = data.rows || [];
+      if (!linhas.length) return false;
+      var colunas = [
+        { titulo: "Código", tipo: "cru" },
+        { titulo: "Descrição", tipo: "texto" },
+        { titulo: "Emissão", tipo: "cru" },
+        { titulo: "N. NF", tipo: "cru" },
+        { titulo: "Vlr. Contábil", tipo: "numero" },
+        { titulo: "Base ICMS", tipo: "numero" },
+        { titulo: "Vlr. ICMS", tipo: "numero" },
+        { titulo: "Base PIS", tipo: "numero" },
+        { titulo: "Vlr. PIS", tipo: "numero" },
+        { titulo: "Vlr. COFINS", tipo: "numero" },
+      ];
+      M.exportarCSV("nfSaida", colunas, linhas);
+      return true;
+    } finally {
+      M.hideLoading();
+    }
+  }
   function montar() {
     M = window.Mazi;
     document.querySelectorAll("#config-tabs .modal-tab").forEach(function (tab) {
@@ -235,6 +323,9 @@ window.Janelas.config = (function () {
     $("config-btnExportarEstrutura").addEventListener("click", exportarComFeedback("Estrutura", exportarEstrutura));
     $("config-btnExportarPdvenda").addEventListener("click", exportarComFeedback("Pedidos de Venda", exportarPdvenda));
     $("config-btnExportarPdcompra").addEventListener("click", exportarComFeedback("Pedidos de Compra", exportarPdcompra));
+    $("config-btnExportarFaturamento").addEventListener("click", exportarComFeedback("Faturamento", exportarFaturamento));
+    $("config-btnExportarNfEntrada").addEventListener("click", exportarComFeedback("NF de Entrada", exportarNfEntrada));
+    $("config-btnExportarNfSaida").addEventListener("click", exportarComFeedback("NF de Saída", exportarNfSaida));
   }
   function ativar() {}
   function desativar() {}

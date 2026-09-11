@@ -697,6 +697,22 @@ async def fiscal_notas_saida(empresa_id: int = 1, cod_item: str = None, descrica
         raise HTTPException(status_code=500, detail=str(e))
 
 
+# Codigo de item sempre fora dos rankings do dashboard de Faturamento (nao
+# representa venda de produto de verdade - distorce tanto o total por valor
+# quanto, principalmente, o total por quantidade).
+COD_ITEM_EXCLUIDO_FATURAMENTO = "30.010.0737"
+
+# Definicao "oficial" de faturamento usada no Acompanhamento de Faturamento
+# (src/comercial.js, antes da migracao pra Python): so NF de tipo receita
+# (TTIPOS_NF.RECEITA = 1), nao cancelada (SIT_NF <> 'C', nao DT_CANC IS NULL),
+# e o valor liquido de descontos/PIS/COFINS de zona franca - nao VLR_CONTABIL
+# bruto. Usada nos tres endpoints de /api/fiscal/faturamento-* pra bater com
+# o numero que o financeiro/comercial ja considera "faturamento".
+FATURAMENTO_VALOR_SQL = "(tn.VLR_LIQ - NVL(tn.VLR_DESC, 0) - NVL(tn.VLR_DESC_ZF, 0) - NVL(tn.VLR_PIS_ZF, 0) - NVL(tn.VLR_COFINS_ZF, 0))"
+FATURAMENTO_JOIN_TIPO_NF = "JOIN FOCCO3I.TTIPOS_NF tp ON tp.ID = tn.TPNF_ID"
+FATURAMENTO_FILTRO_RECEITA = "ts.SIT_NF <> 'C' AND tp.RECEITA = 1"
+
+
 def primeiro_dia_meses_atras(quantidade):
     # "Primeiro dia do mes que comecou ha `quantidade` meses" - usado para
     # calcular a janela padrao (ultimos 12 meses) do dashboard de Faturamento
@@ -711,21 +727,23 @@ def primeiro_dia_meses_atras(quantidade):
 @app.get("/api/fiscal/faturamento-mensal")
 async def fiscal_faturamento_mensal(empresa_id: int = 1):
     """
-    Faturamento (soma de VLR_CONTABIL de NF de saida) agrupado por mes, nos
-    ultimos 12 meses (incluindo o mes atual) - alimenta o grafico de barras
-    horizontais do dashboard de Faturamento. Meses sem NF simplesmente nao
-    aparecem no resultado; o front-end preenche com zero.
+    Faturamento (definicao oficial - ver FATURAMENTO_VALOR_SQL) de NF de
+    saida agrupado por mes, nos ultimos 12 meses (incluindo o mes atual) -
+    alimenta o grafico de barras horizontais do dashboard de Faturamento.
+    Meses sem NF simplesmente nao aparecem no resultado; o front-end
+    preenche com zero.
 
     Entrada: empresa_id (query, default 1).
     """
     try:
         conn = get_connection()
         cursor = conn.cursor()
-        cursor.execute("""
-            SELECT TO_CHAR(ts.DT_EMIS, 'YYYY-MM') MES, SUM(tn.VLR_CONTABIL) VLR_TOTAL
+        cursor.execute(f"""
+            SELECT TO_CHAR(ts.DT_EMIS, 'YYYY-MM') MES, SUM({FATURAMENTO_VALOR_SQL}) VLR_TOTAL
               FROM FOCCO3I.TNFS_SAIDA ts
               JOIN FOCCO3I.TITENS_NFS tn ON ts.ID = tn.NFS_ID
-             WHERE ts.DT_CANC IS NULL
+              {FATURAMENTO_JOIN_TIPO_NF}
+             WHERE {FATURAMENTO_FILTRO_RECEITA}
                AND ts.EMPR_ID = :empresa_id
                AND ts.DT_EMIS >= ADD_MONTHS(TRUNC(SYSDATE, 'MM'), -11)
              GROUP BY TO_CHAR(ts.DT_EMIS, 'YYYY-MM')
@@ -742,11 +760,13 @@ async def fiscal_faturamento_mensal(empresa_id: int = 1):
 @app.get("/api/fiscal/faturamento-por-produto")
 async def fiscal_faturamento_por_produto(empresa_id: int = 1, dt_ini: str = None, dt_fim: str = None, order_by: str = "valor", limit: int = 15):
     """
-    Faturamento de NF de saida agrupado por produto (COD_ITEM/DESC_TECNICA),
-    somando VLR_CONTABIL e QTDE no periodo - alimenta os dois graficos de
-    barras verticais (top produtos por valor e por quantidade) do dashboard
-    de Faturamento. Sem dt_ini/dt_fim, usa a mesma janela dos ultimos 12
-    meses do grafico mensal.
+    Faturamento (definicao oficial - ver FATURAMENTO_VALOR_SQL) de NF de
+    saida agrupado por produto (COD_ITEM/DESC_TECNICA), somando o valor e
+    QTDE no periodo - alimenta os dois graficos de barras verticais (top
+    produtos por valor e por quantidade) do dashboard de Faturamento. Sem
+    dt_ini/dt_fim, usa a mesma janela dos ultimos 12 meses do grafico
+    mensal. Exclui sempre COD_ITEM_EXCLUIDO_FATURAMENTO (nao e produto de
+    verdade, distorce o ranking).
 
     Entrada: empresa_id (query, default 1), dt_ini/dt_fim (query, opcionais,
     YYYY-MM-DD), order_by ("valor" ou "qtde", default "valor" - define o
@@ -763,21 +783,29 @@ async def fiscal_faturamento_por_produto(empresa_id: int = 1, dt_ini: str = None
         cursor.execute(f"""
             SELECT COD_ITEM, ITEM_DESC, VLR_TOTAL, QTDE_TOTAL FROM (
               SELECT t4.COD_ITEM, t4.DESC_TECNICA ITEM_DESC,
-                     SUM(tn.VLR_CONTABIL) VLR_TOTAL, SUM(tn.QTDE) QTDE_TOTAL
+                     SUM({FATURAMENTO_VALOR_SQL}) VLR_TOTAL, SUM(tn.QTDE) QTDE_TOTAL
                 FROM FOCCO3I.TNFS_SAIDA ts
                 JOIN FOCCO3I.TITENS_NFS tn ON ts.ID = tn.NFS_ID
+                {FATURAMENTO_JOIN_TIPO_NF}
                 JOIN FOCCO3I.TITENS_COMERCIAL tc ON tn.ITCM_ID = tc.ID
                 JOIN FOCCO3I.TITENS_EMPR te ON tc.ITEMPR_ID = te.ID
                 JOIN FOCCO3I.TITENS t4 ON te.ITEM_ID = t4.ID
-               WHERE ts.DT_CANC IS NULL
+               WHERE {FATURAMENTO_FILTRO_RECEITA}
                  AND ts.EMPR_ID = :empresa_id
                  AND ts.DT_EMIS >= TO_DATE(:dt_ini, 'YYYY-MM-DD')
                  AND ts.DT_EMIS <= TO_DATE(:dt_fim, 'YYYY-MM-DD')
+                 AND t4.COD_ITEM <> :cod_item_excluido
                GROUP BY t4.COD_ITEM, t4.DESC_TECNICA
                ORDER BY {order_col} DESC
             )
              WHERE ROWNUM <= :limit
-        """, {"empresa_id": empresa_id, "dt_ini": dt_ini_efetivo, "dt_fim": dt_fim_efetivo, "limit": limit})
+        """, {
+            "empresa_id": empresa_id,
+            "dt_ini": dt_ini_efetivo,
+            "dt_fim": dt_fim_efetivo,
+            "limit": limit,
+            "cod_item_excluido": COD_ITEM_EXCLUIDO_FATURAMENTO,
+        })
         col_desc = [d[0] for d in (cursor.description or [])]
         rows = [list(row) for row in cursor.fetchall()]
         cursor.close()
@@ -790,13 +818,16 @@ async def fiscal_faturamento_por_produto(empresa_id: int = 1, dt_ini: str = None
 @app.get("/api/fiscal/faturamento-por-mascara")
 async def fiscal_faturamento_por_mascara(empresa_id: int = 1, dt_ini: str = None, dt_fim: str = None, order_by: str = "valor", limit: int = 15):
     """
-    Faturamento de NF de saida agrupado por COD_ITEM + mascara (TMASC_ITEM_ID
-    em TITENS_NFS, resolvida via TMASC_ITEM) - cada barra e' uma combinacao
-    item+mascara (a mesma peca pode sair por mascaras/moldes diferentes).
-    O rotulo (LABEL) traz "COD_ITEM - MASCARA", sem a descricao do item (fica
-    curto demais pra caber 15 barras). Alimenta o segundo par de graficos
-    (por valor e por quantidade) do dashboard de Faturamento, abaixo dos
-    graficos por produto. Linhas sem mascara viram "(Sem máscara)".
+    Faturamento (definicao oficial - ver FATURAMENTO_VALOR_SQL) de NF de
+    saida agrupado por COD_ITEM + mascara (TMASC_ITEM_ID em TITENS_NFS,
+    resolvida via TMASC_ITEM) - cada barra e' uma combinacao item+mascara
+    (a mesma peca pode sair por mascaras/moldes diferentes). O rotulo
+    (LABEL) traz "COD_ITEM - MASCARA", sem a descricao do item (fica curto
+    demais pra caber 15 barras). Alimenta o segundo par de graficos (por
+    valor e por quantidade) do dashboard de Faturamento, abaixo dos
+    graficos por produto. Linhas sem mascara viram "(Sem máscara)". Exclui
+    sempre COD_ITEM_EXCLUIDO_FATURAMENTO (nao e produto de verdade, distorce
+    o ranking).
 
     Entrada: empresa_id (query, default 1), dt_ini/dt_fim (query, opcionais,
     YYYY-MM-DD - sem eles, usa os ultimos 12 meses), order_by ("valor" ou
@@ -813,26 +844,93 @@ async def fiscal_faturamento_por_mascara(empresa_id: int = 1, dt_ini: str = None
         cursor.execute(f"""
             SELECT LABEL, VLR_TOTAL, QTDE_TOTAL FROM (
               SELECT t4.COD_ITEM || ' - ' || NVL(mt.MASCARA, '(Sem máscara)') LABEL,
-                     SUM(tn.VLR_CONTABIL) VLR_TOTAL, SUM(tn.QTDE) QTDE_TOTAL
+                     SUM({FATURAMENTO_VALOR_SQL}) VLR_TOTAL, SUM(tn.QTDE) QTDE_TOTAL
                 FROM FOCCO3I.TNFS_SAIDA ts
                 JOIN FOCCO3I.TITENS_NFS tn ON ts.ID = tn.NFS_ID
+                {FATURAMENTO_JOIN_TIPO_NF}
                 JOIN FOCCO3I.TITENS_COMERCIAL tc ON tn.ITCM_ID = tc.ID
                 JOIN FOCCO3I.TITENS_EMPR te ON tc.ITEMPR_ID = te.ID
                 JOIN FOCCO3I.TITENS t4 ON te.ITEM_ID = t4.ID
                 LEFT JOIN FOCCO3I.TMASC_ITEM mt ON mt.ID = tn.TMASC_ITEM_ID
-               WHERE ts.DT_CANC IS NULL
+               WHERE {FATURAMENTO_FILTRO_RECEITA}
                  AND ts.EMPR_ID = :empresa_id
                  AND ts.DT_EMIS >= TO_DATE(:dt_ini, 'YYYY-MM-DD')
                  AND ts.DT_EMIS <= TO_DATE(:dt_fim, 'YYYY-MM-DD')
+                 AND t4.COD_ITEM <> :cod_item_excluido
                GROUP BY t4.COD_ITEM, NVL(mt.MASCARA, '(Sem máscara)')
                ORDER BY {order_col} DESC
             )
              WHERE ROWNUM <= :limit
-        """, {"empresa_id": empresa_id, "dt_ini": dt_ini_efetivo, "dt_fim": dt_fim_efetivo, "limit": limit})
+        """, {
+            "empresa_id": empresa_id,
+            "dt_ini": dt_ini_efetivo,
+            "dt_fim": dt_fim_efetivo,
+            "limit": limit,
+            "cod_item_excluido": COD_ITEM_EXCLUIDO_FATURAMENTO,
+        })
         col_desc = [d[0] for d in (cursor.description or [])]
         rows = [list(row) for row in cursor.fetchall()]
         cursor.close()
         conn.close()
+        return {"columns": col_desc, "rows": rows}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/fiscal/faturamento-detalhado")
+async def fiscal_faturamento_detalhado(empresa_id: int = 1, dt_ini: str = None, dt_fim: str = None):
+    """
+    Faturamento (definicao oficial - ver FATURAMENTO_VALOR_SQL) de NF de saida,
+    linha a linha (sem agregar) - usado pela exportacao CSV "Faturamento" da
+    tela de Configuracoes. Traz item, cliente, mascara e o detalhamento de
+    valores (bruto/desconto/liquido/impostos/contabil), nao so o total oficial.
+    Sem dt_ini/dt_fim, usa a mesma janela dos ultimos 12 meses do dashboard.
+    Exclui sempre COD_ITEM_EXCLUIDO_FATURAMENTO.
+
+    Entrada: empresa_id (query, default 1), dt_ini/dt_fim (query, opcionais,
+    YYYY-MM-DD).
+    """
+    dt_ini_efetivo = dt_ini or primeiro_dia_meses_atras(11)
+    dt_fim_efetivo = dt_fim or datetime.now().strftime("%Y-%m-%d")
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute(f"""
+            SELECT ts.NUM_NF, ts.DT_EMIS,
+                   cli.COD_CLI, cli.DESCRICAO CLIENTE,
+                   t4.COD_ITEM, t4.DESC_TECNICA ITEM_DESC,
+                   NVL(mt.MASCARA, '(Sem máscara)') MASCARA,
+                   tn.QTDE, tn.PRECO_UNIT, tn.VLR_BRUTO, tn.VLR_DESC, tn.VLR_LIQ,
+                   tn.VLR_ICMS, tn.VLR_IPI, tn.VLR_PIS, tn.VLR_COFINS, tn.VLR_CONTABIL,
+                   {FATURAMENTO_VALOR_SQL} VALOR_FATURAMENTO
+              FROM FOCCO3I.TNFS_SAIDA ts
+              JOIN FOCCO3I.TITENS_NFS tn ON ts.ID = tn.NFS_ID
+              {FATURAMENTO_JOIN_TIPO_NF}
+              JOIN FOCCO3I.TITENS_COMERCIAL tc ON tn.ITCM_ID = tc.ID
+              JOIN FOCCO3I.TITENS_EMPR te ON tc.ITEMPR_ID = te.ID
+              JOIN FOCCO3I.TITENS t4 ON te.ITEM_ID = t4.ID
+              JOIN FOCCO3I.TCLIENTES cli ON cli.ID = ts.CLI_ID
+              LEFT JOIN FOCCO3I.TMASC_ITEM mt ON mt.ID = tn.TMASC_ITEM_ID
+             WHERE {FATURAMENTO_FILTRO_RECEITA}
+               AND ts.EMPR_ID = :empresa_id
+               AND ts.DT_EMIS >= TO_DATE(:dt_ini, 'YYYY-MM-DD')
+               AND ts.DT_EMIS <= TO_DATE(:dt_fim, 'YYYY-MM-DD')
+               AND t4.COD_ITEM <> :cod_item_excluido
+             ORDER BY ts.DT_EMIS, cli.DESCRICAO, t4.COD_ITEM
+        """, {
+            "empresa_id": empresa_id,
+            "dt_ini": dt_ini_efetivo,
+            "dt_fim": dt_fim_efetivo,
+            "cod_item_excluido": COD_ITEM_EXCLUIDO_FATURAMENTO,
+        })
+        col_desc = [d[0] for d in (cursor.description or [])]
+        rows = [list(row) for row in cursor.fetchall()]
+        cursor.close()
+        conn.close()
+        for row in rows:
+            for i, val in enumerate(row):
+                if val is not None and hasattr(val, "isoformat"):
+                    row[i] = str(val)
         return {"columns": col_desc, "rows": rows}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
