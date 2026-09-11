@@ -1,0 +1,157 @@
+(function () {
+  window.Janelas = window.Janelas || {};
+  var TITULOS = {
+    estoque: "Estoque",
+    ordens: "Ordens de Produção",
+    pdcompra: "Pedidos de Compra",
+    pdvenda: "Pedidos de Venda",
+    estrutura: "Estrutura",
+    relatorios: "Relatórios",
+    config: "Configurações",
+  };
+  var WindowManager = {
+    atual: null,
+    registrar: function (nome, modulo) {
+      window.Janelas[nome] = modulo;
+    },
+    ativarJanela: function (nome) {
+      if (!document.getElementById("janela-" + nome)) return;
+      if (this.atual === nome) return;
+      var anterior = this.atual;
+      document.querySelectorAll(".janela").forEach(function (el) {
+        el.style.display = "none";
+      });
+      var alvo = document.getElementById("janela-" + nome);
+      alvo.style.display = "block";
+      var mod = window.Janelas[nome];
+      if (mod) {
+        if (!mod._montado && typeof mod.montar === "function") {
+          mod.montar();
+          mod._montado = true;
+        }
+        if (typeof mod.ativar === "function") mod.ativar();
+      }
+      if (anterior && anterior !== nome && window.Janelas[anterior] && typeof window.Janelas[anterior].desativar === "function") {
+        window.Janelas[anterior].desativar();
+      }
+      this.atual = nome;
+      localStorage.setItem("mazi_janela_atual", nome);
+      document.title = TITULOS[nome] || "Gerenciador MAZI";
+      atualizarSidebarAtiva(nome);
+    },
+  };
+  window.WindowManager = WindowManager;
+  function atualizarSidebarAtiva(nome) {
+    document.querySelectorAll(".sidebar-item").forEach(function (btn) {
+      btn.classList.toggle("ativo", btn.dataset.janela === nome);
+    });
+  }
+  async function atualizarBadges() {
+    if (!window.Mazi) return;
+    var tipos = {
+      estoque: "estoque",
+      ordens: "ordens",
+      estrutura: "estrutura",
+      pdvenda: "pedidosVenda",
+      pdcompra: "pedidosCompra",
+    };
+    for (var nomeJanela in tipos) {
+      var dot = document.getElementById("dot-" + nomeJanela);
+      if (!dot) continue;
+      try {
+        var tem = await window.Mazi.storeTemDados(tipos[nomeJanela]);
+        dot.classList.toggle("carregado", !!tem);
+      } catch (e) {}
+    }
+  }
+  window.atualizarBadgesSidebar = atualizarBadges;
+  document.querySelectorAll(".sidebar-item").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      WindowManager.ativarJanela(btn.dataset.janela);
+    });
+  });
+  var appShell = document.getElementById("appShell");
+  var btnToggle = document.getElementById("btnToggleSidebar");
+  var ESTADO_KEY = "mazi_menu_estado";
+  if (localStorage.getItem(ESTADO_KEY) === "retraido") appShell.classList.add("retraido");
+  btnToggle.addEventListener("click", function () {
+    appShell.classList.toggle("retraido");
+    localStorage.setItem(ESTADO_KEY, appShell.classList.contains("retraido") ? "retraido" : "expandido");
+  });
+  (function () {
+    var trigger = document.getElementById("contatoTrigger");
+    var popover = document.getElementById("contatoPopover");
+    if (!trigger || !popover) return;
+    trigger.addEventListener("click", function (e) {
+      e.stopPropagation();
+      popover.hidden = !popover.hidden;
+    });
+    trigger.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        popover.hidden = !popover.hidden;
+      }
+    });
+    document.addEventListener("click", function (e) {
+      if (!popover.hidden && !popover.contains(e.target) && e.target !== trigger) {
+        popover.hidden = true;
+      }
+    });
+  })();
+  (function () {
+    function textoCelula(tr, idx) {
+      var td = tr.children[idx];
+      return td ? td.textContent.trim() : "";
+    }
+    function valorNumerico(texto) {
+      if (texto === "" || texto === "—" || texto === "-") return null;
+      var limpo = texto.replace(/[^\d,.-]/g, "");
+      if (limpo.indexOf(",") !== -1) limpo = limpo.replace(/\./g, "").replace(",", ".");
+      var n = parseFloat(limpo);
+      return isNaN(n) ? null : n;
+    }
+    document.addEventListener("click", function (e) {
+      var th = e.target.closest(".comp-tabela th, .apont-tabela th");
+      if (!th) return;
+      var table = th.closest("table");
+      var tbody = table && table.querySelector("tbody");
+      if (!tbody) return;
+      var headers = Array.prototype.slice.call(th.parentElement.children);
+      var col = headers.indexOf(th);
+      if (col === -1) return;
+      var numerico = th.classList.contains("text-right");
+      var asc = table.dataset.sortCol === String(col) ? table.dataset.sortAsc !== "true" : true;
+      var linhas = Array.prototype.slice.call(tbody.querySelectorAll("tr"));
+      linhas.sort(function (a, b) {
+        var ta = textoCelula(a, col);
+        var tb = textoCelula(b, col);
+        if (numerico) {
+          var va = valorNumerico(ta);
+          var vb = valorNumerico(tb);
+          if (va === null && vb === null) return 0;
+          if (va === null) return 1;
+          if (vb === null) return -1;
+          return asc ? va - vb : vb - va;
+        }
+        return asc ? ta.localeCompare(tb, "pt-BR") : tb.localeCompare(ta, "pt-BR");
+      });
+      linhas.forEach(function (tr) {
+        tbody.appendChild(tr);
+      });
+      table.dataset.sortCol = col;
+      table.dataset.sortAsc = asc;
+      headers.forEach(function (h, i) {
+        h.classList.remove("sorted-asc", "sorted-desc");
+        if (i === col) h.classList.add(asc ? "sorted-asc" : "sorted-desc");
+      });
+    });
+  })();
+  function iniciarShell() {
+    var JANELAS_VALIDAS = ["estoque", "ordens", "estrutura", "pdvenda", "pdcompra", "relatorios", "config"];
+    var salva = localStorage.getItem("mazi_janela_atual");
+    var inicial = salva && JANELAS_VALIDAS.indexOf(salva) !== -1 ? salva : "estoque";
+    WindowManager.ativarJanela(inicial);
+    atualizarBadges();
+  }
+  window.iniciarShell = iniciarShell;
+})();

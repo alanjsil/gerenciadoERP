@@ -1,0 +1,760 @@
+<!doctype html>
+
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Gerenciador MAZI</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+    <link rel="stylesheet" href="css/gerenciador.css" />
+  </head>
+  <body>
+    <div id="loadingOverlay">
+      <div class="spinner"></div>
+      <p id="loadingText">Processando...</p>
+    </div>
+    <!-- ===================== Shell ===================== -->
+    <div id="appShell">
+      <!-- ===================== Menu lateral ===================== -->
+      <nav id="sidebar">
+        <div class="sidebar-top">
+          <div class="sidebar-brand"><i class="fa-solid fa-cubes"></i> <span>Gerenciador MAZI</span></div>
+          <button id="btnToggleSidebar" title="Retrair/expandir menu">
+            <i class="fa-solid fa-bars"></i>
+          </button>
+        </div>
+        <div class="sidebar-menu">
+          <button class="sidebar-item" data-janela="ordens">
+            <i class="fa-solid fa-clipboard-list icone"></i><span class="rotulo">Ordens de Produção</span><span class="sidebar-dot" id="dot-ordens"></span>
+          </button>
+          <button class="sidebar-item" data-janela="pdcompra">
+            <i class="fa-solid fa-cart-shopping icone"></i><span class="rotulo">Pedidos de Compra</span><span class="sidebar-dot" id="dot-pdcompra"></span>
+          </button>
+          <button class="sidebar-item" data-janela="estrutura">
+            <i class="fa-solid fa-sitemap icone"></i><span class="rotulo">Estrutura</span><span class="sidebar-dot" id="dot-estrutura"></span>
+          </button>
+          <button class="sidebar-item" data-janela="estoque"><i class="fa-solid fa-warehouse icone"></i><span class="rotulo">Estoque</span><span class="sidebar-dot" id="dot-estoque"></span></button>
+          <button class="sidebar-item" data-janela="pdvenda">
+            <i class="fa-solid fa-file-invoice icone"></i><span class="rotulo">Pedidos de Venda</span><span class="sidebar-dot" id="dot-pdvenda"></span>
+          </button>
+          <button class="sidebar-item" data-janela="relatorios">
+            <i class="fa-solid fa-chart-line icone"></i><span class="rotulo">Relatórios</span><span class="sidebar-dot" id="dot-relatorios"></span>
+          </button>
+          <button class="sidebar-item" data-janela="config"><i class="fa-solid fa-gear icone"></i><span class="rotulo">Configurações</span><span class="sidebar-dot" id="dot-config"></span></button>
+        </div>
+        <div class="sidebar-bottom">
+          <span>GETSU &middot; Automações</span>
+          <span class="footer-contact">
+            <span class="footer-contact-trigger" role="button" tabindex="0" id="contatoTrigger"><i class="fa-regular fa-circle-question"></i></span>
+            <div class="footer-popover" id="contatoPopover" hidden>
+              <a href="mailto:iniciative2013@gmail.com" class="popover-item"><i class="fa-regular fa-envelope"></i> iniciative2013@gmail.com</a>
+              <a href="https://wa.me/5554984128447" target="_blank" rel="noopener" class="popover-item"><i class="fa-brands fa-whatsapp"></i> (54) 98412-8447</a>
+            </div>
+          </span>
+        </div>
+      </nav>
+      <main id="janelasContainer">
+        <!-- ===================== JANELA: ESTOQUE ===================== -->
+        <div id="janela-estoque" class="janela">
+          <div class="modal-overlay" id="estoque-infoModal">
+            <div class="modal-box">
+              <button class="modal-close" id="estoque-btnCloseModal">&times;</button>
+              <h2><i class="fa-solid fa-circle-info"></i> Informações do Relatório</h2>
+              <div id="estoque-modalContent"></div>
+            </div>
+          </div>
+          <div class="modal-overlay" id="estoque-modalItem">
+            <div class="modal-card grande">
+              <div class="modal-header">
+                <span class="modal-header-titulo" id="estoque-modalItemTitulo"><i class="fa-solid fa-box" style="color: var(--accent)"></i> Item</span>
+                <button id="estoque-fecharModalItem">&times;</button>
+              </div>
+              <div class="modal-tabs" id="estoque-modalItemTabs">
+                <button class="modal-tab ativo" data-painel="estoque-painelAlmox">Por Almoxarifado</button>
+                <button class="modal-tab" data-painel="estoque-painelOps">Ordens de Produção</button>
+                <button class="modal-tab" data-painel="estoque-painelCompras">Pedidos de Compra</button>
+              </div>
+              <div class="modal-body">
+                <div class="modal-painel ativo" id="estoque-painelAlmox"></div>
+                <div class="modal-painel" id="estoque-painelOps"></div>
+                <div class="modal-painel" id="estoque-painelCompras"></div>
+              </div>
+            </div>
+          </div>
+          <div id="estoque-uploadScreen" class="tela-upload">
+            <div class="upload-box">
+              <h1>Estoque <span>MAZI</span></h1>
+              <p>Carregue o arquivo XML para visualizar os dados dos estoques.</p>
+              <div class="drop-zone" id="estoque-dropZone">
+                <div class="drop-icon">&#128196;</div>
+                <h2>Arraste o arquivo XML aqui</h2>
+                <span>ou clique no botão abaixo para selecionar</span>
+                <div class="or">&mdash;</div>
+                <button class="browse-btn" id="estoque-btnBrowse">Selecionar Arquivo</button>
+              </div>
+              <input type="file" id="estoque-fileInput" accept=".XML,.xml" style="display: none" />
+              <div class="progress-wrap" id="estoque-progressWrap">
+                <div class="progress-bar">
+                  <div class="progress-fill" id="estoque-progressFill"></div>
+                </div>
+                <div class="progress-text" id="estoque-progressText">Lendo arquivo...</div>
+              </div>
+              <div class="recentes" id="estoque-recentes">
+                <div class="recentes-header">
+                  <h3><i class="fa-solid fa-clock-rotate-left"></i> Arquivos recentes</h3>
+                  <button id="estoque-btnLimparHistorico" type="button">Limpar tudo</button>
+                </div>
+                <div id="estoque-recentesLista"></div>
+              </div>
+            </div>
+          </div>
+          <div id="estoque-dashboard" class="tela-dashboard">
+            <div class="container">
+              <header>
+                <h1>Estoque <span>MAZI</span><i class="fa-solid fa-circle-info info-icon" id="estoque-btnInfo"></i></h1>
+                <div class="header-meta">
+                  <span id="estoque-headerDate"></span>
+                  <button class="btn-back" id="estoque-btnReset">Carregar outro XML</button>
+                </div>
+              </header>
+              <div class="filtros">
+                <div class="filtros-esq">
+                  <div class="filtros-titulo"><i class="fa-solid fa-filter"></i> Filtros</div>
+                  <div class="atalhos-grupo">
+                    <div class="filtros-busca">
+                      <i class="fa-solid fa-magnifying-glass"></i>
+                      <input type="text" id="estoque-searchInput" />
+                    </div>
+                    <button type="button" id="estoque-toggleCodExato" class="atalho" title="Buscar somente no campo código (parcial)">Só código</button>
+                    <select id="estoque-catFilter">
+                      <option value="">Todas as Categorias</option>
+                    </select>
+                    <select id="estoque-almoxFilter">
+                      <option value="">Todos os Almoxarifados</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+              <div class="tabela-grupos-wrap" id="estoque-mainTable">
+                <table class="tabela-grupos">
+                  <thead>
+                    <tr>
+                      <th data-col="0">Código</th>
+                      <th data-col="1">Descrição</th>
+                      <th data-col="2">Unid.</th>
+                      <th data-col="3" class="text-right">Custo Médio</th>
+                      <th data-col="4" class="text-right">Saldo</th>
+                      <th data-col="5" class="text-right">Disponível</th>
+                      <th data-col="6" class="text-right">Valor Estoque</th>
+                    </tr>
+                  </thead>
+                  <tbody id="estoque-tbodyMain"></tbody>
+                </table>
+              </div>
+              <div style="font-size: 0.78rem; color: var(--text2); margin-top: 6px">
+                <i class="fa-solid fa-circle-info"></i> Clique em um item para ver detalhes por almoxarifado, ordens de produção e pedidos de compra.
+              </div>
+              <div class="paginacao">
+                <button id="estoque-btnPagAnterior" type="button"><i class="fa-solid fa-chevron-left"></i> Anterior</button>
+                <span id="estoque-pagInfo">Página 1 de 1</span>
+                <button id="estoque-btnPagProxima" type="button">Próxima <i class="fa-solid fa-chevron-right"></i></button>
+                <select id="estoque-selectItensPorPagina">
+                  <option value="20">20 por página</option>
+                  <option value="50">50 por página</option>
+                  <option value="100">100 por página</option>
+                </select>
+              </div>
+              <footer>Relatório de Estoque gerado automaticamente via upload do arquivo XML &mdash; MAZI</footer>
+            </div>
+          </div>
+        </div>
+        <!-- ===================== JANELA: ORDENS DE PRODUÇÃO ========== -->
+        <div id="janela-ordens" class="janela" style="display: none">
+          <div class="modal-overlay" id="ordens-modalInfo">
+            <div class="modal-card">
+              <div class="modal-header">
+                <span><i class="fa-solid fa-circle-info" style="color: var(--accent)"></i> Informações do Relatório</span>
+                <button id="ordens-fecharModal">&times;</button>
+              </div>
+              <div class="modal-body" id="ordens-modalBody"></div>
+            </div>
+          </div>
+          <div class="modal-overlay" id="ordens-modalOrdem">
+            <div class="modal-card">
+              <div class="modal-header">
+                <span class="modal-header-titulo" id="ordens-modalOrdemTitulo"><i class="fa-solid fa-box-open" style="color: var(--accent)"></i> Ordem</span>
+                <button id="ordens-fecharModalOrdem">&times;</button>
+              </div>
+              <div class="modal-tabs" id="ordens-modalOrdemTabs">
+                <button class="modal-tab ativo" data-painel="ordens-painelVisao">Visão Geral</button>
+                <button class="modal-tab" data-painel="ordens-painelRoteiro">Roteiro/Operações</button>
+                <button class="modal-tab" data-painel="ordens-painelComponentes">Componentes</button>
+                <button class="modal-tab" data-painel="ordens-painelApontamentos">Apontamentos</button>
+              </div>
+              <div class="modal-body">
+                <div class="modal-painel ativo" id="ordens-painelVisao"></div>
+                <div class="modal-painel" id="ordens-painelRoteiro"></div>
+                <div class="modal-painel" id="ordens-painelComponentes"></div>
+                <div class="modal-painel" id="ordens-painelApontamentos"></div>
+              </div>
+            </div>
+          </div>
+          <div id="ordens-uploadScreen" class="tela-upload">
+            <div class="upload-box">
+              <h1>Ordens de Produção <span>MAZI</span></h1>
+              <p>Carregue o arquivo XML para visualizar os dados das ordens.</p>
+              <div class="drop-zone" id="ordens-dropZone">
+                <div class="drop-icon">&#128196;</div>
+                <h2>Arraste o arquivo XML aqui</h2>
+                <span>ou clique no botão abaixo para selecionar</span>
+                <div class="or">&mdash;</div>
+                <button class="browse-btn" id="ordens-btnBrowse">Selecionar Arquivo</button>
+              </div>
+              <input type="file" id="ordens-fileInput" accept=".XML,.xml" style="display: none" />
+              <div class="progress-wrap" id="ordens-progressWrap">
+                <div class="progress-bar">
+                  <div class="progress-fill" id="ordens-progressFill"></div>
+                </div>
+                <div class="progress-text" id="ordens-progressText">Lendo arquivo...</div>
+              </div>
+              <div class="recentes" id="ordens-recentes">
+                <div class="recentes-header">
+                  <h3><i class="fa-solid fa-clock-rotate-left"></i> Arquivos recentes</h3>
+                  <button id="ordens-btnLimparHistorico" type="button">Limpar tudo</button>
+                </div>
+                <div id="ordens-recentesLista"></div>
+              </div>
+            </div>
+          </div>
+          <div id="ordens-dashboard" class="tela-dashboard">
+            <div class="container">
+              <header>
+                <h1>Ordens de Produção <span>MAZI</span><i class="fa-solid fa-circle-info info-icon" id="ordens-btnInfo"></i></h1>
+                <div class="header-meta">
+                  <span id="ordens-headerDate"></span>
+                  <button class="btn-back" id="ordens-btnReset">Carregar outro XML</button>
+                </div>
+              </header>
+              <div class="filtros">
+                <div class="filtros-esq">
+                  <div class="filtros-titulo"><i class="fa-solid fa-filter"></i> Filtros</div>
+                  <div class="atalhos-grupo">
+                    <div class="filtros-busca">
+                      <i class="fa-solid fa-magnifying-glass"></i>
+                      <input id="ordens-busca" />
+                    </div>
+                    <button type="button" id="ordens-toggleSoCodigo" class="atalho" title="Buscar somente no campo código (parcial)">Só código</button>
+                    <select id="ordens-selectStatus">
+                      <option value="todos">Status: Todos</option>
+                      <option value="iniciadas">Iniciadas</option>
+                      <option value="pendentes">Pendentes</option>
+                    </select>
+                    <select id="ordens-selectRisco">
+                      <option value="todos">Risco: Todos</option>
+                      <option value="emdia">Em dia</option>
+                      <option value="atencao">Vence em breve</option>
+                      <option value="atrasada">Atrasada</option>
+                    </select>
+                    <div class="dataline">
+                      <button class="btn-limpar" id="ordens-btnLimpar" type="button"><i class="fa-solid fa-xmark"></i> Limpar</button>
+                      <button type="button" id="ordens-chkSoVistas" class="atalho" title="Mostrar somente encontradas">Encontradas</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="resumo-linha">
+                <div class="resumo" id="ordens-resumo">
+                  <div class="box">
+                    <div>Entregue</div>
+                    <h2 style="color: #22c55e">-</h2>
+                  </div>
+                  <div class="box">
+                    <div>Pendente</div>
+                    <h2 style="color: #ef4444">-</h2>
+                  </div>
+                  <div class="box">
+                    <div>Ordens</div>
+                    <h2>-</h2>
+                  </div>
+                </div>
+              </div>
+              <div class="tabela-grupos-wrap" id="ordens-resultadoTabela">
+                <table class="tabela-grupos">
+                  <thead>
+                    <tr>
+                      <th></th>
+                      <th data-campo="codigo">Código</th>
+                      <th data-campo="descricao">Descrição</th>
+                      <th data-campo="ops" class="text-right">OPs</th>
+                      <th data-campo="pendente" class="text-right">Pendente total</th>
+                      <th data-campo="critica">Mais crítica</th>
+                      <th data-campo="status">Pior status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="ordens-tbodyGrupos"></tbody>
+                </table>
+              </div>
+              <div class="paginacao">
+                <button id="ordens-btnPagAnterior" type="button"><i class="fa-solid fa-chevron-left"></i> Anterior</button>
+                <span id="ordens-pagInfo">Página 1 de 1</span>
+                <button id="ordens-btnPagProxima" type="button">Próxima <i class="fa-solid fa-chevron-right"></i></button>
+                <select id="ordens-selectItensPorPagina">
+                  <option value="20">20 por página</option>
+                  <option value="50">50 por página</option>
+                  <option value="100">100 por página</option>
+                </select>
+              </div>
+              <footer>Relatório de Ordens gerado automaticamente via upload do arquivo XML &mdash; MAZI</footer>
+            </div>
+          </div>
+        </div>
+        <!-- ===================== JANELA: ESTRUTURA ==================== -->
+        <div id="janela-estrutura" class="janela" style="display: none">
+          <div class="modal-overlay" id="estrutura-modalInfo">
+            <div class="modal-card">
+              <div class="modal-header">
+                <span><i class="fa-solid fa-circle-info" style="color: var(--accent)"></i> Informações do Relatório</span>
+                <button id="estrutura-fecharModalInfo">&times;</button>
+              </div>
+              <div class="modal-body" id="estrutura-modalInfoBody"></div>
+            </div>
+          </div>
+          <div class="modal-overlay" id="estrutura-modalDetalhe">
+            <div class="modal-card" style="max-width: 900px">
+              <div class="modal-header">
+                <span class="modal-header-titulo" id="estrutura-modalDetalheTitulo"><i class="fa-solid fa-cube" style="color: var(--accent)"></i> Componente</span>
+                <div style="display: flex; align-items: center; gap: 10px">
+                  <button id="estrutura-btnImprimirEstrutura" class="btn-header" title="Imprimir a estrutura completa deste item, todos os níveis">
+                    <i class="fa-solid fa-print"></i> Imprimir estrutura
+                  </button>
+                  <button id="estrutura-fecharModalDetalhe">&times;</button>
+                </div>
+              </div>
+              <div class="modal-tabs" id="estrutura-modalDetalheTabs">
+                <button class="modal-tab ativo" data-painel="estrutura-painelExplosao"><i class="fa-solid fa-arrow-down-wide-short"></i> Explosão</button>
+                <button class="modal-tab" data-painel="estrutura-painelImplosao"><i class="fa-solid fa-arrow-up-wide-short"></i> Implosão</button>
+                <button class="modal-tab" data-painel="estrutura-painelOrdens"><i class="fa-solid fa-clipboard-list"></i> Ordens</button>
+                <button class="modal-tab" data-painel="estrutura-painelRoteiro"><i class="fa-solid fa-route"></i> Roteiro</button>
+              </div>
+              <div class="modal-body" id="estrutura-modalDetalheBody">
+                <div class="modal-painel ativo" id="estrutura-painelExplosao"></div>
+                <div class="modal-painel" id="estrutura-painelImplosao"></div>
+                <div class="modal-painel" id="estrutura-painelOrdens"></div>
+                <div class="modal-painel" id="estrutura-painelRoteiro"></div>
+              </div>
+            </div>
+          </div>
+          <div class="modal-overlay" id="estrutura-modalOndeUsado">
+            <div class="modal-card">
+              <div class="modal-header">
+                <span class="modal-header-titulo" id="estrutura-modalOndeUsadoTitulo"><i class="fa-solid fa-link" style="color: var(--accent)"></i> Onde é Usado</span>
+                <button id="estrutura-fecharModalOndeUsado">&times;</button>
+              </div>
+              <div class="modal-body" id="estrutura-modalOndeUsadoBody"></div>
+            </div>
+          </div>
+          <div id="estrutura-uploadScreen" class="tela-upload">
+            <div class="upload-box">
+              <h1>Estrutura <span>MAZI</span></h1>
+              <p>Carregue o arquivo XML de estrutura para visualizar a composição de peças.</p>
+              <div class="drop-zone" id="estrutura-dropZone">
+                <div class="drop-icon">&#128196;</div>
+                <h2>Arraste o arquivo XML aqui</h2>
+                <span>ou clique no botão abaixo para selecionar</span>
+                <div class="or">&mdash;</div>
+                <button class="browse-btn" id="estrutura-btnBrowse">Selecionar Arquivo</button>
+              </div>
+              <input type="file" id="estrutura-fileInput" accept=".XML,.xml" style="display: none" />
+              <div class="progress-wrap" id="estrutura-progressWrap">
+                <div class="progress-bar">
+                  <div class="progress-fill" id="estrutura-progressFill"></div>
+                </div>
+                <div class="progress-text" id="estrutura-progressText">Lendo arquivo...</div>
+              </div>
+              <div class="recentes" id="estrutura-recentes">
+                <div class="recentes-header">
+                  <h3><i class="fa-solid fa-clock-rotate-left"></i> Arquivos recentes</h3>
+                  <button id="estrutura-btnLimparHistorico" type="button">Limpar tudo</button>
+                </div>
+                <div id="estrutura-recentesLista"></div>
+              </div>
+            </div>
+          </div>
+          <div id="estrutura-dashboard" class="tela-dashboard">
+            <div class="container" style="width: 95%; max-width: 1500px; margin: auto; padding: 20px">
+              <header>
+                <h1>Estrutura <span>MAZI</span><i class="fa-solid fa-circle-info info-icon" id="estrutura-btnInfo"></i></h1>
+                <div class="header-meta">
+                  <span id="estrutura-headerDate"></span>
+                  <button class="btn-back btn-pulse" id="estrutura-btnImportarRoteiro" type="button" title="Importar Roteiros.XML para ver o roteiro de engenharia dos itens na aba Roteiro">
+                    <i class="fa-solid fa-route"></i> Importar Roteiros
+                  </button>
+                  <input type="file" id="estrutura-inputRoteiro" accept=".xml" style="display: none" />
+                  <button class="btn-back" id="estrutura-btnReset">Carregar outro XML</button>
+                </div>
+              </header>
+              <div class="filtros">
+                <div class="filtros-esq">
+                  <div class="filtros-titulo"><i class="fa-solid fa-filter"></i> Filtros</div>
+                  <div class="atalhos-grupo">
+                    <div class="filtros-busca">
+                      <i class="fa-solid fa-magnifying-glass"></i>
+                      <input id="estrutura-busca" />
+                    </div>
+                    <button type="button" id="estrutura-toggleSoCodigo" class="atalho" title="Buscar somente no campo código do produto (parcial), sem procurar dentro dos componentes">
+                      Só código
+                    </button>
+                    <div class="atalhos">
+                      <button class="atalho ativo" data-tipo="todos">Todos</button>
+                      <button class="atalho" data-tipo="F">Fabricados</button>
+                      <button class="atalho" data-tipo="C">Comprados</button>
+                      <button class="atalho" data-tipo="Fant">Fantasma</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="tabela-grupos-wrap" id="estrutura-resultadoTabela">
+                <table class="tabela-grupos">
+                  <thead>
+                    <tr>
+                      <th data-campo="codigo">Código</th>
+                      <th data-campo="descricao">Descrição</th>
+                      <th data-campo="unidade">Unidade</th>
+                      <th data-campo="mascara">Máscara</th>
+                      <th data-campo="comp" class="text-right">Comp.</th>
+                      <th>Composição</th>
+                      <th>Roteiro</th>
+                      <th data-campo="ops" class="text-right">OPs</th>
+                    </tr>
+                  </thead>
+                  <tbody id="estrutura-tbodyGrupos"></tbody>
+                </table>
+              </div>
+              <div class="paginacao">
+                <button id="estrutura-btnPagAnterior" type="button"><i class="fa-solid fa-chevron-left"></i> Anterior</button>
+                <span id="estrutura-pagInfo">Página 1 de 1</span>
+                <button id="estrutura-btnPagProxima" type="button">Próxima <i class="fa-solid fa-chevron-right"></i></button>
+                <select id="estrutura-selectItensPorPagina">
+                  <option value="20">20 por página</option>
+                  <option value="50">50 por página</option>
+                  <option value="100">100 por página</option>
+                </select>
+              </div>
+              <footer>Relatório de Estrutura gerado automaticamente via upload do arquivo XML &mdash; MAZI</footer>
+            </div>
+          </div>
+        </div>
+        <!-- ===================== JANELA: PEDIDOS DE VENDA ============= -->
+        <div id="janela-pdvenda" class="janela" style="display: none">
+          <div id="pdvenda-uploadScreen" class="tela-upload">
+            <div class="upload-box">
+              <h1>Pedidos de Venda <span>MAZI</span></h1>
+              <p>Carregue o arquivo XML de pedidos de venda para visualizar os pedidos</p>
+              <div class="drop-zone" id="pdvenda-dropZone">
+                <div class="drop-icon">&#128196;</div>
+                <h2>Arraste o arquivo XML aqui</h2>
+                <span>ou clique no botão abaixo para selecionar</span>
+                <div class="or">&mdash;</div>
+                <button class="browse-btn" id="pdvenda-btnBrowse" type="button">Selecionar Arquivo</button>
+              </div>
+              <input type="file" id="pdvenda-fileInput" accept=".XML,.xml" style="display: none" />
+              <div class="progress-wrap" id="pdvenda-progressWrap">
+                <div class="progress-bar">
+                  <div class="progress-fill" id="pdvenda-progressFill"></div>
+                </div>
+                <div class="progress-text" id="pdvenda-progressText">Lendo arquivo...</div>
+              </div>
+              <div class="recentes" id="pdvenda-recentes">
+                <div class="recentes-header">
+                  <h3><i class="fa-solid fa-clock-rotate-left"></i> Arquivos recentes</h3>
+                  <button id="pdvenda-btnLimparHistorico" type="button">Limpar tudo</button>
+                </div>
+                <div id="pdvenda-recentesLista"></div>
+              </div>
+            </div>
+          </div>
+          <div id="pdvenda-dashboard" class="tela-dashboard" style="display: none">
+            <div class="container">
+              <header>
+                <h1>Pedidos de venda <span>MAZI</span><i class="fa-solid fa-circle-info info-icon" id="pdvenda-btnInfo"></i></h1>
+                <div class="header-meta">
+                  <span id="pdvenda-headerDate"></span>
+                  <button class="btn-back" id="pdvenda-btnReset" type="button">Carregar outro XML</button>
+                </div>
+              </header>
+              <div class="filtros">
+                <div class="filtros-esq">
+                  <div class="filtros-titulo"><i class="fa-solid fa-filter"></i> Filtros</div>
+                  <div class="atalhos-grupo">
+                    <div class="filtros-busca">
+                      <i class="fa-solid fa-magnifying-glass"></i>
+                      <input id="pdvenda-busca" />
+                    </div>
+                    <button type="button" id="pdvenda-toggleSoCodigo" class="atalho" title="Buscar somente no campo código (parcial)">Só código</button>
+                    <div class="atalhos">
+                      <button class="atalho ativo" data-status="todos">Todos</button>
+                      <button class="atalho" data-status="LIB">Liberados</button>
+                      <button class="atalho" data-status="BLQ">Bloqueados</button>
+                      <button class="atalho" data-status="ATD">Atendido</button>
+                      <button class="atalho" data-status="EXP">Exportacao</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="tabela-grupos-wrap" id="pdvenda-resultadoTabela">
+                <table class="tabela-grupos">
+                  <thead>
+                    <tr>
+                      <th></th>
+                      <th data-campo="codigo">Código</th>
+                      <th data-campo="descricao">Descrição</th>
+                      <th data-campo="pedidos" class="text-right">Pedidos</th>
+                      <th data-campo="quantidade" class="text-right">Quantidade</th>
+                      <th data-campo="critica">Entrega mais próxima</th>
+                      <th data-campo="status">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="pdvenda-tbodyGrupos"></tbody>
+                </table>
+              </div>
+              <div class="paginacao">
+                <button id="pdvenda-btnPagAnterior" type="button"><i class="fa-solid fa-chevron-left"></i> Anterior</button>
+                <span id="pdvenda-pagInfo">Pagina 1 de 1</span>
+                <button id="pdvenda-btnPagProxima" type="button">Proxima <i class="fa-solid fa-chevron-right"></i></button>
+                <select id="pdvenda-selectItensPorPagina">
+                  <option value="20">20 por pagina</option>
+                  <option value="50">50 por pagina</option>
+                  <option value="100">100 por pagina</option>
+                </select>
+              </div>
+              <footer>Relatorio de Pedidos de Venda gerado automaticamente via upload do arquivo XML &mdash; MAZI</footer>
+            </div>
+          </div>
+          <div class="modal-overlay" id="pdvenda-modalDetalhe">
+            <div class="modal-card">
+              <div class="modal-header">
+                <span class="modal-header-titulo" id="pdvenda-modalDetalheTitulo"><i class="fa-solid fa-file-invoice" style="color: var(--accent)"></i> Pedido</span>
+                <button id="pdvenda-fecharModalDetalhe">&times;</button>
+              </div>
+              <div class="modal-body" id="pdvenda-modalDetalheBody"></div>
+            </div>
+          </div>
+          <div class="modal-overlay" id="pdvenda-modalInfo">
+            <div class="modal-card">
+              <div class="modal-header">
+                <span><i class="fa-solid fa-circle-info" style="color: var(--accent)"></i> Informacoes do Relatorio</span>
+                <button id="pdvenda-fecharModalInfo">&times;</button>
+              </div>
+              <div class="modal-body" id="pdvenda-modalInfoBody"></div>
+            </div>
+          </div>
+        </div>
+        <!-- ===================== JANELA: PEDIDOS DE COMPRA ============ -->
+        <div id="janela-pdcompra" class="janela" style="display: none">
+          <div class="modal-overlay" id="pdcompra-modalInfo">
+            <div class="modal-card">
+              <div class="modal-header">
+                <span><i class="fa-solid fa-circle-info" style="color: var(--accent)"></i> Informacoes do Relatorio</span>
+                <button id="pdcompra-fecharModalInfo">&times;</button>
+              </div>
+              <div class="modal-body" id="pdcompra-modalInfoBody"></div>
+            </div>
+          </div>
+          <div class="modal-overlay" id="pdcompra-modalDetalhe">
+            <div class="modal-card">
+              <div class="modal-header">
+                <span class="modal-header-titulo" id="pdcompra-modalDetalheTitulo"><i class="fa-solid fa-file-invoice" style="color: var(--accent)"></i> Pedido</span>
+                <button id="pdcompra-fecharModalDetalhe">&times;</button>
+              </div>
+              <div class="modal-body" id="pdcompra-modalDetalheBody"></div>
+            </div>
+          </div>
+          <div id="pdcompra-uploadScreen" class="tela-upload">
+            <div class="upload-box">
+              <h1>Pedidos de Compra <span>MAZI</span></h1>
+              <p>Carregue o arquivo XML de pedidos de compra para visualizar os pedidos</p>
+              <div class="drop-zone" id="pdcompra-dropZone">
+                <div class="drop-icon">&#128196;</div>
+                <h2>Arraste o arquivo XML aqui</h2>
+                <span>ou clique no botão abaixo para selecionar</span>
+                <div class="or">&mdash;</div>
+                <button class="browse-btn" id="pdcompra-btnBrowse" type="button">Selecionar Arquivo</button>
+              </div>
+              <input type="file" id="pdcompra-fileInput" accept=".XML,.xml" style="display: none" />
+              <div class="progress-wrap" id="pdcompra-progressWrap">
+                <div class="progress-bar">
+                  <div class="progress-fill" id="pdcompra-progressFill"></div>
+                </div>
+                <div class="progress-text" id="pdcompra-progressText">Lendo arquivo...</div>
+              </div>
+              <div class="recentes" id="pdcompra-recentes">
+                <div class="recentes-header">
+                  <h3><i class="fa-solid fa-clock-rotate-left"></i> Arquivos recentes</h3>
+                  <button id="pdcompra-btnLimparHistorico" type="button">Limpar tudo</button>
+                </div>
+                <div id="pdcompra-recentesLista"></div>
+              </div>
+            </div>
+          </div>
+          <div id="pdcompra-dashboard" class="tela-dashboard" style="display: none">
+            <div class="container">
+              <header>
+                <h1>Pedidos de Compra <span>MAZI</span><i class="fa-solid fa-circle-info info-icon" id="pdcompra-btnInfo"></i></h1>
+                <div class="header-meta">
+                  <span id="pdcompra-headerDate"></span>
+                  <button class="btn-back" id="pdcompra-btnReset" type="button">Carregar outro XML</button>
+                </div>
+              </header>
+              <div class="filtros">
+                <div class="filtros-esq">
+                  <div class="filtros-titulo"><i class="fa-solid fa-filter"></i> Filtros</div>
+                  <div class="atalhos-grupo">
+                    <div class="filtros-busca">
+                      <i class="fa-solid fa-magnifying-glass"></i>
+                      <input id="pdcompra-busca" />
+                    </div>
+                    <button type="button" id="pdcompra-toggleSoCodigo" class="atalho" title="Buscar somente no campo código (parcial)">Só código</button>
+                    <select id="pdcompra-utilizacaoFilter">
+                      <option value="todos">Todas as Utilizações</option>
+                      <option value="Consumo">Consumo</option>
+                      <option value="Imobilizado">Imobilizado</option>
+                      <option value="Industrialização">Industrialização</option>
+                    </select>
+                    <div class="dataline">
+                      <label title="Filtra pela data de entrega do item."><i class="fa-regular fa-calendar"></i> De</label>
+                      <input type="date" id="pdcompra-dataDe" />
+                      <label title="Filtra pela data de entrega do item."><i class="fa-regular fa-calendar-check"></i> Até</label>
+                      <input type="date" id="pdcompra-dataAte" />
+                      <button class="btn-limpar" id="pdcompra-btnLimpar" type="button"><i class="fa-solid fa-xmark"></i> Limpar</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="tabela-grupos-wrap" id="pdcompra-resultadoTabela">
+                <table class="tabela-grupos">
+                  <thead>
+                    <tr>
+                      <th></th>
+                      <th data-campo="codigo">Código</th>
+                      <th data-campo="descricao">Descrição</th>
+                      <th data-campo="pedidos" class="text-right">Pedidos</th>
+                      <th data-campo="pendente" class="text-right">Pendente</th>
+                      <th data-campo="critica">Entrega mais crítica</th>
+                      <th data-campo="status">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="pdcompra-tbodyGrupos"></tbody>
+                </table>
+              </div>
+              <div class="paginacao">
+                <button id="pdcompra-btnPagAnterior" type="button"><i class="fa-solid fa-chevron-left"></i> Anterior</button>
+                <span id="pdcompra-pagInfo">Pagina 1 de 1</span>
+                <button id="pdcompra-btnPagProxima" type="button">Proxima <i class="fa-solid fa-chevron-right"></i></button>
+                <select id="pdcompra-selectItensPorPagina">
+                  <option value="20">20 por pagina</option>
+                  <option value="50">50 por pagina</option>
+                  <option value="100">100 por pagina</option>
+                </select>
+              </div>
+              <footer>Relatorio de Pedidos de Compras gerado automaticamente via upload do arquivo XML &mdash; MAZI</footer>
+            </div>
+          </div>
+        </div>
+        <!-- ===================== JANELA: RELATÓRIOS ==================== -->
+        <div id="janela-relatorios" class="janela" style="display: none">
+          <div class="container">
+            <header>
+              <h1><span>Relatórios</span></h1>
+            </header>
+            <p class="config-secao-desc">Relatórios lidos direto do Oracle via oracle_server.py (conexão em tempo real, sem upload de XML).</p>
+            <div id="relatorios-hub"></div>
+            <div id="relatorios-visualizacao" style="display: none">
+              <div class="relatorios-toolbar">
+                <button class="btn-secundario" id="relatorios-btnVoltar" type="button"><i class="fa-solid fa-arrow-left"></i> Voltar</button>
+                <h2 id="relatorios-tituloRelatorio"></h2>
+              </div>
+              <div class="relatorios-aviso" id="relatorios-aviso" style="display: none"></div>
+              <div class="filtros">
+                <div class="filtros-esq">
+                  <div class="filtros-titulo"><i class="fa-solid fa-filter"></i> Filtros</div>
+                  <div class="atalhos-grupo">
+                    <div class="filtros-busca">
+                      <i class="fa-solid fa-magnifying-glass"></i>
+                      <input id="relatorios-busca" placeholder="Buscar em qualquer coluna..." />
+                    </div>
+                    <div class="dataline" id="relatorios-parametros"></div>
+                    <button class="btn-limpar" id="relatorios-btnLimpar" type="button"><i class="fa-solid fa-xmark"></i> Limpar</button>
+                  </div>
+                </div>
+              </div>
+              <div class="tabela-grupos-wrap" id="relatorios-resultadoWrap">
+                <table class="tabela-grupos">
+                  <thead>
+                    <tr id="relatorios-theadRow"></tr>
+                  </thead>
+                  <tbody id="relatorios-tbody"></tbody>
+                </table>
+              </div>
+              <span class="config-feedback" id="relatorios-feedback"></span>
+            </div>
+            <footer>Relatórios via conexão direta ao Oracle (oracle_server.py) &mdash; MAZI</footer>
+          </div>
+        </div>
+        <!-- ===================== JANELA: CONFIGURAÇÕES ================ -->
+        <div id="janela-config" class="janela" style="display: none">
+          <div class="container">
+            <header>
+              <h1><span>Configurações</span></h1>
+            </header>
+            <div class="modal-tabs" id="config-tabs">
+              <button class="modal-tab ativo" data-painel="config-painelStore" type="button"><i class="fa-solid fa-database"></i> Store</button>
+            </div>
+            <div class="modal-painel ativo" id="config-painelStore">
+              <div class="config-secao">
+                <div class="config-secao-titulo"><i class="fa-solid fa-file-csv"></i> Exportar dados</div>
+                <p class="config-secao-desc">Exporta para CSV (separador ";", compatível com Excel) — não depende de filtros ativos em nenhuma janela.</p>
+                <div class="config-export-lista">
+                  <button class="btn-secundario" id="config-btnExportarEstoque" type="button"><i class="fa-solid fa-warehouse"></i> Estoque</button>
+                  <button class="btn-secundario" id="config-btnExportarOrdens" type="button"><i class="fa-solid fa-clipboard-list"></i> Ordens</button>
+                  <button class="btn-secundario" id="config-btnExportarEstrutura" type="button"><i class="fa-solid fa-sitemap"></i> Estrutura</button>
+                  <button class="btn-secundario" id="config-btnExportarPdvenda" type="button"><i class="fa-solid fa-file-invoice"></i> Pedidos de Venda</button>
+                  <button class="btn-secundario" id="config-btnExportarPdcompra" type="button"><i class="fa-solid fa-cart-shopping"></i> Pedidos de Compra</button>
+                </div>
+                <span class="config-feedback" id="config-feedbackExportar"></span>
+              </div>
+              <div class="config-secao config-secao-perigo">
+                <div class="config-secao-titulo"><i class="fa-solid fa-trash-can"></i> Limpar tudo</div>
+                <p class="config-secao-desc">
+                  Apaga todos os dados carregados no banco local
+                  <code>MaziMRP</code>: estoque, estrutura, ordens, pedidos de venda/compra e o histórico de uploads/cache. Os parâmetros não são afetados.
+                </p>
+                <button class="btn-perigo" id="config-btnLimparTudo" type="button"><i class="fa-solid fa-trash-can"></i> Limpar tudo</button>
+                <span class="config-feedback"></span>
+              </div>
+            </div>
+            <footer>Configurações do Gerenciador MAZI &mdash; alterações são salvas localmente no seu navegador (IndexedDB)</footer>
+          </div>
+        </div>
+      </main>
+    </div>
+    <!-- ======================= MAIN LOGIC ======================= -->
+    <script src="js/main-logic.js"></script>
+    <!-- ===================== WINDOW MANAGER ===================== -->
+    <script src="js/window-manager.js"></script>
+    <!-- ===================== JANELA: ESTOQUE ==================== -->
+    <script src="js/janelas/estoque.js"></script>
+    <!-- ===================== JANELA: ORDENS DE PRODUCAO ========= -->
+    <script src="js/janelas/ordens.js"></script>
+    <!-- ===================== JANELA: ESTRUTURA ================== -->
+    <script src="js/janelas/estrutura.js"></script>
+    <!-- ===================== JANELA: PEDIDOS DE VENDA =========== -->
+    <script src="js/janelas/pdvenda.js"></script>
+    <!-- ===================== JANELA: PEDIDOS DE COMPRA ========== -->
+    <script src="js/janelas/pdcompra.js"></script>
+    <!-- ===================== JANELA: CONFIGURAÇÕES ============== -->
+    <script src="js/janelas/config.js"></script>
+    <!-- ===================== JANELA: RELATÓRIOS ==================== -->
+    <script src="js/janelas/relatorios.js"></script>
+    <script src="js/init.js"></script>
+  </body>
+</html>

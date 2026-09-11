@@ -1,5 +1,5 @@
 # Servidor HTTP (FastAPI) que expoe consultas Oracle do schema FOCCO3I (ERP)
-# via API REST e serve o front-end estatico _Gerenciador.html.
+# via API REST e serve o front-end estatico em public/.
 import os
 import re
 from datetime import datetime
@@ -37,6 +37,7 @@ if ORACLE_LIB_DIR:
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 import uvicorn
 
 app = FastAPI(title="Oracle Table Explorer")
@@ -190,8 +191,12 @@ def with_cli_itens_vw(sql):
 
 @app.get("/", response_class=HTMLResponse)
 async def root():
-    # Front-end unico servido de forma estatica.
-    return FileResponse("_Gerenciador.html")
+    # Front-end (HTML/CSS/JS) servido de forma estatica a partir de public/.
+    return FileResponse("public/index.html")
+
+
+app.mount("/css", StaticFiles(directory="public/css"), name="css")
+app.mount("/js", StaticFiles(directory="public/js"), name="js")
 
 
 @app.get("/api/tables")
@@ -394,7 +399,7 @@ async def ppcp_analise_planejamento_principal(empresa_id: int = 1):
         conn = get_connection()
         cursor = conn.cursor()
         cursor.execute(with_cli_itens_vw("""
-            SELECT EMPR_ID, ITEMPR_ID, TMASC_ITEM_ID, COD_ITEM, ITEM_DESC_TECNICA, MASCARA,
+            SELECT COD_ITEM, ITEM_DESC_TECNICA, MASCARA,
                     NVL(EST_VENDA, 0) + NVL(ORD, 0) - NVL(PDV_LIB, 0) ESTQ_PROJ_INI,
                     CASE WHEN NVL(PV, 0) > NVL(PDV_LIB, 0)
                          THEN NVL(PV, 0) - NVL(ORD_ENT, 0) - (NVL(EST_VENDA, 0) + NVL(ORD, 0) - NVL(PDV_LIB, 0))

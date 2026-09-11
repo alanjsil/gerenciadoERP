@@ -13,9 +13,12 @@
       // Arquivos
       ".env": true,
       ".vscode": true,
+      ".mcp.json": true,
       ".gitignore": true,
+      "__pycache__": true,
       "opencode.json": true,
       ".gitattributes": true,
+      "oracle-mcp-server": true,
     },
 
     // =========================================================
