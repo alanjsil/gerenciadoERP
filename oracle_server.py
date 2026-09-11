@@ -697,6 +697,96 @@ async def fiscal_notas_saida(empresa_id: int = 1, cod_item: str = None, descrica
         raise HTTPException(status_code=500, detail=str(e))
 
 
+def primeiro_dia_meses_atras(quantidade):
+    # "Primeiro dia do mes que comecou ha `quantidade` meses" - usado para
+    # calcular a janela padrao (ultimos 12 meses) do dashboard de Faturamento
+    # sem depender de bibliotecas externas de data.
+    agora = datetime.now()
+    mes_total = agora.month - 1 - quantidade
+    ano = agora.year + mes_total // 12
+    mes = mes_total % 12 + 1
+    return datetime(ano, mes, 1).strftime("%Y-%m-%d")
+
+
+@app.get("/api/fiscal/faturamento-mensal")
+async def fiscal_faturamento_mensal(empresa_id: int = 1):
+    """
+    Faturamento (soma de VLR_CONTABIL de NF de saida) agrupado por mes, nos
+    ultimos 12 meses (incluindo o mes atual) - alimenta o grafico de barras
+    horizontais do dashboard de Faturamento. Meses sem NF simplesmente nao
+    aparecem no resultado; o front-end preenche com zero.
+
+    Entrada: empresa_id (query, default 1).
+    """
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT TO_CHAR(ts.DT_EMIS, 'YYYY-MM') MES, SUM(tn.VLR_CONTABIL) VLR_TOTAL
+              FROM FOCCO3I.TNFS_SAIDA ts
+              JOIN FOCCO3I.TITENS_NFS tn ON ts.ID = tn.NFS_ID
+             WHERE ts.DT_CANC IS NULL
+               AND ts.EMPR_ID = :empresa_id
+               AND ts.DT_EMIS >= ADD_MONTHS(TRUNC(SYSDATE, 'MM'), -11)
+             GROUP BY TO_CHAR(ts.DT_EMIS, 'YYYY-MM')
+             ORDER BY MES
+        """, {"empresa_id": empresa_id})
+        rows = [list(row) for row in cursor.fetchall()]
+        cursor.close()
+        conn.close()
+        return {"rows": rows}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/fiscal/faturamento-por-produto")
+async def fiscal_faturamento_por_produto(empresa_id: int = 1, dt_ini: str = None, dt_fim: str = None, order_by: str = "valor", limit: int = 10):
+    """
+    Faturamento de NF de saida agrupado por produto (COD_ITEM/DESC_TECNICA),
+    somando VLR_CONTABIL e QTDE no periodo - alimenta os dois graficos de
+    barras verticais (top produtos por valor e por quantidade) do dashboard
+    de Faturamento. Sem dt_ini/dt_fim, usa a mesma janela dos ultimos 12
+    meses do grafico mensal.
+
+    Entrada: empresa_id (query, default 1), dt_ini/dt_fim (query, opcionais,
+    YYYY-MM-DD), order_by ("valor" ou "qtde", default "valor" - define o
+    ranking usado para cortar em limit) e limit (query, default 10).
+    """
+    if order_by not in ("valor", "qtde"):
+        raise HTTPException(status_code=400, detail="order_by_invalido")
+    dt_ini_efetivo = dt_ini or primeiro_dia_meses_atras(11)
+    dt_fim_efetivo = dt_fim or datetime.now().strftime("%Y-%m-%d")
+    order_col = "VLR_TOTAL" if order_by == "valor" else "QTDE_TOTAL"
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute(f"""
+            SELECT COD_ITEM, ITEM_DESC, VLR_TOTAL, QTDE_TOTAL FROM (
+              SELECT t4.COD_ITEM, t4.DESC_TECNICA ITEM_DESC,
+                     SUM(tn.VLR_CONTABIL) VLR_TOTAL, SUM(tn.QTDE) QTDE_TOTAL
+                FROM FOCCO3I.TNFS_SAIDA ts
+                JOIN FOCCO3I.TITENS_NFS tn ON ts.ID = tn.NFS_ID
+                JOIN FOCCO3I.TITENS_COMERCIAL tc ON tn.ITCM_ID = tc.ID
+                JOIN FOCCO3I.TITENS_EMPR te ON tc.ITEMPR_ID = te.ID
+                JOIN FOCCO3I.TITENS t4 ON te.ITEM_ID = t4.ID
+               WHERE ts.DT_CANC IS NULL
+                 AND ts.EMPR_ID = :empresa_id
+                 AND ts.DT_EMIS >= TO_DATE(:dt_ini, 'YYYY-MM-DD')
+                 AND ts.DT_EMIS <= TO_DATE(:dt_fim, 'YYYY-MM-DD')
+               GROUP BY t4.COD_ITEM, t4.DESC_TECNICA
+               ORDER BY {order_col} DESC
+            )
+             WHERE ROWNUM <= :limit
+        """, {"empresa_id": empresa_id, "dt_ini": dt_ini_efetivo, "dt_fim": dt_fim_efetivo, "limit": limit})
+        col_desc = [d[0] for d in (cursor.description or [])]
+        rows = [list(row) for row in cursor.fetchall()]
+        cursor.close()
+        conn.close()
+        return {"columns": col_desc, "rows": rows}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @app.get("/api/perfil-item/planos")
 async def perfil_item_planos(empresa_id: int = 1):
     """

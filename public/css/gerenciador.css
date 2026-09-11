@@ -1022,6 +1022,28 @@ table {
   overflow-x: auto;
   margin-bottom: 20px;
 }
+.faturamento-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  margin-bottom: 20px;
+  height: 320px;
+  position: relative;
+}
+.faturamento-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+}
+.faturamento-grid .faturamento-card {
+  margin-bottom: 0;
+}
+@media (max-width: 900px) {
+  .faturamento-grid {
+    grid-template-columns: 1fr;
+  }
+}
 .tabela-grupos {
   width: 100%;
   border-collapse: collapse;

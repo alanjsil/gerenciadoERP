@@ -13,6 +13,11 @@ window.Janelas.relatorios = (function () {
     var d = new Date();
     return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-01";
   }
+  function primeiroDiaMesesAtrasISO(quantidade) {
+    var hoje = new Date();
+    var d = new Date(hoje.getFullYear(), hoje.getMonth() - quantidade, 1);
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-01";
+  }
   var RELATORIOS = [
     {
       id: "ppcpAnalisePlanejamentoPrincipal",
@@ -109,6 +114,12 @@ window.Janelas.relatorios = (function () {
       },
     },
     {
+      id: "fiscalFaturamento",
+      grupo: "Fiscal",
+      label: "Faturamento",
+      dashboard: true,
+    },
+    {
       id: "perfilItemListar",
       grupo: "Perfil do Item",
       label: "Perfil do Item (por Plano)",
@@ -171,9 +182,13 @@ window.Janelas.relatorios = (function () {
         btn.className = "btn-secundario";
         btn.type = "button";
         btn.title = rel.aviso || "";
-        btn.innerHTML = '<i class="fa-solid fa-table"></i> ' + rel.label;
+        btn.innerHTML = '<i class="fa-solid ' + (rel.dashboard ? "fa-chart-column" : "fa-table") + '"></i> ' + rel.label;
         btn.addEventListener("click", function () {
-          abrirRelatorio(rel);
+          if (rel.dashboard) {
+            abrirFaturamento();
+          } else {
+            abrirRelatorio(rel);
+          }
         });
         lista.appendChild(btn);
       });
@@ -423,6 +438,114 @@ window.Janelas.relatorios = (function () {
     $("relatorios-visualizacao").style.display = "none";
     $("relatorios-hub").style.display = "block";
   }
+  var graficoMensal = null;
+  var graficoValor = null;
+  var graficoQtde = null;
+  function corGrafico() {
+    return getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#3b82f6";
+  }
+  function faturamentoFeedback(texto) {
+    $("faturamento-feedback").textContent = texto || "";
+  }
+  async function carregarFaturamentoMensal() {
+    var res = await fetch(API_BASE + "/api/fiscal/faturamento-mensal?empresa_id=1");
+    var data = await res.json();
+    var porMes = {};
+    (data.rows || []).forEach(function (r) {
+      porMes[r[0]] = r[1];
+    });
+    var labels = [];
+    var valores = [];
+    var hoje = new Date();
+    for (var i = 11; i >= 0; i--) {
+      var d = new Date(hoje.getFullYear(), hoje.getMonth() - i, 1);
+      var chave = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+      labels.push(chave);
+      valores.push(porMes[chave] || 0);
+    }
+    return { labels: labels, valores: valores };
+  }
+  async function carregarFaturamentoPorProduto(ordem, dtIni, dtFim) {
+    var qs = new URLSearchParams({ empresa_id: "1", order_by: ordem, limit: "10" });
+    if (dtIni) qs.set("dt_ini", dtIni);
+    if (dtFim) qs.set("dt_fim", dtFim);
+    var res = await fetch(API_BASE + "/api/fiscal/faturamento-por-produto?" + qs.toString());
+    var data = await res.json();
+    return data.rows || [];
+  }
+  function renderizarGraficoMensal(dados) {
+    if (graficoMensal) graficoMensal.destroy();
+    graficoMensal = new Chart($("faturamento-chartMensal").getContext("2d"), {
+      type: "bar",
+      data: { labels: dados.labels, datasets: [{ label: "Faturamento", data: dados.valores, backgroundColor: corGrafico() }] },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false }, title: { display: true, text: "Faturamento - últimos 12 meses" } },
+        scales: { y: { beginAtZero: true } },
+      },
+    });
+  }
+  function renderizarGraficoProduto(canvasId, rows, valorIdx, titulo) {
+    var config = {
+      type: "bar",
+      data: {
+        labels: rows.map(function (r) {
+          return r[0];
+        }),
+        datasets: [
+          {
+            label: titulo,
+            data: rows.map(function (r) {
+              return r[valorIdx];
+            }),
+            backgroundColor: corGrafico(),
+          },
+        ],
+      },
+      options: {
+        indexAxis: "y",
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false }, title: { display: true, text: titulo } },
+        scales: { x: { beginAtZero: true } },
+      },
+    };
+    if (canvasId === "faturamento-chartValor") {
+      if (graficoValor) graficoValor.destroy();
+      graficoValor = new Chart($(canvasId).getContext("2d"), config);
+    } else {
+      if (graficoQtde) graficoQtde.destroy();
+      graficoQtde = new Chart($(canvasId).getContext("2d"), config);
+    }
+  }
+  async function atualizarFaturamento() {
+    faturamentoFeedback("Carregando...");
+    try {
+      var dtIni = $("faturamento-dtIni").value;
+      var dtFim = $("faturamento-dtFim").value;
+      var mensal = await carregarFaturamentoMensal();
+      renderizarGraficoMensal(mensal);
+      var porValor = await carregarFaturamentoPorProduto("valor", dtIni, dtFim);
+      renderizarGraficoProduto("faturamento-chartValor", porValor, 2, "Top produtos por valor faturado");
+      var porQtde = await carregarFaturamentoPorProduto("qtde", dtIni, dtFim);
+      renderizarGraficoProduto("faturamento-chartQtde", porQtde, 3, "Top produtos por quantidade faturada");
+      faturamentoFeedback("");
+    } catch (e) {
+      faturamentoFeedback("Erro: " + e.message);
+    }
+  }
+  function abrirFaturamento() {
+    $("relatorios-hub").style.display = "none";
+    $("relatorios-faturamento").style.display = "block";
+    $("faturamento-dtIni").value = primeiroDiaMesesAtrasISO(11);
+    $("faturamento-dtFim").value = hojeISO();
+    atualizarFaturamento();
+  }
+  function voltarFaturamento() {
+    $("relatorios-faturamento").style.display = "none";
+    $("relatorios-hub").style.display = "block";
+  }
   function montar() {
     M = window.Mazi;
     montarHub();
@@ -438,6 +561,8 @@ window.Janelas.relatorios = (function () {
       $("relatorios-busca").placeholder = buscaSoCodigo ? "Buscar só no código..." : "Buscar em qualquer coluna...";
       aplicarFiltroBusca();
     });
+    $("faturamento-btnVoltar").addEventListener("click", voltarFaturamento);
+    $("faturamento-btnAtualizar").addEventListener("click", atualizarFaturamento);
   }
   function ativar() {}
   function desativar() {}

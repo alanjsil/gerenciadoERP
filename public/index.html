@@ -697,6 +697,38 @@
               </div>
               <span class="config-feedback" id="relatorios-feedback"></span>
             </div>
+            <div id="relatorios-faturamento" style="display: none">
+              <div class="relatorios-toolbar">
+                <button class="btn-secundario" id="faturamento-btnVoltar" type="button"><i class="fa-solid fa-arrow-left"></i> Voltar</button>
+                <h2>Faturamento</h2>
+              </div>
+              <div class="filtros">
+                <div class="filtros-esq">
+                  <div class="filtros-titulo"><i class="fa-solid fa-filter"></i> Período dos gráficos por produto</div>
+                  <div class="atalhos-grupo">
+                    <div class="dataline">
+                      <label>De</label>
+                      <input type="date" id="faturamento-dtIni" />
+                      <label>Até</label>
+                      <input type="date" id="faturamento-dtFim" />
+                      <button class="btn-limpar" id="faturamento-btnAtualizar" type="button"><i class="fa-solid fa-magnifying-glass"></i> Atualizar</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="faturamento-card">
+                <canvas id="faturamento-chartMensal"></canvas>
+              </div>
+              <div class="faturamento-grid">
+                <div class="faturamento-card">
+                  <canvas id="faturamento-chartValor"></canvas>
+                </div>
+                <div class="faturamento-card">
+                  <canvas id="faturamento-chartQtde"></canvas>
+                </div>
+              </div>
+              <span class="config-feedback" id="faturamento-feedback"></span>
+            </div>
             <footer>Relatórios via conexão direta ao Oracle (oracle_server.py) &mdash; MAZI</footer>
           </div>
         </div>
@@ -754,6 +786,7 @@
     <!-- ===================== JANELA: CONFIGURAÇÕES ============== -->
     <script src="js/janelas/config.js"></script>
     <!-- ===================== JANELA: RELATÓRIOS ==================== -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
     <script src="js/janelas/relatorios.js"></script>
     <script src="js/init.js"></script>
   </body>
