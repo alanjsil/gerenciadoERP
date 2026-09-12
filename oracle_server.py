@@ -1699,6 +1699,190 @@ async def ordens_producao_detalhe(num_ordem: str, empresa_id: int = 1):
     finally:
         _close_db(conn)
 
+@app.get("/api/estrutura/listar")
+async def estrutura_listar(empresa_id: int = 1):
+    # Substitui o antigo fluxo de upload manual do XML de estrutura de produto
+    # (BOM). Tabela fonte: FOCCO3I.TCAD_EST_ITE (PAI_ID/FILHO_ID referenciam
+    # TITENS.ID, nao ITEMPR/mascara - a estrutura e definida no nivel do item
+    # base, sem coluna de mascara). Confirmado pelo relatorio nativo OTM
+    # (consulta_ep.mkq), que usa a mesma tabela como fonte da explosao.
+    #
+    # Mascara/configuracao: como TCAD_EST_ITE nao guarda mascara, a lista de
+    # componentes NAO varia por mascara (validado: so 9 das 11145 linhas da
+    # empresa 1 tem DES_FORMULA preenchida - a formula condicional que
+    # poderia mudar isso por configuracao e residual, ~0,08%). Por isso, para
+    # cada produto configuravel (TITENS.CONFIGURADO=1) esse endpoint replica
+    # a MESMA lista de componentes uma vez por mascara cadastrada (TMASC_ITEM),
+    # so pra manter a aba "Ordens" do modal filtrando certo por mascara (que
+    # dependia disso no XML antigo). Os ~9 casos com formula aparecem com a
+    # quantidade "crua" da linha, sem resolver a formula.
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute(with_cli_itens_vw("""
+            SELECT pai.ITEMPR_ID, pai.COD_ITEM, pai.ITEM_DESC_TECNICA, pai.COD_UNID_MED, pai.ITEM_CONFIGURADO,
+                   t.SEQ_ORD, t.QTDE, t.TP_ESTRUTURA,
+                   filho.COD_ITEM, filho.ITEM_DESC_TECNICA, filho.COD_UNID_MED, filho.ITEG_TP_ITEM
+              FROM FOCCO3I.TCAD_EST_ITE t
+              JOIN CLI_ITENS_VW pai ON pai.ITEM_ID = t.PAI_ID AND pai.EMPR_ID = t.EMPR_ID
+              JOIN CLI_ITENS_VW filho ON filho.ITEM_ID = t.FILHO_ID AND filho.EMPR_ID = t.EMPR_ID
+             WHERE t.EMPR_ID = :empresa_id
+             ORDER BY pai.COD_ITEM, t.SEQ_ORD
+        """), {"empresa_id": empresa_id})
+        estrutura_rows = cursor.fetchall()
+
+        cursor.execute("""
+            SELECT m.ITEMPR_ID, m.ID, m.MASCARA
+              FROM FOCCO3I.TMASC_ITEM m
+             WHERE EXISTS (
+                     SELECT 1 FROM FOCCO3I.TCAD_EST_ITE t
+                       JOIN FOCCO3I.TITENS_EMPR ie ON ie.ITEM_ID = t.PAI_ID AND ie.EMPR_ID = t.EMPR_ID
+                      WHERE t.EMPR_ID = :empresa_id AND ie.ID = m.ITEMPR_ID
+                   )
+             ORDER BY m.ITEMPR_ID, m.MASCARA
+        """, {"empresa_id": empresa_id})
+        mascara_rows = cursor.fetchall()
+        cursor.close()
+
+        bases = {}
+        ordem_bases = []
+        for row in estrutura_rows:
+            (pai_itempr_id, pai_cod, pai_desc, pai_um, pai_configurado,
+             seq_ord, qtde, tp_estrutura, filho_cod, filho_desc, filho_um, filho_tp_item) = row
+            base = bases.get(pai_itempr_id)
+            if base is None:
+                base = {
+                    "itemprId": pai_itempr_id,
+                    "codigo": pai_cod,
+                    "descricao": pai_desc,
+                    "unidade": pai_um or "",
+                    "configurado": bool(pai_configurado),
+                    "componentes": [],
+                }
+                bases[pai_itempr_id] = base
+                ordem_bases.append(base)
+            base["componentes"].append({
+                "codigo": filho_cod,
+                "descricao": filho_desc,
+                "unidade": filho_um or "",
+                "quantidade": float(qtde or 0),
+                "tipoItem": filho_tp_item,
+                "tipoEstrutura": tp_estrutura,
+                "mascaraIdFilho": "",
+                "seqOrd": seq_ord,
+            })
+
+        mascaras_por_itempr = {}
+        for row in mascara_rows:
+            itempr_id, masc_id, mascara = row
+            mascaras_por_itempr.setdefault(itempr_id, []).append((masc_id, mascara))
+
+        produtos = []
+        for base in ordem_bases:
+            comps = base["componentes"]
+            total_fab = sum(1 for c in comps if c["tipoItem"] == "F")
+            total_comp = sum(1 for c in comps if c["tipoItem"] == "C")
+            total_fant = sum(1 for c in comps if c["tipoEstrutura"] == "Fant")
+            busca = (base["codigo"] + " " + (base["descricao"] or "")).lower()
+            variantes = mascaras_por_itempr.get(base["itemprId"]) if base["configurado"] else None
+            if not variantes:
+                variantes = [(None, "")]
+            for masc_id, mascara in variantes:
+                produtos.append({
+                    "id": str(base["itemprId"]) + ("-" + str(masc_id) if masc_id else ""),
+                    "mascaraItemIdP": str(masc_id) if masc_id else "",
+                    "codigo": base["codigo"],
+                    "descricao": base["descricao"],
+                    "unidade": base["unidade"],
+                    "mascara": mascara or "",
+                    "componentes": comps,
+                    "totalFabricados": total_fab,
+                    "totalComprados": total_comp,
+                    "totalFant": total_fant,
+                    "busca": busca,
+                })
+        return {"produtos": produtos, "count": len(produtos)}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
+
+@app.get("/api/roteiros/listar")
+async def roteiros_listar(empresa_id: int = 1):
+    # Substitui o antigo fluxo de upload manual do Roteiros.XML (roteiro de
+    # engenharia, usado na aba "Roteiro" do modal de Estrutura). Tabela fonte:
+    # FOCCO3I.TROTEIRO - ao contrario do nome, cada LINHA da tabela ja e uma
+    # operacao do roteiro (ITEMPR_ID + SEQ + OPERACAO_ID), nao um cabecalho.
+    #
+    # Confirmada pela mesma familia MAN_PLA_SEL_OPERACOES_ITEM usada no
+    # consulta_ep.mkq (retorna colunas identicas: SEQ, OPERACAO_ID,
+    # CENTR_TRAB_ID, TEMPO_CORRIGIDO, DT_INICIO/DT_FIM).
+    #
+    # Filtros pra pegar so o roteiro "oficial" vigente hoje (equivalente ao
+    # que o Roteiros.XML continha per item, sem variantes):
+    #   ALTERNATIVO = 0  -> roteiro padrao (existem 1/2/3/99 como alternativos,
+    #                       ~9% das linhas da empresa 1 - nao incluidos aqui,
+    #                       igual o app ja fazia so guardando 1 roteiro/codigo)
+    #   INATIVA = 0      -> desconsidera operacao desativada
+    #   hoje entre DT_INICIO e DT_FIM -> desconsidera revisoes historicas/futuras
+    #
+    # Assim como no XML antigo, a chave e so o codigo do item (sem mascara) -
+    # TROTEIRO nao guarda mascara na linha; a tela ja assumia 1 roteiro por
+    # codigo (roteirosPorCodigo), entao mantive o mesmo comportamento.
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT i.COD_ITEM, i.DESC_TECNICA,
+                   r.SEQ, op.COD_OPERACAO, op.DESCRICAO,
+                   ct.COD_CENTRO, ct.DESCRICAO,
+                   r.TEMPO_CORRIGIDO, um.COD_UNID_MED
+              FROM FOCCO3I.TROTEIRO r
+              JOIN FOCCO3I.TITENS_EMPR ie ON ie.ID = r.ITEMPR_ID
+              JOIN FOCCO3I.TITENS i ON i.ID = ie.ITEM_ID
+              JOIN FOCCO3I.TOPERACAO op ON op.ID = r.OPERACAO_ID
+              LEFT JOIN FOCCO3I.TCENTROS_TRAB ct ON ct.ID = r.CENTR_TRAB_ID
+              LEFT JOIN FOCCO3I.TUNID_MED um ON um.ID = r.UNID_MED_ID
+             WHERE ie.EMPR_ID = :empresa_id
+               AND r.ALTERNATIVO = 0
+               AND r.INATIVA = 0
+               AND TRUNC(SYSDATE) BETWEEN r.DT_INICIO AND NVL(r.DT_FIM, DATE '9999-12-31')
+             ORDER BY i.COD_ITEM, r.SEQ
+        """, {"empresa_id": empresa_id})
+        rows = cursor.fetchall()
+        cursor.close()
+
+        roteiros = {}
+        ordem = []
+        for row in rows:
+            (cod_item, desc_tecnica, seq, cod_operacao, desc_operacao,
+             cod_centro, desc_centro, tempo, cod_unid_med) = row
+            item = roteiros.get(cod_item)
+            if item is None:
+                item = {
+                    "codigo": cod_item,
+                    "descricao": desc_tecnica,
+                    "operacoes": [],
+                    "busca": (cod_item + " " + (desc_tecnica or "")).lower(),
+                }
+                roteiros[cod_item] = item
+                ordem.append(item)
+            item["operacoes"].append({
+                "seq": seq,
+                "operacao": (str(cod_operacao) + " - " + desc_operacao) if desc_operacao else str(cod_operacao),
+                "centroTrabalho": (cod_centro + " - " + desc_centro) if (cod_centro and desc_centro) else (cod_centro or ""),
+                "tempo": float(tempo or 0),
+                "unidMed": cod_unid_med or "",
+                "origem": "",
+            })
+        return {"roteiros": ordem, "count": len(ordem)}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
+
 if __name__ == "__main__":
     print("Iniciando Gerenciador...")
     print(f"Conectando em {DB_USER}@{DB_HOST}:{DB_PORT}/{DB_SID or DB_SERVICE_NAME}")

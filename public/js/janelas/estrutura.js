@@ -34,7 +34,7 @@ window.Janelas.estrutura = (function () {
       }, delay);
     };
   }
-  function aplicarDadosCarregados(produtos, reportInfo, hash) {
+  function aplicarDadosCarregados(produtos, reportInfo) {
     state.produtos = produtos;
     state.linhas = reportInfo || [];
     state.componentes = [];
@@ -43,28 +43,59 @@ window.Janelas.estrutura = (function () {
         state.componentes.push(c);
       });
     });
-    state.hashAtual = hash;
   }
   function renderizarEstrutura() {
     state.paginaAtual = 1;
     filtrar();
   }
-  var fluxoUpload = window.Mazi.criarFluxoUpload({
-    prefixo: "estrutura",
-    tipo: "estrutura",
-    unidade: "componentes",
-    labelProcessando: "Processando arquivo de estrutura...",
-    confirmLimpar: "Limpar todo o histórico e os dados de estrutura salvos?",
-    aplicarDados: aplicarDadosCarregados,
-    renderizar: renderizarEstrutura,
-    aoResetar: function () {
-      state.produtos = [];
-      state.componentes = [];
-      state.linhas = [];
-      state.produtosFiltrados = [];
-      $("estrutura-tbodyGrupos").innerHTML = "";
-    },
-  });
+  var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
+  var EMPRESA_ID = 1;
+  var carregando = false;
+  function mostrarStatus(msg, erro) {
+    $("estrutura-dashboard").style.display = "none";
+    $("estrutura-uploadScreen").style.display = "flex";
+    $("estrutura-statusMsg").textContent = msg;
+    $("estrutura-progressWrap").style.display = erro ? "none" : "flex";
+    $("estrutura-btnTentarNovamente").style.display = erro ? "inline-block" : "none";
+  }
+  async function carregarRoteirosDoBanco() {
+    try {
+      var res = await fetch(API_BASE + "/api/roteiros/listar?empresa_id=" + EMPRESA_ID);
+      var data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Erro ao consultar roteiros no banco.");
+      var roteiros = data.roteiros || [];
+      if (window.Mazi) window.Mazi.construirIndices("roteiros", roteiros);
+    } catch (e) {
+      // Roteiro e informacao complementar (aba "Roteiro" do modal) - se falhar,
+      // nao trava a tela de estrutura, so fica sem essa aba preenchida.
+      console.error("Falha ao carregar roteiros:", e);
+    }
+  }
+  async function carregarDoBanco() {
+    if (carregando) return;
+    carregando = true;
+    mostrarStatus("Consultando estrutura de produtos no banco...", false);
+    try {
+      var res = await fetch(API_BASE + "/api/estrutura/listar?empresa_id=" + EMPRESA_ID);
+      var data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
+      var produtos = data.produtos || [];
+      var agora = Date.now();
+      var linhas = ["Empresa: " + EMPRESA_ID, "Produtos carregados: " + produtos.length];
+      aplicarDadosCarregados(produtos, linhas);
+      if (window.Mazi) window.Mazi.construirIndices("estrutura", produtos);
+      await carregarRoteirosDoBanco();
+      $("estrutura-uploadScreen").style.display = "none";
+      $("estrutura-dashboard").style.display = "block";
+      $("estrutura-headerDate").textContent = "Atualizado em: " + new Date(agora).toLocaleString("pt-BR");
+      renderizarEstrutura();
+    } catch (e) {
+      console.error(e);
+      mostrarStatus("Erro ao consultar o banco: " + (e && e.message ? e.message : e), true);
+    } finally {
+      carregando = false;
+    }
+  }
   function filtrar() {
     var termo = $("estrutura-busca").value.trim().toLowerCase();
     var filtrados = state.produtos.filter(function (p) {
@@ -304,7 +335,7 @@ window.Janelas.estrutura = (function () {
     var roteiroItem = M.MaziIndex.roteirosPorCodigo.get(codigo);
     var html = "";
     if (!M.MaziIndex.roteirosPorCodigo.size) {
-      html = '<div class="vazio-aviso">Nenhum roteiro importado. Use o botão "Importar Roteiros" para carregar o Roteiros.XML.</div>';
+      html = '<div class="vazio-aviso">Não foi possível carregar os roteiros de engenharia do banco.</div>';
     } else if (!roteiroItem || !roteiroItem.operacoes.length) {
       html = '<div class="vazio-aviso">Nenhum roteiro de engenharia cadastrado para este item.</div>';
     } else {
@@ -326,17 +357,6 @@ window.Janelas.estrutura = (function () {
       html += "</tbody></table></div>";
     }
     $("estrutura-painelRoteiro").innerHTML = html;
-  }
-  async function atualizarStatusRoteiro() {
-    var n = await M.dbCount("roteiros");
-    var carregado = !!n;
-    var btn = $("estrutura-btnImportarRoteiro");
-    btn.classList.toggle("btn-pulse", !carregado);
-    btn.classList.toggle("btn-back-cache", carregado);
-    btn.innerHTML = '<i class="fa-solid ' + (carregado ? "fa-bolt" : "fa-route") + '"></i> Importar Roteiros';
-    btn.title = carregado
-      ? n.toLocaleString("pt-BR") + " roteiros importados — clique para reimportar o Roteiros.XML"
-      : "Importar Roteiros.XML para ver o roteiro de engenharia dos itens na aba Roteiro";
   }
   function explodirEstruturaCompletaParaImpressao(prod) {
     var alertasCiclo = [];
@@ -545,7 +565,8 @@ window.Janelas.estrutura = (function () {
   }
   function montar() {
     M = window.Mazi;
-    fluxoUpload.wireUpload();
+    $("estrutura-btnReset").addEventListener("click", carregarDoBanco);
+    $("estrutura-btnTentarNovamente").addEventListener("click", carregarDoBanco);
     var filtrarComDebounce = debounce(function () {
       state.paginaAtual = 1;
       filtrar();
@@ -678,9 +699,8 @@ window.Janelas.estrutura = (function () {
         abrirModalProduto(btn.dataset.id);
       }
     });
-    $("estrutura-btnInfo").addEventListener("click", async function () {
-      var historico = await M.listarHistoricoPorTipo("estrutura");
-      var linhas = (historico[0] && historico[0].meta && historico[0].meta.reportInfo) || state.linhas || [];
+    $("estrutura-btnInfo").addEventListener("click", function () {
+      var linhas = state.linhas || [];
       if (!linhas.length) {
         $("estrutura-modalInfoBody").innerHTML = '<p style="color:var(--text2)">Nenhuma informação disponível.</p>';
       } else {
@@ -698,44 +718,7 @@ window.Janelas.estrutura = (function () {
     $("estrutura-modalInfo").addEventListener("click", function (e) {
       if (e.target === e.currentTarget) e.currentTarget.classList.remove("aberto");
     });
-    $("estrutura-btnImportarRoteiro").addEventListener("click", function () {
-      $("estrutura-inputRoteiro").click();
-    });
-    $("estrutura-inputRoteiro").addEventListener("change", function (e) {
-      var file = e.target.files[0];
-      if (!file) return;
-      if (!file.name.match(/\.xml$/i)) {
-        alert("Por favor, selecione um arquivo .XML");
-        return;
-      }
-      M.showLoading("Lendo Roteiros.XML...");
-      var reader = new FileReader();
-      reader.onload = async function (ev) {
-        try {
-          var resultado = await M.processarArquivoGenerico(ev.target.result, file.name, file.size, "roteiros", function (pct, label) {
-            if (label) M.showLoading(label);
-          });
-          if (!resultado.ok) {
-            alert(resultado.error || "Erro ao processar o arquivo.");
-          } else if (!resultado.totalRegistros) {
-            alert("Nenhum item de roteiro encontrado neste arquivo. Confira se é o Roteiros.XML correto.");
-          } else {
-            atualizarStatusRoteiro();
-          }
-        } finally {
-          M.hideLoading();
-          $("estrutura-inputRoteiro").value = "";
-        }
-      };
-      reader.onerror = function () {
-        alert("Erro ao ler o arquivo");
-        M.hideLoading();
-      };
-      reader.readAsText(file, "ISO-8859-1");
-    });
-    fluxoUpload.popularRecentes();
-    fluxoUpload.carregarDadosExistentes();
-    atualizarStatusRoteiro();
+    carregarDoBanco();
   }
   function ativar() {
     if (state.produtos.length) {
