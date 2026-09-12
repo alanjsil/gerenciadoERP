@@ -2,6 +2,7 @@ window.Janelas = window.Janelas || {};
 
 window.Janelas.config = (function () {
   var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
+  var EMPRESA_ID = 1;
   var M = null;
   function $(id) {
     return document.getElementById(id);
@@ -41,7 +42,28 @@ window.Janelas.config = (function () {
   }
 
   async function exportarEstoque() {
-    var registros = await M.dbGetAll("estoque");
+    var res = await fetch(API_BASE + "/api/estoque/saldo?empresa_id=" + EMPRESA_ID);
+    var data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
+    var idx = {};
+    (data.columns || []).forEach(function (c, i) {
+      idx[c] = i;
+    });
+    var registros = (data.rows || []).map(function (row) {
+      var custo = Number(row[idx.CUSTO_MED] || 0);
+      var sld = Number(row[idx.SLD_ATUAL] || 0);
+      return {
+        cod: row[idx.COD_ITEM],
+        desc: row[idx.DESC_TECNICA],
+        unid: row[idx.COD_UNID_MED],
+        custo: custo,
+        sld: sld,
+        almox: row[idx.COD_ALMOX],
+        almoxD: row[idx.DES_ALMOX],
+        mascaraId: row[idx.TMASC_ITEM_ID] || "",
+        mascaraDesc: row[idx.MASCARA],
+      };
+    });
     if (!registros.length) return false;
 
     var colunas = [
@@ -64,7 +86,10 @@ window.Janelas.config = (function () {
   }
 
   async function exportarOrdens() {
-    var registros = await M.dbGetAll("ordens");
+    var res = await fetch(API_BASE + "/api/ordens-producao/listar?empresa_id=" + EMPRESA_ID);
+    var data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
+    var registros = data.ordens || [];
 
     if (!registros.length) return false;
 
@@ -89,7 +114,10 @@ window.Janelas.config = (function () {
   }
 
   async function exportarEstrutura() {
-    var produtos = await M.dbGetAll("estrutura");
+    var res = await fetch(API_BASE + "/api/estrutura/listar?empresa_id=" + EMPRESA_ID);
+    var data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
+    var produtos = data.produtos || [];
 
     if (!produtos.length) return false;
 
@@ -133,7 +161,10 @@ window.Janelas.config = (function () {
   }
 
   async function exportarPdvenda() {
-    var pedidos = await M.dbGetAll("pedidosVenda");
+    var res = await fetch(API_BASE + "/api/pedidos-venda/listar?empresa_id=" + EMPRESA_ID);
+    var data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
+    var pedidos = data.pedidos || [];
 
     if (!pedidos.length) return false;
 
@@ -186,7 +217,10 @@ window.Janelas.config = (function () {
   }
 
   async function exportarPdcompra() {
-    var pedidos = await M.dbGetAll("pedidosCompra");
+    var res = await fetch(API_BASE + "/api/pedidos-compra/listar?empresa_id=" + EMPRESA_ID);
+    var data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
+    var pedidos = data.pedidos || [];
 
     if (!pedidos.length) return false;
 

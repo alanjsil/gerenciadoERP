@@ -687,7 +687,7 @@ window.Janelas.ordens = (function () {
           "</td><td>" +
           esc(c.unidMed) +
           '</td><td class="text-right">' +
-          (c.qtdePendenteNecessidade === undefined ? '<span title="Este XML não trouxe a necessidade calculada para este componente">—</span>' : c.qtdePendenteNecessidade) +
+          (c.qtdePendenteNecessidade === undefined ? '<span title="Necessidade calculada não disponível para este componente">—</span>' : c.qtdePendenteNecessidade) +
           '</td><td class="text-right">' +
           disponivel +
           '</td><td class="text-right">' +

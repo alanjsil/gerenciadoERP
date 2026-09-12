@@ -280,7 +280,7 @@ window.Janelas.estrutura = (function () {
       });
     });
     if (!paisEncontrados.length) {
-      html += '<div class="vazio-aviso">Este item não é componente de nenhum produto principal listado neste XML.</div>';
+      html += '<div class="vazio-aviso">Este item não é componente de nenhum produto principal carregado.</div>';
     } else {
       html += '<div class="tabela-grupos-wrap"><table class="comp-tabela" style="border:none;border-radius:0;margin:0"><thead><tr><th>Código</th><th>Descrição</th><th>Ação</th></tr></thead><tbody>';
       paisEncontrados.forEach(function (p) {
@@ -550,7 +550,7 @@ window.Janelas.estrutura = (function () {
     $("estrutura-modalOndeUsadoTitulo").innerHTML = '<i class="fa-solid fa-link" style="color:var(--accent)"></i> Onde o item <b>' + esc(codigo) + "</b> é usado";
     var html = "";
     if (!listaPais.length) {
-      html = '<p style="text-align:center;color:var(--text2);padding:20px;">Este item não é componente de nenhum produto principal listado neste XML.</p>';
+      html = '<p style="text-align:center;color:var(--text2);padding:20px;">Este item não é componente de nenhum produto principal carregado.</p>';
     } else {
       html =
         '<div class="tabela-grupos-wrap"><table class="comp-tabela" style="border:none;border-radius:0;margin:0"><thead><tr><th>Produto Pai (Código)</th><th>Descrição do Pai</th><th>Ação</th></tr></thead><tbody>';
