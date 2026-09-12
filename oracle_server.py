@@ -413,6 +413,7 @@ async def ppcp_mps(empresa_id: int = 1):
                    L_ECON,
                    DIAS_POLITICA,
                    ESTOQUE_POLITICA,
+                   PROCEDENCIA,
 
                    /* Estoque de segurança efetivo:
                       considera o maior entre:
@@ -424,7 +425,7 @@ async def ppcp_mps(empresa_id: int = 1):
                    PROJ_QTDE,
 
                    CASE
-                       WHEN MED_VENDA IS NULL OR MED_VENDA = 0
+                       WHEN MED_VENDA IS NULL OR MED_VENDA <= 0
                        THEN NULL
                        ELSE ROUND(PROJ_QTDE / MED_VENDA, 1)
                    END COBERTURA_MES,
@@ -576,7 +577,8 @@ async def ppcp_mps(empresa_id: int = 1):
                                            civ.LOTE_MIN L_MIN,
                                            civ.LOTE_MULT L_ECON,
                                            civ.ITPL_COB_SEG DIAS_POLITICA,
-                                           civ.ITPL_ESTQ_SEG ESTOQUE_POLITICA
+                                           civ.ITPL_ESTQ_SEG ESTOQUE_POLITICA,
+                                           civ.ITEG_TP_ITEM PROCEDENCIA
 
                                       FROM MAZ_PLANEJAMENTO_PRODUCAO_VW x
 
@@ -596,7 +598,8 @@ async def ppcp_mps(empresa_id: int = 1):
                                            civ.LOTE_MIN,
                                            civ.LOTE_MULT,
                                            civ.ITPL_COB_SEG,
-                                           civ.ITPL_ESTQ_SEG
+                                           civ.ITPL_ESTQ_SEG,
+                                           civ.ITEG_TP_ITEM
                                    ) c
                            ) d
                    )
@@ -1059,6 +1062,55 @@ async def perfil_item_listar(
         # declarada ON COMMIT DELETE ROWS) apagaria os dados antes de le-los -
         # por isso o commit vem depois, nao antes.
         conn.commit()
+        cursor.close()
+        conn.close()
+        for row in rows:
+            for i, val in enumerate(row):
+                if val is not None and hasattr(val, "isoformat"):
+                    row[i] = str(val)
+        return {"columns": col_desc, "rows": rows, "count": len(rows)}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
+
+@app.get("/api/estoque/saldo")
+async def estoque_saldo(empresa_id: int = 1):
+    # Substitui o antigo fluxo de upload manual do XML do relatorio FEST0330
+    # (posicao de estoque): mesmo resultado (saldo atual por item/almoxarifado/
+    # mascara), buscado direto do banco. A logica de "saldo atual" replica
+    # OTIMIZA.MAZ_RET_SLD_ESTQ_FC (validada contra ela item a item): para cada
+    # combinacao item+almoxarifado+mascara, pega a linha do ultimo ANO_MES
+    # existente em TESTQ (fechamentos mensais) e descarta saldo zerado.
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT ie.COD_ITEM, it.DESC_TECNICA, um.COD_UNID_MED,
+                   estq.CUSTO_MED, estq.SLD_ATUAL,
+                   ax.COD_ALMOX, ax.DESCRICAO DES_ALMOX,
+                   estq.TMASC_ITEM_ID, tm.MASCARA
+              FROM FOCCO3I.TESTQ estq
+              JOIN FOCCO3I.TITENS_ESTOQUE ie ON ie.ID = estq.ITESTQ_ID
+              JOIN FOCCO3I.TITENS_EMPR iempr ON iempr.ID = ie.ITEMPR_ID
+              JOIN FOCCO3I.TITENS it ON it.ID = iempr.ITEM_ID
+              JOIN FOCCO3I.TALMOXARIFADOS ax ON ax.ID = estq.ALMOX_ID
+              LEFT JOIN FOCCO3I.TUNID_MED um ON um.ID = NVL(estq.UNID_MED_ID, ie.UNID_MED_ID)
+              LEFT JOIN FOCCO3I.TMASC_ITEM tm ON tm.ID = estq.TMASC_ITEM_ID
+             WHERE estq.EMPR_ID = :empresa_id
+               AND estq.SLD_ATUAL <> 0
+               AND estq.ANO_MES = (
+                     SELECT MAX(x.ANO_MES)
+                       FROM FOCCO3I.TESTQ x
+                      WHERE x.ALMOX_ID = estq.ALMOX_ID
+                        AND x.ITESTQ_ID = estq.ITESTQ_ID
+                        AND NVL(x.TMASC_ITEM_ID, 0) = NVL(estq.TMASC_ITEM_ID, 0)
+                   )
+             ORDER BY ie.COD_ITEM, ax.COD_ALMOX
+        """, {"empresa_id": empresa_id})
+        col_desc = [d[0] for d in (cursor.description or [])]
+        rows = [list(row) for row in cursor.fetchall()]
         cursor.close()
         conn.close()
         for row in rows:

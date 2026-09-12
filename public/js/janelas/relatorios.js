@@ -49,6 +49,7 @@ window.Janelas.relatorios = (function () {
         L_ECON: "Lt. múltiplo",
         DIAS_POLITICA: "Dias de segurança",
         ESTOQUE_POLITICA: "Estq. Segurança",
+        ESTOQUE_SEG_EFETIVO: "Estq. Seg. Efetivo",
         PROJ_QTDE: "Projeção Estoque",
         COBERTURA_MES: "Cobertura Mês",
         NEC_PRODUCAO: "Nec. Produção",
@@ -77,6 +78,48 @@ window.Janelas.relatorios = (function () {
         NEC_PROD_POLITICA: "Necessidade",
         LP_SUGERIDO: "Plano de Produção",
       },
+      // PROCEDENCIA so' existe nos dados para alimentar o filtro de
+      // Comprado/Fabricado abaixo - nao faz sentido como coluna visivel.
+      colunasOcultas: ["PROCEDENCIA"],
+      // Colunas que ficam com fundo vermelho quando alertaCondicao(linha) for true.
+      alertaColunas: ["PROJ_QTDE", "COBERTURA_MES"],
+      alertaCondicao: linhaCriticaMps,
+      filtrosCliente: [
+        {
+          nome: "critico",
+          tipo: "toggle",
+          label: "Só críticos",
+          titulo: "Projeção de estoque negativa ou cobertura menor que 0,5 mês (15 dias)",
+          aplicar: function (linha, colunas, valor) {
+            return !valor || linhaCriticaMps(linha, colunas);
+          },
+        },
+        {
+          nome: "coberturaDias",
+          tipo: "number",
+          label: "Cobertura até (dias)",
+          placeholder: "ex: 15",
+          aplicar: function (linha, colunas, valor) {
+            if (!valor) return true;
+            var cobertura = valorNumericoBruto(linha[colunas.indexOf("COBERTURA_MES")]);
+            return cobertura !== null && cobertura * 30 <= Number(valor);
+          },
+        },
+        {
+          nome: "procedencia",
+          tipo: "select",
+          label: "Procedência",
+          opcoes: [
+            { value: "", label: "Todas as procedências" },
+            { value: "C", label: "Comprado" },
+            { value: "F", label: "Fabricado" },
+            { value: "T", label: "Terceirizado" },
+          ],
+          aplicar: function (linha, colunas, valor) {
+            return !valor || linha[colunas.indexOf("PROCEDENCIA")] === valor;
+          },
+        },
+      ],
       filtroSoCodigo: true,
     },
     {
@@ -256,6 +299,7 @@ window.Janelas.relatorios = (function () {
   var ordenacao = { col: -1, asc: true };
   var relatorioAtual = null;
   var buscaSoCodigo = false;
+  var filtrosClienteValores = {};
   function ehColunaIdentificadora(nomeCol) {
     var n = nomeCol || "";
     return /(^|_)ID$/i.test(n) || /^NUM_/i.test(n) || /COD_/i.test(n);
@@ -284,6 +328,13 @@ window.Janelas.relatorios = (function () {
       }
     }
     return val;
+  }
+  // Compartilhada pelo alerta visual (fundo vermelho) e pelo filtro "Só críticos"
+  // do MPS: mesma regra pros dois, pra nao ter dois lugares definindo "crítico".
+  function linhaCriticaMps(linha, colunas) {
+    var proj = valorNumericoBruto(linha[colunas.indexOf("PROJ_QTDE")]);
+    var cobertura = valorNumericoBruto(linha[colunas.indexOf("COBERTURA_MES")]);
+    return (proj !== null && proj < 0) || (cobertura !== null && cobertura < 0.5);
   }
   function indicesDivisorGrupo(colunas, grupos) {
     var indices = [];
@@ -324,35 +375,50 @@ window.Janelas.relatorios = (function () {
       i += span;
     }
   }
-  function renderTabela(colunas, linhas) {
+  function renderTabela(colunasOriginais, linhas) {
     var theadRow = $("relatorios-theadRow");
     var tbody = $("relatorios-tbody");
     theadRow.innerHTML = "";
     tbody.innerHTML = "";
+    colunasOriginais = colunasOriginais || [];
+    var escondidas = (relatorioAtual && relatorioAtual.colunasOcultas) || [];
+    // colunasOriginais/linha mantem TODAS as colunas que vieram da API (inclusive
+    // as escondidas, usadas so' pelos filtros); colunas abaixo e' so' o que e'
+    // exibido - os indices de ordenacao/click continuam sendo os originais.
+    var colunas = colunasOriginais.filter(function (c) {
+      return escondidas.indexOf(c) === -1;
+    });
     var grupos = relatorioAtual && relatorioAtual.colunasGrupos;
     renderTabelaGrupos(colunas, grupos);
     var divisores = indicesDivisorGrupo(colunas, grupos);
     var labels = (relatorioAtual && relatorioAtual.colunasLabels) || {};
-    (colunas || []).forEach(function (col, idx) {
+    colunas.forEach(function (col, idx) {
       var th = document.createElement("th");
       th.textContent = labels[col] || col;
-      if (ordenacao.col === idx) th.classList.add(ordenacao.asc ? "sorted-asc" : "sorted-desc");
+      var idxOriginal = colunasOriginais.indexOf(col);
+      if (ordenacao.col === idxOriginal) th.classList.add(ordenacao.asc ? "sorted-asc" : "sorted-desc");
       if (divisores.indexOf(idx) !== -1) th.classList.add("grupo-divisor");
       th.addEventListener("click", function () {
-        alternarOrdenacao(idx);
+        alternarOrdenacao(idxOriginal);
       });
       theadRow.appendChild(th);
     });
-    var idxNumOrdemClique = relatorioAtual && relatorioAtual.linhaClicavel ? (colunas || []).indexOf("NUM_ORDEM") : -1;
+    var idxNumOrdemClique = relatorioAtual && relatorioAtual.linhaClicavel ? colunasOriginais.indexOf("NUM_ORDEM") : -1;
+    var alertaColunas = (relatorioAtual && relatorioAtual.alertaColunas) || [];
+    var alertaCondicao = relatorioAtual && relatorioAtual.alertaCondicao;
     (linhas || []).forEach(function (linha) {
       var tr = document.createElement("tr");
-      linha.forEach(function (val, idx) {
+      var emAlerta = typeof alertaCondicao === "function" && alertaCondicao(linha, colunasOriginais);
+      colunas.forEach(function (col, idx) {
+        var idxOriginal = colunasOriginais.indexOf(col);
+        var val = linha[idxOriginal];
         var td = document.createElement("td");
-        td.textContent = formatarValor(val, colunas[idx]);
+        td.textContent = formatarValor(val, col);
         var numBruto = valorNumericoBruto(val);
-        if (numBruto !== null && numBruto < 0 && !ehColunaIdentificadora(colunas[idx])) {
+        if (numBruto !== null && numBruto < 0 && !ehColunaIdentificadora(col)) {
           td.classList.add("valor-negativo");
         }
+        if (emAlerta && alertaColunas.indexOf(col) !== -1) td.classList.add("celula-alerta");
         if (divisores.indexOf(idx) !== -1) td.classList.add("grupo-divisor");
         tr.appendChild(td);
       });
@@ -451,19 +517,34 @@ window.Janelas.relatorios = (function () {
   }
   function linhasFiltradas() {
     var termo = $("relatorios-busca").value.trim().toLowerCase();
-    if (!termo) return dadosAtuais.linhas;
-    var idxCodigo = buscaSoCodigo ? dadosAtuais.colunas.indexOf("COD_ITEM") : -1;
-    if (idxCodigo !== -1) {
-      return dadosAtuais.linhas.filter(function (linha) {
-        var val = linha[idxCodigo];
-        return val !== null && val !== undefined && String(val).toLowerCase().indexOf(termo) !== -1;
+    var colunas = dadosAtuais.colunas;
+    var escondidas = (relatorioAtual && relatorioAtual.colunasOcultas) || [];
+    var base = dadosAtuais.linhas;
+    if (termo) {
+      var idxCodigo = buscaSoCodigo ? colunas.indexOf("COD_ITEM") : -1;
+      if (idxCodigo !== -1) {
+        base = base.filter(function (linha) {
+          var val = linha[idxCodigo];
+          return val !== null && val !== undefined && String(val).toLowerCase().indexOf(termo) !== -1;
+        });
+      } else {
+        base = base.filter(function (linha) {
+          return linha.some(function (val, i) {
+            if (escondidas.indexOf(colunas[i]) !== -1) return false;
+            return val !== null && val !== undefined && String(val).toLowerCase().indexOf(termo) !== -1;
+          });
+        });
+      }
+    }
+    var filtrosCliente = (relatorioAtual && relatorioAtual.filtrosCliente) || [];
+    if (filtrosCliente.length) {
+      base = base.filter(function (linha) {
+        return filtrosCliente.every(function (f) {
+          return f.aplicar(linha, colunas, filtrosClienteValores[f.nome]);
+        });
       });
     }
-    return dadosAtuais.linhas.filter(function (linha) {
-      return linha.some(function (val) {
-        return val !== null && val !== undefined && String(val).toLowerCase().indexOf(termo) !== -1;
-      });
-    });
+    return base;
   }
   function linhasOrdenadas(linhas) {
     if (ordenacao.col === -1) return linhas;
@@ -481,11 +562,10 @@ window.Janelas.relatorios = (function () {
     return copia;
   }
   function renderizarComFiltroEOrdenacao() {
-    var termo = $("relatorios-busca").value.trim();
     var filtradas = linhasFiltradas();
     renderTabela(dadosAtuais.colunas, linhasOrdenadas(filtradas));
     if (!dadosAtuais.linhas.length) feedback("Nenhum registro encontrado.");
-    else if (termo) feedback(filtradas.length + " de " + dadosAtuais.linhas.length + " registro(s).");
+    else if (filtradas.length !== dadosAtuais.linhas.length) feedback(filtradas.length + " de " + dadosAtuais.linhas.length + " registro(s).");
     else feedback(dadosAtuais.linhas.length + " registro(s).");
   }
   function alternarOrdenacao(col) {
@@ -513,6 +593,68 @@ window.Janelas.relatorios = (function () {
       }
     });
     return valores;
+  }
+  // Filtros que agem em cima dos dados ja' carregados (sem nova chamada a
+  // API) - diferente de "params"/montarParametros, que viram query string do
+  // fetch. Cada item de rel.filtrosCliente define como filtrar (aplicar) e
+  // este monta o controle (toggle/select/number) e escuta mudancas.
+  function montarFiltrosCliente(rel) {
+    var wrap = $("relatorios-filtrosCliente");
+    wrap.innerHTML = "";
+    filtrosClienteValores = {};
+    var filtros = rel.filtrosCliente || [];
+    if (!filtros.length) {
+      wrap.style.display = "none";
+      return;
+    }
+    wrap.style.display = "";
+    filtros.forEach(function (f) {
+      if (f.tipo === "toggle") {
+        filtrosClienteValores[f.nome] = false;
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "atalho";
+        btn.textContent = f.label;
+        if (f.titulo) btn.title = f.titulo;
+        btn.addEventListener("click", function () {
+          filtrosClienteValores[f.nome] = !filtrosClienteValores[f.nome];
+          btn.classList.toggle("ativo", filtrosClienteValores[f.nome]);
+          aplicarFiltroBusca();
+        });
+        wrap.appendChild(btn);
+      } else if (f.tipo === "select") {
+        filtrosClienteValores[f.nome] = "";
+        var label = document.createElement("label");
+        label.textContent = f.label;
+        wrap.appendChild(label);
+        var sel = document.createElement("select");
+        (f.opcoes || []).forEach(function (op) {
+          var opt = document.createElement("option");
+          opt.value = op.value;
+          opt.textContent = op.label;
+          sel.appendChild(opt);
+        });
+        sel.addEventListener("change", function () {
+          filtrosClienteValores[f.nome] = sel.value;
+          aplicarFiltroBusca();
+        });
+        wrap.appendChild(sel);
+      } else if (f.tipo === "number") {
+        filtrosClienteValores[f.nome] = "";
+        var label2 = document.createElement("label");
+        label2.textContent = f.label;
+        wrap.appendChild(label2);
+        var inp = document.createElement("input");
+        inp.type = "number";
+        inp.min = "0";
+        if (f.placeholder) inp.placeholder = f.placeholder;
+        inp.addEventListener("input", function () {
+          filtrosClienteValores[f.nome] = inp.value;
+          aplicarFiltroBusca();
+        });
+        wrap.appendChild(inp);
+      }
+    });
   }
   async function montarParametros(rel) {
     var wrap = $("relatorios-parametros");
@@ -627,6 +769,7 @@ window.Janelas.relatorios = (function () {
     $("relatorios-aviso").textContent = rel.aviso || "";
     $("relatorios-resultadoWrap").classList.toggle("sem-moldura", !!rel.semMoldura);
     $("relatorios-container").classList.toggle("largo", !!rel.semMoldura);
+    montarFiltrosCliente(rel);
     await montarParametros(rel);
     if (rel.buscarAoAbrir === false) {
       feedback("Informe os filtros desejados e clique em Buscar.");

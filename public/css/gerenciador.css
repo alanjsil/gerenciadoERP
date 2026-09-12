@@ -776,7 +776,8 @@ body {
 .dataline label i {
   color: var(--accent);
 }
-.dataline input[type="date"] {
+.dataline input[type="date"],
+.dataline input[type="number"] {
   padding: 8px 12px;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -786,7 +787,11 @@ body {
   color: var(--text);
   transition: border-color 0.2s;
 }
-.dataline input[type="date"]:focus {
+.dataline input[type="number"] {
+  width: 90px;
+}
+.dataline input[type="date"]:focus,
+.dataline input[type="number"]:focus {
   border-color: var(--accent);
 }
 .btn-limpar {
@@ -1104,6 +1109,14 @@ table {
 .tabela-grupos th.grupo-divisor,
 .tabela-grupos td.grupo-divisor {
   border-left: 1px solid var(--border);
+}
+/* Destaque de linha crítica (ex.: MPS com projeção de estoque negativa ou
+   cobertura abaixo do mínimo) - fundo vermelho translúcido nas colunas do
+   grupo relevante, mantendo a borda de divisor por cima. */
+.tabela-grupos td.celula-alerta {
+  background: rgba(239, 68, 68, 0.16);
+  color: var(--red-soft-text);
+  font-weight: 700;
 }
 .tabela-grupos tbody tr.linha-grupo {
   cursor: pointer;

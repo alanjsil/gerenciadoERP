@@ -85,28 +85,14 @@
           <div id="estoque-uploadScreen" class="tela-upload">
             <div class="upload-box">
               <h1>Estoque <span>MAZI</span></h1>
-              <p>Carregue o arquivo XML para visualizar os dados dos estoques.</p>
-              <div class="drop-zone" id="estoque-dropZone">
-                <div class="drop-icon">&#128196;</div>
-                <h2>Arraste o arquivo XML aqui</h2>
-                <span>ou clique no botão abaixo para selecionar</span>
-                <div class="or">&mdash;</div>
-                <button class="browse-btn" id="estoque-btnBrowse">Selecionar Arquivo</button>
-              </div>
-              <input type="file" id="estoque-fileInput" accept=".XML,.xml" style="display: none" />
-              <div class="progress-wrap" id="estoque-progressWrap">
+              <p id="estoque-statusMsg">Consultando saldo de estoque no banco...</p>
+              <div class="progress-wrap" id="estoque-progressWrap" style="display: flex">
                 <div class="progress-bar">
-                  <div class="progress-fill" id="estoque-progressFill"></div>
+                  <div class="progress-fill" id="estoque-progressFill" style="width: 100%"></div>
                 </div>
-                <div class="progress-text" id="estoque-progressText">Lendo arquivo...</div>
+                <div class="progress-text" id="estoque-progressText">Consultando banco de dados...</div>
               </div>
-              <div class="recentes" id="estoque-recentes">
-                <div class="recentes-header">
-                  <h3><i class="fa-solid fa-clock-rotate-left"></i> Arquivos recentes</h3>
-                  <button id="estoque-btnLimparHistorico" type="button">Limpar tudo</button>
-                </div>
-                <div id="estoque-recentesLista"></div>
-              </div>
+              <button class="browse-btn" id="estoque-btnTentarNovamente" style="display: none">Tentar novamente</button>
             </div>
           </div>
           <div id="estoque-dashboard" class="tela-dashboard">
@@ -115,7 +101,7 @@
                 <h1>Estoque <span>MAZI</span><i class="fa-solid fa-circle-info info-icon" id="estoque-btnInfo"></i></h1>
                 <div class="header-meta">
                   <span id="estoque-headerDate"></span>
-                  <button class="btn-back" id="estoque-btnReset">Carregar outro XML</button>
+                  <button class="btn-back" id="estoque-btnReset"><i class="fa-solid fa-rotate"></i> Atualizar</button>
                 </div>
               </header>
               <div class="filtros">
@@ -165,7 +151,7 @@
                   <option value="100">100 por página</option>
                 </select>
               </div>
-              <footer>Relatório de Estoque gerado automaticamente via upload do arquivo XML &mdash; MAZI</footer>
+              <footer>Relatório de Estoque consultado diretamente do banco de dados &mdash; MAZI</footer>
             </div>
           </div>
         </div>
@@ -693,6 +679,7 @@
                     </div>
                     <button type="button" id="relatorios-toggleSoCodigo" class="atalho" style="display: none" title="Buscar somente no campo código (parcial)">Só código</button>
                     <div class="dataline" id="relatorios-parametros"></div>
+                    <div class="dataline" id="relatorios-filtrosCliente" style="display: none"></div>
                     <button class="btn-limpar" id="relatorios-btnLimpar" type="button" style="display: none"><i class="fa-solid fa-xmark"></i> Limpar</button>
                   </div>
                 </div>

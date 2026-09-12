@@ -145,15 +145,74 @@ window.Janelas.estoque = (function () {
     state.hashAtual = hash;
     buildIndices();
   }
-  var fluxoUpload = window.Mazi.criarFluxoUpload({
-    prefixo: "estoque",
-    tipo: "estoque",
-    unidade: "itens",
-    labelProcessando: "Processando arquivo de estoque...",
-    confirmLimpar: "Limpar todo o histórico e os dados de estoque salvos?",
-    aplicarDados: aplicarItensCarregados,
-    renderizar: renderDashboard,
-  });
+  var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
+  var EMPRESA_ID = 1;
+  var carregando = false;
+  function itemsFromApi(columns, rows) {
+    var idx = {};
+    columns.forEach(function (c, i) {
+      idx[c] = i;
+    });
+    return rows.map(function (row) {
+      var cod = row[idx.COD_ITEM];
+      var desc = row[idx.DESC_TECNICA];
+      var custo = Number(row[idx.CUSTO_MED] || 0);
+      var sld = Number(row[idx.SLD_ATUAL] || 0);
+      var almox = row[idx.COD_ALMOX];
+      var mascaraId = row[idx.TMASC_ITEM_ID] || "";
+      return {
+        chave: cod + "|" + almox + "|" + mascaraId,
+        cod: cod,
+        desc: desc,
+        unid: row[idx.COD_UNID_MED],
+        custo: custo,
+        sld: sld,
+        valor: Math.round(custo * sld * 100) / 100,
+        almox: almox,
+        almoxD: row[idx.DES_ALMOX],
+        mascaraId: mascaraId,
+        mascaraDesc: row[idx.MASCARA],
+        _busca: (cod + " " + desc).toLowerCase(),
+      };
+    });
+  }
+  function mostrarStatus(msg, erro) {
+    $("estoque-dashboard").style.display = "none";
+    $("estoque-uploadScreen").style.display = "flex";
+    $("estoque-statusMsg").textContent = msg;
+    $("estoque-progressWrap").style.display = erro ? "none" : "flex";
+    $("estoque-btnTentarNovamente").style.display = erro ? "inline-block" : "none";
+  }
+  async function carregarDoBanco() {
+    if (carregando) return;
+    carregando = true;
+    mostrarStatus("Consultando saldo de estoque no banco...", false);
+    try {
+      var res = await fetch(API_BASE + "/api/estoque/saldo?empresa_id=" + EMPRESA_ID);
+      var data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
+      var items = itemsFromApi(data.columns, data.rows);
+      var agora = Date.now();
+      var repInfo = ["Empresa: " + EMPRESA_ID, "Itens carregados: " + items.length, "Atualizado em: " + new Date(agora).toLocaleString("pt-BR")];
+      aplicarItensCarregados(items, repInfo, null);
+      if (window.Mazi) {
+        try {
+          await window.Mazi.dbSubstituirStore("estoque", items);
+        } catch (e) {}
+        window.Mazi.construirIndices("estoque", items);
+      }
+      $("estoque-uploadScreen").style.display = "none";
+      $("estoque-dashboard").style.display = "block";
+      $("estoque-headerDate").textContent = "Atualizado em: " + new Date(agora).toLocaleString("pt-BR");
+      renderDashboard();
+      window.atualizarBadgesSidebar && window.atualizarBadgesSidebar();
+    } catch (e) {
+      console.error(e);
+      mostrarStatus("Erro ao consultar o banco: " + (e && e.message ? e.message : e), true);
+    } finally {
+      carregando = false;
+    }
+  }
   function atualizarDisplayRows() {
     var almoxSelecionado = $("estoque-almoxFilter").value;
     state.grouped = !almoxSelecionado;
@@ -310,7 +369,7 @@ window.Janelas.estoque = (function () {
   function openModal() {
     var c = $("estoque-modalContent");
     if (!state.reportInfo.length) {
-      c.innerHTML = '<p style="color:var(--text2)">Nenhuma informação disponível. Carregue um XML primeiro.</p>';
+      c.innerHTML = '<p style="color:var(--text2)">Nenhuma informação disponível. Atualize os dados primeiro.</p>';
     } else {
       var h = "";
       state.reportInfo.forEach(function (line) {
@@ -422,7 +481,8 @@ window.Janelas.estoque = (function () {
     });
     $("estoque-btnCloseModal").addEventListener("click", closeModal);
     $("estoque-btnInfo").addEventListener("click", openModal);
-    fluxoUpload.wireUpload();
+    $("estoque-btnReset").addEventListener("click", carregarDoBanco);
+    $("estoque-btnTentarNovamente").addEventListener("click", carregarDoBanco);
     $("estoque-searchInput").addEventListener("input", debouncedFilter);
     $("estoque-toggleCodExato").addEventListener("click", function () {
       state.buscaSoCodigo = !state.buscaSoCodigo;
@@ -478,8 +538,7 @@ window.Janelas.estoque = (function () {
     $("estoque-modalItem").addEventListener("click", function (e) {
       if (e.target === e.currentTarget) fecharModalItem();
     });
-    fluxoUpload.popularRecentes();
-    fluxoUpload.carregarDadosExistentes();
+    carregarDoBanco();
   }
   function ativar() {
     if (state.allItems.length) {
