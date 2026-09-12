@@ -55,6 +55,28 @@ window.Janelas.relatorios = (function () {
         NEC_PROD_POLITICA: "Nec. Prod. Política",
         LP_SUGERIDO: "Data Sugerida",
       },
+      // Linha extra acima do cabeçalho normal, agrupando colunas relacionadas
+      // (replica as duas linhas de cabeçalho da tela equivalente do outro
+      // sistema - Soprano/Nesher). Colunas fora deste mapa (código/descrição)
+      // ficam com a célula do grupo em branco.
+      colunasGrupos: {
+        ESTOQUE: "Posição de Estoque",
+        ORDENS: "Posição de Estoque",
+        PEDIDOS_VENDA: "Posição de Estoque",
+        PREVISAO: "Posição de Estoque",
+        MED_VENDA: "Posição de Estoque",
+        TR: "Política",
+        L_MIN: "Política",
+        L_ECON: "Política",
+        DIAS_POLITICA: "Política",
+        ESTOQUE_POLITICA: "Política",
+        ESTOQUE_SEG_EFETIVO: "Política",
+        PROJ_QTDE: "Projeção de Estoque",
+        COBERTURA_MES: "Projeção de Estoque",
+        NEC_PRODUCAO: "Necessidade",
+        NEC_PROD_POLITICA: "Necessidade",
+        LP_SUGERIDO: "Plano de Produção",
+      },
       filtroSoCodigo: true,
     },
     {
@@ -263,16 +285,59 @@ window.Janelas.relatorios = (function () {
     }
     return val;
   }
+  function indicesDivisorGrupo(colunas, grupos) {
+    var indices = [];
+    if (!grupos || !colunas) return indices;
+    for (var i = 1; i < colunas.length; i++) {
+      if ((grupos[colunas[i]] || "") !== (grupos[colunas[i - 1]] || "")) indices.push(i);
+    }
+    return indices;
+  }
+  function renderTabelaGrupos(colunas, grupos) {
+    var theadGroupRow = $("relatorios-theadGroupRow");
+    theadGroupRow.innerHTML = "";
+    if (!grupos || !colunas || !colunas.length) {
+      theadGroupRow.style.display = "none";
+      return;
+    }
+    var temAlgumGrupo = colunas.some(function (col) {
+      return !!grupos[col];
+    });
+    if (!temAlgumGrupo) {
+      theadGroupRow.style.display = "none";
+      return;
+    }
+    theadGroupRow.style.display = "";
+    var i = 0;
+    while (i < colunas.length) {
+      var nomeGrupo = grupos[colunas[i]] || "";
+      var span = 1;
+      while (i + span < colunas.length && (grupos[colunas[i + span]] || "") === nomeGrupo) {
+        span++;
+      }
+      var th = document.createElement("th");
+      th.textContent = nomeGrupo;
+      if (span > 1) th.colSpan = span;
+      if (!nomeGrupo) th.classList.add("thead-grupo-vazio");
+      if (i > 0) th.classList.add("grupo-divisor");
+      theadGroupRow.appendChild(th);
+      i += span;
+    }
+  }
   function renderTabela(colunas, linhas) {
     var theadRow = $("relatorios-theadRow");
     var tbody = $("relatorios-tbody");
     theadRow.innerHTML = "";
     tbody.innerHTML = "";
+    var grupos = relatorioAtual && relatorioAtual.colunasGrupos;
+    renderTabelaGrupos(colunas, grupos);
+    var divisores = indicesDivisorGrupo(colunas, grupos);
     var labels = (relatorioAtual && relatorioAtual.colunasLabels) || {};
     (colunas || []).forEach(function (col, idx) {
       var th = document.createElement("th");
       th.textContent = labels[col] || col;
       if (ordenacao.col === idx) th.classList.add(ordenacao.asc ? "sorted-asc" : "sorted-desc");
+      if (divisores.indexOf(idx) !== -1) th.classList.add("grupo-divisor");
       th.addEventListener("click", function () {
         alternarOrdenacao(idx);
       });
@@ -288,6 +353,7 @@ window.Janelas.relatorios = (function () {
         if (numBruto !== null && numBruto < 0 && !ehColunaIdentificadora(colunas[idx])) {
           td.classList.add("valor-negativo");
         }
+        if (divisores.indexOf(idx) !== -1) td.classList.add("grupo-divisor");
         tr.appendChild(td);
       });
       if (idxNumOrdemClique !== -1) {
@@ -354,7 +420,7 @@ window.Janelas.relatorios = (function () {
     } else {
       html +=
         '<div class="tabela-grupos-wrap" style="margin-top:10px"><table class="comp-tabela" style="border:none;border-radius:0;margin:0">' +
-        "<thead><tr><th>Código</th><th>Descrição</th><th>Tipo</th><th class=\"text-right\">Qtd. Total</th><th class=\"text-right\">Qtd. Pendente</th>" +
+        '<thead><tr><th>Código</th><th>Descrição</th><th>Tipo</th><th class="text-right">Qtd. Total</th><th class="text-right">Qtd. Pendente</th>' +
         '<th class="text-right">Estoque</th><th>Situação</th></tr></thead><tbody>';
       linhas.forEach(function (linha) {
         var faltando = linha[idx.situacaoEstoque] === "INSUFICIENTE";

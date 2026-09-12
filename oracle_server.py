@@ -5,7 +5,6 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-
 def load_env(filename=".env"):
     # Parser minimo de .env (evita depender do pacote python-dotenv).
     # Usa setdefault: variaveis ja definidas no ambiente do processo tem prioridade
@@ -63,7 +62,6 @@ DB_USER = os.environ["DB_USER"]
 DB_PASS = os.environ["DB_PASS"]
 SERVER_PORT = int(os.environ.get("SERVER_PORT", "8000"))
 
-
 def get_connection():
     if DB_SID:
         dsn = oracledb.makedsn(DB_HOST, DB_PORT, sid=DB_SID)
@@ -86,7 +84,6 @@ def get_connection():
         dsn=dsn
     )
 
-
 def _close_db(conn):
     # Fecha a conexao Oracle SEMPRE, mesmo quando cursor.execute() (ou algo
     # depois) lanca excecao no meio do try - sem isso, cada erro de SQL/bind
@@ -101,18 +98,6 @@ def _close_db(conn):
         except Exception:
             pass
 
-
-# CLI_ITENS_VW existe no Oracle (OTIMIZA) mas pode ficar INVALID: ORA-01031
-# (privilegios insuficientes) - a view faz SELECT em varias tabelas do schema
-# FOCCO3I, e o grant que o usuario OTIMIZA tem sobre elas veio via ROLE, nao
-# direto; Oracle exige grant direto do dono (FOCCO3I) para poder CRIAR uma
-# view sobre esses objetos, mesmo que SELECT avulso funcione bem. Um restore
-# do banco corrigiu isso no ambiente de teste, mas para nao depender de qual
-# ambiente (TESTE/PROD) tem o grant corrigido, todo SQL que referencia
-# CLI_ITENS_VW passa por with_cli_itens_vw(): o corpo da view (copiado de
-# VIEW_CLI_ITENS_VW.SQL / src/cliItensVw.js) e injetado como CTE nomeada
-# "CLI_ITENS_VW" na frente do SQL - o Oracle resolve a CTE antes de procurar
-# o objeto real, entao a query funciona nos dois ambientes.
 CLI_ITENS_VW_CTE = """CLI_ITENS_VW (EMPR_ID, ITEM_ID, COD_ITEM, ITEM_DESC_TECNICA, ITEM_DT_CAD, ITEM_SIT, ITEM_PROTOTIPO, ITEM_CONFIGURADO, ITEMPR_ID, ITESTQ_ID, ITES_ID, ITPL_ID, ITPL_FUNC_ID, ITPL_COD_FUNC, ITPL_NOME_FUNC, ITCM_ID, ITEG_ID, ITCT_ID, ITCN_ID, ITEG_DESENHO, ITEG_TP_ITEM, ITEG_TP_ESTRUTURA, ITEG_REFERENCIA, IPLA_CLAS_COD_GRP, IPLA_CLAS_DESCRICAO, ALMOX_ID, COD_ALMOX, ALMOX_DESCRICAO, COD_UNID_MED, ICON_GRP_INVENT_ID, ICON_COD_GRP_INVENT, ICON_DESCRICAO_GRP_INVENT, LLC, IPLA_TANQUE_ID, UEP, ITPL_TP_PLANEJAM, ITPL_ESTQ_SEG, ITPL_CONS_MEDIO, ITPL_TEMPO_REP, ITPL_TEMPO_SEG, ITPL_COB_SEG, FANTASMA, LOTE_MULT, LOTE_MAX, LOTE_MIN, AGRUPA_DEM, ECOMMERCE, ITCM_SIT, ISUP_GRP_CLAS_ID, TIPO_PRODUTO, PERIODO_FIRME, TP_MRP, AGRUPAMENTO, VLR_CST_MO_TERC, VLR_CST_MAT_DIR, VLR_CST_MO_DIR, VLR_CST_GGF, ICOM_COD_GRP_ITE, ICOM_CLAS_DESCRICAO, IENG_COD_GRP_ITE, IENG_CLAS_DESCRICAO, ISUP_SIT, IENG_SIT, REQUIS_CONSUMOS, PESO_LIQ, PESO_BRT, ITEMPR_ID_SIT, CAMINHO_DESENHO, ATU_ESTQ, UNID_MED_ID, NBM, ALIQ_IPI, AC_QTDE_FRAC) AS (
   SELECT
     ie.EMPR_ID,
@@ -207,7 +192,6 @@ CLI_ITENS_VW_CTE = """CLI_ITENS_VW (EMPR_ID, ITEM_ID, COD_ITEM, ITEM_DESC_TECNIC
 
 CLI_ITENS_VW_RE = re.compile(r"\bCLI_ITENS_VW\b", re.IGNORECASE)
 
-
 def with_cli_itens_vw(sql):
     # Prefixa "WITH CLI_ITENS_VW AS (...)" quando o SQL referencia a view,
     # para que ela resolva via CTE em vez do objeto real (que pode estar INVALID).
@@ -215,28 +199,16 @@ def with_cli_itens_vw(sql):
         return sql
     return f"WITH {CLI_ITENS_VW_CTE}\n{sql}"
 
-
 @app.get("/", response_class=HTMLResponse)
 async def root():
     # Front-end (HTML/CSS/JS) servido de forma estatica a partir de public/.
     return FileResponse("public/index.html")
 
-
 app.mount("/css", StaticFiles(directory="public/css"), name="css")
 app.mount("/js", StaticFiles(directory="public/js"), name="js")
 
-
 @app.get("/api/ppcp/analise-planejamento-principal")
 async def ppcp_analise_planejamento_principal(empresa_id: int = 1):
-    """
-    Portado de reports.js:ppcpAnalisePlanejamentoPrincipal (analise_planejamento.mkq,
-    bloco Principal). Os almoxarifados de "disponivel p/ venda" e "assistencia tecnica"
-    sao fixos por empresa no original (join hardcoded 1/3/5) - mantido identico.
-
-    Entrada: empresa_id (query, default 1). Calcula estoque projetado e
-    sugestao de producao/compra por item, cruzando saldo em estoque, ordens
-    em aberto, pedidos de venda e demanda.
-    """
     conn = None
     try:
         conn = get_connection()
@@ -297,21 +269,8 @@ async def ppcp_analise_planejamento_principal(empresa_id: int = 1):
     finally:
         _close_db(conn)
 
-
 @app.get("/api/ppcp/ordens-analise-planejador")
-async def ppcp_ordens_analise_planejador(data_fim: str, empresa_id: int = 1, planejador: str = None):
-    """
-    Portado de reports.js:ppcpOrdensAnalisePlanejador (ordens_analise_planejador.mkq,
-    bloco Principal apenas - os 6 blocos de drill/impressao do original nao foram
-    portados). Filtro avancado de planejador do original foi adicionado (materia-prima
-    e texto livre de ordens continuam de fora); mostra todas as ordens em aberto da
-    empresa com entrega ate a data informada.
-
-    Entrada: data_fim (query, obrigatorio, formato YYYY-MM-DD), empresa_id
-    (query, default 1) e planejador (query, opcional - filtra por ITPL_COD_FUNC).
-    data_fim e' interpolado num TO_DATE via bind, entao formato invalido gera
-    erro Oracle (500), nao SQL injection.
-    """
+async def ppcp_ordens_analise_planejador(data_fim: str, empresa_id: int = 1, planejador: str | None = None):
     conn = None
     try:
         conn = get_connection()
@@ -345,37 +304,8 @@ async def ppcp_ordens_analise_planejador(data_fim: str, empresa_id: int = 1, pla
     finally:
         _close_db(conn)
 
-
 @app.get("/api/ppcp/ordem-demandas")
 async def ppcp_ordem_demandas(num_ordem: str, empresa_id: int = 1):
-    """
-    Detalhamento das demandas (componentes) de UMA ordem de fabricacao aberta -
-    portado de reports.js/ordens_analise_planejador.mkq, bloco "DRILL DEMANDAS"
-    (no OTM original, abria ao clicar numa ordem do relatorio "Ordens em
-    Aberto (Analise do Planejador)"). Usado pelo modal de detalhe da mesma
-    tela em relatorios.js.
-
-    Le a demanda JA EXPLODIDA em FOCCO3I.TDEMANDAS (uma linha por componente
-    da ordem, gravada pelo core do ERP quando a ordem foi criada/planejada) -
-    este endpoint nao recalcula a explosao da estrutura, so exibe o que ja
-    esta gravado.
-
-    Para cada componente retorna tipo (Comprado/Fabricado/Terceirizado), qtde
-    total/pendente, saldo em estoque (e se esse saldo e insuficiente pra
-    pendencia) e uma mensagem de situacao (em estoque, sem ordem, em producao
-    em qual OF/operacao, requisitada, em transito ou item comprado) -
-    replicando a logica de MAZ_RET_SIT_DEM_ORD_FC do .mkq original.
-
-    Simplificacoes assumidas em relacao ao .mkq original: nao inclui o
-    indicador de cor (coluna "Sin" - so fazia sentido no grid do OTM) nem o
-    horario do ultimo apontamento (HORA_INICIO de TORDENS_MOVTO) junto da
-    mensagem "em producao" - a mensagem ainda diz em qual OF/operacao, so sem
-    o timestamp exato.
-
-    Entrada: num_ordem (query, obrigatorio - o NUM_ORDEM da ordem, nao o ID
-    interno) e empresa_id (query, default 1). 404 se nao existir ordem aberta
-    (FINAL=0) com esse NUM_ORDEM para essa empresa.
-    """
     conn = None
     try:
         conn = get_connection()
@@ -463,153 +393,249 @@ async def ppcp_ordem_demandas(num_ordem: str, empresa_id: int = 1):
     finally:
         _close_db(conn)
 
-
 @app.get("/api/ppcp/mps")
 async def ppcp_mps(empresa_id: int = 1):
-    """
-    MPS - Plano Mestre de Producao, visao consolidada por item. Relatorio NOVO
-    (nao e' porte de nenhum .mkq do OTM) - foi pedido para replicar, com os
-    dados do FOCCO3I/OTIMIZA, uma tela equivalente de outro sistema (Soprano/
-    Nesher) que o usuario tem em paralelo. Reaproveita a mesma fonte de dados
-    de ppcp_analise_planejamento_principal (MAZ_PLANEJAMENTO_PRODUCAO_VW) e os
-    campos de politica de planejamento ja expostos por CLI_ITENS_VW (tempo de
-    reposicao, lote minimo/multiplo, estoque/cobertura de seguranca).
-
-    Como o layout original e' de um sistema de terceiros (sem acesso ao codigo/
-    formulas dele), as colunas abaixo foram definidas com regras proprias,
-    documentadas aqui para poderem ser ajustadas depois:
-      - Estoque: saldo atual em todos os almoxarifados (MAZ_RET_SLD_ESTQ_FC).
-      - Ordens: soma do QTDE_PENDENTE das ordens de fabricacao ABERTAS (FINAL=0,
-        tipo 'ORD' na view) MAIS o saldo em aberto de pedidos de compra (tipo
-        'PDC' na view, mesma origem de CLI_IPDC_VW/FOCCO3I.TPED_COMPRA+
-        TPEDC_ITEM usada em OTM/queries/cli/sup/Pedidos_Compra*.mkq). Um item
-        de procedencia COMPRADA normalmente so tem pedido de compra (nao tem
-        ordem de fabricacao) e um FABRICADO normalmente so tem ordem de
-        fabricacao - por isso soma os dois em vez de escolher um: cobre os
-        dois casos sem precisar checar o tipo do item.
-      - Pedidos Venda: soma dos pedidos de venda liberados + bloqueados (so
-        para exibicao); a projecao/necessidade abaixo usa SO o liberado
-        (mesma logica de ppcp_analise_planejamento_principal - pedido
-        bloqueado nao e' demanda firme).
-      - Previsao: previsao de vendas do mes corrente (TPREV_VENDAS).
-      - Med Venda: NAO e' recalculada a partir do faturamento - e' o parametro
-        TITENS_PLANEJAMENTO.CONS_MEDIO (consumo medio) que o planejador
-        mantem cadastrado.
-      - TR / L Min / Estoque Politica: tempo de reposicao, lote minimo e
-        estoque de seguranca, todos cadastrados em TITENS_PLANEJAMENTO.
-        L Econ: assumido como o LOTE_MULT (lote multiplo) cadastrado - o
-        layout original nao deixa claro se "L Econ" e' outro campo; ajustar
-        aqui se for diferente.
-      - Dias Politica (exibido como "Dias de seguranca"): dado cadastrado
-        ITPL_COB_SEG (cobertura de seguranca em dias) via CLI_ITENS_VW. E'
-        so exibicao, nao entra em nenhuma formula abaixo (quem entra na
-        formula e' o Estoque Politica, cadastrado separadamente).
-      - Projecao de Estoque (Quantidade): Estoque + Ordens (ja somando ordem de
-        fabricacao + pedido de compra, ver acima) - MAIOR(Previsao, Pedido
-        Venda Liberado) - mesma formula do ESTQ_PROJ_INI do relatorio de
-        Analise de Planejamento. Cobertura (Mes): projecao / Med Venda, ja
-        que Med Venda e' um consumo MENSAL - da direto quantos meses de
-        estoque a projecao cobre (sem conversao para dias).
-      - Nec Producao: falta liquida sem lote (mesma formula do PRODUZIR do
-        relatorio de Analise de Planejamento, agora usando o Ordens ja
-        combinado acima), zerada quando negativa. Nec Prod Politica: Nec
-        Producao ajustada pela politica de lote (arredonda para o Lote
-        Minimo e, acima dele, para multiplos do Lote Multiplo), garantindo
-        tambem cobrir o Estoque Politica quando a projecao ficar abaixo dele
-        mesmo sem falta bruta.
-      - Plano de Producao (Quant/LP): Quant = Nec Prod Politica (sugestao, NAO
-        e' uma ordem de producao ja liberada/gravada). LP = data sugerida de
-        liberacao = hoje + Tempo de Reposicao - aproximacao simples, nao
-        considera calendario de fabrica/feriados.
-
-    Removidos de uma versao anterior deste relatorio, por nao fazerem sentido
-    ainda: Categoria (classificacao do item) e Tend (tendencia de consumo).
-
-    So retorna itens com alguma posicao diferente de zero (estoque, ordem,
-    pedido de venda, previsao ou necessidade de producao), para nao poluir a
-    tela com itens totalmente parados.
-
-    Entrada: empresa_id (query, default 1).
-    """
     conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
+
         cursor.execute(with_cli_itens_vw("""
-            SELECT COD_ITEM, ITEM_DESC_TECNICA,
-                   ESTOQUE, ORDENS, PEDIDOS_VENDA, PREVISAO, MED_VENDA,
-                   TR, L_MIN, L_ECON, DIAS_POLITICA, ESTOQUE_POLITICA,
+            SELECT COD_ITEM,
+                   ITEM_DESC_TECNICA,
+                   ESTOQUE,
+                   ORDENS,
+                   PEDIDOS_VENDA,
+                   PREVISAO,
+                   MED_VENDA,
+                   TR,
+                   L_MIN,
+                   L_ECON,
+                   DIAS_POLITICA,
+                   ESTOQUE_POLITICA,
+
+                   /* Estoque de segurança efetivo:
+                      considera o maior entre:
+                      1) Estoque de segurança informado pelo ERP
+                      2) Consumo médio proporcional aos dias de segurança
+                   */
+                   ESTOQUE_SEG_EFETIVO,
+
                    PROJ_QTDE,
-                   CASE WHEN MED_VENDA IS NULL OR MED_VENDA = 0 THEN NULL
-                        ELSE ROUND(PROJ_QTDE / MED_VENDA, 1) END COBERTURA_MES,
+
+                   CASE
+                       WHEN MED_VENDA IS NULL OR MED_VENDA = 0
+                       THEN NULL
+                       ELSE ROUND(PROJ_QTDE / MED_VENDA, 1)
+                   END COBERTURA_MES,
+
                    NEC_PRODUCAO,
-                   CASE WHEN NEC_COM_SEGURANCA <= 0 THEN 0
-                        WHEN NEC_COM_SEGURANCA <= NVL(L_MIN, 0) THEN NVL(L_MIN, 0)
-                        WHEN NVL(L_ECON, 0) = 0 THEN CEIL(NEC_COM_SEGURANCA)
-                        ELSE NVL(L_MIN, 0) + CEIL((NEC_COM_SEGURANCA - NVL(L_MIN, 0)) / L_ECON) * L_ECON
+
+                   CASE
+                       WHEN NEC_COM_SEGURANCA <= 0 THEN 0
+
+                       WHEN NEC_COM_SEGURANCA <= NVL(L_MIN, 0)
+                       THEN NVL(L_MIN, 0)
+
+                       WHEN NVL(L_ECON, 0) = 0
+                       THEN CEIL(NEC_COM_SEGURANCA)
+
+                       ELSE NVL(L_MIN, 0)
+                            + CEIL(
+                                (NEC_COM_SEGURANCA - NVL(L_MIN, 0))
+                                / L_ECON
+                              ) * L_ECON
                    END NEC_PROD_POLITICA,
+
                    TRUNC(SYSDATE) + NVL(TR, 0) LP_SUGERIDO
+
               FROM (
-                SELECT d.*,
-                       GREATEST(NEC_PRODUCAO, NVL(ESTOQUE_POLITICA, 0) - PROJ_QTDE, 0) NEC_COM_SEGURANCA
-                  FROM (
-                    SELECT c.*,
-                           NVL(ESTOQUE, 0) + NVL(ORDENS, 0) - GREATEST(NVL(PREVISAO, 0), NVL(PDV_LIB_NET, 0)) PROJ_QTDE,
-                           GREATEST(0, (GREATEST(NVL(PREVISAO, 0), NVL(PDV_LIB_NET, 0)) + NVL(DEM, 0))
-                                       - (NVL(ESTOQUE, 0) + NVL(ORDENS, 0))) NEC_PRODUCAO
+                    SELECT d.*,
+
+                           /*
+                            * Necessidade considerando a política:
+                            * precisamos atingir o maior estoque de segurança
+                            * calculado por dias ou informado pelo ERP.
+                            */
+                           GREATEST(
+                               NEC_PRODUCAO,
+                               NVL(ESTOQUE_SEG_EFETIVO, 0) - PROJ_QTDE,
+                               0
+                           ) NEC_COM_SEGURANCA
+
                       FROM (
-                        SELECT civ.COD_ITEM, civ.ITEM_DESC_TECNICA,
-                               OTIMIZA.MAZ_RET_SLD_ESTQ_FC(x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID, NULL, 1) ESTOQUE,
-                               NVL(SUM(CASE WHEN tipo = 'ORD' THEN qtde END), 0)
-                                 + NVL(SUM(CASE WHEN tipo = 'PDC' THEN qtde END), 0) ORDENS,
-                               SUM(CASE WHEN tipo IN ('PDV_LIB', 'PDV_BLQ') THEN qtde END) PEDIDOS_VENDA,
-                               SUM(CASE WHEN tipo = 'PDV_LIB' THEN qtde END) PDV_LIB_NET,
-                               SUM(CASE WHEN tipo = 'PV' THEN qtde END) PREVISAO,
-                               SUM(CASE WHEN tipo = 'DEM' THEN qtde END) DEM,
-                               civ.ITPL_CONS_MEDIO MED_VENDA,
-                               civ.ITPL_TEMPO_REP TR,
-                               civ.LOTE_MIN L_MIN,
-                               civ.LOTE_MULT L_ECON,
-                               civ.ITPL_COB_SEG DIAS_POLITICA,
-                               civ.ITPL_ESTQ_SEG ESTOQUE_POLITICA
-                          FROM MAZ_PLANEJAMENTO_PRODUCAO_VW x
-                          JOIN CLI_ITENS_VW civ ON (x.ITEMPR_ID = civ.ITEMPR_ID)
-                         WHERE x.EMPR_ID = :empresa_id
-                         GROUP BY civ.COD_ITEM, civ.ITEM_DESC_TECNICA,
-                                  x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID, civ.ITPL_CONS_MEDIO,
-                                  civ.ITPL_TEMPO_REP, civ.LOTE_MIN, civ.LOTE_MULT,
-                                  civ.ITPL_COB_SEG, civ.ITPL_ESTQ_SEG
-                      ) c
-                  ) d
-              )
-             WHERE NVL(ESTOQUE, 0) != 0 OR NVL(ORDENS, 0) != 0 OR NVL(PEDIDOS_VENDA, 0) != 0
-                OR NVL(PREVISAO, 0) != 0 OR NVL(NEC_PRODUCAO, 0) != 0
+                            SELECT c.*,
+
+                                   /*
+                                    * Projeção de estoque:
+                                    * Estoque + Ordens - maior demanda
+                                    */
+                                   NVL(ESTOQUE, 0)
+                                   + NVL(ORDENS, 0)
+                                   - GREATEST(
+                                       NVL(PREVISAO, 0),
+                                       NVL(PDV_LIB_NET, 0)
+                                     ) PROJ_QTDE,
+
+                                   /*
+                                    * Necessidade para simplesmente
+                                    * não ficar com estoque negativo.
+                                    */
+                                   GREATEST(
+                                       0,
+                                       (
+                                           GREATEST(
+                                               NVL(PREVISAO, 0),
+                                               NVL(PDV_LIB_NET, 0)
+                                           )
+                                           + NVL(DEM, 0)
+                                       )
+                                       - (
+                                           NVL(ESTOQUE, 0)
+                                           + NVL(ORDENS, 0)
+                                       )
+                                   ) NEC_PRODUCAO,
+
+                                   /*
+                                    * Segurança efetiva:
+                                    *
+                                    * MAIOR(
+                                    *   Estoque Segurança ERP,
+                                    *   Consumo Médio × Dias Segurança / 30
+                                    * )
+                                    */
+                                   GREATEST(
+                                       NVL(ESTOQUE_POLITICA, 0),
+                                       NVL(MED_VENDA, 0)
+                                       * NVL(DIAS_POLITICA, 0)
+                                       / 30
+                                   ) ESTOQUE_SEG_EFETIVO
+
+                              FROM (
+                                    SELECT civ.COD_ITEM,
+                                           civ.ITEM_DESC_TECNICA,
+
+                                           OTIMIZA.MAZ_RET_SLD_ESTQ_FC(
+                                               x.EMPR_ID,
+                                               civ.ITEM_ID,
+                                               x.TMASC_ITEM_ID,
+                                               NULL,
+                                               1
+                                           ) ESTOQUE,
+
+                                           NVL(
+                                               SUM(
+                                                   CASE
+                                                       WHEN tipo = 'ORD'
+                                                       THEN qtde
+                                                   END
+                                               ),
+                                               0
+                                           )
+                                           +
+                                           NVL(
+                                               SUM(
+                                                   CASE
+                                                       WHEN tipo = 'PDC'
+                                                       THEN qtde
+                                                   END
+                                               ),
+                                               0
+                                           ) ORDENS,
+
+                                           SUM(
+                                               CASE
+                                                   WHEN tipo IN ('PDV_LIB', 'PDV_BLQ')
+                                                   THEN qtde
+                                               END
+                                           ) PEDIDOS_VENDA,
+
+                                           SUM(
+                                               CASE
+                                                   WHEN tipo = 'PDV_LIB'
+                                                   THEN qtde
+                                               END
+                                           ) PDV_LIB_NET,
+
+                                           SUM(
+                                               CASE
+                                                   WHEN tipo = 'PV'
+                                                   THEN qtde
+                                               END
+                                           ) PREVISAO,
+
+                                           SUM(
+                                               CASE
+                                                   WHEN tipo = 'DEM'
+                                                   THEN qtde
+                                               END
+                                           ) DEM,
+
+                                           civ.ITPL_CONS_MEDIO MED_VENDA,
+                                           civ.ITPL_TEMPO_REP TR,
+                                           civ.LOTE_MIN L_MIN,
+                                           civ.LOTE_MULT L_ECON,
+                                           civ.ITPL_COB_SEG DIAS_POLITICA,
+                                           civ.ITPL_ESTQ_SEG ESTOQUE_POLITICA
+
+                                      FROM MAZ_PLANEJAMENTO_PRODUCAO_VW x
+
+                                      JOIN CLI_ITENS_VW civ
+                                        ON x.ITEMPR_ID = civ.ITEMPR_ID
+
+                                     WHERE x.EMPR_ID = :empresa_id
+
+                                     GROUP BY
+                                           civ.COD_ITEM,
+                                           civ.ITEM_DESC_TECNICA,
+                                           x.EMPR_ID,
+                                           civ.ITEM_ID,
+                                           x.TMASC_ITEM_ID,
+                                           civ.ITPL_CONS_MEDIO,
+                                           civ.ITPL_TEMPO_REP,
+                                           civ.LOTE_MIN,
+                                           civ.LOTE_MULT,
+                                           civ.ITPL_COB_SEG,
+                                           civ.ITPL_ESTQ_SEG
+                                   ) c
+                           ) d
+                   )
+
+             WHERE NVL(ESTOQUE, 0) != 0
+                OR NVL(ORDENS, 0) != 0
+                OR NVL(PEDIDOS_VENDA, 0) != 0
+                OR NVL(PREVISAO, 0) != 0
+                OR NVL(NEC_PRODUCAO, 0) != 0
+
              ORDER BY COD_ITEM
+
         """), {"empresa_id": empresa_id})
+
         col_desc = [d[0] for d in (cursor.description or [])]
         rows = [list(row) for row in cursor.fetchall()]
+
         cursor.close()
         conn.close()
+
         for row in rows:
             for i, val in enumerate(row):
                 if val is not None and hasattr(val, "isoformat"):
                     row[i] = str(val)
-        return {"columns": col_desc, "rows": rows, "count": len(rows)}
+
+        return {
+            "columns": col_desc,
+            "rows": rows,
+            "count": len(rows)
+        }
+
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
     finally:
         _close_db(conn)
 
-
 @app.get("/api/ppcp/planejadores")
 async def ppcp_planejadores(empresa_id: int = 1):
-    """
-    Lista de planejadores (ITPL_COD_FUNC/ITPL_NOME_FUNC) distintos em
-    CLI_ITENS_VW, usada para popular o filtro de planejador do relatorio
-    Ordens em Aberto (Analise do Planejador).
-
-    Entrada: empresa_id (query, default 1).
-    """
     conn = None
     try:
         conn = get_connection()
@@ -629,24 +655,8 @@ async def ppcp_planejadores(empresa_id: int = 1):
     finally:
         _close_db(conn)
 
-
 @app.get("/api/fiscal/notas-entrada")
-async def fiscal_notas_entrada(empresa_id: int = 1, cod_item: str = None, descricao: str = None, dt_ini: str = None, dt_fim: str = None):
-    """
-    Portado de reports.js:fiscalNotasEntrada. Substitui CLI_INFE_VW (join
-    CLI_ITENS_VW), ambas INVALID localmente por grant - mesmo join, direto nas
-    tabelas base. Cobre os dois itens identicos do menu Fiscal (Nota Fiscal de
-    Entrada / NF Entrada Servico).
-
-    Filtro por codigo do item (cod_item) e periodo (dt_ini/dt_fim) foram
-    adicionados aqui - nao existem no .mkq original. Todos opcionais e
-    combinaveis (ex.: so item, so periodo, ou os dois - "item X no periodo Y").
-    Sem nenhum filtro, traz todo o historico da empresa.
-
-    Entrada: empresa_id (query, default 1), cod_item e descricao (query,
-    opcionais - filtro LIKE case-insensitive) e dt_ini/dt_fim (query,
-    opcionais, YYYY-MM-DD - filtram por DT_ENT quando informados).
-    """
+async def fiscal_notas_entrada(empresa_id: int = 1, cod_item: str | None = None, descricao:  str | None = None, dt_ini:  str | None = None, dt_fim:  str | None = None):
     conn = None
     try:
         conn = get_connection()
@@ -689,21 +699,8 @@ async def fiscal_notas_entrada(empresa_id: int = 1, cod_item: str = None, descri
     finally:
         _close_db(conn)
 
-
 @app.get("/api/ppcp/dados-planejamento")
-async def ppcp_dados_planejamento(empresa_id: int = 1, cod_item: str = None, descricao: str = None):
-    """
-    Portado de reports.js:ppcpDadosPlanejamento (dados_planejamento_v2.mkq,
-    "Listagem de Itens"). O parametro somenteAtivos do original ficou fixo em
-    ativos (i.sit = 1) - nao exposto na tela.
-
-    Filtros por codigo/descricao do item (cod_item, descricao) foram adicionados
-    aqui - nao existem no .mkq original - para nao obrigar a trazer o cadastro
-    inteiro da empresa de uma vez.
-
-    Entrada: empresa_id (query, default 1), cod_item e descricao (query,
-    opcionais - filtro LIKE case-insensitive, via bind).
-    """
+async def ppcp_dados_planejamento(empresa_id: int = 1, cod_item:  str | None = None, descricao:  str | None = None):
     conn = None
     try:
         conn = get_connection()
@@ -754,19 +751,8 @@ async def ppcp_dados_planejamento(empresa_id: int = 1, cod_item: str = None, des
     finally:
         _close_db(conn)
 
-
 @app.get("/api/fiscal/notas-saida")
-async def fiscal_notas_saida(empresa_id: int = 1, cod_item: str = None, descricao: str = None, dt_ini: str = None, dt_fim: str = None):
-    """
-    Par simetrico de /api/fiscal/notas-entrada, para NF de saida - reaproveita
-    o join que antes vivia em contabil_relatorio_nf (ramo tipo != "entrada"),
-    so que sem o parametro tipo (esta rota so cobre saida) e com os mesmos
-    filtros opcionais/combinaveis de item e periodo do par de entrada.
-
-    Entrada: empresa_id (query, default 1), cod_item e descricao (query,
-    opcionais - filtro LIKE case-insensitive) e dt_ini/dt_fim (query,
-    opcionais, YYYY-MM-DD - filtram por DT_EMIS quando informados).
-    """
+async def fiscal_notas_saida(empresa_id: int = 1, cod_item:  str | None = None, descricao:  str | None = None, dt_ini:  str | None = None, dt_fim:  str | None = None):
     conn = None
     try:
         conn = get_connection()
@@ -811,45 +797,24 @@ async def fiscal_notas_saida(empresa_id: int = 1, cod_item: str = None, descrica
     finally:
         _close_db(conn)
 
-
 # Codigo de item sempre fora dos rankings do dashboard de Faturamento (nao
 # representa venda de produto de verdade - distorce tanto o total por valor
 # quanto, principalmente, o total por quantidade).
 COD_ITEM_EXCLUIDO_FATURAMENTO = "30.010.0737"
 
-# Definicao "oficial" de faturamento usada no Acompanhamento de Faturamento
-# (src/comercial.js, antes da migracao pra Python): so NF de tipo receita
-# (TTIPOS_NF.RECEITA = 1), nao cancelada (SIT_NF <> 'C', nao DT_CANC IS NULL),
-# e o valor liquido de descontos/PIS/COFINS de zona franca - nao VLR_CONTABIL
-# bruto. Usada nos tres endpoints de /api/fiscal/faturamento-* pra bater com
-# o numero que o financeiro/comercial ja considera "faturamento".
 FATURAMENTO_VALOR_SQL = "(tn.VLR_LIQ - NVL(tn.VLR_DESC, 0) - NVL(tn.VLR_DESC_ZF, 0) - NVL(tn.VLR_PIS_ZF, 0) - NVL(tn.VLR_COFINS_ZF, 0))"
 FATURAMENTO_JOIN_TIPO_NF = "JOIN FOCCO3I.TTIPOS_NF tp ON tp.ID = tn.TPNF_ID"
 FATURAMENTO_FILTRO_RECEITA = "ts.SIT_NF <> 'C' AND tp.RECEITA = 1"
 
-
 def primeiro_dia_meses_atras(quantidade):
-    # "Primeiro dia do mes que comecou ha `quantidade` meses" - usado para
-    # calcular a janela padrao (ultimos 12 meses) do dashboard de Faturamento
-    # sem depender de bibliotecas externas de data.
     agora = datetime.now()
     mes_total = agora.month - 1 - quantidade
     ano = agora.year + mes_total // 12
     mes = mes_total % 12 + 1
     return datetime(ano, mes, 1).strftime("%Y-%m-%d")
 
-
 @app.get("/api/fiscal/faturamento-mensal")
 async def fiscal_faturamento_mensal(empresa_id: int = 1):
-    """
-    Faturamento (definicao oficial - ver FATURAMENTO_VALOR_SQL) de NF de
-    saida agrupado por mes, nos ultimos 12 meses (incluindo o mes atual) -
-    alimenta o grafico de barras horizontais do dashboard de Faturamento.
-    Meses sem NF simplesmente nao aparecem no resultado; o front-end
-    preenche com zero.
-
-    Entrada: empresa_id (query, default 1).
-    """
     conn = None
     try:
         conn = get_connection()
@@ -874,22 +839,8 @@ async def fiscal_faturamento_mensal(empresa_id: int = 1):
     finally:
         _close_db(conn)
 
-
 @app.get("/api/fiscal/faturamento-por-produto")
-async def fiscal_faturamento_por_produto(empresa_id: int = 1, dt_ini: str = None, dt_fim: str = None, order_by: str = "valor", limit: int = 15):
-    """
-    Faturamento (definicao oficial - ver FATURAMENTO_VALOR_SQL) de NF de
-    saida agrupado por produto (COD_ITEM/DESC_TECNICA), somando o valor e
-    QTDE no periodo - alimenta os dois graficos de barras verticais (top
-    produtos por valor e por quantidade) do dashboard de Faturamento. Sem
-    dt_ini/dt_fim, usa a mesma janela dos ultimos 12 meses do grafico
-    mensal. Exclui sempre COD_ITEM_EXCLUIDO_FATURAMENTO (nao e produto de
-    verdade, distorce o ranking).
-
-    Entrada: empresa_id (query, default 1), dt_ini/dt_fim (query, opcionais,
-    YYYY-MM-DD), order_by ("valor" ou "qtde", default "valor" - define o
-    ranking usado para cortar em limit) e limit (query, default 15).
-    """
+async def fiscal_faturamento_por_produto(empresa_id: int = 1, dt_ini:  str | None = None, dt_fim:  str | None = None, order_by: str = "valor", limit: int = 15):
     if order_by not in ("valor", "qtde"):
         raise HTTPException(status_code=400, detail="order_by_invalido")
     dt_ini_efetivo = dt_ini or primeiro_dia_meses_atras(11)
@@ -935,25 +886,8 @@ async def fiscal_faturamento_por_produto(empresa_id: int = 1, dt_ini: str = None
     finally:
         _close_db(conn)
 
-
 @app.get("/api/fiscal/faturamento-por-mascara")
-async def fiscal_faturamento_por_mascara(empresa_id: int = 1, dt_ini: str = None, dt_fim: str = None, order_by: str = "valor", limit: int = 15):
-    """
-    Faturamento (definicao oficial - ver FATURAMENTO_VALOR_SQL) de NF de
-    saida agrupado por COD_ITEM + mascara (TMASC_ITEM_ID em TITENS_NFS,
-    resolvida via TMASC_ITEM) - cada barra e' uma combinacao item+mascara
-    (a mesma peca pode sair por mascaras/moldes diferentes). O rotulo
-    (LABEL) traz "COD_ITEM - MASCARA", sem a descricao do item (fica curto
-    demais pra caber 15 barras). Alimenta o segundo par de graficos (por
-    valor e por quantidade) do dashboard de Faturamento, abaixo dos
-    graficos por produto. Linhas sem mascara viram "(Sem máscara)". Exclui
-    sempre COD_ITEM_EXCLUIDO_FATURAMENTO (nao e produto de verdade, distorce
-    o ranking).
-
-    Entrada: empresa_id (query, default 1), dt_ini/dt_fim (query, opcionais,
-    YYYY-MM-DD - sem eles, usa os ultimos 12 meses), order_by ("valor" ou
-    "qtde", default "valor") e limit (query, default 15).
-    """
+async def fiscal_faturamento_por_mascara(empresa_id: int = 1, dt_ini:  str | None = None, dt_fim:  str | None = None, order_by: str = "valor", limit: int = 15):
     if order_by not in ("valor", "qtde"):
         raise HTTPException(status_code=400, detail="order_by_invalido")
     dt_ini_efetivo = dt_ini or primeiro_dia_meses_atras(11)
@@ -1000,20 +934,8 @@ async def fiscal_faturamento_por_mascara(empresa_id: int = 1, dt_ini: str = None
     finally:
         _close_db(conn)
 
-
 @app.get("/api/fiscal/faturamento-detalhado")
-async def fiscal_faturamento_detalhado(empresa_id: int = 1, dt_ini: str = None, dt_fim: str = None):
-    """
-    Faturamento (definicao oficial - ver FATURAMENTO_VALOR_SQL) de NF de saida,
-    linha a linha (sem agregar) - usado pela exportacao CSV "Faturamento" da
-    tela de Configuracoes. Traz item, cliente, mascara e o detalhamento de
-    valores (bruto/desconto/liquido/impostos/contabil), nao so o total oficial.
-    Sem dt_ini/dt_fim, usa a mesma janela dos ultimos 12 meses do dashboard.
-    Exclui sempre COD_ITEM_EXCLUIDO_FATURAMENTO.
-
-    Entrada: empresa_id (query, default 1), dt_ini/dt_fim (query, opcionais,
-    YYYY-MM-DD).
-    """
+async def fiscal_faturamento_detalhado(empresa_id: int = 1, dt_ini:  str | None = None, dt_fim:  str | None = None):
     dt_ini_efetivo = dt_ini or primeiro_dia_meses_atras(11)
     dt_fim_efetivo = dt_fim or datetime.now().strftime("%Y-%m-%d")
     conn = None
@@ -1062,7 +984,6 @@ async def fiscal_faturamento_detalhado(empresa_id: int = 1, dt_ini: str = None, 
     finally:
         _close_db(conn)
 
-
 @app.get("/api/perfil-item/planos")
 async def perfil_item_planos(empresa_id: int = 1):
     """
@@ -1092,7 +1013,6 @@ async def perfil_item_planos(empresa_id: int = 1):
     finally:
         _close_db(conn)
 
-
 @app.get("/api/perfil-item/listar")
 async def perfil_item_listar(
     plano: int,
@@ -1103,31 +1023,6 @@ async def perfil_item_listar(
     posicao: int = 0,
     estoq: int = 1,
 ):
-    """
-    Portado de perfilItem.js:listarPerfilItens (con_perfil.MKQ / CLI_PERFIL_PR).
-
-    CLI_PERFIL_PR grava em CLI_PERFIL_WK, uma GLOBAL TEMPORARY TABLE
-    (SYS$SESSION) - so existe dentro da MESMA conexao Oracle que a populou.
-    Por isso, diferente dos outros endpoints, a conexao aqui chama a procedure
-    E le o resultado antes de fechar (mesma logica de withConnection em
-    perfilItem.js/db.js).
-
-    Simplificacoes assumidas (iguais as de perfilItem.js): filtros de
-    Planejador/Agrupamento/Tipo de Planejamento fixados em "todos" ('0','0',
-    'MRP') - o original monta esses combos a partir de FOCCO3I.TFUNCIONARIOS e
-    TGRP_CLAS_ITE, fora do escopo desta primeira versao; horizonte fixado em
-    2999-01-01 (sem filtro real de data, igual ao original).
-
-    O bloco DADOS do .mkq (detalhe/timeline de um item especifico, funcao
-    detalharPerfilItem em perfilItem.js) NAO foi portado - e' uma tela
-    diferente (dashboard de um item, nao uma tabela), fora do escopo desta
-    leva de relatorios genericos.
-
-    Entrada: empresa_id, plano (query, obrigatorios), tipo_item (query,
-    default "X"), llc (query, default 0), descricao (query, filtro textual do
-    proprio CLI_PERFIL_PR, default vazio), posicao (query, default 0), estoq
-    (query, default 1).
-    """
     conn = None
     try:
         conn = get_connection()
@@ -1175,7 +1070,6 @@ async def perfil_item_listar(
         raise HTTPException(status_code=500, detail=str(e))
     finally:
         _close_db(conn)
-
 
 if __name__ == "__main__":
     print("Iniciando Gerenciador...")

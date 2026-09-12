@@ -1083,6 +1083,28 @@ table {
 .tabela-grupos thead th.text-right {
   text-align: right;
 }
+.tabela-grupos thead tr.thead-grupo th {
+  text-align: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--accent);
+  background: var(--surface-1);
+  padding: 6px 16px;
+  cursor: default;
+  border-bottom: 1px solid var(--border);
+}
+.tabela-grupos thead tr.thead-grupo th.thead-grupo-vazio {
+  background: transparent;
+  border-bottom: none;
+}
+.tabela-grupos thead tr.thead-grupo + tr th {
+  border-top: none;
+}
+/* Linha vertical separando cada grupo de colunas (cabeçalho e corpo). */
+.tabela-grupos th.grupo-divisor,
+.tabela-grupos td.grupo-divisor {
+  border-left: 1px solid var(--border);
+}
 .tabela-grupos tbody tr.linha-grupo {
   cursor: pointer;
   border-bottom: 1px solid var(--border);
