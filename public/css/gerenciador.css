@@ -283,6 +283,14 @@ body {
   width: 97%;
   max-width: 1900px;
 }
+/* Relatorios largos (ex.: MPS, muitas colunas) usam quase a tela toda,
+   pra caber o maximo de colunas possivel sem precisar de scroll horizontal. */
+#relatorios-container.largo {
+  width: 100%;
+  max-width: 100%;
+  padding-left: 16px;
+  padding-right: 16px;
+}
 header {
   display: flex;
   justify-content: space-between;

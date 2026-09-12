@@ -43,14 +43,14 @@ window.Janelas.relatorios = (function () {
         ORDENS: "Ordens",
         PEDIDOS_VENDA: "Pedidos Venda",
         PREVISAO: "Previsão",
-        MED_VENDA: "Med Venda",
+        MED_VENDA: "Cons. Médio",
         TR: "TR",
         L_MIN: "L Min",
-        L_ECON: "L Econ",
-        DIAS_POLITICA: "Dias Política",
-        ESTOQUE_POLITICA: "Estoque Política",
+        L_ECON: "Lt. múltiplo",
+        DIAS_POLITICA: "Dias de segurança",
+        ESTOQUE_POLITICA: "Estq. Segurança",
         PROJ_QTDE: "Projeção Estoque",
-        PROJ_DURAR_DIAS: "Projeção Dias",
+        COBERTURA_MES: "Cobertura Mês",
         NEC_PRODUCAO: "Nec. Produção",
         NEC_PROD_POLITICA: "Nec. Prod. Política",
         LP_SUGERIDO: "Data Sugerida",
@@ -560,6 +560,7 @@ window.Janelas.relatorios = (function () {
     $("relatorios-aviso").style.display = rel.aviso ? "flex" : "none";
     $("relatorios-aviso").textContent = rel.aviso || "";
     $("relatorios-resultadoWrap").classList.toggle("sem-moldura", !!rel.semMoldura);
+    $("relatorios-container").classList.toggle("largo", !!rel.semMoldura);
     await montarParametros(rel);
     if (rel.buscarAoAbrir === false) {
       feedback("Informe os filtros desejados e clique em Buscar.");
@@ -570,6 +571,7 @@ window.Janelas.relatorios = (function () {
   function voltar() {
     $("relatorios-visualizacao").style.display = "none";
     $("relatorios-hub").style.display = "block";
+    $("relatorios-container").classList.remove("largo");
   }
   var graficoMensal = null;
   var graficosBarra = {};

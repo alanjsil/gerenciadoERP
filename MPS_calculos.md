@@ -48,8 +48,9 @@ Venda, Previsão ou Nec. Produção) — itens totalmente parados não aparecem.
 4. **Previsão** — tipo `PV` na view: `QTDE_TOTAL` de `FOCCO3I.TPREV_VENDAS` referente ao
    mês corrente (`ANO_MES` = mês atual).
 
-5. **Med Venda** (Consumo Médio) — **não é calculado**, é o campo cadastrado
+5. **Cons. Médio** (antigo "Med Venda") — **não é calculado**, é o campo cadastrado
    `TITENS_PLANEJAMENTO.CONS_MEDIO` (via `CLI_ITENS_VW`), mantido pelo planejador.
+   Consumo **mensal** (ver item 12).
 
 6. **TR** (Tempo de Reposição) — campo cadastrado `TITENS_PLANEJAMENTO.TEMPO_REP` (via
    `CLI_ITENS_VW`).
@@ -57,30 +58,32 @@ Venda, Previsão ou Nec. Produção) — itens totalmente parados não aparecem.
 7. **L Min** (Lote Mínimo) — campo cadastrado `TITENS_PLANEJAMENTO.LOTE_MIN` (via
    `CLI_ITENS_VW`).
 
-8. **L Econ** (Lote Econômico) — assumido como o campo cadastrado
-   `TITENS_PLANEJAMENTO.LOTE_MULT` (lote múltiplo). **Suposição a confirmar**: não há
-   garantia de que "L Econ" no sistema original seja este mesmo conceito.
+8. **Lt. múltiplo** (antigo "L Econ") — campo cadastrado
+   `TITENS_PLANEJAMENTO.LOTE_MULT` (lote múltiplo).
 
-9. **Dias Política** — **fixo em 30 para todos os itens**, por decisão do usuário
-   (11/09/2026), como valor de exercício enquanto o dado cadastrado `ITPL_COB_SEG`
-   (cobertura de segurança em dias) não está calibrado/confiável. É só exibição — **não
-   entra em nenhuma fórmula abaixo**. Ajustar no código quando os dias de cobertura forem
-   revisados por item.
+9. **Dias de segurança** (antigo "Dias Política") — campo cadastrado `ITPL_COB_SEG`
+   (cobertura de segurança em dias, via `CLI_ITENS_VW`). Antes (até 11/09/2026) era fixo
+   em 30 para todos os itens; corrigido em 11/09/2026 para trazer o valor real cadastrado
+   por item. É só exibição — **não entra em nenhuma fórmula abaixo**.
 
-10. **Estoque Política** — campo cadastrado `TITENS_PLANEJAMENTO.ESTQ_SEG` (estoque de
-    segurança, via `CLI_ITENS_VW`). Este sim entra nos cálculos de necessidade (item 14).
+10. **Estq. Segurança** (antigo "Estoque Política") — campo cadastrado
+    `TITENS_PLANEJAMENTO.ESTQ_SEG` (estoque de segurança, via `CLI_ITENS_VW`). Este sim
+    entra nos cálculos de necessidade (item 14).
 
 11. **Projeção de Estoque (Quantidade)** — `Estoque + Ordens − MAIOR(Previsão, Pedido
-    Venda Liberado)`.
+Venda Liberado)`.
     Origem: cálculo próprio (adaptado), mesma fórmula do campo `ESTQ_PROJ_INI` já usado no
     relatório de Análise de Planejamento.
 
-12. **Projeção de Estoque (Dias)** — `Quantidade projetada × 30 ÷ Med Venda`, assumindo
-    Med Venda como consumo **mensal**.
+12. **Cobertura Mês** (antigo "Projeção de Estoque (Dias)") — `Quantidade projetada ÷
+    Cons. Médio`, arredondado em 1 casa decimal. Como o Cons. Médio já é um consumo
+    **mensal**, a divisão direta já dá o número de meses de cobertura — corrigido em
+    11/09/2026 (a fórmula anterior multiplicava por 30 e expressava o resultado em dias,
+    o que fazia sentido só se Cons. Médio fosse consumo diário).
     Origem: cálculo próprio (adaptado).
 
 13. **Nec. Produção** — `MAIOR(0, (MAIOR(Previsão, Pedido Venda Liberado) + Demanda de
-    componente) − (Estoque + Ordens))`.
+componente) − (Estoque + Ordens))`.
     A "Demanda de componente" é o tipo `DEM` da view: quantidade pendente deste item como
     **componente dentro de ordens de fabricação abertas de outros produtos**
     (`FOCCO3I.TDEMANDAS` cruzada com `TORDENS` aberta) — ou seja, demanda dependente
@@ -101,23 +104,23 @@ Venda, Previsão ou Nec. Produção) — itens totalmente parados não aparecem.
 
 ## Resumo — o que é dado real cadastrado vs. o que é fórmula adaptada
 
-| # | Coluna | Tipo |
-|---|--------|------|
-| 1 | Estoque | Dado real (função de saldo) |
-| 2 | Ordens | Dado real (ordens + pedidos de compra abertos) |
-| 3 | Pedidos Venda | Dado real |
-| 4 | Previsão | Dado real (cadastro de previsão) |
-| 5 | Med Venda | Dado real (cadastrado) |
-| 6 | TR | Dado real (cadastrado) |
-| 7 | L Min | Dado real (cadastrado) |
-| 8 | L Econ | Dado real, mas **mapeamento assumido** (Lote Múltiplo) |
-| 9 | Dias Política | **Fixo/placeholder (30)** — não vem do cadastro |
-| 10 | Estoque Política | Dado real (cadastrado) |
-| 11 | Projeção Estoque (Qtde) | **Fórmula adaptada** |
-| 12 | Projeção Estoque (Dias) | **Fórmula adaptada** |
-| 13 | Nec. Produção | **Fórmula adaptada** |
-| 14 | Nec. Prod. Política | **Fórmula adaptada** |
-| 15 | Data Sugerida (LP) | **Fórmula adaptada** |
+| #   | Coluna                  | Tipo                                                   |
+| --- | ----------------------- | ------------------------------------------------------ |
+| 1   | Estoque                 | Dado real (função de saldo)                            |
+| 2   | Ordens                  | Dado real (ordens + pedidos de compra abertos)         |
+| 3   | Pedidos Venda           | Dado real                                              |
+| 4   | Previsão                | Dado real (cadastro de previsão)                       |
+| 5   | Cons. Médio             | Dado real (cadastrado)                                 |
+| 6   | TR                      | Dado real (cadastrado)                                 |
+| 7   | L Min                   | Dado real (cadastrado)                                 |
+| 8   | Lt. múltiplo            | Dado real (cadastrado, `LOTE_MULT`)                    |
+| 9   | Dias de segurança       | Dado real (cadastrado, `ITPL_COB_SEG`)                 |
+| 10  | Estq. Segurança         | Dado real (cadastrado)                                 |
+| 11  | Projeção Estoque (Qtde) | **Fórmula adaptada**                                   |
+| 12  | Cobertura Mês           | **Fórmula adaptada**                                   |
+| 13  | Nec. Produção           | **Fórmula adaptada**                                   |
+| 14  | Nec. Prod. Política     | **Fórmula adaptada**                                   |
+| 15  | Data Sugerida (LP)      | **Fórmula adaptada**                                   |
 
 Os itens marcados como "fórmula adaptada" (11 a 15) são os pontos mais importantes para o
 PCP validar — não são fórmulas oficiais do FOCCO3I/OTIMIZA, foram construídas para tentar

@@ -20,15 +20,14 @@ def load_env(filename=".env"):
         key, value = line.split("=", 1)
         os.environ.setdefault(key.strip(), value.strip())
 
-
 load_env()
 
 import oracledb
 
-# Modo "thick" do driver oracledb: necessario para versoes antigas do Oracle
-# ou quando se precisa de recursos nao suportados pelo modo "thin" padrao.
 ORACLE_LIB_DIR = os.environ.get("ORACLE_LIB_DIR")
 if ORACLE_LIB_DIR:
+# Modo "thick" do driver oracledb: necessario para versoes antigas do Oracle
+# ou quando se precisa de recursos nao suportados pelo modo "thin" padrao.
     oracledb.init_oracle_client(
         lib_dir=ORACLE_LIB_DIR,
         config_dir=os.environ.get("ORACLE_CONFIG_DIR") or None,
@@ -40,13 +39,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 import uvicorn
 
-app = FastAPI(title="Oracle Table Explorer")
+app = FastAPI(title="Gerenciador")
 
-# CORS liberado para qualquer origem/metodo/header - adequado para uso
-# interno/local; se este servidor for exposto fora da rede local, restringir
-# allow_origins para evitar que qualquer site chame a API usando o navegador
-# do usuario.
 app.add_middleware(
+    # CORS liberado para qualquer origem/metodo/header - adequado para uso
+    # interno/local; se este servidor for exposto fora da rede local, restringir
+    # allow_origins para evitar que qualquer site chame a API usando o navegador
+    # do usuario.
     CORSMiddleware,
     allow_origins=["*"],
     allow_methods=["*"],
@@ -59,20 +58,33 @@ app.add_middleware(
 DB_HOST = os.environ["DB_HOST"]
 DB_PORT = int(os.environ.get("DB_PORT", "1521"))
 DB_SID = os.environ.get("DB_SID") or None
-DB_SERVICE_NAME = os.environ.get("DB_SERVICE_NAME") or None
+DB_SERVICE_NAME = os.environ.get("DB_SERVICE_NAME")
 DB_USER = os.environ["DB_USER"]
 DB_PASS = os.environ["DB_PASS"]
 SERVER_PORT = int(os.environ.get("SERVER_PORT", "8000"))
 
 
 def get_connection():
-    # Abre uma conexao nova por chamada (sem pool); usa SID se configurado,
-    # senao usa SERVICE_NAME. Cada endpoint abre/fecha sua propria conexao.
     if DB_SID:
         dsn = oracledb.makedsn(DB_HOST, DB_PORT, sid=DB_SID)
+
+    elif DB_SERVICE_NAME:
+        dsn = oracledb.makedsn(
+            DB_HOST,
+            DB_PORT,
+            service_name=DB_SERVICE_NAME
+        )
+
     else:
-        dsn = oracledb.makedsn(DB_HOST, DB_PORT, service_name=DB_SERVICE_NAME)
-    return oracledb.connect(user=DB_USER, password=DB_PASS, dsn=dsn)
+        raise ValueError(
+            "É necessário definir DB_SID ou DB_SERVICE_NAME"
+        )
+
+    return oracledb.connect(
+        user=DB_USER,
+        password=DB_PASS,
+        dsn=dsn
+    )
 
 
 def _close_db(conn):
@@ -212,209 +224,6 @@ async def root():
 
 app.mount("/css", StaticFiles(directory="public/css"), name="css")
 app.mount("/js", StaticFiles(directory="public/js"), name="js")
-
-
-@app.get("/api/tables")
-async def list_tables():
-    # Lista as tabelas do schema DB_USER (dicionario de dados ALL_TABLES).
-    # Sem parametros de entrada.
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute("""
-            SELECT table_name, num_rows, last_analyzed
-            FROM all_tables
-            WHERE owner = UPPER(:1)
-            ORDER BY table_name
-        """, [DB_USER.upper()])
-        tables = [
-            {"name": row[0], "rows": row[1], "last_analyzed": str(row[2]) if row[2] else None}
-            for row in cursor.fetchall()
-        ]
-        cursor.close()
-        conn.close()
-        return {"tables": tables, "count": len(tables), "schema": DB_USER.upper()}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
-
-
-@app.get("/api/views")
-async def list_views():
-    # Lista as views do schema DB_USER. O texto (DDL) de cada view vem
-    # truncado em 500 caracteres so para preview; o texto completo esta
-    # disponivel em GET /api/view/{view_name}. Sem parametros de entrada.
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute("""
-            SELECT view_name, text
-            FROM all_views
-            WHERE owner = UPPER(:1)
-            ORDER BY view_name
-        """, [DB_USER.upper()])
-        views = [
-            {"name": row[0], "text": row[1][:500] if row[1] else None}
-            for row in cursor.fetchall()
-        ]
-        cursor.close()
-        conn.close()
-        return {"views": views, "count": len(views), "schema": DB_USER.upper()}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
-
-
-@app.get("/api/view/{view_name}")
-async def view_definition(view_name: str):
-    # Retorna a definicao (DDL) completa de uma view especifica.
-    # Entrada: view_name (path) - nome da view, case-insensitive (convertido
-    # para maiusculo na query). 404 se a view nao existir no schema DB_USER.
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute("""
-            SELECT view_name, text
-            FROM all_views
-            WHERE view_name = UPPER(:1) AND owner = UPPER(:2)
-        """, [view_name, DB_USER.upper()])
-        row = cursor.fetchone()
-        cursor.close()
-        conn.close()
-        if not row:
-            raise HTTPException(status_code=404, detail="View not found")
-        return {"name": row[0], "text": row[1]}
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
-
-
-@app.get("/api/table/{table_name}")
-async def table_columns(table_name: str):
-    # Retorna a estrutura (colunas, tipos, tamanho, nulabilidade, default)
-    # de uma tabela do schema DB_USER.
-    # Entrada: table_name (path) - nome da tabela, case-insensitive.
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute("""
-            SELECT column_name, data_type, data_length, nullable, data_default
-            FROM all_tab_columns
-            WHERE table_name = UPPER(:1) AND owner = UPPER(:2)
-            ORDER BY column_id
-        """, [table_name, DB_USER.upper()])
-        columns = [
-            {
-                "name": row[0],
-                "type": row[1],
-                "length": row[2],
-                "nullable": row[3],
-                "default": row[4],
-            }
-            for row in cursor.fetchall()
-        ]
-        cursor.close()
-        conn.close()
-        return {"table": table_name.upper(), "columns": columns, "count": len(columns)}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
-
-
-@app.get("/api/data/{name}")
-async def table_data(name: str, limit: int = 500):
-    # Dump generico das primeiras `limit` linhas de qualquer tabela/view do
-    # schema DB_USER. Entrada: name (path, nome da tabela/view) e limit (query,
-    # default 500).
-    #
-    # ATENCAO - SQL INJECTION: `safe_name` so remove aspas duplas de `name`;
-    # o valor continua interpolado direto na string SQL (f-string), entao
-    # qualquer outro caractere/keyword SQL passa. Isso permite tanto ler
-    # qualquer tabela do schema (nao ha checagem contra all_tables) quanto,
-    # dependendo do que o driver aceitar em uma unica execucao, injetar SQL
-    # arbitrario. `limit` e' passado via bind (:1) e portanto e' seguro; o
-    # problema e so o `name`. Se este endpoint for exposto fora de uma rede
-    # confiavel, validar `safe_name` contra a lista de tabelas/views reais
-    # (ex.: consultando all_tables/all_views) antes de monta a query.
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        safe_name = name.upper().replace('"', '')
-        cursor.execute(f'SELECT * FROM "{DB_USER.upper()}"."{safe_name}" WHERE ROWNUM <= :1', [limit])
-        col_desc = [d[0] for d in (cursor.description or [])]
-        rows = [list(row) for row in cursor.fetchall()]
-        cursor.close()
-        conn.close()
-        for row in rows:
-            for i, val in enumerate(row):
-                if hasattr(val, 'isoformat'):
-                    row[i] = str(val)
-                elif val is None:
-                    row[i] = None
-                else:
-                    try:
-                        row[i] = str(val)
-                    except:
-                        row[i] = str(val)
-        return {"columns": col_desc, "rows": rows, "count": len(rows), "name": safe_name}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
-
-
-@app.get("/api/tordens-bkp")
-async def tordens_bkp(limit: int = 1000):
-    """
-    Consulta inline (nao salva nada no banco) na tabela TORDENS_BKP com os filtros:
-      - TIPO_ORDEM <> 'OFE'
-      - EMPR_ID = 1
-      - DT_EMISSAO > 01/01/2026
-
-    Entrada: limit (query, default 1000). Filtros de EMPR_ID e datas sao fixos
-    no codigo, nao vem da requisicao.
-    """
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute(f"""
-            SELECT *
-            FROM "{DB_USER.upper()}"."TORDENS_BKP"
-            WHERE TIPO_ORDEM <> 'OFE'
-              AND EMPR_ID = 1
-              AND DT_EMISSAO > TO_DATE('01/01/2026', 'DD/MM/YYYY')
-              AND ROWNUM <= :1
-            ORDER BY DT_EMISSAO DESC
-        """, [limit])
-        col_desc = [d[0] for d in (cursor.description or [])]
-        rows = [list(row) for row in cursor.fetchall()]
-        cursor.close()
-        conn.close()
-        for row in rows:
-            for i, val in enumerate(row):
-                if val is None:
-                    row[i] = None
-                elif hasattr(val, 'isoformat'):
-                    row[i] = str(val)
-                else:
-                    row[i] = str(val)
-        return {"columns": col_desc, "rows": rows, "count": len(rows)}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
 
 
 @app.get("/api/ppcp/analise-planejamento-principal")
@@ -691,18 +500,16 @@ async def ppcp_mps(empresa_id: int = 1):
         L Econ: assumido como o LOTE_MULT (lote multiplo) cadastrado - o
         layout original nao deixa claro se "L Econ" e' outro campo; ajustar
         aqui se for diferente.
-      - Dias Politica: FIXO em 30 para todos os itens por enquanto (valor de
-        exercicio - o dado cadastrado ITPL_COB_SEG nao esta confiavel/
-        calibrado ainda). E' so exibicao, nao entra em nenhuma formula
-        abaixo (quem entra na formula e' o Estoque Politica, cadastrado
-        separadamente). Ajustar aqui quando a cobertura de seguranca em
-        dias for revisada por item.
+      - Dias Politica (exibido como "Dias de seguranca"): dado cadastrado
+        ITPL_COB_SEG (cobertura de seguranca em dias) via CLI_ITENS_VW. E'
+        so exibicao, nao entra em nenhuma formula abaixo (quem entra na
+        formula e' o Estoque Politica, cadastrado separadamente).
       - Projecao de Estoque (Quantidade): Estoque + Ordens (ja somando ordem de
         fabricacao + pedido de compra, ver acima) - MAIOR(Previsao, Pedido
         Venda Liberado) - mesma formula do ESTQ_PROJ_INI do relatorio de
-        Analise de Planejamento. Dias: a projecao convertida em dias de
-        consumo, assumindo Med Venda como consumo MENSAL (Quantidade*30/Med
-        Venda).
+        Analise de Planejamento. Cobertura (Mes): projecao / Med Venda, ja
+        que Med Venda e' um consumo MENSAL - da direto quantos meses de
+        estoque a projecao cobre (sem conversao para dias).
       - Nec Producao: falta liquida sem lote (mesma formula do PRODUZIR do
         relatorio de Analise de Planejamento, agora usando o Ordens ja
         combinado acima), zerada quando negativa. Nec Prod Politica: Nec
@@ -734,7 +541,7 @@ async def ppcp_mps(empresa_id: int = 1):
                    TR, L_MIN, L_ECON, DIAS_POLITICA, ESTOQUE_POLITICA,
                    PROJ_QTDE,
                    CASE WHEN MED_VENDA IS NULL OR MED_VENDA = 0 THEN NULL
-                        ELSE ROUND(PROJ_QTDE * 30 / MED_VENDA) END PROJ_DURAR_DIAS,
+                        ELSE ROUND(PROJ_QTDE / MED_VENDA, 1) END COBERTURA_MES,
                    NEC_PRODUCAO,
                    CASE WHEN NEC_COM_SEGURANCA <= 0 THEN 0
                         WHEN NEC_COM_SEGURANCA <= NVL(L_MIN, 0) THEN NVL(L_MIN, 0)
@@ -763,7 +570,7 @@ async def ppcp_mps(empresa_id: int = 1):
                                civ.ITPL_TEMPO_REP TR,
                                civ.LOTE_MIN L_MIN,
                                civ.LOTE_MULT L_ECON,
-                               30 DIAS_POLITICA,
+                               civ.ITPL_COB_SEG DIAS_POLITICA,
                                civ.ITPL_ESTQ_SEG ESTOQUE_POLITICA
                           FROM MAZ_PLANEJAMENTO_PRODUCAO_VW x
                           JOIN CLI_ITENS_VW civ ON (x.ITEMPR_ID = civ.ITEMPR_ID)
@@ -771,7 +578,7 @@ async def ppcp_mps(empresa_id: int = 1):
                          GROUP BY civ.COD_ITEM, civ.ITEM_DESC_TECNICA,
                                   x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID, civ.ITPL_CONS_MEDIO,
                                   civ.ITPL_TEMPO_REP, civ.LOTE_MIN, civ.LOTE_MULT,
-                                  civ.ITPL_ESTQ_SEG
+                                  civ.ITPL_COB_SEG, civ.ITPL_ESTQ_SEG
                       ) c
                   ) d
               )
@@ -1370,27 +1177,8 @@ async def perfil_item_listar(
         _close_db(conn)
 
 
-@app.get("/api/test")
-async def test_connection():
-    # Healthcheck: testa a conexao com o Oracle e retorna a versao do banco.
-    # Sem parametros de entrada.
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute("SELECT banner FROM v$version WHERE ROWNUM = 1")
-        version = cursor.fetchone()[0]
-        cursor.close()
-        conn.close()
-        return {"status": "ok", "oracle_version": version}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
-
-
 if __name__ == "__main__":
-    print("Iniciando Oracle Table Explorer...")
+    print("Iniciando Gerenciador...")
     print(f"Conectando em {DB_USER}@{DB_HOST}:{DB_PORT}/{DB_SID or DB_SERVICE_NAME}")
     # host="0.0.0.0": escuta em todas as interfaces de rede, nao so localhost.
     uvicorn.run(app, host="0.0.0.0", port=SERVER_PORT)
