@@ -41,7 +41,7 @@ window.Janelas.relatorios = (function () {
         ITEM_DESC_TECNICA: "Descrição",
         ESTOQUE: "Estoque",
         ORDENS: "Ordens",
-        PEDIDOS_VENDA: "Pedidos Venda",
+        PEDIDOS_VENDA: "Demandas",
         PREVISAO: "Previsão",
         MED_VENDA: "Cons. Médio",
         TR: "TR",

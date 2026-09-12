@@ -6,7 +6,7 @@
 > um `.mkq` original do OTM para este relatório — as fórmulas de projeção/necessidade
 > foram adaptadas pelo desenvolvimento e devem ser validadas pelo PCP.
 >
-> Última atualização: 11/09/2026.
+> Última atualização: 12/09/2026.
 
 ## Fonte de dados
 
@@ -40,10 +40,15 @@ Venda, Previsão ou Nec. Produção) — itens totalmente parados não aparecem.
    tem ordem de fabricação) e item fabricado normalmente só tem `ORD` — somando os dois,
    cobre os dois casos sem precisar checar a procedência do item.
 
-3. **Pedidos Venda** — soma de `PDV_LIB` (liberado) + `PDV_BLQ` (bloqueado), campo
-   `QTDE_SLDO` de `CLI_IPDV_VW`. É só para exibição — nos cálculos de projeção/necessidade
-   abaixo entra apenas o liberado (`PDV_LIB`), pedido bloqueado não é considerado demanda
-   firme.
+3. **Demandas** (antigo "Pedidos Venda") — soma de `PDV_LIB` (pedido de venda liberado) +
+   `PDV_BLQ` (pedido de venda bloqueado, campo `QTDE_SLDO` de `CLI_IPDV_VW`) + `DEM`
+   (demanda de componente dentro de ordens de fabricação abertas de outros itens, ver item
+   13). É só para exibição (visão consolidada de toda demanda sobre o item, direta e
+   dependente) — nos cálculos de projeção/necessidade abaixo cada tipo entra separado:
+   projeção usa apenas o liberado (`PDV_LIB`, pedido bloqueado não é demanda firme); Nec.
+   Produção usa `PDV_LIB`/`Previsão` + `DEM` separadamente. Renomeado em 12/09/2026 porque
+   para itens de matéria-prima/componente (sem venda direta) a coluna aparecia sempre
+   vazia mesmo havendo demanda real (via `DEM`).
 
 4. **Previsão** — tipo `PV` na view: `QTDE_TOTAL` de `FOCCO3I.TPREV_VENDAS` referente ao
    mês corrente (`ANO_MES` = mês atual).
@@ -70,10 +75,15 @@ Venda, Previsão ou Nec. Produção) — itens totalmente parados não aparecem.
     `TITENS_PLANEJAMENTO.ESTQ_SEG` (estoque de segurança, via `CLI_ITENS_VW`). Este sim
     entra nos cálculos de necessidade (item 14).
 
-11. **Projeção de Estoque (Quantidade)** — `Estoque + Ordens − MAIOR(Previsão, Pedido
-Venda Liberado)`.
-    Origem: cálculo próprio (adaptado), mesma fórmula do campo `ESTQ_PROJ_INI` já usado no
-    relatório de Análise de Planejamento.
+11. **Projeção de Estoque (Quantidade)** — `Estoque + Ordens − (MAIOR(Previsão, Pedido
+Venda Liberado) + Demanda de componente [DEM])`.
+    Origem: cálculo próprio (adaptado) — inicialmente baseado no campo `ESTQ_PROJ_INI` do
+    relatório de Análise de Planejamento (que só considerava demanda direta), mas corrigido
+    em 12/09/2026 para também descontar `DEM` (ver item 13): sem isso, a projeção/cobertura
+    ficava zerada (sem sentido) para itens de matéria-prima/componente que não têm venda
+    direta, mesmo havendo demanda real vinda de ordens de fabricação de outros itens. Com a
+    correção, `Projeção de Estoque` passa a ser sempre o espelho (negativo) da `Nec.
+    Produção` — ver item 13.
 
 12. **Cobertura Mês** (antigo "Projeção de Estoque (Dias)") — `Quantidade projetada ÷
     Cons. Médio`, arredondado em 1 casa decimal. Como o Cons. Médio já é um consumo

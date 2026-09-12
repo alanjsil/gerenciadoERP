@@ -469,13 +469,23 @@ async def ppcp_mps(empresa_id: int = 1):
 
                                    /*
                                     * Projeção de estoque:
-                                    * Estoque + Ordens - maior demanda
+                                    * Estoque + Ordens - (maior demanda
+                                    * direta [Previsão/Pedido Venda] +
+                                    * demanda de componente [DEM]).
+                                    * Antes so' descontava a demanda direta,
+                                    * o que deixava a projeção/cobertura
+                                    * zeradas (sem sentido) para itens de
+                                    * matéria-prima/componente, cuja demanda
+                                    * real vem de DEM.
                                     */
                                    NVL(ESTOQUE, 0)
                                    + NVL(ORDENS, 0)
-                                   - GREATEST(
-                                       NVL(PREVISAO, 0),
-                                       NVL(PDV_LIB_NET, 0)
+                                   - (
+                                       GREATEST(
+                                           NVL(PREVISAO, 0),
+                                           NVL(PDV_LIB_NET, 0)
+                                       )
+                                       + NVL(DEM, 0)
                                      ) PROJ_QTDE,
 
                                    /*
@@ -544,9 +554,18 @@ async def ppcp_mps(empresa_id: int = 1):
                                                0
                                            ) ORDENS,
 
+                                           /*
+                                            * Demandas: soma pedido de venda
+                                            * (liberado + bloqueado) e demanda
+                                            * de componente dentro de ordens
+                                            * de fabricação de outros itens
+                                            * (DEM) - so' exibicao, os calculos
+                                            * abaixo usam PDV_LIB_NET e DEM
+                                            * separadamente.
+                                            */
                                            SUM(
                                                CASE
-                                                   WHEN tipo IN ('PDV_LIB', 'PDV_BLQ')
+                                                   WHEN tipo IN ('PDV_LIB', 'PDV_BLQ', 'DEM')
                                                    THEN qtde
                                                END
                                            ) PEDIDOS_VENDA,
@@ -1134,6 +1153,131 @@ async def estoque_saldo(empresa_id: int = 1):
                 if val is not None and hasattr(val, "isoformat"):
                     row[i] = str(val)
         return {"columns": col_desc, "rows": rows, "count": len(rows)}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
+
+def _fmt_data_br(dt):
+    # Formata DATE do Oracle como "DD/MM/AAAA" para casar com o parser de data
+    # BR usado no front (window.Mazi.wDataBRparaTs em main-logic.js).
+    return dt.strftime("%d/%m/%Y") if dt is not None else ""
+
+@app.get("/api/pedidos-venda/listar")
+async def pedidos_venda_listar(empresa_id: int = 1, dias_recentes: int = 90):
+    # Substitui o antigo fluxo de upload manual do XML do relatorio de pedidos
+    # de venda. Escopo (decidido com o usuario): pedidos com saldo em aberto
+    # (QTDE_SLDO > 0) OU emitidos nos ultimos `dias_recentes` dias - traz o
+    # backlog inteiro mais os recem-atendidos, sem arrastar os ~55 mil pedidos
+    # do historico completo desde 2010 (que nao tem mais relevancia operacional).
+    # TIPO = 'PDV' exclui orcamento ('ORC') e simulacao ('SIM'), que tambem
+    # moram nessa tabela com o mesmo NUM_PEDIDO.
+    #
+    # SIT_PDV na tabela so guarda 'LIB'/'BLQ' - o status "Atendido" que a tela
+    # ja usa (filtro/badge) e derivado aqui: pedido com QTDE_SLDO <= 0 (nada
+    # pendente) vira 'Atendido' independente de estar LIB/BLQ.
+    #
+    # CF_SITUACAO/CF_POSICAO no XML antigo eram "campo formula" do Oracle
+    # Reports (calculados dentro do .rdf do relatorio, sem formula recuperavel
+    # via SQL) - aqui viram os codigos crus (SIT_PDV_COM/SIT_PDV_FIN, POS_PDV),
+    # conforme combinado com o usuario, em vez de tentar adivinhar o texto.
+    # Labels "Analise"/"Liberacao" confirmados pela view oficial CLI_IPDV_VW e
+    # pelo relatorio nativo OTM (analise_dem_pdv.mkq), que exibem SIT_PDV_COM/
+    # SIT_PDV_FIN exatamente assim (codigo cru, sem decode).
+    #
+    # UF/Cidade: NAO vem de TPEDIDOS_VENDA.CID_ID (fica nulo na pratica) - a
+    # view oficial CLI_IPDV_VW usa EST_ID_FAT (estabelecimento de faturamento)
+    # -> TESTABELECIMENTOS -> TCIDADES -> TUFS. Confirmado com dados reais
+    # (CID_ID dava NULL nos pedidos testados; esse caminho retorna cidade/UF).
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT pv.ID, pv.NUM_PEDIDO, pv.DT_EMIS,
+                   cli.DESCRICAO CLIENTE, pv.OBS, cli.OBS OBS_CLI,
+                   pv.SIT_PDV, pv.POS_PDV, pv.SIT_PDV_COM, pv.SIT_PDV_FIN, pv.QTDE_SLDO,
+                   dv.DESCRICAO DIVISAO_VENDA, cid.CIDADE, ufs.UF,
+                   pv.VLR_BRUTO, pv.VLR_LIQ, pv.VLR_LIQ_IPI, pv.VLR_IPI,
+                   pv.VLR_DESC_PDV, pv.VLR_ACRES_PDV,
+                   it.NUM_ITEM, i.COD_ITEM, i.DESC_TECNICA, um.COD_UNID_MED,
+                   it.TMASC_ITEM_ID, tm.MASCARA,
+                   it.QTDE, it.DT_ENTREGA, it.PRECO_UNIT,
+                   it.VLR_BRUTO, it.VLR_IPI, it.VLR_LIQ_IPI
+              FROM FOCCO3I.TPEDIDOS_VENDA pv
+              LEFT JOIN FOCCO3I.TCLIENTES cli ON cli.ID = pv.CLI_ID
+              LEFT JOIN FOCCO3I.TDIVISOES_VENDAS dv ON dv.ID = pv.DIVD_ID
+              LEFT JOIN FOCCO3I.TESTABELECIMENTOS est ON est.ID = pv.EST_ID_FAT
+              LEFT JOIN FOCCO3I.TCIDADES cid ON cid.ID = est.CID_ID
+              LEFT JOIN FOCCO3I.TUFS ufs ON ufs.ID = cid.UF_ID
+              JOIN FOCCO3I.TITENS_PDV it ON it.PDV_ID = pv.ID
+              JOIN FOCCO3I.TITENS_COMERCIAL icm ON icm.ID = it.ITCM_ID
+              JOIN FOCCO3I.TITENS_EMPR iempr ON iempr.ID = icm.ITEMPR_ID
+              JOIN FOCCO3I.TITENS i ON i.ID = iempr.ITEM_ID
+              LEFT JOIN FOCCO3I.TUNID_MED um ON um.ID = it.UNID_MED_ID
+              LEFT JOIN FOCCO3I.TMASC_ITEM tm ON tm.ID = it.TMASC_ITEM_ID
+             WHERE pv.EMPR_ID = :empresa_id
+               AND pv.TIPO = 'PDV'
+               AND pv.DT_CANC IS NULL
+               AND pv.DT_EXCL IS NULL
+               AND (pv.QTDE_SLDO > 0 OR pv.DT_EMIS >= TRUNC(SYSDATE) - :dias_recentes)
+             ORDER BY pv.ID, it.NUM_ITEM
+        """, {"empresa_id": empresa_id, "dias_recentes": dias_recentes})
+        rows = cursor.fetchall()
+        cursor.close()
+        conn.close()
+
+        pedidos = {}
+        ordem = []
+        for row in rows:
+            (pv_id, num_pedido, dt_emis, cliente, obs, obs_cli, sit_pdv, pos_pdv, sit_pdv_com, sit_pdv_fin,
+             qtde_sldo, divisao_venda, cidade, uf, vlr_bruto, vlr_liq, vlr_liq_ipi, vlr_ipi,
+             vlr_desc_pdv, vlr_acres_pdv,
+             num_item, cod_item, desc_tecnica, cod_unid_med, tmasc_item_id, mascara,
+             it_qtde, it_dt_entrega, it_preco_unit, it_vlr_bruto, it_vlr_ipi, it_vlr_liq_ipi) = row
+            ped = pedidos.get(pv_id)
+            if ped is None:
+                ped = {
+                    "id": str(pv_id),
+                    "numPedido": num_pedido,
+                    "dtEmissao": _fmt_data_br(dt_emis),
+                    "cliente": cliente or "",
+                    "obs": obs or "",
+                    "obsCli": obs_cli or "",
+                    "sitPdv": "Atendido" if (qtde_sldo or 0) <= 0 else sit_pdv,
+                    "posPdv": pos_pdv,
+                    "endUfCid": (cidade + "/" + uf) if cidade else "",
+                    "divisaoVenda": divisao_venda or "",
+                    "cfSituacao": "Analise:" + (sit_pdv_com or "-") + " Liberacao:" + (sit_pdv_fin or "-"),
+                    "cfPosicao": pos_pdv,
+                    "cfVlrBrt": float(vlr_bruto or 0),
+                    "cfVlrLiq": float(vlr_liq or 0),
+                    "cfVlrLiqIpi": float(vlr_liq_ipi or 0),
+                    "cfVlrIpi": float(vlr_ipi or 0),
+                    "csVlrDescPdv": float(vlr_desc_pdv or 0),
+                    "csVlrAcresPdv": float(vlr_acres_pdv or 0),
+                    "itens": [],
+                }
+                pedidos[pv_id] = ped
+                ordem.append(ped)
+            mascara_id = str(tmasc_item_id) if tmasc_item_id else ""
+            ped["itens"].append({
+                "numItem": num_item,
+                "codigo": cod_item,
+                "descricao": desc_tecnica,
+                "mascaraId": mascara_id,
+                "mascaraDesc": mascara or "",
+                "qtde": float(it_qtde or 0),
+                "dtEntrega": _fmt_data_br(it_dt_entrega),
+                "precoUnit": float(it_preco_unit or 0),
+                "vlrBrt": float(it_vlr_bruto or 0),
+                "unidade": cod_unid_med or "",
+                "vlrIpi": float(it_vlr_ipi or 0),
+                "vlrLiqIpi": float(it_vlr_liq_ipi or 0),
+            })
+        for ped in ordem:
+            ped["totalItens"] = len(ped["itens"])
+        return {"pedidos": ordem, "count": len(ordem)}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
     finally:

@@ -54,6 +54,7 @@
           </span>
         </div>
       </nav>
+
       <main id="janelasContainer">
         <!-- ===================== JANELA: ESTOQUE ===================== -->
         <div id="janela-estoque" class="janela">
@@ -64,6 +65,7 @@
               <div id="estoque-modalContent"></div>
             </div>
           </div>
+
           <div class="modal-overlay" id="estoque-modalItem">
             <div class="modal-card grande">
               <div class="modal-header">
@@ -155,6 +157,7 @@
             </div>
           </div>
         </div>
+
         <!-- ===================== JANELA: ORDENS DE PRODUÇÃO ========== -->
         <div id="janela-ordens" class="janela" style="display: none">
           <div class="modal-overlay" id="ordens-modalInfo">
@@ -436,28 +439,14 @@
           <div id="pdvenda-uploadScreen" class="tela-upload">
             <div class="upload-box">
               <h1>Pedidos de Venda <span>MAZI</span></h1>
-              <p>Carregue o arquivo XML de pedidos de venda para visualizar os pedidos</p>
-              <div class="drop-zone" id="pdvenda-dropZone">
-                <div class="drop-icon">&#128196;</div>
-                <h2>Arraste o arquivo XML aqui</h2>
-                <span>ou clique no botão abaixo para selecionar</span>
-                <div class="or">&mdash;</div>
-                <button class="browse-btn" id="pdvenda-btnBrowse" type="button">Selecionar Arquivo</button>
-              </div>
-              <input type="file" id="pdvenda-fileInput" accept=".XML,.xml" style="display: none" />
-              <div class="progress-wrap" id="pdvenda-progressWrap">
+              <p id="pdvenda-statusMsg">Consultando pedidos de venda no banco...</p>
+              <div class="progress-wrap" id="pdvenda-progressWrap" style="display: flex">
                 <div class="progress-bar">
-                  <div class="progress-fill" id="pdvenda-progressFill"></div>
+                  <div class="progress-fill" id="pdvenda-progressFill" style="width: 100%"></div>
                 </div>
-                <div class="progress-text" id="pdvenda-progressText">Lendo arquivo...</div>
+                <div class="progress-text" id="pdvenda-progressText">Consultando banco de dados...</div>
               </div>
-              <div class="recentes" id="pdvenda-recentes">
-                <div class="recentes-header">
-                  <h3><i class="fa-solid fa-clock-rotate-left"></i> Arquivos recentes</h3>
-                  <button id="pdvenda-btnLimparHistorico" type="button">Limpar tudo</button>
-                </div>
-                <div id="pdvenda-recentesLista"></div>
-              </div>
+              <button class="browse-btn" id="pdvenda-btnTentarNovamente" type="button" style="display: none">Tentar novamente</button>
             </div>
           </div>
           <div id="pdvenda-dashboard" class="tela-dashboard" style="display: none">
@@ -466,7 +455,7 @@
                 <h1>Pedidos de venda <span>MAZI</span><i class="fa-solid fa-circle-info info-icon" id="pdvenda-btnInfo"></i></h1>
                 <div class="header-meta">
                   <span id="pdvenda-headerDate"></span>
-                  <button class="btn-back" id="pdvenda-btnReset" type="button">Carregar outro XML</button>
+                  <button class="btn-back" id="pdvenda-btnReset" type="button"><i class="fa-solid fa-rotate"></i> Atualizar</button>
                 </div>
               </header>
               <div class="filtros">
@@ -514,7 +503,7 @@
                   <option value="100">100 por pagina</option>
                 </select>
               </div>
-              <footer>Relatorio de Pedidos de Venda gerado automaticamente via upload do arquivo XML &mdash; MAZI</footer>
+              <footer>Relatorio de Pedidos de Venda consultado diretamente do banco de dados &mdash; MAZI</footer>
             </div>
           </div>
           <div class="modal-overlay" id="pdvenda-modalDetalhe">
@@ -784,22 +773,30 @@
         </div>
       </main>
     </div>
+
     <!-- ======================= MAIN LOGIC ======================= -->
     <script src="js/main-logic.js"></script>
+
     <!-- ===================== WINDOW MANAGER ===================== -->
     <script src="js/window-manager.js"></script>
     <!-- ===================== JANELA: ESTOQUE ==================== -->
     <script src="js/janelas/estoque.js"></script>
+
     <!-- ===================== JANELA: ORDENS DE PRODUCAO ========= -->
     <script src="js/janelas/ordens.js"></script>
+
     <!-- ===================== JANELA: ESTRUTURA ================== -->
     <script src="js/janelas/estrutura.js"></script>
+
     <!-- ===================== JANELA: PEDIDOS DE VENDA =========== -->
     <script src="js/janelas/pdvenda.js"></script>
+
     <!-- ===================== JANELA: PEDIDOS DE COMPRA ========== -->
     <script src="js/janelas/pdcompra.js"></script>
+
     <!-- ===================== JANELA: CONFIGURAÇÕES ============== -->
     <script src="js/janelas/config.js"></script>
+
     <!-- ===================== JANELA: RELATÓRIOS ==================== -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
     <script src="js/janelas/relatorios.js"></script>

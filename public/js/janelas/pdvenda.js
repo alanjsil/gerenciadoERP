@@ -83,27 +83,46 @@ window.Janelas.pdvenda = (function () {
     state.paginaAtual = 1;
     state.grupoExpandido = null;
   }
-  var fluxoUpload = window.Mazi.criarFluxoUpload({
-    prefixo: "pdvenda",
-    tipo: "pedidosVenda",
-    unidade: "pedidos",
-    labelProcessando: "Processando...",
-    confirmLimpar: "Limpar todo o historico e cache local?",
-    mergeTombstone: true,
-    aplicarDados: aplicarPedidosCarregados,
-    renderizar: filtrar,
-    aoResetar: function () {
-      state.pedidos = [];
-      state.itens = [];
-      state.itensFiltrados = [];
-      state.gruposPagina = [];
-      state.pedidosPorId = new Map();
-      state.linhas = [];
-      state.hashAtual = null;
-      state.grupoExpandido = null;
-      $("pdvenda-tbodyGrupos").innerHTML = "";
-    },
-  });
+  var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
+  var EMPRESA_ID = 1;
+  var carregando = false;
+  function mostrarStatus(msg, erro) {
+    $("pdvenda-dashboard").style.display = "none";
+    $("pdvenda-uploadScreen").style.display = "flex";
+    $("pdvenda-statusMsg").textContent = msg;
+    $("pdvenda-progressWrap").style.display = erro ? "none" : "flex";
+    $("pdvenda-btnTentarNovamente").style.display = erro ? "inline-block" : "none";
+  }
+  async function carregarDoBanco() {
+    if (carregando) return;
+    carregando = true;
+    mostrarStatus("Consultando pedidos de venda no banco...", false);
+    try {
+      var res = await fetch(API_BASE + "/api/pedidos-venda/listar?empresa_id=" + EMPRESA_ID);
+      var data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
+      var registros = data.pedidos || [];
+      var agora = Date.now();
+      var linhas = ["Empresa: " + EMPRESA_ID, "Pedidos carregados: " + registros.length, "Escopo: em aberto ou emitidos nos ultimos 90 dias", "Atualizado em: " + new Date(agora).toLocaleString("pt-BR")];
+      aplicarPedidosCarregados(registros, linhas, null);
+      if (window.Mazi) {
+        try {
+          await window.Mazi.dbSubstituirStore("pedidosVenda", registros);
+        } catch (e) {}
+        window.Mazi.construirIndices("pedidosVenda", registros);
+      }
+      $("pdvenda-uploadScreen").style.display = "none";
+      $("pdvenda-dashboard").style.display = "block";
+      $("pdvenda-headerDate").textContent = "Atualizado em: " + new Date(agora).toLocaleString("pt-BR");
+      filtrar();
+      window.atualizarBadgesSidebar && window.atualizarBadgesSidebar();
+    } catch (e) {
+      console.error(e);
+      mostrarStatus("Erro ao consultar o banco: " + (e && e.message ? e.message : e), true);
+    } finally {
+      carregando = false;
+    }
+  }
   function agruparPorCodigo(lista) {
     var mapa = new Map();
     var ordemChaves = [];
@@ -395,7 +414,8 @@ window.Janelas.pdvenda = (function () {
   }
   function montar() {
     M = window.Mazi;
-    fluxoUpload.wireUpload();
+    $("pdvenda-btnReset").addEventListener("click", carregarDoBanco);
+    $("pdvenda-btnTentarNovamente").addEventListener("click", carregarDoBanco);
     $("pdvenda-busca").addEventListener(
       "input",
       debounce(function () {
@@ -473,9 +493,8 @@ window.Janelas.pdvenda = (function () {
     $("pdvenda-modalDetalhe").addEventListener("click", function (e) {
       if (e.target === e.currentTarget) e.currentTarget.classList.remove("aberto");
     });
-    $("pdvenda-btnInfo").addEventListener("click", async function () {
-      var historico = await M.listarHistoricoPorTipo("pedidosVenda");
-      var linhas = (historico[0] && historico[0].meta && (historico[0].meta.reportInfo || historico[0].meta.linhas)) || [];
+    $("pdvenda-btnInfo").addEventListener("click", function () {
+      var linhas = state.linhas || [];
       if (!linhas.length) {
         $("pdvenda-modalInfoBody").innerHTML = '<p style="color:var(--text2)">Nenhuma informacao disponivel.</p>';
       } else {
@@ -493,8 +512,7 @@ window.Janelas.pdvenda = (function () {
     $("pdvenda-modalInfo").addEventListener("click", function (e) {
       if (e.target === e.currentTarget) e.currentTarget.classList.remove("aberto");
     });
-    fluxoUpload.popularRecentes();
-    fluxoUpload.carregarDadosExistentes();
+    carregarDoBanco();
   }
   function ativar() {}
   function desativar() {
