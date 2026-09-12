@@ -1390,7 +1390,7 @@ async def pedidos_compra_listar(empresa_id: int = 1):
               JOIN FOCCO3I.TITENS i ON i.ID = iempr.ITEM_ID
               LEFT JOIN FOCCO3I.TUNID_MED um ON um.ID = ip.UNID_MED_ID
              WHERE pc.EMPR_ID = :empresa_id
-               AND (ip.QTDE - ip.QTDE_ATENDIDA - ip.QTDE_CANC) > 0
+               AND (ip.QTDE - NVL(ip.QTDE_ATENDIDA, 0) - NVL(ip.QTDE_CANC, 0)) > 0
              ORDER BY pc.ID, ip.SEQ_IT
         """, {"empresa_id": empresa_id})
         rows = cursor.fetchall()

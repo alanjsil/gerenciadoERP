@@ -71,17 +71,36 @@
       dbPromise ||
       (dbPromise = new Promise(function (resolve, reject) {
         if (!("indexedDB" in window)) return reject(new Error("IndexedDB indisponivel."));
-        var req = indexedDB.open("MaziMRP", 3);
+        var req = indexedDB.open("MaziMRP", 4);
         req.onupgradeneeded = function (e) {
           var dbc = e.target.result;
+          var tx = req.transaction;
           if (!dbc.objectStoreNames.contains("estoque")) dbc.createObjectStore("estoque", { keyPath: "chave" });
           if (!dbc.objectStoreNames.contains("estrutura")) dbc.createObjectStore("estrutura", { keyPath: "id", autoIncrement: true }).createIndex("codigo", "codigo", { unique: false });
           if (!dbc.objectStoreNames.contains("ordens")) dbc.createObjectStore("ordens", { keyPath: "numOrdem" });
           if (!dbc.objectStoreNames.contains("pedidosCompra")) dbc.createObjectStore("pedidosCompra", { keyPath: "numPedido" });
           if (!dbc.objectStoreNames.contains("pedidosVenda")) dbc.createObjectStore("pedidosVenda", { keyPath: "numPedido" });
           if (!dbc.objectStoreNames.contains("roteiros")) dbc.createObjectStore("roteiros", { keyPath: "codigo" });
-          if (!dbc.objectStoreNames.contains("historico")) dbc.createObjectStore("historico", { keyPath: "hash" });
-          if (!dbc.objectStoreNames.contains("configuracoes")) dbc.createObjectStore("configuracoes", { keyPath: "chave" });
+          if (!dbc.objectStoreNames.contains("ordensVistas")) dbc.createObjectStore("ordensVistas", { keyPath: "numOrdem" });
+          // "configuracoes" so guardava a chave "ordensVistas" (nunca foi uma
+          // config de verdade) - migra o mapa numOrdem->timestamp pra store
+          // dedicada e remove a store antiga.
+          if (dbc.objectStoreNames.contains("configuracoes")) {
+            var storeConfig = tx.objectStore("configuracoes");
+            var storeVistas = tx.objectStore("ordensVistas");
+            var getReq = storeConfig.get("ordensVistas");
+            getReq.onsuccess = function () {
+              var registro = getReq.result;
+              var mapa = (registro && registro.valor) || {};
+              Object.keys(mapa).forEach(function (numOrdem) {
+                storeVistas.put({ numOrdem: numOrdem, vistoEm: mapa[numOrdem] });
+              });
+              dbc.deleteObjectStore("configuracoes");
+            };
+          }
+          // "historico" era do fluxo antigo de upload de XML (removido) - nada
+          // mais grava nela.
+          if (dbc.objectStoreNames.contains("historico")) dbc.deleteObjectStore("historico");
         };
         req.onsuccess = function (e) {
           resolve(e.target.result);
@@ -160,24 +179,6 @@
       });
     } catch (e) {
       return 0;
-    }
-  }
-
-  async function dbClear(store) {
-    try {
-      var dbc = await abrirDB();
-      return await new Promise(function (resolve, reject) {
-        var tx = dbc.transaction(store, "readwrite");
-        tx.objectStore(store).clear();
-        tx.oncomplete = function () {
-          resolve(true);
-        };
-        tx.onerror = function () {
-          reject(tx.error);
-        };
-      });
-    } catch (e) {
-      return false;
     }
   }
 
@@ -278,25 +279,7 @@
     storeTemDados: async function (store) {
       return (await dbCount(store)) > 0;
     },
-    getConfig: async function (chave, padrao) {
-      var registro = await dbGet("configuracoes", chave);
-      return registro && registro.valor !== undefined ? registro.valor : padrao;
-    },
-    salvarConfig: async function (chave, valor) {
-      return await dbPut("configuracoes", { chave: chave, valor: valor, atualizadoEm: Date.now() });
-    },
-    limparTudo: async function () {
-      for (var i = 0; i < STORES.length; i++) await dbClear(STORES[i]);
-      await dbClear("historico");
-      window.MaziIndex.ordensPorId.clear();
-      window.MaziIndex.ordensPorItem.clear();
-      window.MaziIndex.produtosPorCodigo.clear();
-      window.MaziIndex.produtosPorCodigoMascara.clear();
-      window.MaziIndex.estoquePorChave.clear();
-      window.MaziIndex.pedidosCompraPorId.clear();
-      window.MaziIndex.roteirosPorCodigo.clear();
-      window.cacheDemandas.clear();
-    },
+    dbGetAll: dbGetAll,
     get MaziIndex() {
       return window.MaziIndex;
     },

@@ -313,6 +313,7 @@ window.Janelas.relatorios = (function () {
   }
   var dadosAtuais = { colunas: [], linhas: [] };
   var buscaToken = 0;
+  var itemOrigemToken = 0;
   var ordenacao = { col: -1, asc: true };
   var relatorioAtual = null;
   var buscaSoCodigo = false;
@@ -595,6 +596,7 @@ window.Janelas.relatorios = (function () {
     // some' sozinho quando o usuario abrir o botao de "Informacoes do
     // Relatorio" original de Ordens/Pedidos de Compra depois (eles resetam
     // esse titulo pro padrao antes de mostrar o conteudo deles).
+    var minhaChamada = ++itemOrigemToken;
     $(tituloId).innerHTML = '<i class="fa-solid ' + iconeTitulo + '" style="color:var(--accent)"></i> ' + esc(tituloTipo) + " — " + esc(codItem);
     $(bodyId).innerHTML = "<p>Carregando...</p>";
     $(modalId).classList.add("aberto");
@@ -602,8 +604,10 @@ window.Janelas.relatorios = (function () {
       var res = await fetch(API_BASE + "/api/ppcp/item-linhas-planejamento?cod_item=" + encodeURIComponent(codItem) + "&tipos=" + tipos.join(","));
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Falha ao consultar.");
+      if (minhaChamada !== itemOrigemToken) return; // outro duplo-clique ja abriu/trocou o modal - descarta esta resposta atrasada
       $(bodyId).innerHTML = renderListaItemOrigem(data, itemDesc);
     } catch (e) {
+      if (minhaChamada !== itemOrigemToken) return;
       $(bodyId).innerHTML = "<p>Erro: " + esc(e.message) + "</p>";
     }
   }

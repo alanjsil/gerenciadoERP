@@ -64,7 +64,10 @@ window.Janelas.estrutura = (function () {
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Erro ao consultar roteiros no banco.");
       var roteiros = data.roteiros || [];
-      if (window.Mazi) window.Mazi.construirIndices("roteiros", roteiros);
+      if (window.Mazi) {
+        await window.Mazi.dbSubstituirStore("roteiros", roteiros);
+        window.Mazi.construirIndices("roteiros", roteiros);
+      }
     } catch (e) {
       // Roteiro e informacao complementar (aba "Roteiro" do modal) - se falhar,
       // nao trava a tela de estrutura, so fica sem essa aba preenchida.
@@ -83,7 +86,12 @@ window.Janelas.estrutura = (function () {
       var agora = Date.now();
       var linhas = ["Empresa: " + EMPRESA_ID, "Produtos carregados: " + produtos.length];
       aplicarDadosCarregados(produtos, linhas);
-      if (window.Mazi) window.Mazi.construirIndices("estrutura", produtos);
+      if (window.Mazi) {
+        try {
+          await window.Mazi.dbSubstituirStore("estrutura", produtos);
+        } catch (e) {}
+        window.Mazi.construirIndices("estrutura", produtos);
+      }
       await carregarRoteirosDoBanco();
       $("estrutura-uploadScreen").style.display = "none";
       $("estrutura-dashboard").style.display = "block";

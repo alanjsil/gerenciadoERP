@@ -54,14 +54,15 @@ window.Janelas.ordens = (function () {
     $("ordens-btnTentarNovamente").style.display = erro ? "inline-block" : "none";
   }
   async function obterVistosMap() {
-    return (await M.getConfig("ordensVistas", {})) || {};
+    var registros = await M.dbGetAll("ordensVistas");
+    var mapa = {};
+    registros.forEach(function (r) {
+      if (r.vistoEm) mapa[r.numOrdem] = r.vistoEm;
+    });
+    return mapa;
   }
   async function salvarVistoConfig(numOrdem, valor) {
-    var mapa = await obterVistosMap();
-    if (valor) mapa[numOrdem] = valor;
-    else delete mapa[numOrdem];
-    await M.salvarConfig("ordensVistas", mapa);
-    return mapa;
+    await M.dbPut("ordensVistas", { numOrdem: numOrdem, vistoEm: valor });
   }
   async function carregarDoBanco() {
     if (carregando) return;
@@ -80,7 +81,12 @@ window.Janelas.ordens = (function () {
       });
       state.ordens = registros;
       state.linhas = ["Empresa: " + EMPRESA_ID, "Ordens carregadas: " + registros.length, "Escopo: ordens abertas (exceto OFE)"];
-      if (window.Mazi) window.Mazi.construirIndices("ordens", registros);
+      if (window.Mazi) {
+        try {
+          await window.Mazi.dbSubstituirStore("ordens", registros);
+        } catch (e) {}
+        window.Mazi.construirIndices("ordens", registros);
+      }
       var agora = Date.now();
       $("ordens-uploadScreen").style.display = "none";
       $("ordens-dashboard").style.display = "block";

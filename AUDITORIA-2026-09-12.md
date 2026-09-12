@@ -2,6 +2,27 @@
 
 Varredura pedida pelo usuário após uma sessão grande de mudanças (6 commits, `a5a5564^..f716c17`: migração de Estoque/Ordens/Pedidos de Compra/Pedidos de Venda de upload de XML para carga direta do banco, novo relatório MPS, nova API de saldo de estoque). Executada com múltiplos agentes em paralelo (correção, eficiência/simplificação, cross-file, HTML/CSS) + duas passadas linha-a-linha dedicadas (`relatorios.js` e `oracle_server.py`) + validação manual, incluindo consulta ao Oracle real para confirmar hipóteses com dado de produção em vez de só leitura de código.
 
+## Status: correções da seção 1 e o plano da seção 4 já aplicados
+
+Entre a auditoria e a correção, o usuário fechou (e commitou) a migração de Estrutura/Roteiros para carga do banco mencionada na seção 3, e refatorou `main-logic.js`/`config.js` pra nomes legíveis (o `criarFluxoUpload` citado na seção 4 "fora de escopo" já não existe mais — removido nesse refactor). As referências de linha abaixo (seções 1-4) são as de quando a auditoria foi escrita; o estado real após a correção é o descrito aqui:
+
+- **1.1 (crítico, NULL em pedidos de compra):** corrigido — `oracle_server.py`, `WHERE` agora usa `NVL(ip.QTDE_ATENDIDA,0)` e `NVL(ip.QTDE_CANC,0)`.
+- **1.2 (ordens não regrava IndexedDB):** corrigido — `ordens.js` `carregarDoBanco()` agora chama `dbSubstituirStore("ordens", registros)`.
+- **1.3 + plano da seção 4 (`Limpar Tudo` / `configuracoes` / `ordensVistas`):** implementado por completo — ver detalhe abaixo.
+- **1.4 (race condition no drill-down do MPS):** corrigido — `abrirModalItemOrigem` em `relatorios.js` agora usa o mesmo padrão de token (`itemOrigemToken`) de `buscaToken`/`faturamentoToken`.
+- **Seção 3 (estrutura/roteiros sem `dbSubstituirStore`):** corrigido junto com 1.2, já que a migração foi finalizada — `estrutura.js` agora grava `estrutura` e `roteiros` no IndexedDB a cada carga.
+- **Seção 2 (eficiência/duplicação):** não mexida nesta rodada — são achados de menor prioridade, sem impacto em dado exibido; ficam registrados para quando o usuário quiser endereçar.
+- **Nota lateral do item 1.4 (`abrirModalDemandas` com o mesmo bug):** não corrigida nesta rodada (não fazia parte do pedido).
+
+**Validação real da 1.1** (via `mcp__oracle-local`, pós-correção): a query corrigida agora retorna os 612 itens que antes davam `NULL` na aritmética (confirmado por `SELECT COUNT(*) ... WHERE (nova fórmula) > 0 AND (fórmula antiga) IS NULL` = 612); o exemplo `TPED_COMPRA.ID=495404` seq 1 agora calcula `PENDENTE=2` como esperado.
+
+### O que foi feito para 1.3/seção 4, na prática
+
+- `public/js/main-logic.js`: versão do IndexedDB `MaziMRP` bump 3→4; `onupgradeneeded` agora cria a store `ordensVistas` (keyPath `numOrdem`), migra o conteúdo antigo de `configuracoes` (chave `"ordensVistas"`, um mapa `numOrdem→timestamp`) para um registro por ordem em `ordensVistas`, depois deleta as stores `configuracoes` e `historico` (esta última também morta — nada mais grava nela desde que o upload de XML foi removido). `getConfig`/`salvarConfig`/`limparTudo`/`dbClear` foram removidos de `window.Mazi` (únicos usos eram essa store e o botão). Adicionado `dbGetAll` ao `window.Mazi` (não estava exposto, e `ordens.js` passou a precisar).
+- `public/js/janelas/ordens.js`: `obterVistosMap()`/`salvarVistoConfig()` agora leem/gravam direto na store `ordensVistas` (`M.dbGetAll`/`M.dbPut`) em vez de `M.getConfig`/`M.salvarConfig`. Desmarcar uma ordem grava `vistoEm: null` no próprio registro (mais simples que excluir a linha — chave é `numOrdem`, não acumula lixo).
+- `public/js/janelas/config.js` + `public/index.html`: removidos a função `limparTudo`, o listener e o bloco `<div class="config-secao-perigo">`/botão "Limpar tudo" inteiros.
+- CSS (`.config-secao-perigo`, `.btn-perigo`) não foi removido — os seletores ficaram órfãos mas não têm custo, e estão misturados em regras compartilhadas com `.btn-salvar`/`.btn-secundario`; mexer ali é risco desnecessário pro benefício.
+
 ## 1. Bugs de correção confirmados
 
 ### 1.1 Pedidos de compra pendentes somem da tela por aritmética com NULL (crítico — dado real perdido)

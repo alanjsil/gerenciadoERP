@@ -21,14 +21,6 @@ window.Janelas.config = (function () {
     }, 3000);
   }
 
-  async function limparTudo() {
-    if (!confirm("Isso vai apagar TODOS os dados carregados (estoque, estrutura, ordens, pedidos de venda/compra e historico) deste navegador. Essa acao nao pode ser desfeita.\n\nDeseja continuar?"))
-      return;
-    M.showLoading("Limpando dados...");
-    await M.limparTudo();
-    location.reload();
-  }
-
   function exportarComFeedback(nomeTipo, fn) {
     return async function () {
       try {
@@ -378,7 +370,6 @@ window.Janelas.config = (function () {
         $(tab.dataset.painel).classList.add("ativo");
       });
     });
-    $("config-btnLimparTudo").addEventListener("click", limparTudo);
     $("config-btnExportarOrdens").addEventListener("click", exportarComFeedback("Ordens", exportarOrdens));
     $("config-btnExportarEstoque").addEventListener("click", exportarComFeedback("Estoque", exportarEstoque));
     $("config-btnExportarEstrutura").addEventListener("click", exportarComFeedback("Estrutura", exportarEstrutura));
