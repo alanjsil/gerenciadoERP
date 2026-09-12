@@ -81,17 +81,29 @@ window.Janelas.relatorios = (function () {
       // PROCEDENCIA so' existe nos dados para alimentar o filtro de
       // Comprado/Fabricado abaixo - nao faz sentido como coluna visivel.
       colunasOcultas: ["PROCEDENCIA"],
-      // Colunas que ficam com fundo vermelho quando alertaCondicao(linha) for true.
-      alertaColunas: ["PROJ_QTDE", "COBERTURA_MES"],
-      alertaCondicao: linhaCriticaMps,
+      // Classificacao (statusMps) e colunas que ganham fundo colorido por
+      // status - so' uma cor por linha (a mais grave vence, ver statusMps).
+      statusFn: statusMps,
+      statusColunas: {
+        critico: ["PROJ_QTDE", "COBERTURA_MES"],
+        atencao: ["ORDENS", "NEC_PROD_POLITICA"],
+        excedente: ["ORDENS", "COBERTURA_MES"],
+        "sem-parametro": ["MED_VENDA", "COBERTURA_MES"],
+      },
       filtrosCliente: [
         {
-          nome: "critico",
-          tipo: "toggle",
-          label: "Só críticos",
-          titulo: "Projeção de estoque negativa ou cobertura menor que 0,5 mês (15 dias)",
+          nome: "status",
+          tipo: "select",
+          label: "Status",
+          opcoes: [
+            { value: "", label: "Todos os status" },
+            { value: "critico", label: "🔴 Crítico" },
+            { value: "atencao", label: "🟡 Atenção" },
+            { value: "excedente", label: "🔵 Excedente" },
+            { value: "sem-parametro", label: "⚪ Sem parâmetro" },
+          ],
           aplicar: function (linha, colunas, valor) {
-            return !valor || linhaCriticaMps(linha, colunas);
+            return !valor || statusMps(linha, colunas) === valor;
           },
         },
         {
@@ -329,12 +341,33 @@ window.Janelas.relatorios = (function () {
     }
     return val;
   }
-  // Compartilhada pelo alerta visual (fundo vermelho) e pelo filtro "Só críticos"
-  // do MPS: mesma regra pros dois, pra nao ter dois lugares definindo "crítico".
-  function linhaCriticaMps(linha, colunas) {
+  // Classificacao de status do MPS - compartilhada pelo destaque visual
+  // (fundo colorido) e pelo filtro "Status", pra nao ter a regra duplicada.
+  // So' uma categoria por linha, nesta ordem de prioridade (a mais grave
+  // primeiro):
+  //   critico       - projecao de estoque negativa OU cobertura < 0,5 mes
+  //                   (risco de ruptura).
+  //   atencao       - o sistema calculou que precisa produzir/comprar
+  //                   (Nec. Prod. Politica > 0) mas nao ha nenhuma ordem em
+  //                   aberto ainda - gap de planejamento, ninguem tomou acao.
+  //   excedente     - cobertura confortavel (> 5 meses) e AINDA ASSIM ha
+  //                   ordem em aberto - possivel excesso, vale revisar se a
+  //                   ordem e' realmente necessaria.
+  //   sem-parametro - nao tem Cons. Medio cadastrado (Cobertura Mes fica
+  //                   nula), entao o item nao cai em nenhuma das regras
+  //                   acima mesmo que devesse - sinaliza cadastro incompleto.
+  //   null          - nenhuma das situacoes acima (linha "normal").
+  function statusMps(linha, colunas) {
     var proj = valorNumericoBruto(linha[colunas.indexOf("PROJ_QTDE")]);
     var cobertura = valorNumericoBruto(linha[colunas.indexOf("COBERTURA_MES")]);
-    return (proj !== null && proj < 0) || (cobertura !== null && cobertura < 0.5);
+    var medVenda = valorNumericoBruto(linha[colunas.indexOf("MED_VENDA")]);
+    var ordens = valorNumericoBruto(linha[colunas.indexOf("ORDENS")]) || 0;
+    var necProdPolitica = valorNumericoBruto(linha[colunas.indexOf("NEC_PROD_POLITICA")]) || 0;
+    if ((proj !== null && proj < 0) || (cobertura !== null && cobertura < 0.5)) return "critico";
+    if (necProdPolitica > 0 && ordens === 0) return "atencao";
+    if (cobertura !== null && cobertura > 5 && ordens > 0) return "excedente";
+    if (medVenda === null || medVenda === 0) return "sem-parametro";
+    return null;
   }
   function indicesDivisorGrupo(colunas, grupos) {
     var indices = [];
@@ -404,11 +437,12 @@ window.Janelas.relatorios = (function () {
       theadRow.appendChild(th);
     });
     var idxNumOrdemClique = relatorioAtual && relatorioAtual.linhaClicavel ? colunasOriginais.indexOf("NUM_ORDEM") : -1;
-    var alertaColunas = (relatorioAtual && relatorioAtual.alertaColunas) || [];
-    var alertaCondicao = relatorioAtual && relatorioAtual.alertaCondicao;
+    var statusFn = relatorioAtual && relatorioAtual.statusFn;
+    var statusColunasMap = (relatorioAtual && relatorioAtual.statusColunas) || {};
     (linhas || []).forEach(function (linha) {
       var tr = document.createElement("tr");
-      var emAlerta = typeof alertaCondicao === "function" && alertaCondicao(linha, colunasOriginais);
+      var status = typeof statusFn === "function" ? statusFn(linha, colunasOriginais) : null;
+      var colunasDestaque = status ? statusColunasMap[status] || [] : [];
       colunas.forEach(function (col, idx) {
         var idxOriginal = colunasOriginais.indexOf(col);
         var val = linha[idxOriginal];
@@ -418,7 +452,7 @@ window.Janelas.relatorios = (function () {
         if (numBruto !== null && numBruto < 0 && !ehColunaIdentificadora(col)) {
           td.classList.add("valor-negativo");
         }
-        if (emAlerta && alertaColunas.indexOf(col) !== -1) td.classList.add("celula-alerta");
+        if (colunasDestaque.indexOf(col) !== -1) td.classList.add("celula-status-" + status);
         if (divisores.indexOf(idx) !== -1) td.classList.add("grupo-divisor");
         tr.appendChild(td);
       });

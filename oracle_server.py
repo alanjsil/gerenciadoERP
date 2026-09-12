@@ -1082,13 +1082,19 @@ async def estoque_saldo(empresa_id: int = 1):
     # OTIMIZA.MAZ_RET_SLD_ESTQ_FC (validada contra ela item a item): para cada
     # combinacao item+almoxarifado+mascara, pega a linha do ultimo ANO_MES
     # existente em TESTQ (fechamentos mensais) e descarta saldo zerado.
+    # TESTQ.CUSTO_MED fica zerado para boa parte dos itens fabricados (o
+    # fechamento de custo desses itens nao grava nesse campo); o custo medio
+    # de verdade fica em FOCCO3I.TCUSTO_MEDIO (por item/mascara, sem quebra por
+    # almoxarifado - validado: cobre ~99% das linhas com saldo, contra 0% via
+    # TESTQ.CUSTO_MED nesses casos). Por isso o custo usa o ultimo fechamento
+    # de TCUSTO_MEDIO, caindo para TESTQ.CUSTO_MED só se nao houver nenhum.
     conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
         cursor.execute("""
             SELECT ie.COD_ITEM, it.DESC_TECNICA, um.COD_UNID_MED,
-                   estq.CUSTO_MED, estq.SLD_ATUAL,
+                   NVL(tc.CUSTO_MED, estq.CUSTO_MED) CUSTO_MED, estq.SLD_ATUAL,
                    ax.COD_ALMOX, ax.DESCRICAO DES_ALMOX,
                    estq.TMASC_ITEM_ID, tm.MASCARA
               FROM FOCCO3I.TESTQ estq
@@ -1098,6 +1104,16 @@ async def estoque_saldo(empresa_id: int = 1):
               JOIN FOCCO3I.TALMOXARIFADOS ax ON ax.ID = estq.ALMOX_ID
               LEFT JOIN FOCCO3I.TUNID_MED um ON um.ID = NVL(estq.UNID_MED_ID, ie.UNID_MED_ID)
               LEFT JOIN FOCCO3I.TMASC_ITEM tm ON tm.ID = estq.TMASC_ITEM_ID
+              LEFT JOIN FOCCO3I.TCUSTO_MEDIO tc ON tc.ITESTQ_ID = estq.ITESTQ_ID
+                AND tc.EMPR_ID = estq.EMPR_ID
+                AND NVL(tc.TMASC_ITEM_ID, 0) = NVL(estq.TMASC_ITEM_ID, 0)
+                AND tc.ANO_MES = (
+                      SELECT MAX(y.ANO_MES)
+                        FROM FOCCO3I.TCUSTO_MEDIO y
+                       WHERE y.ITESTQ_ID = estq.ITESTQ_ID
+                         AND y.EMPR_ID = estq.EMPR_ID
+                         AND NVL(y.TMASC_ITEM_ID, 0) = NVL(estq.TMASC_ITEM_ID, 0)
+                    )
              WHERE estq.EMPR_ID = :empresa_id
                AND estq.SLD_ATUAL <> 0
                AND estq.ANO_MES = (

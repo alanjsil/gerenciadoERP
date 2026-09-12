@@ -14,6 +14,8 @@
   --overlay: rgba(255, 255, 255, 0.06);
   --overlay-soft: rgba(255, 255, 255, 0.02);
   --red-soft-text: #f87171;
+  --yellow-soft-text: #fbbf24;
+  --blue-soft-text: #60a5fa;
   --gray-soft-text: #cbd5e1;
   --banner-text: #fca5a5;
   --accent: #3b82f6;
@@ -1110,13 +1112,29 @@ table {
 .tabela-grupos td.grupo-divisor {
   border-left: 1px solid var(--border);
 }
-/* Destaque de linha crítica (ex.: MPS com projeção de estoque negativa ou
-   cobertura abaixo do mínimo) - fundo vermelho translúcido nas colunas do
-   grupo relevante, mantendo a borda de divisor por cima. */
-.tabela-grupos td.celula-alerta {
+/* Destaque de status por linha (ex.: MPS) - fundo translúcido só nas
+   colunas que motivaram a classificação, mantendo a borda de divisor por
+   cima. Uma cor por gravidade: crítico (vermelho) > atenção (amarelo) >
+   excedente (azul) > sem parâmetro (cinza, cadastro incompleto). */
+.tabela-grupos td.celula-status-critico {
   background: rgba(239, 68, 68, 0.16);
   color: var(--red-soft-text);
   font-weight: 700;
+}
+.tabela-grupos td.celula-status-atencao {
+  background: rgba(234, 179, 8, 0.16);
+  color: var(--yellow-soft-text);
+  font-weight: 700;
+}
+.tabela-grupos td.celula-status-excedente {
+  background: rgba(59, 130, 246, 0.16);
+  color: var(--blue-soft-text);
+  font-weight: 700;
+}
+.tabela-grupos td.celula-status-sem-parametro {
+  background: rgba(156, 163, 175, 0.14);
+  color: var(--gray-soft-text);
+  font-weight: 600;
 }
 .tabela-grupos tbody tr.linha-grupo {
   cursor: pointer;
