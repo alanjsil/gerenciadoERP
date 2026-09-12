@@ -393,6 +393,55 @@ async def ppcp_ordem_demandas(num_ordem: str, empresa_id: int = 1):
     finally:
         _close_db(conn)
 
+@app.get("/api/ppcp/item-linhas-planejamento")
+async def ppcp_item_linhas_planejamento(cod_item: str, tipos: str, empresa_id: int = 1):
+    # Linhas detalhadas (por pedido/ordem) de um item na MAZ_PLANEJAMENTO_PRODUCAO_VW -
+    # a mesma view que alimenta os totais (Estoque/Ordens/Demandas) do MPS. Usada no
+    # drill-down (duplo clique) das colunas Ordens/Demandas: "tipos" e' uma lista
+    # separada por virgula dos tipos da view a trazer (ORD, PDC, PDV_LIB, PDV_BLQ, DEM).
+    # DETALHE1/DETALHE2 ja vem formatados pela view (numero do pedido/ordem, cliente ou
+    # fornecedor, data), entao nao precisa nenhum join manual com TORDENS/TPED_COMPRA -
+    # e garante que o drill-down sempre bate com o total mostrado na tabela.
+    tipos_lista = [t.strip() for t in tipos.split(",") if t.strip()]
+    if not tipos_lista:
+        return {"columns": [], "rows": [], "count": 0}
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        binds = {"empresa_id": empresa_id, "cod_item": cod_item}
+        placeholders = []
+        for i, tipo in enumerate(tipos_lista):
+            chave = f"tipo{i}"
+            binds[chave] = tipo
+            placeholders.append(f":{chave}")
+        cursor.execute(with_cli_itens_vw(f"""
+            SELECT TIPO, QTDE, DT_ENTREGA_IPDV, DETALHE1, DETALHE2
+              FROM (
+                    SELECT x.TIPO, x.QTDE, x.DT_ENTREGA_IPDV, x.DETALHE1, x.DETALHE2
+                      FROM MAZ_PLANEJAMENTO_PRODUCAO_VW x
+                      JOIN CLI_ITENS_VW Z ON (Z.ITEMPR_ID = x.ITEMPR_ID)
+                     WHERE x.EMPR_ID = :empresa_id
+                       AND Z.COD_ITEM = :cod_item
+                       AND x.TIPO IN ({",".join(placeholders)})
+                     ORDER BY x.DT_ENTREGA_IPDV
+                   )
+             WHERE ROWNUM <= 300
+        """), binds)
+        col_desc = [d[0] for d in (cursor.description or [])]
+        rows = [list(row) for row in cursor.fetchall()]
+        cursor.close()
+        conn.close()
+        for row in rows:
+            for i, val in enumerate(row):
+                if val is not None and hasattr(val, "isoformat"):
+                    row[i] = str(val)
+        return {"columns": col_desc, "rows": rows, "count": len(rows)}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
+
 @app.get("/api/ppcp/mps")
 async def ppcp_mps(empresa_id: int = 1):
     conn = None
@@ -1107,6 +1156,7 @@ async def estoque_saldo(empresa_id: int = 1):
     # almoxarifado - validado: cobre ~99% das linhas com saldo, contra 0% via
     # TESTQ.CUSTO_MED nesses casos). Por isso o custo usa o ultimo fechamento
     # de TCUSTO_MEDIO, caindo para TESTQ.CUSTO_MED só se nao houver nenhum.
+    # Almoxarifado 900 e ignorado a pedido do usuario (nao e estoque real).
     conn = None
     try:
         conn = get_connection()
@@ -1135,6 +1185,7 @@ async def estoque_saldo(empresa_id: int = 1):
                     )
              WHERE estq.EMPR_ID = :empresa_id
                AND estq.SLD_ATUAL <> 0
+               AND ax.COD_ALMOX <> '900'
                AND estq.ANO_MES = (
                      SELECT MAX(x.ANO_MES)
                        FROM FOCCO3I.TESTQ x
@@ -1164,18 +1215,17 @@ def _fmt_data_br(dt):
     return dt.strftime("%d/%m/%Y") if dt is not None else ""
 
 @app.get("/api/pedidos-venda/listar")
-async def pedidos_venda_listar(empresa_id: int = 1, dias_recentes: int = 90):
+async def pedidos_venda_listar(empresa_id: int = 1):
     # Substitui o antigo fluxo de upload manual do XML do relatorio de pedidos
-    # de venda. Escopo (decidido com o usuario): pedidos com saldo em aberto
-    # (QTDE_SLDO > 0) OU emitidos nos ultimos `dias_recentes` dias - traz o
-    # backlog inteiro mais os recem-atendidos, sem arrastar os ~55 mil pedidos
-    # do historico completo desde 2010 (que nao tem mais relevancia operacional).
+    # de venda. Escopo: somente pedidos com saldo em aberto (QTDE_SLDO > 0) -
+    # o usuario nao quer ver pedidos ja atendidos (saldo zerado) na lista,
+    # entao esses nem sao trazidos do banco (nao e so um filtro de UI).
     # TIPO = 'PDV' exclui orcamento ('ORC') e simulacao ('SIM'), que tambem
     # moram nessa tabela com o mesmo NUM_PEDIDO.
     #
-    # SIT_PDV na tabela so guarda 'LIB'/'BLQ' - o status "Atendido" que a tela
-    # ja usa (filtro/badge) e derivado aqui: pedido com QTDE_SLDO <= 0 (nada
-    # pendente) vira 'Atendido' independente de estar LIB/BLQ.
+    # SIT_PDV na tabela so guarda 'LIB'/'BLQ'. Como aqui so entram pedidos com
+    # saldo pendente, o status "Atendido" que a tela sabe filtrar nunca deve
+    # aparecer nesse conjunto - mantido o SIT_PDV cru, sem decode.
     #
     # CF_SITUACAO/CF_POSICAO no XML antigo eram "campo formula" do Oracle
     # Reports (calculados dentro do .rdf do relatorio, sem formula recuperavel
@@ -1220,9 +1270,9 @@ async def pedidos_venda_listar(empresa_id: int = 1, dias_recentes: int = 90):
                AND pv.TIPO = 'PDV'
                AND pv.DT_CANC IS NULL
                AND pv.DT_EXCL IS NULL
-               AND (pv.QTDE_SLDO > 0 OR pv.DT_EMIS >= TRUNC(SYSDATE) - :dias_recentes)
+               AND pv.QTDE_SLDO > 0
              ORDER BY pv.ID, it.NUM_ITEM
-        """, {"empresa_id": empresa_id, "dias_recentes": dias_recentes})
+        """, {"empresa_id": empresa_id})
         rows = cursor.fetchall()
         cursor.close()
         conn.close()
@@ -1244,7 +1294,7 @@ async def pedidos_venda_listar(empresa_id: int = 1, dias_recentes: int = 90):
                     "cliente": cliente or "",
                     "obs": obs or "",
                     "obsCli": obs_cli or "",
-                    "sitPdv": "Atendido" if (qtde_sldo or 0) <= 0 else sit_pdv,
+                    "sitPdv": sit_pdv,
                     "posPdv": pos_pdv,
                     "endUfCid": (cidade + "/" + uf) if cidade else "",
                     "divisaoVenda": divisao_venda or "",
@@ -1278,6 +1328,372 @@ async def pedidos_venda_listar(empresa_id: int = 1, dias_recentes: int = 90):
         for ped in ordem:
             ped["totalItens"] = len(ped["itens"])
         return {"pedidos": ordem, "count": len(ordem)}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
+
+def _ts_ms(dt):
+    # Epoch em milissegundos (meia-noite local), equivalente ao que o front
+    # calculava lendo o texto DD/MM/AAAA do XML (window.Mazi.wDataBRparaTs).
+    # Usado so para ordenacao/comparacao (dtEntregaTs), nao para exibicao.
+    if dt is None:
+        return None
+    return int(datetime(dt.year, dt.month, dt.day).timestamp() * 1000)
+
+TP_UTILIZACAO_MAP = {"C": "Consumo", "M": "Imobilizado", "I": "Industrialização"}
+
+@app.get("/api/pedidos-compra/listar")
+async def pedidos_compra_listar(empresa_id: int = 1):
+    # Substitui o antigo fluxo de upload manual do XML do relatorio de pedidos
+    # de compra. Tabelas: FOCCO3I.TPED_COMPRA (cabecalho) e TPEDC_ITEM (itens),
+    # confirmadas pela view oficial OTIMIZA.CLI_IPDC_VW (mesma usada pelo
+    # sistema nativo, ex: analise_dem_pdv.mkq).
+    #
+    # Escopo: assim como em pedidos de venda, o usuario nao quer ver itens ja
+    # atendidos. O parser antigo do XML ja fazia esse filtro no cliente (so
+    # inclui o item se QTDE-QTDE_ATENDIDA-QTDE_CANC > 0); aqui o mesmo filtro
+    # vai na query, por item (nao por pedido - um pedido pode ter alguns itens
+    # pendentes e outros ja atendidos, e so os pendentes aparecem, igual antes).
+    #
+    # TIPO ('OCL'/'OCS') nao e filtrado - ao contrario de pedidos de venda
+    # (que tem 'ORC'/'SIM' para excluir), aqui os dois tipos encontrados sao
+    # ordens de compra de verdade (sem equivalente a orcamento nessa tabela).
+    #
+    # Fornecedor/endereco/cidade/UF vem direto de TFORNECEDORES (sem o desvio
+    # por TESTABELECIMENTOS que pedidos de venda precisou - aqui e o proprio
+    # cadastro do fornecedor que tem CID_ID).
+    #
+    # TP_UTILIZACAO na tabela e codigo de 1 letra (C/I/M) - o filtro da tela
+    # (dropdown "Consumo"/"Imobilizado"/"Industrializacao") compara com o
+    # texto por extenso, entao o decode abaixo e obrigatorio (nao so estetico).
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT pc.ID, pc.COD_PEDC, pc.DT_EMIS, pc.OBSERVACAO,
+                   f.DESCRICAO, f.ENDERECO, f.BAIRRO, cid.CIDADE, ufs.UF,
+                   pc.POSICAO, pc.TIPO,
+                   pc.TOT_BRUTO, pc.TOT_LIQUIDO, pc.TOT_LIQUIDO_IPI,
+                   ip.SEQ_IT, i.COD_ITEM, i.DESC_TECNICA, um.COD_UNID_MED,
+                   ip.OBS, ip.QTDE, ip.QTDE_ATENDIDA, ip.QTDE_CANC,
+                   ip.DT_ENTREGA, ip.PRECO_UNITARIO,
+                   ip.TOT_BRUTO, ip.TOT_LIQUIDO, ip.TOT_LIQUIDO_IPI, ip.POSICAO, ip.TP_UTILIZACAO
+              FROM FOCCO3I.TPED_COMPRA pc
+              JOIN FOCCO3I.TFORNECEDORES f ON f.ID = pc.TFOR_ID
+              LEFT JOIN FOCCO3I.TCIDADES cid ON cid.ID = f.CID_ID
+              LEFT JOIN FOCCO3I.TUFS ufs ON ufs.ID = cid.UF_ID
+              JOIN FOCCO3I.TPEDC_ITEM ip ON ip.TPEDC_ID = pc.ID
+              JOIN FOCCO3I.TITENS_SUPRIMENTOS isup ON isup.ID = ip.ITEM_ID
+              JOIN FOCCO3I.TITENS_EMPR iempr ON iempr.ID = isup.ITEMPR_ID
+              JOIN FOCCO3I.TITENS i ON i.ID = iempr.ITEM_ID
+              LEFT JOIN FOCCO3I.TUNID_MED um ON um.ID = ip.UNID_MED_ID
+             WHERE pc.EMPR_ID = :empresa_id
+               AND (ip.QTDE - ip.QTDE_ATENDIDA - ip.QTDE_CANC) > 0
+             ORDER BY pc.ID, ip.SEQ_IT
+        """, {"empresa_id": empresa_id})
+        rows = cursor.fetchall()
+        cursor.close()
+        conn.close()
+
+        pedidos = {}
+        ordem = []
+        for row in rows:
+            (pc_id, cod_pedc, dt_emis, observacao, fornecedor, endereco, bairro, cidade, uf,
+             posicao, tipo, vlr_bruto, vlr_liquido, vlr_liquido_ipi,
+             seq_it, cod_item, desc_tecnica, cod_unid_med,
+             it_obs, it_qtde, it_qtde_atend, it_qtde_canc,
+             it_dt_entrega, it_preco_unit, it_vlr_bruto, it_vlr_liquido, it_vlr_liquido_ipi, it_posicao,
+             it_tp_utilizacao) = row
+            ped = pedidos.get(pc_id)
+            if ped is None:
+                ped = {
+                    "id": str(pc_id),
+                    "numPedido": cod_pedc,
+                    "dtEmissao": _fmt_data_br(dt_emis),
+                    "cliente": fornecedor or "",
+                    "endForn": endereco or "",
+                    "bairroForn": bairro or "",
+                    "ufForn": uf or "",
+                    "cidadeForn": cidade or "",
+                    "obs": observacao or "",
+                    "sitPdv": posicao,
+                    "posPdv": posicao,
+                    "tipo": tipo or "",
+                    "vlrBruto": float(vlr_bruto or 0),
+                    "vlrLiquido": float(vlr_liquido or 0),
+                    "vlrLiqIpi": float(vlr_liquido_ipi or 0),
+                    "cfVlrBrt": float(vlr_bruto or 0),
+                    "cfVlrLiq": float(vlr_liquido or 0),
+                    "cfSituacao": posicao,
+                    "cfPosicao": posicao,
+                    "itens": [],
+                }
+                pedidos[pc_id] = ped
+                ordem.append(ped)
+            ped["itens"].append({
+                "numItem": seq_it,
+                "codigo": cod_item,
+                "descricao": desc_tecnica,
+                "obs": it_obs or "",
+                "qtde": float(it_qtde or 0),
+                "dtEntrega": _fmt_data_br(it_dt_entrega),
+                "dtEntregaTs": _ts_ms(it_dt_entrega),
+                "precoUnit": float(it_preco_unit or 0),
+                "vlrBrt": float(it_vlr_bruto or 0),
+                "unidade": cod_unid_med or "",
+                "vlrLiq": float(it_vlr_liquido or 0),
+                "vlrLiqIpi": float(it_vlr_liquido_ipi or 0),
+                "qtdAtendida": float(it_qtde_atend or 0),
+                "qtdCancelada": float(it_qtde_canc or 0),
+                "posicao": it_posicao,
+                "tpUtilizacao": TP_UTILIZACAO_MAP.get(it_tp_utilizacao, it_tp_utilizacao),
+            })
+        for ped in ordem:
+            ped["totalItens"] = len(ped["itens"])
+        return {"pedidos": ordem, "count": len(ordem)}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
+
+SITUACAO_ORDEM_MAP = {"L": "Liberada", "F": "Firme", "P": "Planejada"}
+
+@app.get("/api/ordens-producao/listar")
+async def ordens_producao_listar(empresa_id: int = 1):
+    # Substitui o antigo fluxo de upload manual do XML de ordens de producao.
+    # Escopo: ordens abertas (FINAL=0), excluindo TIPO_ORDEM='OFE' (ordem de
+    # fabricacao externa/terceirizada) - o proprio parser do XML ja descartava
+    # esse tipo no cliente (filtrar() em ordens.js).
+    #
+    # Lista enxuta (sem roteiro/apontamentos/componentes) - usada so pra montar
+    # a tabela agrupada por item. O detalhe completo de cada ordem (roteiro,
+    # apontamentos, componentes) e buscado sob demanda ao abrir o modal, em
+    # /api/ordens-producao/detalhe, pra nao carregar centenas de ordens com
+    # historico de apontamento inteiro de uma vez so.
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute(with_cli_itens_vw("""
+            SELECT o.ID, o.NUM_ORDEM, o.TIPO_ORDEM, o.SITUACAO,
+                   z.COD_ITEM, z.ITEM_DESC_TECNICA, z.COD_UNID_MED,
+                   o.TMASC_ITEM_ID,
+                   (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = o.TMASC_ITEM_ID) MASCARA,
+                   o.QTDE, o.QTDE_ENTREGUE, o.QTDE_PENDENTE, o.QTDE_REFUGO,
+                   o.DT_INICIAL, o.DT_FINAL
+              FROM FOCCO3I.TORDENS o
+              JOIN CLI_ITENS_VW z ON z.ITPL_ID = o.ITPL_ID
+             WHERE o.EMPR_ID = :empresa_id
+               AND o.FINAL = 0
+               AND o.TIPO_ORDEM <> 'OFE'
+             ORDER BY o.DT_INICIAL
+        """), {"empresa_id": empresa_id})
+        rows = cursor.fetchall()
+        cursor.close()
+        conn.close()
+
+        ordens = []
+        for row in rows:
+            (oid, num_ordem, tipo_ordem, situacao, cod_item, desc_tecnica, cod_unid_med,
+             tmasc_item_id, mascara, qtde, qtde_entregue, qtde_pendente, qtde_refugo,
+             dt_inicial, dt_final) = row
+            ordens.append({
+                "id": str(oid),
+                "numOrdem": num_ordem,
+                "tipoOrdem": tipo_ordem,
+                "codItem": cod_item,
+                "mascaraId": str(tmasc_item_id) if tmasc_item_id else "",
+                "descricao": desc_tecnica,
+                "unidMed": cod_unid_med or "",
+                "qtde": float(qtde or 0),
+                "qtdeEntregue": float(qtde_entregue or 0),
+                "qtdeRefugo": float(qtde_refugo or 0),
+                "qtdePendente": float(qtde_pendente or 0),
+                "situacao": SITUACAO_ORDEM_MAP.get(situacao, situacao),
+                "dtInicial": _fmt_data_br(dt_inicial),
+                "dtFinal": _fmt_data_br(dt_final),
+                "dtInicialTs": _ts_ms(dt_inicial),
+                "dtFinalTs": _ts_ms(dt_final),
+            })
+        return {"ordens": ordens, "count": len(ordens)}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
+
+@app.get("/api/ordens-producao/detalhe")
+async def ordens_producao_detalhe(num_ordem: str, empresa_id: int = 1):
+    # Detalhe completo de UMA ordem (roteiro + apontamentos + motivos de
+    # refugo + componentes/demandas), buscado sob demanda quando o modal da
+    # ordem e aberto (ver /api/ordens-producao/listar acima).
+    #
+    # Tabelas: TORDENS_ROT (roteiro) -> TOPERACAO/TCENTROS_TRAB (descricoes)
+    # -> TORDENS_MOVTO (apontamentos, 1 linha por lancamento) -> TFUNCIONARIOS
+    # (nome do operador) -> TORDENS_MOVTO_REF + TMOTIVOS_REF (motivos de
+    # refugo, quando houver). Componentes vem de TDEMANDAS (mesma tabela que
+    # /api/ppcp/ordem-demandas ja usa) - aqui como lista simples (nao
+    # agrupada por operacao via TORDENS_CON) porque a tela so exibe uma aba
+    # "Componentes" com tudo achatado mesmo, sem quebra por operacao.
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute(with_cli_itens_vw("""
+            SELECT o.ID, o.NUM_ORDEM, o.TIPO_ORDEM, o.SITUACAO,
+                   z.COD_ITEM, z.ITEM_DESC_TECNICA, z.COD_UNID_MED,
+                   o.TMASC_ITEM_ID,
+                   (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = o.TMASC_ITEM_ID) MASCARA,
+                   o.QTDE, o.QTDE_ENTREGUE, o.QTDE_PENDENTE, o.QTDE_REFUGO,
+                   o.DT_INICIAL, o.DT_FINAL
+              FROM FOCCO3I.TORDENS o
+              JOIN CLI_ITENS_VW z ON z.ITPL_ID = o.ITPL_ID
+             WHERE o.NUM_ORDEM = :num_ordem
+               AND o.EMPR_ID = :empresa_id
+               AND o.FINAL = 0
+        """), {"num_ordem": num_ordem, "empresa_id": empresa_id})
+        cab = cursor.fetchone()
+        if not cab:
+            raise HTTPException(status_code=404, detail="Ordem aberta nao encontrada para essa empresa/numero.")
+        (oid, num_ordem_v, tipo_ordem, situacao, cod_item, desc_tecnica, cod_unid_med,
+         tmasc_item_id, mascara, qtde, qtde_entregue, qtde_pendente, qtde_refugo,
+         dt_inicial, dt_final) = cab
+        ordem_id = oid
+
+        cursor.execute("""
+            SELECT r.ID, r.SEQ, op.COD_OPERACAO, op.DESCRICAO, ct.COD_CENTRO, ct.DESCRICAO,
+                   r.TEMPO, r.TEMPO_PREPAR,
+                   m.ID, m.DT_APONT, m.QUANTIDADE, m.TEMPO, m.FINAL, m.TIPO_APONT,
+                   m.USUARIO, m.QTDE_REFUGO, f.NOME,
+                   ref.QTDE, mr.DESCRICAO
+              FROM FOCCO3I.TORDENS_ROT r
+              JOIN FOCCO3I.TOPERACAO op ON op.ID = r.OPERACAO_ID
+              LEFT JOIN FOCCO3I.TCENTROS_TRAB ct ON ct.ID = r.CENTR_TRAB_ID
+              LEFT JOIN FOCCO3I.TORDENS_MOVTO m ON m.TORDEN_ROT_ID = r.ID
+              LEFT JOIN FOCCO3I.TFUNCIONARIOS f ON f.ID = m.FUNC_ID
+              LEFT JOIN FOCCO3I.TORDENS_MOVTO_REF ref ON ref.ORDEM_MOVT_ID = m.ID
+              LEFT JOIN FOCCO3I.TMOTIVOS_REF mr ON mr.ID = ref.TMOTIV_REF_ID
+             WHERE r.ORDEM_ID = :ordem_id
+             ORDER BY r.SEQ, m.DT_APONT, ref.ID
+        """, {"ordem_id": ordem_id})
+        rot_rows = cursor.fetchall()
+
+        roteiro_por_id = {}
+        roteiro = []
+        movtos_por_id = {}
+        total_apontamentos = 0
+        for row in rot_rows:
+            (rot_id, seq, cod_operacao, desc_operacao, cod_centro, desc_centro,
+             tempo, tempo_prepar, mov_id, dt_apont, quantidade, mov_tempo, mov_final,
+             tipo_apont, usuario, qtde_refugo_mov, func_nome, ref_qtde, ref_desc) = row
+            op = roteiro_por_id.get(rot_id)
+            if op is None:
+                op = {
+                    "seq": seq,
+                    "codOperacao": cod_operacao,
+                    "descOperacao": desc_operacao,
+                    "codCentro": cod_centro or "",
+                    "descCentro": desc_centro or "",
+                    "tempo": float(tempo or 0),
+                    "tempoPreparo": float(tempo_prepar or 0),
+                    "origem": "",
+                    "componentes": [],
+                    "apontamentos": [],
+                }
+                roteiro_por_id[rot_id] = op
+                roteiro.append(op)
+            if mov_id is not None:
+                mov = movtos_por_id.get(mov_id)
+                if mov is None:
+                    mov = {
+                        "data": _fmt_data_br(dt_apont),
+                        "dataTs": _ts_ms(dt_apont),
+                        "quantidade": float(quantidade or 0),
+                        "tempo": float(mov_tempo or 0),
+                        "finalizado": "S" if mov_final else "N",
+                        "tipoApontamento": tipo_apont or "",
+                        "operador": func_nome or usuario or "",
+                        "usuario": usuario or "",
+                        "qtdeRefugo": float(qtde_refugo_mov or 0),
+                        "motivosRefugo": [],
+                    }
+                    movtos_por_id[mov_id] = mov
+                    op["apontamentos"].append(mov)
+                    total_apontamentos += 1
+                if ref_desc is not None:
+                    mov["motivosRefugo"].append({"motivo": ref_desc, "qtde": float(ref_qtde or 0)})
+
+        cursor.execute("""
+            SELECT i.COD_ITEM, i.DESC_TECNICA, um.COD_UNID_MED, d.TMASC_ITEM_ID,
+                   (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = d.TMASC_ITEM_ID) MASCARA,
+                   d.QTDE, d.QTDE_REQUIS, d.QTDE_PENDENTE
+              FROM FOCCO3I.TDEMANDAS d
+              JOIN FOCCO3I.TITENS_PLANEJAMENTO p ON p.ID = d.ITPL_ID
+              JOIN FOCCO3I.TITENS_EMPR ie ON ie.ID = p.ITEMPR_ID
+              JOIN FOCCO3I.TITENS i ON i.ID = ie.ITEM_ID
+              LEFT JOIN FOCCO3I.TITENS_ESTOQUE iest ON iest.ITEMPR_ID = ie.ID
+              LEFT JOIN FOCCO3I.TUNID_MED um ON um.ID = iest.UNID_MED_ID
+             WHERE d.ORDEM_ID = :ordem_id
+        """, {"ordem_id": ordem_id})
+        comp_rows = cursor.fetchall()
+        cursor.close()
+        conn.close()
+
+        componentes = []
+        for row in comp_rows:
+            (comp_cod_item, comp_desc, comp_um, comp_tmasc_id, comp_mascara,
+             comp_qtde, comp_qtde_requis, comp_qtde_pend) = row
+            componentes.append({
+                "codItem": comp_cod_item,
+                "mascaraId": str(comp_tmasc_id) if comp_tmasc_id else "",
+                "descItem": comp_desc,
+                "unidMed": comp_um or "",
+                "qtdeNecessaria": float(comp_qtde or 0),
+                "qtdeRequisitada": float(comp_qtde_requis or 0),
+                "qtdePendenteNecessidade": float(comp_qtde_pend or 0),
+                "mascaraDesc": comp_mascara or "",
+            })
+        # A tela so tem uma aba "Componentes" com tudo achatado (sem quebra por
+        # operacao) - anexa a lista inteira na 1a operacao do roteiro (ou cria
+        # uma operacao "vazia" so pra carregar os componentes, no caso raro de
+        # ordem sem roteiro) pra manter o mesmo formato usado no front.
+        if roteiro:
+            roteiro[0]["componentes"] = componentes
+        elif componentes:
+            roteiro.append({
+                "seq": None, "codOperacao": None, "descOperacao": "",
+                "codCentro": "", "descCentro": "", "tempo": 0, "tempoPreparo": 0,
+                "origem": "", "componentes": componentes, "apontamentos": [],
+            })
+
+        qtde_f = float(qtde or 0)
+        qtde_entregue_f = float(qtde_entregue or 0)
+        ordem = {
+            "id": str(ordem_id),
+            "numOrdem": num_ordem_v,
+            "tipoOrdem": tipo_ordem,
+            "codItem": cod_item,
+            "mascaraId": str(tmasc_item_id) if tmasc_item_id else "",
+            "descricao": desc_tecnica,
+            "unidMed": cod_unid_med or "",
+            "qtde": qtde_f,
+            "qtdeEntregue": qtde_entregue_f,
+            "qtdeRefugo": float(qtde_refugo or 0),
+            "qtdePendente": float(qtde_pendente or 0),
+            "situacao": SITUACAO_ORDEM_MAP.get(situacao, situacao),
+            "dtInicial": _fmt_data_br(dt_inicial),
+            "dtFinal": _fmt_data_br(dt_final),
+            "dtInicialTs": _ts_ms(dt_inicial),
+            "dtFinalTs": _ts_ms(dt_final),
+            "percentualConcluido": round(qtde_entregue_f / qtde_f * 100) if qtde_f > 0 else 0,
+            "totalComponentes": len(componentes),
+            "totalApontamentos": total_apontamentos,
+            "roteiro": roteiro,
+        }
+        return {"ordem": ordem}
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
     finally:

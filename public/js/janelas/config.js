@@ -1,13 +1,16 @@
 window.Janelas = window.Janelas || {};
+
 window.Janelas.config = (function () {
   var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
   var M = null;
   function $(id) {
     return document.getElementById(id);
   }
+
   function esc(s) {
     return M.esc(s);
   }
+
   function feedback(id, texto) {
     var el = $(id);
     el.textContent = texto;
@@ -16,6 +19,7 @@ window.Janelas.config = (function () {
       el.textContent = "";
     }, 3000);
   }
+
   async function limparTudo() {
     if (!confirm("Isso vai apagar TODOS os dados carregados (estoque, estrutura, ordens, pedidos de venda/compra e historico) deste navegador. Essa acao nao pode ser desfeita.\n\nDeseja continuar?"))
       return;
@@ -23,6 +27,7 @@ window.Janelas.config = (function () {
     await M.limparTudo();
     location.reload();
   }
+
   function exportarComFeedback(nomeTipo, fn) {
     return async function () {
       try {
@@ -34,9 +39,11 @@ window.Janelas.config = (function () {
       }
     };
   }
+
   async function exportarEstoque() {
     var registros = await M.dbGetAll("estoque");
     if (!registros.length) return false;
+
     var colunas = [
       { titulo: "Código", tipo: "cru" },
       { titulo: "Descrição", tipo: "texto" },
@@ -48,15 +55,19 @@ window.Janelas.config = (function () {
       { titulo: "Cód. Máscara", tipo: "cru" },
       { titulo: "Máscara", tipo: "texto" },
     ];
+
     var linhas = registros.map(function (r) {
       return [r.cod, r.desc, r.unid, r.custo, r.sld, r.almox, r.almoxD, r.mascaraId, r.mascaraDesc];
     });
     M.exportarCSV("estoque", colunas, linhas);
     return true;
   }
+
   async function exportarOrdens() {
     var registros = await M.dbGetAll("ordens");
+
     if (!registros.length) return false;
+
     var colunas = [
       { titulo: "N. Ordem", tipo: "cru" },
       { titulo: "Codigo", tipo: "cru" },
@@ -69,15 +80,19 @@ window.Janelas.config = (function () {
       { titulo: "Data Inicio", tipo: "cru" },
       { titulo: "Data Fim", tipo: "cru" },
     ];
+
     var linhas = registros.map(function (r) {
       return [r.numOrdem, r.codItem, r.descricao, r.tipoOrdem, r.unidMed, r.qtde, r.qtdeEntregue, r.qtdePendente, r.dtInicial, r.dtFinal];
     });
     M.exportarCSV("ordens", colunas, linhas);
     return true;
   }
+
   async function exportarEstrutura() {
     var produtos = await M.dbGetAll("estrutura");
+
     if (!produtos.length) return false;
+
     var colunas = [
       { titulo: "Produto Pai", tipo: "cru" },
       { titulo: "Descrição Produto", tipo: "texto" },
@@ -91,7 +106,9 @@ window.Janelas.config = (function () {
       { titulo: "Fantasma", tipo: "texto" },
       { titulo: "Sequência", tipo: "cru" },
     ];
+
     var linhas = [];
+
     produtos.forEach(function (p) {
       (p.componentes || []).forEach(function (c) {
         linhas.push([
@@ -109,13 +126,17 @@ window.Janelas.config = (function () {
         ]);
       });
     });
+
     if (!linhas.length) return false;
     M.exportarCSV("estrutura", colunas, linhas);
     return true;
   }
+
   async function exportarPdvenda() {
     var pedidos = await M.dbGetAll("pedidosVenda");
+
     if (!pedidos.length) return false;
+
     var colunas = [
       { titulo: "N. Pedido", tipo: "cru" },
       { titulo: "Emissão", tipo: "cru" },
@@ -133,7 +154,9 @@ window.Janelas.config = (function () {
       { titulo: "Vlr. Líq. c/IPI", tipo: "numero" },
       { titulo: "Data Entrega", tipo: "cru" },
     ];
+
     var linhas = [];
+
     pedidos.forEach(function (p) {
       var situacao = p.sitPdv === "LIB" ? "Liberado" : p.sitPdv === "BLQ" ? "Bloqueado" : p.sitPdv;
       (p.itens || []).forEach(function (it) {
@@ -156,13 +179,17 @@ window.Janelas.config = (function () {
         ]);
       });
     });
+
     if (!linhas.length) return false;
     M.exportarCSV("pedidosVenda", colunas, linhas);
     return true;
   }
+
   async function exportarPdcompra() {
     var pedidos = await M.dbGetAll("pedidosCompra");
+
     if (!pedidos.length) return false;
+
     var colunas = [
       { titulo: "N. Pedido", tipo: "cru" },
       { titulo: "Emissão", tipo: "cru" },
@@ -181,7 +208,9 @@ window.Janelas.config = (function () {
       { titulo: "Vlr. Líq. c/IPI", tipo: "numero" },
       { titulo: "Data Entrega", tipo: "cru" },
     ];
+
     var linhas = [];
+
     pedidos.forEach(function (p) {
       var situacao = p.sitPdv === "A" ? "Atendido" : p.sitPdv === "P" ? "Pendente" : p.sitPdv;
       (p.itens || []).forEach(function (it) {
@@ -205,10 +234,12 @@ window.Janelas.config = (function () {
         ]);
       });
     });
+
     if (!linhas.length) return false;
     M.exportarCSV("pedidosCompra", colunas, linhas);
     return true;
   }
+
   async function exportarFaturamento() {
     M.showLoading("Consultando faturamento...");
     try {
@@ -247,6 +278,7 @@ window.Janelas.config = (function () {
       M.hideLoading();
     }
   }
+
   async function exportarNfEntrada() {
     M.showLoading("Consultando notas de entrada...");
     try {
@@ -271,6 +303,7 @@ window.Janelas.config = (function () {
       M.hideLoading();
     }
   }
+
   async function exportarNfSaida() {
     M.showLoading("Consultando notas de saída...");
     try {
@@ -296,6 +329,7 @@ window.Janelas.config = (function () {
       M.hideLoading();
     }
   }
+
   function montar() {
     M = window.Mazi;
     document.querySelectorAll("#config-tabs .modal-tab").forEach(function (tab) {
@@ -320,6 +354,7 @@ window.Janelas.config = (function () {
     $("config-btnExportarNfEntrada").addEventListener("click", exportarComFeedback("NF de Entrada", exportarNfEntrada));
     $("config-btnExportarNfSaida").addEventListener("click", exportarComFeedback("NF de Saída", exportarNfSaida));
   }
+
   function ativar() {}
   function desativar() {}
   return { montar: montar, ativar: ativar, desativar: desativar };

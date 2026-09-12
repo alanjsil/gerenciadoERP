@@ -1637,6 +1637,12 @@ tbody tr:last-child td {
 .linha-clicavel {
   cursor: pointer;
 }
+.celula-clicavel {
+  cursor: pointer;
+}
+.celula-clicavel:hover {
+  background: var(--overlay);
+}
 #janela-estoque .disponivel-negativo {
   background: rgba(239, 68, 68, 0.14);
   border-radius: 4px;

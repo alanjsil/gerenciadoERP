@@ -36,6 +36,11 @@ window.Janelas.relatorios = (function () {
       label: "MPS - Plano Mestre de Produção",
       endpoint: "/api/ppcp/mps",
       semMoldura: true,
+      // Colunas com duplo-clique pra abrir as ordens de fabricacao ou os
+      // pedidos de compra em aberto do item (ver abrirModalItemOrigem) -
+      // usa o modal generico "-modalInfo" de Ordens/Pedidos de Compra,
+      // escolhido pela PROCEDENCIA do item (Comprado x Fabricado/Terceirizado).
+      colunasDrillOrigem: ["ORDENS", "PEDIDOS_VENDA"],
       colunasLabels: {
         COD_ITEM: "Código",
         ITEM_DESC_TECNICA: "Descrição",
@@ -437,6 +442,10 @@ window.Janelas.relatorios = (function () {
       theadRow.appendChild(th);
     });
     var idxNumOrdemClique = relatorioAtual && relatorioAtual.linhaClicavel ? colunasOriginais.indexOf("NUM_ORDEM") : -1;
+    var colunasDrillOrigem = (relatorioAtual && relatorioAtual.colunasDrillOrigem) || [];
+    var idxCodItem = colunasOriginais.indexOf("COD_ITEM");
+    var idxItemDesc = colunasOriginais.indexOf("ITEM_DESC_TECNICA");
+    var idxProcedencia = colunasOriginais.indexOf("PROCEDENCIA");
     var statusFn = relatorioAtual && relatorioAtual.statusFn;
     var statusColunasMap = (relatorioAtual && relatorioAtual.statusColunas) || {};
     (linhas || []).forEach(function (linha) {
@@ -454,6 +463,13 @@ window.Janelas.relatorios = (function () {
         }
         if (colunasDestaque.indexOf(col) !== -1) td.classList.add("celula-status-" + status);
         if (divisores.indexOf(idx) !== -1) td.classList.add("grupo-divisor");
+        if (colunasDrillOrigem.indexOf(col) !== -1 && idxCodItem !== -1) {
+          td.classList.add("celula-clicavel");
+          td.title = col === "ORDENS" ? "Duplo clique para ver as ordens/pedidos de compra em aberto deste item" : "Duplo clique para ver quem está demandando este item (pedidos de venda e ordens de outros itens)";
+          td.addEventListener("dblclick", function () {
+            abrirModalItemOrigem(linha[idxCodItem], idxItemDesc !== -1 ? linha[idxItemDesc] : "", idxProcedencia !== -1 ? linha[idxProcedencia] : null, col);
+          });
+        }
         tr.appendChild(td);
       });
       if (idxNumOrdemClique !== -1) {
@@ -548,6 +564,80 @@ window.Janelas.relatorios = (function () {
       html += "</tbody></table></div>";
     }
     $("relatorios-modalDemandasBody").innerHTML = html;
+  }
+  // Labels amigaveis pros tipos da MAZ_PLANEJAMENTO_PRODUCAO_VW usados no
+  // drill-down (mesma fonte dos totais Ordens/Demandas do MPS).
+  var TIPO_PLANEJAMENTO_LABEL = {
+    ORD: "Ordem de Fabricação",
+    PDC: "Pedido de Compra",
+    PDV_LIB: "Pedido de Venda (Liberado)",
+    PDV_BLQ: "Pedido de Venda (Bloqueado)",
+    DEM: "Demanda de Componente (ordem de outro item)",
+  };
+  // Duplo-clique nas colunas "Ordens"/"Demandas" do MPS. "Ordens" mostra de
+  // onde vem o suprimento do proprio item (ordem de fabricacao ou pedido de
+  // compra); "Demandas" mostra quem esta pedindo o item (pedido de venda +
+  // ordens de fabricacao de OUTROS itens que o consomem como componente).
+  // O modal usado (Ordens x Pedidos de Compra) segue a procedencia do item
+  // nos dois casos. Reaproveita os modais genericos "ordens-modalInfo"/
+  // "pdcompra-modalInfo" (movidos em index.html pra fora das .janela de
+  // origem, senao ficariam escondidos com outra janela ativa).
+  async function abrirModalItemOrigem(codItem, itemDesc, procedencia, coluna) {
+    var comprado = procedencia === "C";
+    var ehDemanda = coluna === "PEDIDOS_VENDA";
+    var modalId = comprado ? "pdcompra-modalInfo" : "ordens-modalInfo";
+    var bodyId = comprado ? "pdcompra-modalInfoBody" : "ordens-modalBody";
+    var tituloId = comprado ? "pdcompra-modalInfoTitulo" : "ordens-modalInfoTitulo";
+    var tipos = ehDemanda ? ["PDV_LIB", "PDV_BLQ", "DEM"] : comprado ? ["PDC"] : ["ORD"];
+    var tituloTipo = ehDemanda ? "Demandas do Item" : comprado ? "Pedidos de Compra em Aberto" : "Ordens de Fabricação Abertas";
+    var iconeTitulo = ehDemanda ? "fa-diagram-project" : comprado ? "fa-cart-shopping" : "fa-clipboard-list";
+    // Usa o cabecalho do modal (em vez de repetir o titulo dentro do corpo) -
+    // some' sozinho quando o usuario abrir o botao de "Informacoes do
+    // Relatorio" original de Ordens/Pedidos de Compra depois (eles resetam
+    // esse titulo pro padrao antes de mostrar o conteudo deles).
+    $(tituloId).innerHTML = '<i class="fa-solid ' + iconeTitulo + '" style="color:var(--accent)"></i> ' + esc(tituloTipo) + " — " + esc(codItem);
+    $(bodyId).innerHTML = "<p>Carregando...</p>";
+    $(modalId).classList.add("aberto");
+    try {
+      var res = await fetch(API_BASE + "/api/ppcp/item-linhas-planejamento?cod_item=" + encodeURIComponent(codItem) + "&tipos=" + tipos.join(","));
+      var data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Falha ao consultar.");
+      $(bodyId).innerHTML = renderListaItemOrigem(data, itemDesc);
+    } catch (e) {
+      $(bodyId).innerHTML = "<p>Erro: " + esc(e.message) + "</p>";
+    }
+  }
+  function renderListaItemOrigem(data, itemDesc) {
+    var linhas = data.rows || [];
+    var cabecalho = itemDesc ? '<div style="margin:0 0 6px;color:var(--text2)">' + esc(itemDesc) + "</div>" : "";
+    if (!linhas.length) {
+      return cabecalho + '<div class="vazio-aviso">Nada em aberto encontrado para este item.</div>';
+    }
+    // Colunas vindas da API: TIPO, QTDE, DT_ENTREGA_IPDV, DETALHE1, DETALHE2
+    var html =
+      cabecalho +
+      '<div class="tabela-grupos-wrap" style="margin-top:10px"><table class="comp-tabela" style="border:none;border-radius:0;margin:0">' +
+      '<thead><tr><th>Origem</th><th>Detalhe</th><th class="text-right">Qtde</th><th>Data</th></tr></thead><tbody>';
+    linhas.forEach(function (linha) {
+      var tipo = linha[0],
+        qtde = linha[1],
+        data_ = linha[2],
+        detalhe1 = linha[3],
+        detalhe2 = linha[4];
+      html +=
+        "<tr><td>" +
+        esc(TIPO_PLANEJAMENTO_LABEL[tipo] || tipo) +
+        "</td><td>" +
+        esc(detalhe1 || "—") +
+        (detalhe2 ? "<br><span style=\"color:var(--text2);font-size:11px\">" + esc(detalhe2) + "</span>" : "") +
+        '</td><td class="text-right">' +
+        formatarValor(qtde) +
+        "</td><td>" +
+        esc(formatarValor(data_)) +
+        "</td></tr>";
+    });
+    html += "</tbody></table></div>";
+    return html;
   }
   function linhasFiltradas() {
     var termo = $("relatorios-busca").value.trim().toLowerCase();
@@ -953,6 +1043,23 @@ window.Janelas.relatorios = (function () {
       $("relatorios-modalDemandas").classList.remove("aberto");
     });
     $("relatorios-modalDemandas").addEventListener("click", function (e) {
+      if (e.target === e.currentTarget) e.currentTarget.classList.remove("aberto");
+    });
+    // Fechar dos modais genericos de Ordens/Pedidos de Compra (reaproveitados
+    // no drill-down do MPS, ver abrirModalItemOrigem) - registrados aqui
+    // porque as janelas Ordens/Pedidos de Compra so' montam (e ligam seus
+    // proprios botoes de fechar) na primeira vez que sao abertas, o que pode
+    // nunca ter acontecido se o usuario for direto pra Relatórios.
+    $("ordens-fecharModal").addEventListener("click", function () {
+      $("ordens-modalInfo").classList.remove("aberto");
+    });
+    $("ordens-modalInfo").addEventListener("click", function (e) {
+      if (e.target === e.currentTarget) e.currentTarget.classList.remove("aberto");
+    });
+    $("pdcompra-fecharModalInfo").addEventListener("click", function () {
+      $("pdcompra-modalInfo").classList.remove("aberto");
+    });
+    $("pdcompra-modalInfo").addEventListener("click", function (e) {
       if (e.target === e.currentTarget) e.currentTarget.classList.remove("aberto");
     });
   }

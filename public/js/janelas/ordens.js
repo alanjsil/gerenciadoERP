@@ -4,6 +4,7 @@ window.Janelas.ordens = (function () {
   var state = {
     ordens: [],
     ordensFiltradas: [],
+    linhas: [],
     paginaAtual: 1,
     itensPorPagina: 20,
     ordenacao: "recente",
@@ -38,31 +39,61 @@ window.Janelas.ordens = (function () {
       el.classList.toggle("bloqueado", bloquear);
     });
   }
-  function aplicarOrdensCarregadas(ordens) {
-    state.ordens = ordens;
-  }
   function renderizarOrdens() {
     state.paginaAtual = 1;
     filtrar();
   }
-  var fluxoUpload = window.Mazi.criarFluxoUpload({
-    prefixo: "ordens",
-    tipo: "ordens",
-    unidade: "ordens",
-    labelProcessando: "Processando arquivo de ordens...",
-    confirmLimpar: "Limpar todo o histórico e os dados de ordens salvos?",
-    mergeTombstone: {
-      chave: "numOrdem",
-      campo: "tipoOrdem",
-      valor: "OFE",
-      camposPreservar: ["visto"],
-    },
-    aplicarDados: aplicarOrdensCarregadas,
-    renderizar: renderizarOrdens,
-    aoResetar: function () {
-      $("ordens-tbodyGrupos").innerHTML = "";
-    },
-  });
+  var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
+  var EMPRESA_ID = 1;
+  var carregando = false;
+  function mostrarStatus(msg, erro) {
+    $("ordens-dashboard").style.display = "none";
+    $("ordens-uploadScreen").style.display = "flex";
+    $("ordens-statusMsg").textContent = msg;
+    $("ordens-progressWrap").style.display = erro ? "none" : "flex";
+    $("ordens-btnTentarNovamente").style.display = erro ? "inline-block" : "none";
+  }
+  async function obterVistosMap() {
+    return (await M.getConfig("ordensVistas", {})) || {};
+  }
+  async function salvarVistoConfig(numOrdem, valor) {
+    var mapa = await obterVistosMap();
+    if (valor) mapa[numOrdem] = valor;
+    else delete mapa[numOrdem];
+    await M.salvarConfig("ordensVistas", mapa);
+    return mapa;
+  }
+  async function carregarDoBanco() {
+    if (carregando) return;
+    carregando = true;
+    mostrarStatus("Consultando ordens de produção no banco...", false);
+    try {
+      var res = await fetch(API_BASE + "/api/ordens-producao/listar?empresa_id=" + EMPRESA_ID);
+      var data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
+      var registros = data.ordens || [];
+      var vistos = await obterVistosMap();
+      registros.forEach(function (o) {
+        o.visto = vistos[o.numOrdem] || null;
+        o.percentualConcluido = o.qtde > 0 ? Math.round((o.qtdeEntregue / o.qtde) * 100) : 0;
+        o._busca = (o.codItem + " " + o.descricao + " " + o.numOrdem).toLowerCase();
+      });
+      state.ordens = registros;
+      state.linhas = ["Empresa: " + EMPRESA_ID, "Ordens carregadas: " + registros.length, "Escopo: ordens abertas (exceto OFE)"];
+      if (window.Mazi) window.Mazi.construirIndices("ordens", registros);
+      var agora = Date.now();
+      $("ordens-uploadScreen").style.display = "none";
+      $("ordens-dashboard").style.display = "block";
+      $("ordens-headerDate").textContent = "Atualizado em: " + new Date(agora).toLocaleString("pt-BR");
+      renderizarOrdens();
+      window.atualizarBadgesSidebar && window.atualizarBadgesSidebar();
+    } catch (e) {
+      console.error(e);
+      mostrarStatus("Erro ao consultar o banco: " + (e && e.message ? e.message : e), true);
+    } finally {
+      carregando = false;
+    }
+  }
   function ordenarLista(lista) {
     switch (state.ordenacao) {
       case "recente":
@@ -475,8 +506,46 @@ window.Janelas.ordens = (function () {
     cache.set(id, resumo);
     return resumo;
   }
-  function abrirModalOrdem(id) {
+  async function garantirDetalheOrdem(id) {
     var ordem = M.MaziIndex.ordensPorId.get(id);
+    if (!ordem) return null;
+    if (ordem.roteiro) return ordem;
+    var res = await fetch(API_BASE + "/api/ordens-producao/detalhe?num_ordem=" + encodeURIComponent(ordem.numOrdem) + "&empresa_id=" + EMPRESA_ID);
+    var data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Erro ao buscar detalhe da ordem.");
+    var detalhe = data.ordem;
+    detalhe.visto = ordem.visto || null;
+    detalhe._busca = (detalhe.codItem + " " + detalhe.descricao + " " + detalhe.numOrdem).toLowerCase();
+    M.MaziIndex.ordensPorId.set(id, detalhe);
+    var listaItem = M.MaziIndex.ordensPorItem.get(detalhe.codItem);
+    if (listaItem) {
+      for (var i = 0; i < listaItem.length; i++) {
+        if (String(listaItem[i].id) === String(id)) {
+          listaItem[i] = detalhe;
+          break;
+        }
+      }
+    }
+    for (var j = 0; j < state.ordens.length; j++) {
+      if (String(state.ordens[j].id) === String(id)) {
+        state.ordens[j] = detalhe;
+        break;
+      }
+    }
+    return detalhe;
+  }
+  async function abrirModalOrdem(id) {
+    var ordem;
+    M.showLoading("Carregando ordem...");
+    try {
+      ordem = await garantirDetalheOrdem(id);
+    } catch (e) {
+      console.error(e);
+      M.hideLoading();
+      alert("Erro ao carregar detalhe da ordem: " + (e && e.message ? e.message : e));
+      return;
+    }
+    M.hideLoading();
     if (!ordem) return;
     var resumo = obterResumoOrdem(id);
     $("ordens-modalOrdemTitulo").innerHTML = '<i class="fa-solid fa-box-open" style="color:var(--accent)"></i> Ordem ' + esc(ordem.numOrdem) + " — " + esc(ordem.codItem);
@@ -703,10 +772,9 @@ window.Janelas.ordens = (function () {
   async function marcarVisto(id) {
     var ordem = M.MaziIndex.ordensPorId.get(id);
     if (!ordem) return;
-    var atualizada = Object.assign({}, ordem, {
-      visto: ordem.visto ? null : new Date().toLocaleString("pt-BR"),
-    });
-    await M.dbPut("ordens", atualizada);
+    var novoValor = ordem.visto ? null : new Date().toLocaleString("pt-BR");
+    var atualizada = Object.assign({}, ordem, { visto: novoValor });
+    await salvarVistoConfig(ordem.numOrdem, novoValor);
     var idx = M.MaziIndex;
     idx.ordensPorId.set(id, atualizada);
     for (var i = 0; i < state.ordens.length; i++) {
@@ -728,7 +796,8 @@ window.Janelas.ordens = (function () {
   }
   function montar() {
     M = window.Mazi;
-    fluxoUpload.wireUpload();
+    $("ordens-btnReset").addEventListener("click", carregarDoBanco);
+    $("ordens-btnTentarNovamente").addEventListener("click", carregarDoBanco);
     $("ordens-tbodyGrupos").addEventListener("click", function (e) {
       var btnVisto = e.target.closest(".btn-visto");
       if (btnVisto) {
@@ -812,9 +881,9 @@ window.Janelas.ordens = (function () {
       state.paginaAtual = 1;
       filtrar();
     });
-    $("ordens-btnInfo").addEventListener("click", async function () {
-      var historico = await M.listarHistoricoPorTipo("ordens");
-      var linhas = (historico[0] && historico[0].meta && (historico[0].meta.linhas || historico[0].meta.reportInfo)) || [];
+    $("ordens-btnInfo").addEventListener("click", function () {
+      $("ordens-modalInfoTitulo").innerHTML = '<i class="fa-solid fa-circle-info" style="color:var(--accent)"></i> Informações do Relatório';
+      var linhas = state.linhas || [];
       if (!linhas.length) {
         $("ordens-modalBody").innerHTML = "<p>Nenhuma informação disponível.</p>";
       } else {
@@ -850,8 +919,7 @@ window.Janelas.ordens = (function () {
     $("ordens-modalOrdem").addEventListener("click", function (e) {
       if (e.target === e.currentTarget) e.currentTarget.classList.remove("aberto");
     });
-    fluxoUpload.popularRecentes();
-    fluxoUpload.carregarDadosExistentes();
+    carregarDoBanco();
   }
   function ativar() {}
   function desativar() {}

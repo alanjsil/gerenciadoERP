@@ -103,7 +103,7 @@ window.Janelas.pdvenda = (function () {
       if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
       var registros = data.pedidos || [];
       var agora = Date.now();
-      var linhas = ["Empresa: " + EMPRESA_ID, "Pedidos carregados: " + registros.length, "Escopo: em aberto ou emitidos nos ultimos 90 dias", "Atualizado em: " + new Date(agora).toLocaleString("pt-BR")];
+      var linhas = ["Empresa: " + EMPRESA_ID, "Pedidos carregados: " + registros.length, "Escopo: somente pedidos com saldo em aberto (atendidos nao aparecem)", "Atualizado em: " + new Date(agora).toLocaleString("pt-BR")];
       aplicarPedidosCarregados(registros, linhas, null);
       if (window.Mazi) {
         try {

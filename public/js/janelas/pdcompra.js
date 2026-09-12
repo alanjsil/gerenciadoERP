@@ -87,26 +87,46 @@ window.Janelas.pdcompra = (function () {
     state.paginaAtual = 1;
     state.grupoExpandido = null;
   }
-  var fluxoUpload = window.Mazi.criarFluxoUpload({
-    prefixo: "pdcompra",
-    tipo: "pedidosCompra",
-    unidade: "pedidos",
-    labelProcessando: "Processando...",
-    confirmLimpar: "Limpar todo o historico e cache local?",
-    aplicarDados: aplicarPedidosCarregados,
-    renderizar: filtrar,
-    aoResetar: function () {
-      state.pedidos = [];
-      state.itens = [];
-      state.itensFiltrados = [];
-      state.gruposPagina = [];
-      state.pedidosPorId = new Map();
-      state.linhas = [];
-      state.hashAtual = null;
-      state.grupoExpandido = null;
-      $("pdcompra-tbodyGrupos").innerHTML = "";
-    },
-  });
+  var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
+  var EMPRESA_ID = 1;
+  var carregando = false;
+  function mostrarStatus(msg, erro) {
+    $("pdcompra-dashboard").style.display = "none";
+    $("pdcompra-uploadScreen").style.display = "flex";
+    $("pdcompra-statusMsg").textContent = msg;
+    $("pdcompra-progressWrap").style.display = erro ? "none" : "flex";
+    $("pdcompra-btnTentarNovamente").style.display = erro ? "inline-block" : "none";
+  }
+  async function carregarDoBanco() {
+    if (carregando) return;
+    carregando = true;
+    mostrarStatus("Consultando pedidos de compra no banco...", false);
+    try {
+      var res = await fetch(API_BASE + "/api/pedidos-compra/listar?empresa_id=" + EMPRESA_ID);
+      var data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
+      var registros = data.pedidos || [];
+      var agora = Date.now();
+      var linhas = ["Empresa: " + EMPRESA_ID, "Pedidos carregados: " + registros.length, "Escopo: somente itens com saldo em aberto (atendidos nao aparecem)", "Atualizado em: " + new Date(agora).toLocaleString("pt-BR")];
+      aplicarPedidosCarregados(registros, linhas, null);
+      if (window.Mazi) {
+        try {
+          await window.Mazi.dbSubstituirStore("pedidosCompra", registros);
+        } catch (e) {}
+        window.Mazi.construirIndices("pedidosCompra", registros);
+      }
+      $("pdcompra-uploadScreen").style.display = "none";
+      $("pdcompra-dashboard").style.display = "block";
+      $("pdcompra-headerDate").textContent = "Atualizado em: " + new Date(agora).toLocaleString("pt-BR");
+      filtrar();
+      window.atualizarBadgesSidebar && window.atualizarBadgesSidebar();
+    } catch (e) {
+      console.error(e);
+      mostrarStatus("Erro ao consultar o banco: " + (e && e.message ? e.message : e), true);
+    } finally {
+      carregando = false;
+    }
+  }
   function agruparPorCodigo(lista) {
     var mapa = new Map();
     var ordemCodigos = [];
@@ -420,7 +440,8 @@ window.Janelas.pdcompra = (function () {
   }
   function montar() {
     M = window.Mazi;
-    fluxoUpload.wireUpload();
+    $("pdcompra-btnReset").addEventListener("click", carregarDoBanco);
+    $("pdcompra-btnTentarNovamente").addEventListener("click", carregarDoBanco);
     $("pdcompra-busca").addEventListener(
       "input",
       debounce(function () {
@@ -500,9 +521,9 @@ window.Janelas.pdcompra = (function () {
     $("pdcompra-modalDetalhe").addEventListener("click", function (e) {
       if (e.target === e.currentTarget) e.currentTarget.classList.remove("aberto");
     });
-    $("pdcompra-btnInfo").addEventListener("click", async function () {
-      var historico = await M.listarHistoricoPorTipo("pedidosCompra");
-      var linhas = (historico[0] && historico[0].meta && (historico[0].meta.reportInfo || historico[0].meta.linhas)) || [];
+    $("pdcompra-btnInfo").addEventListener("click", function () {
+      $("pdcompra-modalInfoTitulo").innerHTML = '<i class="fa-solid fa-circle-info" style="color:var(--accent)"></i> Informacoes do Relatorio';
+      var linhas = state.linhas || [];
       if (!linhas.length) {
         $("pdcompra-modalInfoBody").innerHTML = '<p style="color:var(--text2)">Nenhuma informacao disponivel.</p>';
       } else {
@@ -520,8 +541,7 @@ window.Janelas.pdcompra = (function () {
     $("pdcompra-modalInfo").addEventListener("click", function (e) {
       if (e.target === e.currentTarget) e.currentTarget.classList.remove("aberto");
     });
-    fluxoUpload.popularRecentes();
-    fluxoUpload.carregarDadosExistentes();
+    carregarDoBanco();
   }
   function ativar() {}
   function desativar() {

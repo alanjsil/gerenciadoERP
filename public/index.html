@@ -160,15 +160,6 @@
 
         <!-- ===================== JANELA: ORDENS DE PRODUÇÃO ========== -->
         <div id="janela-ordens" class="janela" style="display: none">
-          <div class="modal-overlay" id="ordens-modalInfo">
-            <div class="modal-card">
-              <div class="modal-header">
-                <span><i class="fa-solid fa-circle-info" style="color: var(--accent)"></i> Informações do Relatório</span>
-                <button id="ordens-fecharModal">&times;</button>
-              </div>
-              <div class="modal-body" id="ordens-modalBody"></div>
-            </div>
-          </div>
           <div class="modal-overlay" id="ordens-modalOrdem">
             <div class="modal-card">
               <div class="modal-header">
@@ -192,28 +183,14 @@
           <div id="ordens-uploadScreen" class="tela-upload">
             <div class="upload-box">
               <h1>Ordens de Produção <span>MAZI</span></h1>
-              <p>Carregue o arquivo XML para visualizar os dados das ordens.</p>
-              <div class="drop-zone" id="ordens-dropZone">
-                <div class="drop-icon">&#128196;</div>
-                <h2>Arraste o arquivo XML aqui</h2>
-                <span>ou clique no botão abaixo para selecionar</span>
-                <div class="or">&mdash;</div>
-                <button class="browse-btn" id="ordens-btnBrowse">Selecionar Arquivo</button>
-              </div>
-              <input type="file" id="ordens-fileInput" accept=".XML,.xml" style="display: none" />
-              <div class="progress-wrap" id="ordens-progressWrap">
+              <p id="ordens-statusMsg">Consultando ordens de produção no banco...</p>
+              <div class="progress-wrap" id="ordens-progressWrap" style="display: flex">
                 <div class="progress-bar">
-                  <div class="progress-fill" id="ordens-progressFill"></div>
+                  <div class="progress-fill" id="ordens-progressFill" style="width: 100%"></div>
                 </div>
-                <div class="progress-text" id="ordens-progressText">Lendo arquivo...</div>
+                <div class="progress-text" id="ordens-progressText">Consultando banco de dados...</div>
               </div>
-              <div class="recentes" id="ordens-recentes">
-                <div class="recentes-header">
-                  <h3><i class="fa-solid fa-clock-rotate-left"></i> Arquivos recentes</h3>
-                  <button id="ordens-btnLimparHistorico" type="button">Limpar tudo</button>
-                </div>
-                <div id="ordens-recentesLista"></div>
-              </div>
+              <button class="browse-btn" id="ordens-btnTentarNovamente" type="button" style="display: none">Tentar novamente</button>
             </div>
           </div>
           <div id="ordens-dashboard" class="tela-dashboard">
@@ -222,7 +199,7 @@
                 <h1>Ordens de Produção <span>MAZI</span><i class="fa-solid fa-circle-info info-icon" id="ordens-btnInfo"></i></h1>
                 <div class="header-meta">
                   <span id="ordens-headerDate"></span>
-                  <button class="btn-back" id="ordens-btnReset">Carregar outro XML</button>
+                  <button class="btn-back" id="ordens-btnReset"><i class="fa-solid fa-rotate"></i> Atualizar</button>
                 </div>
               </header>
               <div class="filtros">
@@ -294,7 +271,7 @@
                   <option value="100">100 por página</option>
                 </select>
               </div>
-              <footer>Relatório de Ordens gerado automaticamente via upload do arquivo XML &mdash; MAZI</footer>
+              <footer>Relatório de Ordens consultado diretamente do banco de dados &mdash; MAZI</footer>
             </div>
           </div>
         </div>
@@ -527,15 +504,6 @@
         </div>
         <!-- ===================== JANELA: PEDIDOS DE COMPRA ============ -->
         <div id="janela-pdcompra" class="janela" style="display: none">
-          <div class="modal-overlay" id="pdcompra-modalInfo">
-            <div class="modal-card">
-              <div class="modal-header">
-                <span><i class="fa-solid fa-circle-info" style="color: var(--accent)"></i> Informacoes do Relatorio</span>
-                <button id="pdcompra-fecharModalInfo">&times;</button>
-              </div>
-              <div class="modal-body" id="pdcompra-modalInfoBody"></div>
-            </div>
-          </div>
           <div class="modal-overlay" id="pdcompra-modalDetalhe">
             <div class="modal-card">
               <div class="modal-header">
@@ -548,28 +516,14 @@
           <div id="pdcompra-uploadScreen" class="tela-upload">
             <div class="upload-box">
               <h1>Pedidos de Compra <span>MAZI</span></h1>
-              <p>Carregue o arquivo XML de pedidos de compra para visualizar os pedidos</p>
-              <div class="drop-zone" id="pdcompra-dropZone">
-                <div class="drop-icon">&#128196;</div>
-                <h2>Arraste o arquivo XML aqui</h2>
-                <span>ou clique no botão abaixo para selecionar</span>
-                <div class="or">&mdash;</div>
-                <button class="browse-btn" id="pdcompra-btnBrowse" type="button">Selecionar Arquivo</button>
-              </div>
-              <input type="file" id="pdcompra-fileInput" accept=".XML,.xml" style="display: none" />
-              <div class="progress-wrap" id="pdcompra-progressWrap">
+              <p id="pdcompra-statusMsg">Consultando pedidos de compra no banco...</p>
+              <div class="progress-wrap" id="pdcompra-progressWrap" style="display: flex">
                 <div class="progress-bar">
-                  <div class="progress-fill" id="pdcompra-progressFill"></div>
+                  <div class="progress-fill" id="pdcompra-progressFill" style="width: 100%"></div>
                 </div>
-                <div class="progress-text" id="pdcompra-progressText">Lendo arquivo...</div>
+                <div class="progress-text" id="pdcompra-progressText">Consultando banco de dados...</div>
               </div>
-              <div class="recentes" id="pdcompra-recentes">
-                <div class="recentes-header">
-                  <h3><i class="fa-solid fa-clock-rotate-left"></i> Arquivos recentes</h3>
-                  <button id="pdcompra-btnLimparHistorico" type="button">Limpar tudo</button>
-                </div>
-                <div id="pdcompra-recentesLista"></div>
-              </div>
+              <button class="browse-btn" id="pdcompra-btnTentarNovamente" type="button" style="display: none">Tentar novamente</button>
             </div>
           </div>
           <div id="pdcompra-dashboard" class="tela-dashboard" style="display: none">
@@ -578,7 +532,7 @@
                 <h1>Pedidos de Compra <span>MAZI</span><i class="fa-solid fa-circle-info info-icon" id="pdcompra-btnInfo"></i></h1>
                 <div class="header-meta">
                   <span id="pdcompra-headerDate"></span>
-                  <button class="btn-back" id="pdcompra-btnReset" type="button">Carregar outro XML</button>
+                  <button class="btn-back" id="pdcompra-btnReset" type="button"><i class="fa-solid fa-rotate"></i> Atualizar</button>
                 </div>
               </header>
               <div class="filtros">
@@ -632,7 +586,7 @@
                   <option value="100">100 por pagina</option>
                 </select>
               </div>
-              <footer>Relatorio de Pedidos de Compras gerado automaticamente via upload do arquivo XML &mdash; MAZI</footer>
+              <footer>Relatorio de Pedidos de Compras consultado diretamente do banco de dados &mdash; MAZI</footer>
             </div>
           </div>
         </div>
@@ -772,6 +726,31 @@
           </div>
         </div>
       </main>
+
+      <!-- Modais de informação genéricos (ordens/pdcompra) - ficam FORA de
+           qualquer .janela de proposito: WindowManager.ativarJanela poe
+           display:none em todas as .janela exceto a ativa, e um ancestral
+           display:none esconderia o modal mesmo com a classe "aberto".
+           Isso permite abri-los a partir de outras janelas (ex: drill-down
+           de Ordens/Demandas no relatorio MPS). -->
+      <div class="modal-overlay" id="ordens-modalInfo">
+        <div class="modal-card">
+          <div class="modal-header">
+            <span class="modal-header-titulo" id="ordens-modalInfoTitulo"><i class="fa-solid fa-circle-info" style="color: var(--accent)"></i> Informações do Relatório</span>
+            <button id="ordens-fecharModal">&times;</button>
+          </div>
+          <div class="modal-body" id="ordens-modalBody"></div>
+        </div>
+      </div>
+      <div class="modal-overlay" id="pdcompra-modalInfo">
+        <div class="modal-card">
+          <div class="modal-header">
+            <span class="modal-header-titulo" id="pdcompra-modalInfoTitulo"><i class="fa-solid fa-circle-info" style="color: var(--accent)"></i> Informacoes do Relatorio</span>
+            <button id="pdcompra-fecharModalInfo">&times;</button>
+          </div>
+          <div class="modal-body" id="pdcompra-modalInfoBody"></div>
+        </div>
+      </div>
     </div>
 
     <!-- ======================= MAIN LOGIC ======================= -->
