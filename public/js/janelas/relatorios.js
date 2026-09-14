@@ -159,6 +159,24 @@ window.Janelas.relatorios = (function () {
       linhaClicavel: true,
     },
     {
+      id: "ppcpPosicaoEstrutura",
+      grupo: "PPCP",
+      label: "Posição de Planejamento por Estrutura",
+      endpoint: "/api/ppcp/posicao-estrutura",
+      params: [{ nome: "cod_item", label: "Buscar item para explodir a estrutura...", tipo: "itemMascara", obrigatorio: true }],
+      buscarAoAbrir: false,
+      ocultarBuscaGeral: true,
+      colunasLabels: {
+        NUM_LLC: "LLC",
+        COD_ITEM: "Código",
+        MASCARA: "Máscara",
+        ESTOQUE: "Estoque",
+        OF: "OF",
+        OC: "OC",
+        POSICAO: "Posição",
+      },
+    },
+    {
       id: "ppcpDadosPlanejamento",
       grupo: "PPCP",
       label: "Dados de Planejamento (Listagem de Itens)",
@@ -308,6 +326,11 @@ window.Janelas.relatorios = (function () {
   var relatorioAtual = null;
   var buscaSoCodigo = false;
   var filtrosClienteValores = {};
+  // Estado do parametro tipo "itemMascara" (ver montarParametros/buscar) -
+  // guarda se o item digitado tem variacoes de mascara cadastradas, pra
+  // obrigar a escolha de uma antes de deixar buscar (estoque/OF/OC do item
+  // raiz variam por configuracao).
+  var mascaraEstado = { obrigatoria: false, itemVerificado: null, token: 0 };
   function ehColunaIdentificadora(nomeCol) {
     var n = nomeCol || "";
     return /(^|_)ID$/i.test(n) || /^NUM_/i.test(n) || /COD_/i.test(n);
@@ -962,6 +985,158 @@ window.Janelas.relatorios = (function () {
         wrap.appendChild(buscaWrap);
         continue;
       }
+      if (p.tipo === "itemMascara") {
+        var wrapperIM = document.createElement("div");
+        wrapperIM.style.position = "relative";
+
+        var buscaWrapIM = document.createElement("div");
+        buscaWrapIM.className = "filtros-busca";
+        var iconeIM = document.createElement("i");
+        iconeIM.className = "fa-solid fa-magnifying-glass";
+        var campoItemIM = document.createElement("input");
+        campoItemIM.type = "text";
+        campoItemIM.placeholder = p.label;
+        campoItemIM.id = "relatorios-param-" + p.nome;
+        campoItemIM.autocomplete = "off";
+        buscaWrapIM.appendChild(iconeIM);
+        buscaWrapIM.appendChild(campoItemIM);
+        wrapperIM.appendChild(buscaWrapIM);
+
+        var listaSugestoesIM = document.createElement("div");
+        listaSugestoesIM.style.cssText =
+          "display:none;position:absolute;top:100%;left:0;right:0;z-index:20;background:var(--card);" +
+          "border:1px solid var(--border);border-radius:6px;margin-top:4px;max-height:220px;overflow-y:auto;" +
+          "box-shadow:0 4px 12px rgba(0,0,0,.35)";
+        wrapperIM.appendChild(listaSugestoesIM);
+
+        wrap.appendChild(wrapperIM);
+
+        var selectMascaraIM = document.createElement("select");
+        selectMascaraIM.id = "relatorios-param-" + p.nome + "_mascara";
+        selectMascaraIM.style.display = "none";
+        wrap.appendChild(selectMascaraIM);
+
+        var avisoMascaraIM = document.createElement("span");
+        avisoMascaraIM.style.cssText = "display:none;color:var(--text2);font-size:12px";
+        wrap.appendChild(avisoMascaraIM);
+
+        var timerMascaraIM = null;
+        var timerSugestoesIM = null;
+        var resetarMascaraIM = function () {
+          mascaraEstado.obrigatoria = false;
+          mascaraEstado.itemVerificado = null;
+          selectMascaraIM.style.display = "none";
+          selectMascaraIM.innerHTML = "";
+          avisoMascaraIM.style.display = "none";
+        };
+        var esconderSugestoesIM = function () {
+          listaSugestoesIM.style.display = "none";
+          listaSugestoesIM.innerHTML = "";
+        };
+        var verificarMascaraIM = async function () {
+          var codigo = campoItemIM.value.trim();
+          if (!codigo) {
+            resetarMascaraIM();
+            return;
+          }
+          var minhaChamada = ++mascaraEstado.token;
+          avisoMascaraIM.textContent = "Verificando variações do item...";
+          avisoMascaraIM.style.display = "";
+          selectMascaraIM.style.display = "none";
+          try {
+            var res = await fetch(API_BASE + "/api/estrutura/mascaras-item?cod_item=" + encodeURIComponent(codigo) + "&empresa_id=" + EMPRESA_ID);
+            var data = await res.json();
+            if (minhaChamada !== mascaraEstado.token) return; // digitou outro codigo antes desta resposta chegar
+            if (!res.ok) {
+              resetarMascaraIM();
+              return;
+            }
+            var mascaras = data.mascaras || [];
+            if (mascaras.length) {
+              mascaraEstado.obrigatoria = true;
+              mascaraEstado.itemVerificado = codigo;
+              selectMascaraIM.innerHTML = "";
+              var optVazia = document.createElement("option");
+              optVazia.value = "";
+              optVazia.textContent = "Selecione a máscara...";
+              selectMascaraIM.appendChild(optVazia);
+              mascaras.forEach(function (m) {
+                var opt = document.createElement("option");
+                opt.value = m.id;
+                opt.textContent = m.mascara;
+                selectMascaraIM.appendChild(opt);
+              });
+              selectMascaraIM.style.display = "";
+              avisoMascaraIM.textContent = "Este item tem variações de máscara — selecione uma para buscar.";
+              avisoMascaraIM.style.display = "";
+            } else {
+              mascaraEstado.obrigatoria = false;
+              mascaraEstado.itemVerificado = codigo;
+              avisoMascaraIM.style.display = "none";
+            }
+          } catch (e) {
+            if (minhaChamada !== mascaraEstado.token) return;
+            resetarMascaraIM();
+          }
+        };
+        // Autocomplete: sugere itens com estrutura cadastrada conforme
+        // digita (busca por prefixo, case-insensitive no backend) - clicar
+        // numa sugestao preenche o campo com a grafia exata do banco e ja
+        // dispara a checagem de mascara pra esse item.
+        var buscarSugestoesIM = async function () {
+          var termo = campoItemIM.value.trim();
+          if (termo.length < 2) {
+            esconderSugestoesIM();
+            return;
+          }
+          try {
+            var res = await fetch(API_BASE + "/api/estrutura/itens-sugestao?termo=" + encodeURIComponent(termo) + "&empresa_id=" + EMPRESA_ID);
+            var data = await res.json();
+            if (campoItemIM.value.trim() !== termo) return; // usuario ja mudou o texto - descarta resposta atrasada
+            var itens = (res.ok && data.itens) || [];
+            if (!itens.length) {
+              esconderSugestoesIM();
+              return;
+            }
+            listaSugestoesIM.innerHTML = "";
+            itens.forEach(function (it) {
+              var opcao = document.createElement("div");
+              opcao.style.cssText = "padding:8px 10px;cursor:pointer;border-bottom:1px solid var(--border)";
+              opcao.innerHTML = "<b>" + esc(it.cod_item) + "</b>" + (it.descricao ? ' <span style="color:var(--text2)"> — ' + esc(it.descricao) + "</span>" : "");
+              opcao.addEventListener("mouseenter", function () {
+                opcao.style.background = "var(--overlay)";
+              });
+              opcao.addEventListener("mouseleave", function () {
+                opcao.style.background = "";
+              });
+              opcao.addEventListener("mousedown", function (e) {
+                e.preventDefault(); // evita o blur do campo antes do clique registrar
+                campoItemIM.value = it.cod_item;
+                esconderSugestoesIM();
+                verificarMascaraIM();
+              });
+              listaSugestoesIM.appendChild(opcao);
+            });
+            listaSugestoesIM.style.display = "";
+          } catch (e) {
+            esconderSugestoesIM();
+          }
+        };
+        campoItemIM.addEventListener("input", function () {
+          clearTimeout(timerMascaraIM);
+          clearTimeout(timerSugestoesIM);
+          resetarMascaraIM();
+          timerMascaraIM = setTimeout(verificarMascaraIM, 400);
+          timerSugestoesIM = setTimeout(buscarSugestoesIM, 200);
+        });
+        campoItemIM.addEventListener("focus", function () {
+          if (campoItemIM.value.trim().length >= 2) buscarSugestoesIM();
+        });
+        campoItemIM.addEventListener("blur", function () {
+          setTimeout(esconderSugestoesIM, 150); // da tempo do mousedown da sugestao disparar antes de esconder
+        });
+        continue;
+      }
       var label = document.createElement("label");
       label.textContent = p.label;
       wrap.appendChild(label);
@@ -1012,6 +1187,14 @@ window.Janelas.relatorios = (function () {
         feedback('Preencha o campo "' + p.label + '".');
         return;
       }
+      if (p.tipo === "itemMascara" && mascaraEstado.obrigatoria) {
+        var selectMascaraEl = $("relatorios-param-" + p.nome + "_mascara");
+        if (!selectMascaraEl || !selectMascaraEl.value) {
+          feedback("Este item possui variações de máscara — selecione uma antes de buscar.");
+          return;
+        }
+        valores.tmasc_item_id = selectMascaraEl.value;
+      }
     }
     feedback("");
     M.showLoading("Consultando " + rel.label + "...");
@@ -1042,6 +1225,7 @@ window.Janelas.relatorios = (function () {
     relatorioAtual = rel;
     dadosAtuais = { colunas: [], linhas: [] };
     ordenacao = { col: -1, asc: true };
+    mascaraEstado = { obrigatoria: false, itemVerificado: null, token: 0 };
     $("relatorios-busca").value = "";
     buscaSoCodigo = false;
     $("relatorios-busca").placeholder = "Buscar em qualquer coluna...";

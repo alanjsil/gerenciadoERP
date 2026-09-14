@@ -673,6 +673,230 @@ async def ppcp_planejadores(empresa_id: int = 1):
     finally:
         _close_db(conn)
 
+@app.get("/api/estrutura/itens-sugestao")
+async def estrutura_itens_sugestao(termo: str, empresa_id: int = 1):
+    # Autocomplete do campo de busca do relatorio "Posicao de Planejamento por
+    # Estrutura" - so sugere itens que tem estrutura cadastrada (aparecem como
+    # PAI em TCAD_EST_ITE), ja que o relatorio explode a partir do item
+    # digitado. Busca por prefixo (LIKE termo%) e case-insensitive, pra achar
+    # "ESTM24" digitando so' "estm".
+    termo = (termo or "").strip()
+    if len(termo) < 2:
+        return {"itens": []}
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute(with_cli_itens_vw("""
+            SELECT DISTINCT civ.COD_ITEM, civ.ITEM_DESC_TECNICA
+              FROM CLI_ITENS_VW civ
+              JOIN FOCCO3I.TCAD_EST_ITE t ON t.PAI_ID = civ.ITEM_ID AND t.EMPR_ID = civ.EMPR_ID
+             WHERE civ.EMPR_ID = :empresa_id
+               AND UPPER(civ.COD_ITEM) LIKE UPPER(:termo) || '%'
+             ORDER BY civ.COD_ITEM
+             FETCH FIRST 15 ROWS ONLY
+        """), {"empresa_id": empresa_id, "termo": termo})
+        itens = [{"cod_item": r[0], "descricao": r[1]} for r in cursor.fetchall()]
+        cursor.close()
+        conn.close()
+        return {"itens": itens}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
+
+@app.get("/api/estrutura/mascaras-item")
+async def estrutura_mascaras_item(cod_item: str, empresa_id: int = 1):
+    # Usado pelo relatorio "Posicao de Planejamento por Estrutura" para saber,
+    # antes de explodir a estrutura, se o item raiz e configuravel (tem
+    # variacoes de mascara) - se tiver, o front obriga o usuario a escolher
+    # uma mascara antes de buscar (o estoque/OF/OC do item variam por config).
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute(with_cli_itens_vw("""
+            SELECT ITEMPR_ID, ITEM_CONFIGURADO
+              FROM CLI_ITENS_VW
+             WHERE EMPR_ID = :empresa_id AND UPPER(COD_ITEM) = UPPER(:cod_item)
+             FETCH FIRST 1 ROW ONLY
+        """), {"empresa_id": empresa_id, "cod_item": cod_item})
+        row = cursor.fetchone()
+        if not row:
+            # Chamado a cada pausa de digitacao (ver relatorios.js
+            # verificarMascaraIM) - enquanto o usuario ainda esta digitando o
+            # codigo, "nao encontrado" e' estado normal (nao um erro), entao
+            # responde 200 com lista vazia em vez de 404 pra nao poluir o
+            # console/log a cada letra digitada.
+            cursor.close()
+            conn.close()
+            return {"mascaras": []}
+        itempr_id, configurado = row
+        mascaras = []
+        if configurado:
+            cursor.execute("""
+                SELECT ID, MASCARA
+                  FROM FOCCO3I.TMASC_ITEM
+                 WHERE ITEMPR_ID = :itempr_id
+                 ORDER BY MASCARA
+            """, {"itempr_id": itempr_id})
+            mascaras = [{"id": r[0], "mascara": r[1]} for r in cursor.fetchall()]
+        cursor.close()
+        conn.close()
+        return {"mascaras": mascaras}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
+
+@app.get("/api/ppcp/posicao-estrutura")
+async def ppcp_posicao_estrutura(cod_item: str, tmasc_item_id: int | None = None, empresa_id: int = 1):
+    # Explosao de estrutura (BOM) a partir de um item raiz, com a posicao de
+    # planejamento (Estoque/OF/OC) de cada item encontrado - pensado pra
+    # responder "se eu abrir a estrutura desse item, qual a posicao de cada
+    # componente, nivel a nivel, ate o fim?". Cada ocorrencia do item na
+    # arvore vira uma linha (mesmo item usado em 2 submontagens aparece 2x),
+    # na ordem de explosao (profundidade), igual um relatorio de estrutura
+    # tradicional - mas o LLC exibido e o "Low Level Code" oficial do ERP
+    # (FOCCO3I.TITENS_PLANEJAMENTO.LLC), nao a profundidade local deste ramo.
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+
+        cursor.execute(with_cli_itens_vw("""
+            SELECT ITEM_ID, COD_ITEM
+              FROM CLI_ITENS_VW
+             WHERE EMPR_ID = :empresa_id AND UPPER(COD_ITEM) = UPPER(:cod_item)
+             FETCH FIRST 1 ROW ONLY
+        """), {"empresa_id": empresa_id, "cod_item": cod_item})
+        root = cursor.fetchone()
+        if not root:
+            cursor.close()
+            conn.close()
+            raise HTTPException(status_code=404, detail="Item não encontrado.")
+        root_item_id, cod_item = root  # normaliza pro codigo com a grafia exata do banco (busca acima e' case-insensitive)
+
+        # Subarvore do item raiz (so os descendentes dele, nao a base toda) -
+        # CONNECT BY preserva a ordem hierarquica via ORDER SIBLINGS BY, e
+        # NOCYCLE evita loop infinito numa estrutura circular (a linha que
+        # fecharia o ciclo ainda aparece, so nao tem seus filhos expandidos).
+        cursor.execute(with_cli_itens_vw("""
+            SELECT LEVEL, filho.COD_ITEM
+              FROM FOCCO3I.TCAD_EST_ITE t
+              JOIN CLI_ITENS_VW filho ON filho.ITEM_ID = t.FILHO_ID AND filho.EMPR_ID = t.EMPR_ID
+             WHERE t.EMPR_ID = :empresa_id
+            START WITH t.PAI_ID = :root_item_id AND t.EMPR_ID = :empresa_id
+            CONNECT BY NOCYCLE PRIOR t.FILHO_ID = t.PAI_ID AND PRIOR t.EMPR_ID = t.EMPR_ID
+            ORDER SIBLINGS BY t.SEQ_ORD
+        """), {"empresa_id": empresa_id, "root_item_id": root_item_id})
+        arvore = cursor.fetchall()
+
+        codigos = {cod_item}
+        for _nivel, cod in arvore:
+            codigos.add(cod)
+        codigos = list(codigos)
+        placeholders = ", ".join(f":c{i}" for i in range(len(codigos)))
+        params_cod = {f"c{i}": cod for i, cod in enumerate(codigos)}
+        params_cod["empresa_id"] = empresa_id
+
+        # LLC oficial (do ERP) de cada item - consultado a parte da
+        # posicao/estoque pra nao depender do item ter movimento em aberto
+        # (senao itens parados/sem ordem ficariam sem LLC).
+        cursor.execute(with_cli_itens_vw(f"""
+            SELECT civ.COD_ITEM, MAX(p.LLC)
+              FROM CLI_ITENS_VW civ
+              LEFT JOIN FOCCO3I.TITENS_PLANEJAMENTO p ON p.ITEMPR_ID = civ.ITEMPR_ID
+             WHERE civ.EMPR_ID = :empresa_id AND civ.COD_ITEM IN ({placeholders})
+             GROUP BY civ.COD_ITEM
+        """), params_cod)
+        llc_por_codigo = {cod: (int(llc) if llc is not None else None) for cod, llc in cursor.fetchall()}
+
+        # Posicao (Estoque/OF/OC) agregada entre todas as mascaras de cada
+        # item - a estrutura (TCAD_EST_ITE) nao guarda mascara do componente,
+        # entao pra quem esta descendo a arvore isso e' o melhor que da pra
+        # mostrar. O agrupamento interno por TMASC_ITEM_ID evita somar o
+        # mesmo saldo de estoque (MAZ_RET_SLD_ESTQ_FC) mais de uma vez.
+        cursor.execute(with_cli_itens_vw(f"""
+            SELECT COD_ITEM, SUM(ESTOQUE), SUM(OF_QTD), SUM(OC_QTD)
+              FROM (
+                    SELECT civ.COD_ITEM,
+                           OTIMIZA.MAZ_RET_SLD_ESTQ_FC(
+                               x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID, NULL, 1
+                           ) ESTOQUE,
+                           SUM(CASE WHEN x.tipo = 'ORD' THEN x.qtde ELSE 0 END) OF_QTD,
+                           SUM(CASE WHEN x.tipo = 'PDC' THEN x.qtde ELSE 0 END) OC_QTD
+                      FROM MAZ_PLANEJAMENTO_PRODUCAO_VW x
+                      JOIN CLI_ITENS_VW civ ON x.ITEMPR_ID = civ.ITEMPR_ID
+                     WHERE x.EMPR_ID = :empresa_id
+                       AND civ.COD_ITEM IN ({placeholders})
+                     GROUP BY civ.COD_ITEM, civ.ITEM_ID, x.EMPR_ID, x.TMASC_ITEM_ID
+                   )
+             GROUP BY COD_ITEM
+        """), params_cod)
+        pos_por_codigo = {}
+        for cod, estoque, of_qtd, oc_qtd in cursor.fetchall():
+            pos_por_codigo[cod] = (float(estoque or 0), float(of_qtd or 0), float(oc_qtd or 0))
+
+        # Posicao especifica do item raiz na mascara escolhida (se o item for
+        # configuravel - ver /api/estrutura/mascaras-item) - sobrepoe o valor
+        # agregado acima so' pra essa linha, ja que aqui a mascara e conhecida.
+        mascara_raiz = "-"
+        pos_raiz = pos_por_codigo.get(cod_item, (0.0, 0.0, 0.0))
+        if tmasc_item_id:
+            cursor.execute("""
+                SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = :id
+            """, {"id": tmasc_item_id})
+            r = cursor.fetchone()
+            mascara_raiz = r[0] if r and r[0] else "-"
+            cursor.execute(with_cli_itens_vw("""
+                SELECT MAX(ESTOQUE), SUM(OF_QTD), SUM(OC_QTD)
+                  FROM (
+                        SELECT OTIMIZA.MAZ_RET_SLD_ESTQ_FC(
+                                   x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID, NULL, 1
+                               ) ESTOQUE,
+                               SUM(CASE WHEN x.tipo = 'ORD' THEN x.qtde ELSE 0 END) OF_QTD,
+                               SUM(CASE WHEN x.tipo = 'PDC' THEN x.qtde ELSE 0 END) OC_QTD
+                          FROM MAZ_PLANEJAMENTO_PRODUCAO_VW x
+                          JOIN CLI_ITENS_VW civ ON x.ITEMPR_ID = civ.ITEMPR_ID
+                         WHERE x.EMPR_ID = :empresa_id
+                           AND civ.COD_ITEM = :cod_item
+                           AND x.TMASC_ITEM_ID = :tmasc_item_id
+                         GROUP BY x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID
+                       )
+            """), {"empresa_id": empresa_id, "cod_item": cod_item, "tmasc_item_id": tmasc_item_id})
+            r2 = cursor.fetchone()
+            if r2:
+                pos_raiz = (float(r2[0] or 0), float(r2[1] or 0), float(r2[2] or 0))
+            else:
+                pos_raiz = (0.0, 0.0, 0.0)
+
+        cursor.close()
+        conn.close()
+
+        def montar_linha(nivel_estrutural, cod, mascara, pos):
+            estoque, of_qtd, oc_qtd = pos
+            llc = llc_por_codigo.get(cod)
+            return [llc if llc is not None else nivel_estrutural, cod, mascara, estoque, of_qtd, oc_qtd, of_qtd + oc_qtd]
+
+        rows = [montar_linha(0, cod_item, mascara_raiz, pos_raiz)]
+        for nivel, cod in arvore:
+            rows.append(montar_linha(nivel, cod, "-", pos_por_codigo.get(cod, (0.0, 0.0, 0.0))))
+
+        return {
+            "columns": ["NUM_LLC", "COD_ITEM", "MASCARA", "ESTOQUE", "OF", "OC", "POSICAO"],
+            "rows": rows,
+            "count": len(rows),
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
+
 @app.get("/api/fiscal/notas-entrada")
 async def fiscal_notas_entrada(empresa_id: int = 1, cod_item: str | None = None, descricao:  str | None = None, dt_ini:  str | None = None, dt_fim:  str | None = None):
     conn = None
