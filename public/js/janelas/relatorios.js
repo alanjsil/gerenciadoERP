@@ -16,21 +16,6 @@ window.Janelas.relatorios = (function () {
   }
   var RELATORIOS = [
     {
-      id: "ppcpAnalisePlanejamentoPrincipal",
-      grupo: "PPCP",
-      label: "Análise de Planejamento (Principal)",
-      endpoint: "/api/ppcp/analise-planejamento-principal",
-      colunasLabels: {
-        COD_ITEM: "Código",
-        ITEM_DESC_TECNICA: "Descrição",
-        MASCARA: "Máscara",
-        ESTQ_PROJ_INI: "Estq Inicial",
-        ITEG_TP_ITEM: "Procedência",
-        COD_UNID_MED: "UM.",
-      },
-      filtroSoCodigo: true,
-    },
-    {
       id: "ppcpMps",
       grupo: "PPCP",
       label: "MPS - Plano Mestre de Produção",
@@ -60,10 +45,10 @@ window.Janelas.relatorios = (function () {
         NEC_PRODUCAO: "Nec. Produção",
         NEC_PROD_POLITICA: "Nec. Prod. Política",
         LP_SUGERIDO: "Data Sugerida",
+        NFS_MED3M: "Méd. NFS 3M",
       },
-      // Linha extra acima do cabeçalho normal, agrupando colunas relacionadas
-      // (replica as duas linhas de cabeçalho da tela equivalente do outro
-      // sistema - Soprano/Nesher). Colunas fora deste mapa (código/descrição)
+      // Linha extra acima do cabeçalho normal, agrupando colunas relacionadas.
+      // Colunas fora deste mapa (código/descrição)
       // ficam com a célula do grupo em branco.
       colunasGrupos: {
         ESTOQUE: "Posição de Estoque",
@@ -171,7 +156,6 @@ window.Janelas.relatorios = (function () {
       },
       filtroSoCodigo: true,
       linhaClicavel: true,
-      aviso: "Clique numa ordem para ver o detalhamento das demandas (componentes) dela.",
     },
     {
       id: "ppcpDadosPlanejamento",
@@ -296,7 +280,6 @@ window.Janelas.relatorios = (function () {
         var btn = document.createElement("button");
         btn.className = "btn-secundario";
         btn.type = "button";
-        btn.title = rel.aviso || "";
         btn.innerHTML = '<i class="fa-solid ' + (rel.dashboard ? "fa-chart-column" : "fa-table") + '"></i> ' + rel.label;
         btn.addEventListener("click", function () {
           if (rel.dashboard) {
@@ -466,7 +449,10 @@ window.Janelas.relatorios = (function () {
         if (divisores.indexOf(idx) !== -1) td.classList.add("grupo-divisor");
         if (colunasDrillOrigem.indexOf(col) !== -1 && idxCodItem !== -1) {
           td.classList.add("celula-clicavel");
-          td.title = col === "ORDENS" ? "Duplo clique para ver as ordens/pedidos de compra em aberto deste item" : "Duplo clique para ver quem está demandando este item (pedidos de venda e ordens de outros itens)";
+          td.title =
+            col === "ORDENS"
+              ? "Duplo clique para ver as ordens/pedidos de compra em aberto deste item"
+              : "Duplo clique para ver quem está demandando este item (pedidos de venda e ordens de outros itens)";
           td.addEventListener("dblclick", function () {
             abrirModalItemOrigem(linha[idxCodItem], idxItemDesc !== -1 ? linha[idxItemDesc] : "", idxProcedencia !== -1 ? linha[idxProcedencia] : null, col);
           });
@@ -633,7 +619,7 @@ window.Janelas.relatorios = (function () {
         esc(TIPO_PLANEJAMENTO_LABEL[tipo] || tipo) +
         "</td><td>" +
         esc(detalhe1 || "—") +
-        (detalhe2 ? "<br><span style=\"color:var(--text2);font-size:11px\">" + esc(detalhe2) + "</span>" : "") +
+        (detalhe2 ? '<br><span style="color:var(--text2);font-size:11px">' + esc(detalhe2) + "</span>" : "") +
         '</td><td class="text-right">' +
         formatarValor(qtde) +
         "</td><td>" +
@@ -893,8 +879,6 @@ window.Janelas.relatorios = (function () {
     $("relatorios-btnLimpar").style.display = rel.ocultarBuscaGeral ? "none" : "";
     renderTabela([], []);
     feedback("");
-    $("relatorios-aviso").style.display = rel.aviso ? "flex" : "none";
-    $("relatorios-aviso").textContent = rel.aviso || "";
     $("relatorios-resultadoWrap").classList.toggle("sem-moldura", !!rel.semMoldura);
     $("relatorios-container").classList.toggle("largo", !!rel.semMoldura);
     montarFiltrosCliente(rel);

@@ -1987,23 +1987,6 @@ tbody tr:last-child td {
   font-weight: 700;
   color: var(--heading);
 }
-#janela-relatorios .relatorios-aviso {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  background: rgba(234, 179, 8, 0.12);
-  border: 1px solid rgba(234, 179, 8, 0.35);
-  border-radius: 10px;
-  padding: 10px 14px;
-  margin-bottom: 16px;
-  font-size: 0.82rem;
-  color: var(--text);
-}
-#janela-relatorios .relatorios-aviso::before {
-  font: var(--fa-font-solid);
-  content: "\f071";
-  color: var(--yellow);
-}
 #janela-relatorios .relatorios-vazio {
   color: var(--text2);
   font-size: 0.85rem;

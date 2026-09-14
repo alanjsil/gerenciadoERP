@@ -207,68 +207,6 @@ async def root():
 app.mount("/css", StaticFiles(directory="public/css"), name="css")
 app.mount("/js", StaticFiles(directory="public/js"), name="js")
 
-@app.get("/api/ppcp/analise-planejamento-principal")
-async def ppcp_analise_planejamento_principal(empresa_id: int = 1):
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute(with_cli_itens_vw("""
-            SELECT COD_ITEM, ITEM_DESC_TECNICA, MASCARA,
-                    NVL(EST_VENDA, 0) + NVL(ORD, 0) - NVL(PDV_LIB, 0) ESTQ_PROJ_INI,
-                    CASE WHEN NVL(PV, 0) > NVL(PDV_LIB, 0)
-                         THEN NVL(PV, 0) - NVL(ORD_ENT, 0) - (NVL(EST_VENDA, 0) + NVL(ORD, 0) - NVL(PDV_LIB, 0))
-                         ELSE (NVL(EST_VENDA, 0) + NVL(ORD, 0) - NVL(PDV_LIB, 0)) * -1 END SUG_PROD,
-                    ITEG_TP_ITEM, COD_UNID_MED,
-                    PV, ORD_ENT, PDV_LIB, DEM,
-                    DECODE(EST_VENDA, 0, NULL, EST_VENDA) EST_VENDA,
-                    DECODE(EST_AT, 0, NULL, EST_AT) EST_AT,
-                    ORD, DECODE(PDC, 0, NULL, PDC) PDC,
-                    (GREATEST(NVL(PV, 0), NVL(PDV_LIB, 0)) + NVL(DEM, 0)) - (NVL(EST_VENDA, 0) + NVL(ORD, 0) + NVL(PDC, 0)) PRODUZIR,
-                    NFS_MES, NFS_MED3M, PDV_BLQ
-               FROM (
-                 SELECT x.EMPR_ID, civ.COD_ITEM, civ.ITEM_DESC_TECNICA, x.TMASC_ITEM_ID,
-                        (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = x.TMASC_ITEM_ID) MASCARA,
-                        civ.ITEG_TP_ITEM, civ.COD_UNID_MED, x.ITEMPR_ID,
-                        SUM(CASE WHEN tipo = 'PV' THEN qtde END) PV,
-                        SUM(CASE WHEN tipo = 'PDV_LIB' THEN qtde END) PDV_LIB,
-                        SUM(CASE WHEN tipo = 'DEM' THEN qtde END) DEM,
-                        OTIMIZA.MAZ_RET_SLD_ESTQ_FC(x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID, ax_disp_venda.ax) EST_VENDA,
-                        OTIMIZA.MAZ_RET_SLD_ESTQ_FC(x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID, ax_at.ax) EST_AT,
-                        SUM(CASE WHEN tipo = 'ORD' THEN qtde END) ORD,
-                        SUM(CASE WHEN tipo = 'ORD_ENT' THEN qtde END) ORD_ENT,
-                        SUM(CASE WHEN tipo = 'PDC' THEN qtde END) PDC,
-                        SUM(CASE WHEN tipo = 'NFS_MED3M' THEN qtde END) NFS_MED3M,
-                        SUM(CASE WHEN tipo = 'PDV_BLQ' THEN qtde END) PDV_BLQ,
-                        SUM(CASE WHEN tipo = 'NFS_MES' THEN qtde END) NFS_MES
-                   FROM MAZ_PLANEJAMENTO_PRODUCAO_VW x
-                   JOIN CLI_ITENS_VW civ ON x.ITEMPR_ID = civ.ITEMPR_ID
-                   JOIN (SELECT '513,3119,3120,3628' ax, 1 empr_id FROM DUAL UNION ALL
-                         SELECT '631' ax, 3 empr_id FROM DUAL UNION ALL
-                         SELECT '769' ax, 5 empr_id FROM DUAL) ax_disp_venda ON x.EMPR_ID = ax_disp_venda.empr_id
-                   JOIN (SELECT '657,1689' ax, 1 empr_id FROM DUAL UNION ALL
-                         SELECT '632,1690' ax, 3 empr_id FROM DUAL UNION ALL
-                         SELECT '1809' ax, 5 empr_id FROM DUAL) ax_at ON x.EMPR_ID = ax_at.empr_id
-                  WHERE x.EMPR_ID = :empresa_id
-                  GROUP BY x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID, civ.COD_ITEM, civ.ITEM_DESC_TECNICA,
-                           civ.ITEG_TP_ITEM, civ.COD_UNID_MED, x.ITEMPR_ID, ax_disp_venda.ax, ax_at.ax
-               )
-              ORDER BY COD_ITEM
-        """), {"empresa_id": empresa_id})
-        col_desc = [d[0] for d in (cursor.description or [])]
-        rows = [list(row) for row in cursor.fetchall()]
-        cursor.close()
-        conn.close()
-        for row in rows:
-            for i, val in enumerate(row):
-                if val is not None and hasattr(val, "isoformat"):
-                    row[i] = str(val)
-        return {"columns": col_desc, "rows": rows, "count": len(rows)}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
-
 @app.get("/api/ppcp/ordens-analise-planejador")
 async def ppcp_ordens_analise_planejador(data_fim: str, empresa_id: int = 1, planejador: str | None = None):
     conn = None
@@ -497,7 +435,9 @@ async def ppcp_mps(empresa_id: int = 1):
                               ) * L_ECON
                    END NEC_PROD_POLITICA,
 
-                   TRUNC(SYSDATE) + NVL(TR, 0) LP_SUGERIDO
+                   TRUNC(SYSDATE) + NVL(TR, 0) LP_SUGERIDO,
+
+                   NFS_MED3M
 
               FROM (
                     SELECT d.*,
@@ -639,6 +579,13 @@ async def ppcp_mps(empresa_id: int = 1):
                                                    THEN qtde
                                                END
                                            ) DEM,
+
+                                           SUM(
+                                               CASE
+                                                   WHEN tipo = 'NFS_MED3M'
+                                                   THEN qtde
+                                               END
+                                           ) NFS_MED3M,
 
                                            civ.ITPL_CONS_MEDIO MED_VENDA,
                                            civ.ITPL_TEMPO_REP TR,

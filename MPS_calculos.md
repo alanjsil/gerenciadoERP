@@ -6,7 +6,11 @@
 > um `.mkq` original do OTM para este relatório — as fórmulas de projeção/necessidade
 > foram adaptadas pelo desenvolvimento e devem ser validadas pelo PCP.
 >
-> Última atualização: 12/09/2026.
+> Última atualização: 14/09/2026 — nesta data o relatório "Análise de Planejamento
+> (Principal)" (`/api/ppcp/analise-planejamento-principal`), que era o relatório original
+> do FOCCO3I/OTIMIZA e coexistia com este, foi **removido**: o MPS já cobre o mesmo recado
+> e mais (política de lote, cobertura em meses, data sugerida). As menções abaixo a esse
+> relatório descrevem apenas a origem histórica de algumas fórmulas.
 
 ## Fonte de dados
 
@@ -16,8 +20,8 @@ Quase todas as colunas vêm de duas fontes já existentes no sistema:
   `tipo` identifica a origem da quantidade: `PDV_LIB` (pedido de venda liberado),
   `PDV_BLQ` (pedido de venda bloqueado), `ORD` (ordem de fabricação aberta), `DEM`
   (demanda de componente dentro de ordem aberta), `PDC` (pedido de compra aberto), `PV`
-  (previsão de vendas do mês), entre outros. É a mesma fonte usada pelo relatório
-  "Análise de Planejamento (Principal)".
+  (previsão de vendas do mês), `NFS_MED3M` (média mensal de notas fiscais de saída dos
+  últimos 3 meses), entre outros.
 - **`CLI_ITENS_VW`** — view com os dados cadastrais e de planejamento do item (tempo de
   reposição, lote mínimo/múltiplo, estoque de segurança, consumo médio etc.), vindos de
   `FOCCO3I.TITENS_PLANEJAMENTO`.
@@ -112,6 +116,16 @@ componente) − (Estoque + Ordens))`.
     Origem: cálculo próprio (adaptado). Aproximação simples — não considera calendário de
     fábrica nem feriados.
 
+16. **Méd. NFS 3M** — tipo `NFS_MED3M` na view: média mensal da quantidade faturada
+    (`QTDE_CORRIGIDA` de `OTIMIZA.CLI_INFS_VW`, `RECEITA = 1`, `SIT_NF != 'C'`) nos últimos
+    3 meses (janela móvel `DT_EMIS >= ADD_MONTHS(hoje, -3)`, não meses-calendário
+    fechados) — cada linha já vem dividida por 3 na view, então a soma dá a média mensal.
+    É só exibição, para comparar contra o `Cons. Médio` cadastrado (item 5) — **não entra
+    em nenhuma fórmula acima**. Adicionada em 14/09/2026, junto com a remoção do
+    relatório de Análise de Planejamento (única fonte que já exibia esta coluna). Existe
+    também `NFS_MES` (faturado só no mês corrente) na mesma view, mas essa coluna não foi
+    trazida para o MPS.
+
 ## Resumo — o que é dado real cadastrado vs. o que é fórmula adaptada
 
 | #   | Coluna                  | Tipo                                                   |
@@ -131,6 +145,7 @@ componente) − (Estoque + Ordens))`.
 | 13  | Nec. Produção           | **Fórmula adaptada**                                   |
 | 14  | Nec. Prod. Política     | **Fórmula adaptada**                                   |
 | 15  | Data Sugerida (LP)      | **Fórmula adaptada**                                   |
+| 16  | Méd. NFS 3M             | Dado real (faturamento, só exibição)                   |
 
 Os itens marcados como "fórmula adaptada" (11 a 15) são os pontos mais importantes para o
 PCP validar — não são fórmulas oficiais do FOCCO3I/OTIMIZA, foram construídas para tentar
