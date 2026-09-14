@@ -1990,6 +1990,17 @@ tbody tr:last-child td {
   font-weight: 700;
   color: var(--heading);
 }
+/* #relatorios-parametros (busca/campos do relatorio) e
+   #relatorios-filtrosCliente (filtros aplicados sobre os dados ja
+   carregados, ex: Situacao/OF-OC/Tipo) sao ambos .dataline dentro do mesmo
+   .atalhos-grupo - sem largura definida, cada um so ocupa o espaco do seu
+   conteudo e sobra bastante espaco vazio no meio da linha, empurrando o
+   segundo bloco visualmente pra longe do primeiro. Forcar cada um a ocupar
+   a linha toda os empilha alinhados a esquerda, um embaixo do outro. */
+#relatorios-parametros,
+#relatorios-filtrosCliente {
+  flex-basis: 100%;
+}
 #janela-relatorios .relatorios-vazio {
   color: var(--text2);
   font-size: 0.85rem;

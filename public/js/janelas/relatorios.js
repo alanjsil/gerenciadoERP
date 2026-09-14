@@ -193,6 +193,11 @@ window.Janelas.relatorios = (function () {
       // abaixo - nao faz sentido como coluna visivel (mesmo padrao da
       // PROCEDENCIA do relatorio MPS).
       colunasOcultas: ["TIPO_ITEM"],
+      statusFn: statusPosicaoEstrutura,
+      statusColunas: {
+        critico: ["SALDO"],
+        atencao: ["ESTOQUE", "OF", "OC"],
+      },
       filtrosCliente: [
         {
           nome: "faltas",
@@ -200,12 +205,12 @@ window.Janelas.relatorios = (function () {
           label: "Situação",
           opcoes: [
             { value: "", label: "Todos" },
-            { value: "falta", label: "Com faltas" },
+            { value: "critico", label: "Com faltas" },
+            { value: "atencao", label: "Em atenção (cobre só com OF/OC)" },
           ],
           aplicar: function (linha, colunas, valor) {
             if (!valor) return true;
-            var saldo = valorNumericoBruto(linha[colunas.indexOf("SALDO")]);
-            return saldo !== null && saldo < 0;
+            return statusPosicaoEstrutura(linha, colunas) === valor;
           },
         },
         {
@@ -454,6 +459,23 @@ window.Janelas.relatorios = (function () {
     if (necProdPolitica > 0 && ordens === 0) return "atencao";
     if (cobertura !== null && cobertura > 5 && ordens > 0) return "excedente";
     if (medVenda === null || medVenda === 0) return "sem-parametro";
+    return null;
+  }
+  // Status do relatorio "Posicao de Planejamento por Estrutura" - so' duas
+  // categorias (a mais grave vence):
+  //   critico  - Saldo negativo mesmo somando Estoque+OF+OC: falta de
+  //              verdade, precisa de uma NOVA ordem/pedido.
+  //   atencao  - Saldo positivo, mas so' porque o Estoque sozinho NAO
+  //              cobre a necessidade - a cobertura depende de uma OF/OC que
+  //              ja existe mas ainda nao chegou. Nao aparece em "com
+  //              faltas" (o saldo fecha), mas vale cobrar essa ordem, senao
+  //              vira falta se ela atrasar.
+  function statusPosicaoEstrutura(linha, colunas) {
+    var necessidade = valorNumericoBruto(linha[colunas.indexOf("NECESSIDADE")]) || 0;
+    var estoque = valorNumericoBruto(linha[colunas.indexOf("ESTOQUE")]) || 0;
+    var saldo = valorNumericoBruto(linha[colunas.indexOf("SALDO")]);
+    if (saldo !== null && saldo < 0) return "critico";
+    if (saldo !== null && estoque < necessidade) return "atencao";
     return null;
   }
   function indicesDivisorGrupo(colunas, grupos) {
