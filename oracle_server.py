@@ -979,64 +979,9 @@ async def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_ite
             raise HTTPException(status_code=404, detail="Item não encontrado.")
         root_item_id, cod_item = root  # normaliza pro codigo com a grafia exata do banco (busca acima e' case-insensitive)
 
-        # Monta o mapa de adjacencia (PAI_ID -> [(FILHO_ID, cod, qtde/pai)])
-        # da subarvore do item raiz, buscando nivel a nivel (1 consulta por
-        # nivel de profundidade, nao 1 por no) - so' os descendentes dele, nao
-        # a base toda.
-        adjacencia = {}
-        fronteira = {root_item_id}
-        visitados = set()
-        while fronteira:
-            novos = fronteira - visitados
-            if not novos:
-                break
-            visitados |= novos
-            novos = list(novos)
-            placeholders_f = ", ".join(f":f{i}" for i in range(len(novos)))
-            params_f = {f"f{i}": v for i, v in enumerate(novos)}
-            params_f["empresa_id"] = empresa_id
-            cursor.execute(with_cli_itens_vw(f"""
-                SELECT t.PAI_ID, t.FILHO_ID, filho.COD_ITEM, t.QTDE
-                  FROM FOCCO3I.TCAD_EST_ITE t
-                  JOIN CLI_ITENS_VW filho ON filho.ITEM_ID = t.FILHO_ID AND filho.EMPR_ID = t.EMPR_ID
-                 WHERE t.EMPR_ID = :empresa_id AND t.PAI_ID IN ({placeholders_f})
-                 ORDER BY t.PAI_ID, t.SEQ_ORD
-            """), params_f)
-            proxima_fronteira = set()
-            for pai_id, filho_id, filho_cod, qtde in cursor.fetchall():
-                adjacencia.setdefault(pai_id, []).append((filho_id, filho_cod, float(qtde or 0)))
-                proxima_fronteira.add(filho_id)
-            fronteira = proxima_fronteira
-
-        # Ordem topologica local (Kahn) da subarvore - profundidade[item_id] =
-        # maior distancia (em nº de arestas) da raiz ate ele, considerando
-        # TODOS os caminhos que levam a ele (nao so' o primeiro encontrado).
-        # So' fica de fora um item que participe de um ciclo real (nunca tem
-        # o "grau de entrada" zerado) - tratado à parte mais abaixo.
-        grau_entrada = {root_item_id: 0}
-        for pai_id, lista in adjacencia.items():
-            grau_entrada.setdefault(pai_id, 0)
-            for filho_id, _cod, _qtde in lista:
-                grau_entrada[filho_id] = grau_entrada.get(filho_id, 0) + 1
-        profundidade = {root_item_id: 0}
-        restante = dict(grau_entrada)
-        fila = deque([root_item_id])
-        ordem_topologica = []
-        while fila:
-            atual = fila.popleft()
-            ordem_topologica.append(atual)
-            for filho_id, _cod, _qtde in adjacencia.get(atual, []):
-                candidato = profundidade[atual] + 1
-                if candidato > profundidade.get(filho_id, -1):
-                    profundidade[filho_id] = candidato
-                restante[filho_id] -= 1
-                if restante[filho_id] == 0:
-                    fila.append(filho_id)
-
-        item_id_para_cod = {root_item_id: cod_item}
-        for lista in adjacencia.values():
-            for filho_id, filho_cod, _qtde in lista:
-                item_id_para_cod.setdefault(filho_id, filho_cod)
+        adjacencia, item_id_para_cod = _montar_adjacencia_estrutura(cursor, empresa_id, [root_item_id])
+        item_id_para_cod.setdefault(root_item_id, cod_item)
+        ordem_topologica, profundidade = _ordem_topologica_estrutura(adjacencia, [root_item_id])
 
         # Explosao depth-first (Python) so' pra definir a ORDEM DE EXIBICAO
         # das linhas (uma por ocorrencia, indentada como uma estrutura
@@ -1055,124 +1000,28 @@ async def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_ite
         explodir(root_item_id, cod_item, 0, frozenset())
 
         codigos = list({cod for _nivel, _item_id, cod in resultado})
-        placeholders = ", ".join(f":c{i}" for i in range(len(codigos)))
-        params_cod = {f"c{i}": cod for i, cod in enumerate(codigos)}
-        params_cod["empresa_id"] = empresa_id
 
-        # LLC oficial (do ERP) e procedencia (Fabricado/Comprado/Terceirizado)
-        # de cada item - consultado a parte da posicao/estoque pra nao
-        # depender do item ter movimento em aberto (senao itens parados/sem
-        # ordem ficariam sem LLC). Procedencia so' alimenta o filtro
-        # Fabricados/Comprados do front - nao faz sentido como coluna visivel
-        # (ver colunasOcultas em relatorios.js).
-        cursor.execute(with_cli_itens_vw(f"""
-            SELECT civ.COD_ITEM, MAX(p.LLC), MAX(civ.ITEG_TP_ITEM), MAX(civ.ITEM_DESC_TECNICA)
-              FROM CLI_ITENS_VW civ
-              LEFT JOIN FOCCO3I.TITENS_PLANEJAMENTO p ON p.ITEMPR_ID = civ.ITEMPR_ID
-             WHERE civ.EMPR_ID = :empresa_id AND civ.COD_ITEM IN ({placeholders})
-             GROUP BY civ.COD_ITEM
-        """), params_cod)
-        llc_por_codigo = {}
-        tipo_por_codigo = {}
-        desc_por_codigo = {}
-        for cod, llc, tipo, desc in cursor.fetchall():
-            llc_por_codigo[cod] = int(llc) if llc is not None else None
-            tipo_por_codigo[cod] = tipo
-            desc_por_codigo[cod] = desc or ""
+        llc_tipo_desc = _buscar_llc_tipo_desc(cursor, empresa_id, codigos)
+        llc_por_codigo = {cod: v[0] for cod, v in llc_tipo_desc.items()}
+        tipo_por_codigo = {cod: v[1] for cod, v in llc_tipo_desc.items()}
+        desc_por_codigo = {cod: v[2] for cod, v in llc_tipo_desc.items()}
 
-        # Posicao (Estoque/OF/OC) agregada entre todas as mascaras de cada
-        # item - a estrutura (TCAD_EST_ITE) nao guarda mascara do componente,
-        # entao pra quem esta descendo a arvore isso e' o melhor que da pra
-        # mostrar. O agrupamento interno por TMASC_ITEM_ID evita somar o
-        # mesmo saldo de estoque (MAZ_RET_SLD_ESTQ_FC) mais de uma vez.
-        cursor.execute(with_cli_itens_vw(f"""
-            SELECT COD_ITEM, SUM(ESTOQUE), SUM(OF_QTD), SUM(OC_QTD)
-              FROM (
-                    SELECT civ.COD_ITEM,
-                           OTIMIZA.MAZ_RET_SLD_ESTQ_FC(
-                               x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID, NULL, 1
-                           ) ESTOQUE,
-                           SUM(CASE WHEN x.tipo = 'ORD' THEN x.qtde ELSE 0 END) OF_QTD,
-                           SUM(CASE WHEN x.tipo = 'PDC' THEN x.qtde ELSE 0 END) OC_QTD
-                      FROM MAZ_PLANEJAMENTO_PRODUCAO_VW x
-                      JOIN CLI_ITENS_VW civ ON x.ITEMPR_ID = civ.ITEMPR_ID
-                     WHERE x.EMPR_ID = :empresa_id
-                       AND civ.COD_ITEM IN ({placeholders})
-                     GROUP BY civ.COD_ITEM, civ.ITEM_ID, x.EMPR_ID, x.TMASC_ITEM_ID
-                   )
-             GROUP BY COD_ITEM
-        """), params_cod)
-        pos_por_codigo = {}
-        for cod, estoque, of_qtd, oc_qtd in cursor.fetchall():
-            pos_por_codigo[cod] = (float(estoque or 0), float(of_qtd or 0), float(oc_qtd or 0))
+        pos_por_codigo = _buscar_posicao_agregada(cursor, empresa_id, codigos)
 
         # Posicao especifica do item raiz na mascara escolhida (se o item for
         # configuravel - ver /api/estrutura/mascaras-item) - sobrepoe o valor
         # agregado acima so' pra essa linha, ja que aqui a mascara e conhecida.
         mascara_raiz = "-"
-        pos_raiz = pos_por_codigo.get(cod_item, (0.0, 0.0, 0.0))
         if tmasc_item_id:
-            cursor.execute("""
-                SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = :id
-            """, {"id": tmasc_item_id})
-            r = cursor.fetchone()
-            mascara_raiz = r[0] if r and r[0] else "-"
-            cursor.execute(with_cli_itens_vw("""
-                SELECT MAX(ESTOQUE), SUM(OF_QTD), SUM(OC_QTD)
-                  FROM (
-                        SELECT OTIMIZA.MAZ_RET_SLD_ESTQ_FC(
-                                   x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID, NULL, 1
-                               ) ESTOQUE,
-                               SUM(CASE WHEN x.tipo = 'ORD' THEN x.qtde ELSE 0 END) OF_QTD,
-                               SUM(CASE WHEN x.tipo = 'PDC' THEN x.qtde ELSE 0 END) OC_QTD
-                          FROM MAZ_PLANEJAMENTO_PRODUCAO_VW x
-                          JOIN CLI_ITENS_VW civ ON x.ITEMPR_ID = civ.ITEMPR_ID
-                         WHERE x.EMPR_ID = :empresa_id
-                           AND civ.COD_ITEM = :cod_item
-                           AND x.TMASC_ITEM_ID = :tmasc_item_id
-                         GROUP BY x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID
-                       )
-            """), {"empresa_id": empresa_id, "cod_item": cod_item, "tmasc_item_id": tmasc_item_id})
-            r2 = cursor.fetchone()
-            if r2:
-                pos_raiz = (float(r2[0] or 0), float(r2[1] or 0), float(r2[2] or 0))
-            else:
-                pos_raiz = (0.0, 0.0, 0.0)
-        pos_por_codigo[cod_item] = pos_raiz
+            estoque_r, of_r, oc_r, mascara_raiz = _buscar_posicao_mascara(cursor, empresa_id, cod_item, tmasc_item_id)
+            pos_por_codigo[cod_item] = (estoque_r, of_r, oc_r)
 
         cursor.close()
         conn.close()
 
-        # Netting nivel a nivel, seguindo ordem_topologica (pai sempre antes
-        # do filho): a necessidade BRUTA de um item e' a soma do que TODOS os
-        # pais dele (na arvore) ainda precisam depois de proprios nettados.
-        # Se o estoque+OF+OC do item cobre essa necessidade, o "saldo que
-        # falta" (repassado como necessidade bruta dos filhos) e' zero -
-        # ninguem precisa produzir/comprar mais dele, entao os componentes
-        # dele nao herdam nenhuma demanda nova desta ocorrencia.
-        necessidade_por_item = {root_item_id: quantidade}
-        saldo_por_item = {}
-        for item_id in ordem_topologica:
-            cod = item_id_para_cod.get(item_id)
-            necessidade = necessidade_por_item.get(item_id, 0.0)
-            estoque, of_qtd, oc_qtd = pos_por_codigo.get(cod, (0.0, 0.0, 0.0))
-            disponivel = estoque + of_qtd + oc_qtd
-            saldo_por_item[item_id] = disponivel - necessidade
-            sobra_necessaria = max(0.0, necessidade - disponivel)
-            if sobra_necessaria > 0:
-                for filho_id, _filho_cod, qtde_unit in adjacencia.get(item_id, []):
-                    necessidade_por_item[filho_id] = necessidade_por_item.get(filho_id, 0.0) + sobra_necessaria * qtde_unit
-        # Itens que ficaram de fora de ordem_topologica (participam de um
-        # ciclo real, nunca tiveram grau de entrada zerado) - tratamento
-        # conservador: mostra a necessidade que ja tinha sido repassada ate
-        # ali, sem propagar mais nada alem dele (o ciclo ja foi cortado na
-        # explosao de exibicao tambem).
-        for item_id in item_id_para_cod:
-            if item_id not in saldo_por_item:
-                cod = item_id_para_cod[item_id]
-                necessidade = necessidade_por_item.get(item_id, 0.0)
-                estoque, of_qtd, oc_qtd = pos_por_codigo.get(cod, (0.0, 0.0, 0.0))
-                saldo_por_item[item_id] = estoque + of_qtd + oc_qtd - necessidade
+        necessidade_por_item, saldo_por_item = _nettar_estrutura(
+            adjacencia, ordem_topologica, {root_item_id: quantidade}, pos_por_codigo, item_id_para_cod
+        )
 
         def montar_linha(item_id, nivel_estrutural, cod, mascara):
             estoque, of_qtd, oc_qtd = pos_por_codigo.get(cod, (0.0, 0.0, 0.0))
@@ -1203,18 +1052,18 @@ async def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_ite
 
 @app.get("/api/ppcp/posicao-itens")
 async def ppcp_posicao_itens(itens: str, empresa_id: int = 1):
-    # Lista simples de posicao (Estoque/OF/OC/Saldo) pra varios itens de uma
-    # vez, SEM explodir estrutura - complementa /api/ppcp/posicao-estrutura
-    # pra quando o usuario quer montar um cenario com varios itens digitados
-    # manualmente (nao os componentes de UM item so'). "itens" e' um JSON
-    # (lista de {cod_item, quantidade, tmasc_item_id?}) codificado na query
-    # string - GET com corpo JSON na query pra manter o mesmo padrao
-    # (so' GET) do resto do arquivo.
+    # Explode e netta VARIOS itens de uma vez (mesmo algoritmo nivel-a-nivel
+    # de /api/ppcp/posicao-estrutura, ver o comentario la), mas CONSOLIDADO
+    # por codigo em vez de uma linha por ocorrencia: o usuario quer montar um
+    # cenario com varios itens (ex: "quero produzir 3 de A e 5 de B") e ver
+    # tudo que precisa comprar/fabricar JUNTO - um parafuso usado tanto em A
+    # quanto em B aparece UMA vez so', com a necessidade dos dois somada, sem
+    # indicar de qual "pai" ele veio (nao faz sentido com varias raizes ao
+    # mesmo tempo, por isso sem indentacao/LLC por ocorrencia aqui).
     #
-    # Cada entrada vira UMA linha independente (mesmo item digitado 2x
-    # aparece 2x, cada um comparando a quantidade dele contra a MESMA posicao
-    # de estoque/OF/OC do item - sem nettar entre entradas, propositalmente
-    # mais simples que a explosao de estrutura).
+    # "itens" e' um JSON (lista de {cod_item, quantidade, tmasc_item_id?})
+    # codificado na query string - GET com corpo JSON na query pra manter o
+    # mesmo padrao (so' GET) do resto do arquivo.
     try:
         lista_itens = json.loads(itens)
     except (ValueError, TypeError):
@@ -1231,6 +1080,8 @@ async def ppcp_posicao_itens(itens: str, empresa_id: int = 1):
             quantidade = float(it.get("quantidade", 0) or 0)
         except (TypeError, ValueError):
             quantidade = 0.0
+        if quantidade <= 0:
+            continue
         tmasc_item_id = it.get("tmasc_item_id")
         try:
             tmasc_item_id = int(tmasc_item_id) if tmasc_item_id else None
@@ -1238,100 +1089,99 @@ async def ppcp_posicao_itens(itens: str, empresa_id: int = 1):
             tmasc_item_id = None
         entradas.append({"cod_item": cod, "quantidade": quantidade, "tmasc_item_id": tmasc_item_id})
     if not entradas:
-        raise HTTPException(status_code=400, detail="Informe ao menos um item.")
+        raise HTTPException(status_code=400, detail="Informe ao menos um item com quantidade válida.")
 
     conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
 
+        # Resolve cada item digitado (case-insensitive) pra ITEM_ID + grafia
+        # exata - so' segue adiante com os que existirem.
         codigos_digitados = sorted({e["cod_item"] for e in entradas})
         placeholders = ", ".join(f"UPPER(:c{i})" for i in range(len(codigos_digitados)))
         params_cod = {f"c{i}": cod for i, cod in enumerate(codigos_digitados)}
         params_cod["empresa_id"] = empresa_id
-
-        # Resolve a grafia exata (a busca e' case-insensitive) e traz
-        # descricao/tipo de cada item digitado de uma vez so'.
         cursor.execute(with_cli_itens_vw(f"""
-            SELECT COD_ITEM, MAX(ITEM_DESC_TECNICA), MAX(ITEG_TP_ITEM)
+            SELECT ITEM_ID, COD_ITEM
               FROM CLI_ITENS_VW
              WHERE EMPR_ID = :empresa_id AND UPPER(COD_ITEM) IN ({placeholders})
-             GROUP BY COD_ITEM
         """), params_cod)
-        info_por_upper = {}
-        for cod_canonico, desc, tipo in cursor.fetchall():
-            info_por_upper[cod_canonico.upper()] = {"cod": cod_canonico, "descricao": desc or "", "tipo": tipo}
+        resolvidos_por_upper = {}
+        for item_id, cod_canonico in cursor.fetchall():
+            resolvidos_por_upper.setdefault(cod_canonico.upper(), (item_id, cod_canonico))
 
-        codigos_canonicos = list({v["cod"] for v in info_por_upper.values()})
-        pos_por_codigo = {}
-        if codigos_canonicos:
-            placeholders2 = ", ".join(f":p{i}" for i in range(len(codigos_canonicos)))
-            params_pos = {f"p{i}": cod for i, cod in enumerate(codigos_canonicos)}
-            params_pos["empresa_id"] = empresa_id
-            cursor.execute(with_cli_itens_vw(f"""
-                SELECT COD_ITEM, SUM(ESTOQUE), SUM(OF_QTD), SUM(OC_QTD)
-                  FROM (
-                        SELECT civ.COD_ITEM,
-                               OTIMIZA.MAZ_RET_SLD_ESTQ_FC(
-                                   x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID, NULL, 1
-                               ) ESTOQUE,
-                               SUM(CASE WHEN x.tipo = 'ORD' THEN x.qtde ELSE 0 END) OF_QTD,
-                               SUM(CASE WHEN x.tipo = 'PDC' THEN x.qtde ELSE 0 END) OC_QTD
-                          FROM MAZ_PLANEJAMENTO_PRODUCAO_VW x
-                          JOIN CLI_ITENS_VW civ ON x.ITEMPR_ID = civ.ITEMPR_ID
-                         WHERE x.EMPR_ID = :empresa_id
-                           AND civ.COD_ITEM IN ({placeholders2})
-                         GROUP BY civ.COD_ITEM, civ.ITEM_ID, x.EMPR_ID, x.TMASC_ITEM_ID
-                       )
-                 GROUP BY COD_ITEM
-            """), params_pos)
-            for cod, estoque, of_qtd, oc_qtd in cursor.fetchall():
-                pos_por_codigo[cod] = (float(estoque or 0), float(of_qtd or 0), float(oc_qtd or 0))
-
-        rows = []
-        for entrada in entradas:
-            info = info_por_upper.get(entrada["cod_item"].upper())
-            if not info:
-                rows.append([entrada["cod_item"], "(item não encontrado)", "-", entrada["quantidade"], 0.0, 0.0, 0.0, -entrada["quantidade"], None])
+        raizes = []
+        nao_encontrados = []
+        for e in entradas:
+            achado = resolvidos_por_upper.get(e["cod_item"].upper())
+            if not achado:
+                nao_encontrados.append(e["cod_item"])
                 continue
-            cod = info["cod"]
-            mascara = "-"
-            pos = pos_por_codigo.get(cod, (0.0, 0.0, 0.0))
-            if entrada["tmasc_item_id"]:
-                cursor.execute("SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = :id", {"id": entrada["tmasc_item_id"]})
-                r = cursor.fetchone()
-                mascara = r[0] if r and r[0] else "-"
-                cursor.execute(with_cli_itens_vw("""
-                    SELECT MAX(ESTOQUE), SUM(OF_QTD), SUM(OC_QTD)
-                      FROM (
-                            SELECT OTIMIZA.MAZ_RET_SLD_ESTQ_FC(
-                                       x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID, NULL, 1
-                                   ) ESTOQUE,
-                                   SUM(CASE WHEN x.tipo = 'ORD' THEN x.qtde ELSE 0 END) OF_QTD,
-                                   SUM(CASE WHEN x.tipo = 'PDC' THEN x.qtde ELSE 0 END) OC_QTD
-                              FROM MAZ_PLANEJAMENTO_PRODUCAO_VW x
-                              JOIN CLI_ITENS_VW civ ON x.ITEMPR_ID = civ.ITEMPR_ID
-                             WHERE x.EMPR_ID = :empresa_id
-                               AND civ.COD_ITEM = :cod_item
-                               AND x.TMASC_ITEM_ID = :tmasc_item_id
-                             GROUP BY x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID
-                           )
-                """), {"empresa_id": empresa_id, "cod_item": cod, "tmasc_item_id": entrada["tmasc_item_id"]})
-                r2 = cursor.fetchone()
-                pos = (float(r2[0] or 0), float(r2[1] or 0), float(r2[2] or 0)) if r2 else (0.0, 0.0, 0.0)
-            estoque, of_qtd, oc_qtd = pos
-            necessidade = entrada["quantidade"]
-            saldo = estoque + of_qtd + oc_qtd - necessidade
-            rows.append([cod, info["descricao"], mascara, necessidade, estoque, of_qtd, oc_qtd, saldo, info["tipo"]])
+            item_id, cod_canonico = achado
+            raizes.append({"item_id": item_id, "cod": cod_canonico, "quantidade": e["quantidade"], "tmasc_item_id": e["tmasc_item_id"]})
+        if not raizes:
+            raise HTTPException(status_code=404, detail="Nenhum dos itens informados foi encontrado.")
+
+        raizes_ids = list({r["item_id"] for r in raizes})
+        adjacencia, item_id_para_cod = _montar_adjacencia_estrutura(cursor, empresa_id, raizes_ids)
+        for r in raizes:
+            item_id_para_cod.setdefault(r["item_id"], r["cod"])
+        ordem_topologica, _profundidade = _ordem_topologica_estrutura(adjacencia, raizes_ids)
+
+        codigos_todos = list({cod for cod in item_id_para_cod.values()})
+        llc_tipo_desc = _buscar_llc_tipo_desc(cursor, empresa_id, codigos_todos)
+        pos_por_codigo = _buscar_posicao_agregada(cursor, empresa_id, codigos_todos)
+
+        # Necessidade inicial por raiz: soma as quantidades se o mesmo item
+        # foi digitado mais de uma vez. Quando uma raiz tem mascara
+        # escolhida, sobrepoe a posicao agregada dela pela especifica dessa
+        # mascara (mesma logica de /api/ppcp/posicao-estrutura) - guarda a
+        # etiqueta da mascara so' pra mostrar na linha desse codigo.
+        necessidade_inicial = {}
+        mascara_por_cod = {}
+        for r in raizes:
+            necessidade_inicial[r["item_id"]] = necessidade_inicial.get(r["item_id"], 0.0) + r["quantidade"]
+            if r["tmasc_item_id"]:
+                estoque_r, of_r, oc_r, mascara_label = _buscar_posicao_mascara(cursor, empresa_id, r["cod"], r["tmasc_item_id"])
+                pos_por_codigo[r["cod"]] = (estoque_r, of_r, oc_r)
+                mascara_por_cod[r["cod"]] = mascara_label
 
         cursor.close()
         conn.close()
 
-        return {
-            "columns": ["COD_ITEM", "DESCRICAO", "MASCARA", "NECESSIDADE", "ESTOQUE", "OF", "OC", "SALDO", "TIPO_ITEM"],
+        necessidade_por_item, _saldo_por_item = _nettar_estrutura(
+            adjacencia, ordem_topologica, necessidade_inicial, pos_por_codigo, item_id_para_cod
+        )
+
+        # Consolida por CODIGO (nao por item_id/ocorrencia): o mesmo
+        # componente alcancado a partir de raizes diferentes soma a
+        # necessidade antes de comparar com o estoque - "todos os parafusos
+        # numa linha so', sem saber se veio do pai A ou B".
+        necessidade_por_cod = {}
+        for item_id, cod in item_id_para_cod.items():
+            necessidade_por_cod[cod] = necessidade_por_cod.get(cod, 0.0) + necessidade_por_item.get(item_id, 0.0)
+
+        def chave_ordenacao(cod):
+            llc = llc_tipo_desc.get(cod, (None, None, ""))[0]
+            return (llc if llc is not None else 999, cod)
+
+        rows = []
+        for cod in sorted(necessidade_por_cod.keys(), key=chave_ordenacao):
+            llc, tipo, desc = llc_tipo_desc.get(cod, (None, None, ""))
+            estoque, of_qtd, oc_qtd = pos_por_codigo.get(cod, (0.0, 0.0, 0.0))
+            necessidade = necessidade_por_cod[cod]
+            saldo = estoque + of_qtd + oc_qtd - necessidade
+            rows.append([llc, cod, desc, mascara_por_cod.get(cod, "-"), necessidade, estoque, of_qtd, oc_qtd, saldo, tipo])
+
+        resposta = {
+            "columns": ["NUM_LLC", "COD_ITEM", "DESCRICAO", "MASCARA", "NECESSIDADE", "ESTOQUE", "OF", "OC", "SALDO", "TIPO_ITEM"],
             "rows": rows,
             "count": len(rows),
         }
+        if nao_encontrados:
+            resposta["avisos"] = ["Item(ns) não encontrado(s), ignorado(s): " + ", ".join(nao_encontrados)]
+        return resposta
     except HTTPException:
         raise
     except Exception as e:

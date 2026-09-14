@@ -1360,6 +1360,9 @@ window.Janelas.relatorios = (function () {
       dadosAtuais = { colunas: data.columns, linhas: data.rows };
       ordenacao = { col: -1, asc: true };
       renderizarComFiltroEOrdenacao();
+      if (data.avisos && data.avisos.length) {
+        feedback($("relatorios-feedback").textContent + " " + data.avisos.join(" "));
+      }
     } catch (e) {
       if (minhaBusca !== buscaToken) return;
       feedback("Erro: " + e.message);
