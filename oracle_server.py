@@ -752,14 +752,16 @@ async def estrutura_mascaras_item(cod_item: str, empresa_id: int = 1):
         _close_db(conn)
 
 @app.get("/api/ppcp/posicao-estrutura")
-async def ppcp_posicao_estrutura(cod_item: str, tmasc_item_id: int | None = None, empresa_id: int = 1):
-    # Explosao de estrutura (BOM) a partir de um item raiz, com a posicao de
-    # planejamento (Estoque/OF/OC) de cada item encontrado - pensado pra
-    # responder "se eu abrir a estrutura desse item, qual a posicao de cada
-    # componente, nivel a nivel, ate o fim?". Cada ocorrencia do item na
-    # arvore vira uma linha (mesmo item usado em 2 submontagens aparece 2x),
-    # na ordem de explosao (profundidade), igual um relatorio de estrutura
-    # tradicional - mas o LLC exibido e o "Low Level Code" oficial do ERP
+async def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_item_id: int | None = None, empresa_id: int = 1):
+    # Explosao de estrutura (BOM) a partir de um item raiz e uma quantidade
+    # desejada dele - responde "pra fazer X unidades deste item, o que falta:
+    # tem estoque, ja tem OF/OC aberta cobrindo, ou realmente falta"? Cada
+    # ocorrencia do item na arvore vira uma linha (mesmo item usado em 2
+    # submontagens aparece 2x), na ordem de explosao (profundidade) - mas a
+    # NECESSIDADE/SALDO mostrados sao o total agregado de TODAS as
+    # ocorrencias daquele codigo (senao o mesmo estoque pareceria cobrir a
+    # necessidade em cada ocorrencia separadamente, inflando a cobertura
+    # real). O LLC exibido e o "Low Level Code" oficial do ERP
     # (FOCCO3I.TITENS_PLANEJAMENTO.LLC), nao a profundidade local deste ramo.
     conn = None
     try:
@@ -779,25 +781,59 @@ async def ppcp_posicao_estrutura(cod_item: str, tmasc_item_id: int | None = None
             raise HTTPException(status_code=404, detail="Item não encontrado.")
         root_item_id, cod_item = root  # normaliza pro codigo com a grafia exata do banco (busca acima e' case-insensitive)
 
-        # Subarvore do item raiz (so os descendentes dele, nao a base toda) -
-        # CONNECT BY preserva a ordem hierarquica via ORDER SIBLINGS BY, e
-        # NOCYCLE evita loop infinito numa estrutura circular (a linha que
-        # fecharia o ciclo ainda aparece, so nao tem seus filhos expandidos).
-        cursor.execute(with_cli_itens_vw("""
-            SELECT LEVEL, filho.COD_ITEM
-              FROM FOCCO3I.TCAD_EST_ITE t
-              JOIN CLI_ITENS_VW filho ON filho.ITEM_ID = t.FILHO_ID AND filho.EMPR_ID = t.EMPR_ID
-             WHERE t.EMPR_ID = :empresa_id
-            START WITH t.PAI_ID = :root_item_id AND t.EMPR_ID = :empresa_id
-            CONNECT BY NOCYCLE PRIOR t.FILHO_ID = t.PAI_ID AND PRIOR t.EMPR_ID = t.EMPR_ID
-            ORDER SIBLINGS BY t.SEQ_ORD
-        """), {"empresa_id": empresa_id, "root_item_id": root_item_id})
-        arvore = cursor.fetchall()
+        # Monta o mapa de adjacencia (PAI_ID -> [(FILHO_ID, cod, qtde/pai)])
+        # da subarvore do item raiz, buscando nivel a nivel (1 consulta por
+        # nivel de profundidade, nao 1 por no) - so' os descendentes dele, nao
+        # a base toda.
+        adjacencia = {}
+        fronteira = {root_item_id}
+        visitados = set()
+        while fronteira:
+            novos = fronteira - visitados
+            if not novos:
+                break
+            visitados |= novos
+            novos = list(novos)
+            placeholders_f = ", ".join(f":f{i}" for i in range(len(novos)))
+            params_f = {f"f{i}": v for i, v in enumerate(novos)}
+            params_f["empresa_id"] = empresa_id
+            cursor.execute(with_cli_itens_vw(f"""
+                SELECT t.PAI_ID, t.FILHO_ID, filho.COD_ITEM, t.QTDE
+                  FROM FOCCO3I.TCAD_EST_ITE t
+                  JOIN CLI_ITENS_VW filho ON filho.ITEM_ID = t.FILHO_ID AND filho.EMPR_ID = t.EMPR_ID
+                 WHERE t.EMPR_ID = :empresa_id AND t.PAI_ID IN ({placeholders_f})
+                 ORDER BY t.PAI_ID, t.SEQ_ORD
+            """), params_f)
+            proxima_fronteira = set()
+            for pai_id, filho_id, filho_cod, qtde in cursor.fetchall():
+                adjacencia.setdefault(pai_id, []).append((filho_id, filho_cod, float(qtde or 0)))
+                proxima_fronteira.add(filho_id)
+            fronteira = proxima_fronteira
 
-        codigos = {cod_item}
-        for _nivel, cod in arvore:
-            codigos.add(cod)
-        codigos = list(codigos)
+        # Explosao depth-first (Python) acumulando a quantidade necessaria a
+        # partir da quantidade pedida do item raiz - "caminho" e' o conjunto
+        # de ITEM_ID dos ancestrais deste ramo especifico (nao do item
+        # globalmente), entao um item repetido em ramos DIFERENTES continua
+        # sendo explodido normalmente; so' interrompe se ele reaparecer no
+        # MESMO ramo (ciclo real).
+        resultado = []  # [(nivel, cod, qtde_necessaria), ...] em ordem de explosao
+        def explodir(item_id, cod, qtde_necessaria, nivel, caminho):
+            resultado.append((nivel, cod, qtde_necessaria))
+            if item_id in caminho:
+                return
+            novo_caminho = caminho | {item_id}
+            for filho_id, filho_cod, qtde_unit in adjacencia.get(item_id, []):
+                explodir(filho_id, filho_cod, qtde_necessaria * qtde_unit, nivel + 1, novo_caminho)
+        explodir(root_item_id, cod_item, quantidade, 0, frozenset())
+
+        # Necessidade total por codigo: soma entre TODAS as ocorrencias dele
+        # na arvore, pra comparar contra o estoque/OF/OC (que tambem sao
+        # totais do item, nao por ocorrencia).
+        necessidade_por_codigo = {}
+        for _nivel, cod, qtde_necessaria in resultado:
+            necessidade_por_codigo[cod] = necessidade_por_codigo.get(cod, 0.0) + qtde_necessaria
+
+        codigos = list(necessidade_por_codigo.keys())
         placeholders = ", ".join(f":c{i}" for i in range(len(codigos)))
         params_cod = {f"c{i}": cod for i, cod in enumerate(codigos)}
         params_cod["empresa_id"] = empresa_id
@@ -872,21 +908,25 @@ async def ppcp_posicao_estrutura(cod_item: str, tmasc_item_id: int | None = None
                 pos_raiz = (float(r2[0] or 0), float(r2[1] or 0), float(r2[2] or 0))
             else:
                 pos_raiz = (0.0, 0.0, 0.0)
+        pos_por_codigo[cod_item] = pos_raiz
 
         cursor.close()
         conn.close()
 
-        def montar_linha(nivel_estrutural, cod, mascara, pos):
-            estoque, of_qtd, oc_qtd = pos
+        def montar_linha(nivel_estrutural, cod, mascara):
+            estoque, of_qtd, oc_qtd = pos_por_codigo.get(cod, (0.0, 0.0, 0.0))
+            necessidade = necessidade_por_codigo.get(cod, 0.0)
             llc = llc_por_codigo.get(cod)
-            return [llc if llc is not None else nivel_estrutural, cod, mascara, estoque, of_qtd, oc_qtd, of_qtd + oc_qtd]
+            saldo = estoque + of_qtd + oc_qtd - necessidade
+            return [llc if llc is not None else nivel_estrutural, cod, mascara, necessidade, estoque, of_qtd, oc_qtd, saldo]
 
-        rows = [montar_linha(0, cod_item, mascara_raiz, pos_raiz)]
-        for nivel, cod in arvore:
-            rows.append(montar_linha(nivel, cod, "-", pos_por_codigo.get(cod, (0.0, 0.0, 0.0))))
+        rows = []
+        for i, (nivel, cod, _qtde_necessaria) in enumerate(resultado):
+            mascara = mascara_raiz if i == 0 else "-"
+            rows.append(montar_linha(nivel, cod, mascara))
 
         return {
-            "columns": ["NUM_LLC", "COD_ITEM", "MASCARA", "ESTOQUE", "OF", "OC", "POSICAO"],
+            "columns": ["NUM_LLC", "COD_ITEM", "MASCARA", "NECESSIDADE", "ESTOQUE", "OF", "OC", "SALDO"],
             "rows": rows,
             "count": len(rows),
         }
@@ -967,7 +1007,6 @@ async def ppcp_dados_planejamento(empresa_id: int = 1, cod_item:  str | None = N
                    AND g.id = p.GRP_CLAS_ID
                    AND est.ITEMPR_ID = ie.id
                    AND um.id = est.UNID_MED_ID
-                   AND i.CONFIGURADO = 0
                    AND ie.empr_id = :empresa_id
                    AND i.sit = 1
                    AND (:cod_item IS NULL OR UPPER(i.COD_ITEM) LIKE UPPER('%' || :cod_item || '%'))

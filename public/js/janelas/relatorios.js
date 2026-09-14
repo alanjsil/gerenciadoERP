@@ -163,17 +163,21 @@ window.Janelas.relatorios = (function () {
       grupo: "PPCP",
       label: "Posição de Planejamento por Estrutura",
       endpoint: "/api/ppcp/posicao-estrutura",
-      params: [{ nome: "cod_item", label: "Buscar item para explodir a estrutura...", tipo: "itemMascara", obrigatorio: true }],
+      params: [
+        { nome: "cod_item", label: "Buscar item para explodir a estrutura...", tipo: "itemMascara", obrigatorio: true },
+        { nome: "quantidade", label: "Quantidade desejada", tipo: "number", obrigatorio: true, padrao: 1 },
+      ],
       buscarAoAbrir: false,
       ocultarBuscaGeral: true,
       colunasLabels: {
         NUM_LLC: "LLC",
         COD_ITEM: "Código",
         MASCARA: "Máscara",
+        NECESSIDADE: "Necessidade",
         ESTOQUE: "Estoque",
         OF: "OF",
         OC: "OC",
-        POSICAO: "Posição",
+        SALDO: "Saldo",
       },
     },
     {
@@ -188,6 +192,7 @@ window.Janelas.relatorios = (function () {
         COD_GRP_ITE: "Cód. Grupo",
         DESCRICAO: "Desc. do Grupo",
       },
+      filtroSoCodigo: true,
     },
     {
       id: "fiscalNotasEntrada",
@@ -1166,6 +1171,7 @@ window.Janelas.relatorios = (function () {
         campo = document.createElement("input");
         campo.type = p.tipo;
         campo.value = p.padrao || "";
+        if (p.tipo === "number") campo.min = "0.0001";
       }
       campo.id = "relatorios-param-" + p.nome;
       wrap.appendChild(campo);
