@@ -2,6 +2,7 @@
 # via API REST e serve o front-end estatico em public/.
 import os
 import re
+from collections import deque
 from datetime import datetime
 from pathlib import Path
 
@@ -755,14 +756,32 @@ async def estrutura_mascaras_item(cod_item: str, empresa_id: int = 1):
 async def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_item_id: int | None = None, empresa_id: int = 1):
     # Explosao de estrutura (BOM) a partir de um item raiz e uma quantidade
     # desejada dele - responde "pra fazer X unidades deste item, o que falta:
-    # tem estoque, ja tem OF/OC aberta cobrindo, ou realmente falta"? Cada
-    # ocorrencia do item na arvore vira uma linha (mesmo item usado em 2
-    # submontagens aparece 2x), na ordem de explosao (profundidade) - mas a
-    # NECESSIDADE/SALDO mostrados sao o total agregado de TODAS as
-    # ocorrencias daquele codigo (senao o mesmo estoque pareceria cobrir a
-    # necessidade em cada ocorrencia separadamente, inflando a cobertura
-    # real). O LLC exibido e o "Low Level Code" oficial do ERP
-    # (FOCCO3I.TITENS_PLANEJAMENTO.LLC), nao a profundidade local deste ramo.
+    # tem estoque, ja tem OF/OC aberta cobrindo, ou realmente falta"?
+    #
+    # O calculo faz "netting" nivel a nivel (igual MRP classico), nao so'
+    # multiplica a quantidade pedida por toda a arvore: se o ESTOQUE+OF+OC de
+    # um item ja cobre a necessidade dele, considera-se que NADA de novo
+    # precisa ser produzido desse item - logo os componentes dele nao herdam
+    # nenhuma demanda nova (ou herdam so' a sobra, se a cobertura for
+    # parcial). Sem isso, um item com estoque de sobra no nivel de cima
+    # continuaria "pedindo" material pros filhos mesmo sem nenhuma ordem nova
+    # realmente planejada pra ele.
+    #
+    # Pra isso funcionar certo quando o mesmo item aparece em mais de um
+    # ramo da arvore (a necessidade dele tem que ser a SOMA de todos os pais
+    # antes de nettar, uma unica vez), o processamento segue a ordem
+    # topologica calculada aqui mesmo (Kahn) - garante que todo pai e'
+    # processado (e a necessidade dele repassada) antes de qualquer filho,
+    # mesmo que o filho tenha varios pais em profundidades diferentes.
+    # Independe do LLC oficial do ERP (usado so' pra exibicao); calcular a
+    # propria ordem evita depender de FOCCO3I.TITENS_PLANEJAMENTO.LLC estar
+    # correto/preenchido pra todo item da arvore.
+    #
+    # Cada ocorrencia do item na arvore ainda vira uma linha na tabela (mesmo
+    # item usado em 2 submontagens aparece 2x, na ordem de explosao/
+    # profundidade), mas a NECESSIDADE/SALDO mostrados sao os do item como um
+    # todo (resultado do netting acima), entao toda ocorrencia do mesmo
+    # codigo mostra o mesmo numero.
     conn = None
     try:
         conn = get_connection()
@@ -810,45 +829,75 @@ async def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_ite
                 proxima_fronteira.add(filho_id)
             fronteira = proxima_fronteira
 
-        # Explosao depth-first (Python) acumulando a quantidade necessaria a
-        # partir da quantidade pedida do item raiz - "caminho" e' o conjunto
-        # de ITEM_ID dos ancestrais deste ramo especifico (nao do item
-        # globalmente), entao um item repetido em ramos DIFERENTES continua
-        # sendo explodido normalmente; so' interrompe se ele reaparecer no
-        # MESMO ramo (ciclo real).
-        resultado = []  # [(nivel, cod, qtde_necessaria), ...] em ordem de explosao
-        def explodir(item_id, cod, qtde_necessaria, nivel, caminho):
-            resultado.append((nivel, cod, qtde_necessaria))
+        # Ordem topologica local (Kahn) da subarvore - profundidade[item_id] =
+        # maior distancia (em nº de arestas) da raiz ate ele, considerando
+        # TODOS os caminhos que levam a ele (nao so' o primeiro encontrado).
+        # So' fica de fora um item que participe de um ciclo real (nunca tem
+        # o "grau de entrada" zerado) - tratado à parte mais abaixo.
+        grau_entrada = {root_item_id: 0}
+        for pai_id, lista in adjacencia.items():
+            grau_entrada.setdefault(pai_id, 0)
+            for filho_id, _cod, _qtde in lista:
+                grau_entrada[filho_id] = grau_entrada.get(filho_id, 0) + 1
+        profundidade = {root_item_id: 0}
+        restante = dict(grau_entrada)
+        fila = deque([root_item_id])
+        ordem_topologica = []
+        while fila:
+            atual = fila.popleft()
+            ordem_topologica.append(atual)
+            for filho_id, _cod, _qtde in adjacencia.get(atual, []):
+                candidato = profundidade[atual] + 1
+                if candidato > profundidade.get(filho_id, -1):
+                    profundidade[filho_id] = candidato
+                restante[filho_id] -= 1
+                if restante[filho_id] == 0:
+                    fila.append(filho_id)
+
+        item_id_para_cod = {root_item_id: cod_item}
+        for lista in adjacencia.values():
+            for filho_id, filho_cod, _qtde in lista:
+                item_id_para_cod.setdefault(filho_id, filho_cod)
+
+        # Explosao depth-first (Python) so' pra definir a ORDEM DE EXIBICAO
+        # das linhas (uma por ocorrencia, indentada como uma estrutura
+        # tradicional) - "caminho" e' o conjunto de ITEM_ID dos ancestrais
+        # deste ramo especifico, entao um item repetido em ramos DIFERENTES
+        # continua aparecendo normalmente; so' para de descer se ele
+        # reaparecer no MESMO ramo (ciclo real).
+        resultado = []  # [(nivel, item_id, cod), ...] em ordem de explosao
+        def explodir(item_id, cod, nivel, caminho):
+            resultado.append((nivel, item_id, cod))
             if item_id in caminho:
                 return
             novo_caminho = caminho | {item_id}
-            for filho_id, filho_cod, qtde_unit in adjacencia.get(item_id, []):
-                explodir(filho_id, filho_cod, qtde_necessaria * qtde_unit, nivel + 1, novo_caminho)
-        explodir(root_item_id, cod_item, quantidade, 0, frozenset())
+            for filho_id, filho_cod, _qtde_unit in adjacencia.get(item_id, []):
+                explodir(filho_id, filho_cod, nivel + 1, novo_caminho)
+        explodir(root_item_id, cod_item, 0, frozenset())
 
-        # Necessidade total por codigo: soma entre TODAS as ocorrencias dele
-        # na arvore, pra comparar contra o estoque/OF/OC (que tambem sao
-        # totais do item, nao por ocorrencia).
-        necessidade_por_codigo = {}
-        for _nivel, cod, qtde_necessaria in resultado:
-            necessidade_por_codigo[cod] = necessidade_por_codigo.get(cod, 0.0) + qtde_necessaria
-
-        codigos = list(necessidade_por_codigo.keys())
+        codigos = list({cod for _nivel, _item_id, cod in resultado})
         placeholders = ", ".join(f":c{i}" for i in range(len(codigos)))
         params_cod = {f"c{i}": cod for i, cod in enumerate(codigos)}
         params_cod["empresa_id"] = empresa_id
 
-        # LLC oficial (do ERP) de cada item - consultado a parte da
-        # posicao/estoque pra nao depender do item ter movimento em aberto
-        # (senao itens parados/sem ordem ficariam sem LLC).
+        # LLC oficial (do ERP) e procedencia (Fabricado/Comprado/Terceirizado)
+        # de cada item - consultado a parte da posicao/estoque pra nao
+        # depender do item ter movimento em aberto (senao itens parados/sem
+        # ordem ficariam sem LLC). Procedencia so' alimenta o filtro
+        # Fabricados/Comprados do front - nao faz sentido como coluna visivel
+        # (ver colunasOcultas em relatorios.js).
         cursor.execute(with_cli_itens_vw(f"""
-            SELECT civ.COD_ITEM, MAX(p.LLC)
+            SELECT civ.COD_ITEM, MAX(p.LLC), MAX(civ.ITEG_TP_ITEM)
               FROM CLI_ITENS_VW civ
               LEFT JOIN FOCCO3I.TITENS_PLANEJAMENTO p ON p.ITEMPR_ID = civ.ITEMPR_ID
              WHERE civ.EMPR_ID = :empresa_id AND civ.COD_ITEM IN ({placeholders})
              GROUP BY civ.COD_ITEM
         """), params_cod)
-        llc_por_codigo = {cod: (int(llc) if llc is not None else None) for cod, llc in cursor.fetchall()}
+        llc_por_codigo = {}
+        tipo_por_codigo = {}
+        for cod, llc, tipo in cursor.fetchall():
+            llc_por_codigo[cod] = int(llc) if llc is not None else None
+            tipo_por_codigo[cod] = tipo
 
         # Posicao (Estoque/OF/OC) agregada entre todas as mascaras de cada
         # item - a estrutura (TCAD_EST_ITE) nao guarda mascara do componente,
@@ -913,20 +962,53 @@ async def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_ite
         cursor.close()
         conn.close()
 
-        def montar_linha(nivel_estrutural, cod, mascara):
+        # Netting nivel a nivel, seguindo ordem_topologica (pai sempre antes
+        # do filho): a necessidade BRUTA de um item e' a soma do que TODOS os
+        # pais dele (na arvore) ainda precisam depois de proprios nettados.
+        # Se o estoque+OF+OC do item cobre essa necessidade, o "saldo que
+        # falta" (repassado como necessidade bruta dos filhos) e' zero -
+        # ninguem precisa produzir/comprar mais dele, entao os componentes
+        # dele nao herdam nenhuma demanda nova desta ocorrencia.
+        necessidade_por_item = {root_item_id: quantidade}
+        saldo_por_item = {}
+        for item_id in ordem_topologica:
+            cod = item_id_para_cod.get(item_id)
+            necessidade = necessidade_por_item.get(item_id, 0.0)
             estoque, of_qtd, oc_qtd = pos_por_codigo.get(cod, (0.0, 0.0, 0.0))
-            necessidade = necessidade_por_codigo.get(cod, 0.0)
+            disponivel = estoque + of_qtd + oc_qtd
+            saldo_por_item[item_id] = disponivel - necessidade
+            sobra_necessaria = max(0.0, necessidade - disponivel)
+            if sobra_necessaria > 0:
+                for filho_id, _filho_cod, qtde_unit in adjacencia.get(item_id, []):
+                    necessidade_por_item[filho_id] = necessidade_por_item.get(filho_id, 0.0) + sobra_necessaria * qtde_unit
+        # Itens que ficaram de fora de ordem_topologica (participam de um
+        # ciclo real, nunca tiveram grau de entrada zerado) - tratamento
+        # conservador: mostra a necessidade que ja tinha sido repassada ate
+        # ali, sem propagar mais nada alem dele (o ciclo ja foi cortado na
+        # explosao de exibicao tambem).
+        for item_id in item_id_para_cod:
+            if item_id not in saldo_por_item:
+                cod = item_id_para_cod[item_id]
+                necessidade = necessidade_por_item.get(item_id, 0.0)
+                estoque, of_qtd, oc_qtd = pos_por_codigo.get(cod, (0.0, 0.0, 0.0))
+                saldo_por_item[item_id] = estoque + of_qtd + oc_qtd - necessidade
+
+        def montar_linha(item_id, nivel_estrutural, cod, mascara):
+            estoque, of_qtd, oc_qtd = pos_por_codigo.get(cod, (0.0, 0.0, 0.0))
+            necessidade = necessidade_por_item.get(item_id, 0.0)
+            saldo = saldo_por_item.get(item_id, estoque + of_qtd + oc_qtd - necessidade)
             llc = llc_por_codigo.get(cod)
-            saldo = estoque + of_qtd + oc_qtd - necessidade
-            return [llc if llc is not None else nivel_estrutural, cod, mascara, necessidade, estoque, of_qtd, oc_qtd, saldo]
+            nivel_exibido = llc if llc is not None else profundidade.get(item_id, nivel_estrutural)
+            tipo_item = tipo_por_codigo.get(cod)
+            return [nivel_exibido, cod, mascara, necessidade, estoque, of_qtd, oc_qtd, saldo, tipo_item]
 
         rows = []
-        for i, (nivel, cod, _qtde_necessaria) in enumerate(resultado):
+        for i, (nivel, item_id, cod) in enumerate(resultado):
             mascara = mascara_raiz if i == 0 else "-"
-            rows.append(montar_linha(nivel, cod, mascara))
+            rows.append(montar_linha(item_id, nivel, cod, mascara))
 
         return {
-            "columns": ["NUM_LLC", "COD_ITEM", "MASCARA", "NECESSIDADE", "ESTOQUE", "OF", "OC", "SALDO"],
+            "columns": ["NUM_LLC", "COD_ITEM", "MASCARA", "NECESSIDADE", "ESTOQUE", "OF", "OC", "SALDO", "TIPO_ITEM"],
             "rows": rows,
             "count": len(rows),
         }

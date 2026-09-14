@@ -179,6 +179,55 @@ window.Janelas.relatorios = (function () {
         OC: "OC",
         SALDO: "Saldo",
       },
+      // TIPO_ITEM so' existe pra alimentar o filtro Fabricados/Comprados
+      // abaixo - nao faz sentido como coluna visivel (mesmo padrao da
+      // PROCEDENCIA do relatorio MPS).
+      colunasOcultas: ["TIPO_ITEM"],
+      filtrosCliente: [
+        {
+          nome: "faltas",
+          tipo: "select",
+          label: "Situação",
+          opcoes: [
+            { value: "", label: "Todos" },
+            { value: "falta", label: "Com faltas" },
+          ],
+          aplicar: function (linha, colunas, valor) {
+            if (!valor) return true;
+            var saldo = valorNumericoBruto(linha[colunas.indexOf("SALDO")]);
+            return saldo !== null && saldo < 0;
+          },
+        },
+        {
+          nome: "semOfOc",
+          tipo: "select",
+          label: "OF/OC",
+          opcoes: [
+            { value: "", label: "Todos" },
+            { value: "semOf", label: "Sem OF" },
+            { value: "semOc", label: "Sem OC" },
+          ],
+          aplicar: function (linha, colunas, valor) {
+            if (!valor) return true;
+            var col = valor === "semOf" ? "OF" : "OC";
+            var qtde = valorNumericoBruto(linha[colunas.indexOf(col)]);
+            return qtde === null || qtde === 0;
+          },
+        },
+        {
+          nome: "tipoItem",
+          tipo: "select",
+          label: "Tipo",
+          opcoes: [
+            { value: "", label: "Todos" },
+            { value: "F", label: "Fabricados" },
+            { value: "C", label: "Comprados" },
+          ],
+          aplicar: function (linha, colunas, valor) {
+            return !valor || linha[colunas.indexOf("TIPO_ITEM")] === valor;
+          },
+        },
+      ],
     },
     {
       id: "ppcpDadosPlanejamento",
