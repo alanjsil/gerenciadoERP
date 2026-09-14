@@ -146,7 +146,7 @@ window.Janelas.estoque = (function () {
     buildIndices();
   }
   var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
-  var EMPRESA_ID = 1;
+  var EMPRESA_ID = window.Mazi.empresaId();
   var carregando = false;
   function itemsFromApi(columns, rows) {
     var idx = {};

@@ -1036,7 +1036,7 @@ async def perfil_item_listar(
     plano: int,
     empresa_id: int = 1,
     tipo_item: str = "X",
-    llc: int = 0,
+    llc: int = -1,  # -1 = "Todos" (ver con_perfil.MKQ: procedure so' filtra por LLC quando V_LLC nao comeca com "-")
     descricao: str = "",
     posicao: int = 0,
     estoq: int = 1,
@@ -1065,7 +1065,8 @@ async def perfil_item_listar(
                    (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = X.TMASC_ITEM_ID) MASCARA,
                    (SELECT TCI.COD_GRP_ITE FROM FOCCO3I.TITENS_SUPRIMENTOS S
                       JOIN FOCCO3I.TGRP_CLAS_ITE TCI ON S.GRP_CLAS_ID = TCI.ID
-                     WHERE S.ITEMPR_ID = X.ITEMPR_ID) CLASSE
+                     WHERE S.ITEMPR_ID = X.ITEMPR_ID) CLASSE,
+                   X.ITEMPR_ID, X.TMASC_ITEM_ID
               FROM CLI_PERFIL_WK X WHERE X.ID > 0 ORDER BY X.LLC, X.DESC_ITEM
         """)
         col_desc = [d[0] for d in (cursor.description or [])]
@@ -1084,6 +1085,161 @@ async def perfil_item_listar(
                 if val is not None and hasattr(val, "isoformat"):
                     row[i] = str(val)
         return {"columns": col_desc, "rows": rows, "count": len(rows)}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
+
+@app.get("/api/perfil-item/detalhe")
+async def perfil_item_detalhe(
+    itempr_id: int,
+    plano: int,
+    empresa_id: int = 1,
+    tmasc_item_id: int = 0,
+    posicao: int = 0,
+    estoq: int = 1,
+):
+    """
+    Portado de OTM/queries/cli/ppcp/con_perfil.MKQ (blocos DADOS/PARAM/RESUM),
+    chamado a partir de um item ja identificado (clique na arvore de
+    perfil_item_listar) em vez do fluxo original de selecao livre por
+    ID da CLI_PERFIL_WK.
+    CLI_PERFIL_PR e' chamada de novo aqui (mesma procedure ja usada por
+    /api/perfil-item/listar), mas passando o item pelo 12o parametro
+    posicional (formato "ITEMPR_ID#TMASC_ITEM_ID", visto no source da
+    procedure) - isso faz ela truncar a GTT e recarregar so' a linha
+    deste item (ID>0) mais as linhas de peggeing dele (ID<0: demandas/
+    ordens/pedidos de compra em aberto).
+    posicao/estoq usam os MESMOS defaults de /api/perfil-item/listar (0 e 1)
+    pra ficar consistente com a arvore que originou o clique - o .mkq
+    original usa posicao=1 ("Atual") pro drill-down, mas isso passa por
+    OTIMIZA.CLI_MONTA_FILHOS_PDV_COM_PR, que quebra neste banco de teste
+    (ORA-00904 em FOCCO3I.TP_DB_TAB_FILHOS, objeto FOCCO3I invalido/
+    desatualizado - mesma familia de problema da CLI_ITENS_VW). Com
+    posicao=0 ("Do cálculo"), os dados vem de FOCCO3I.TPERFIL_ITENS (ultimo
+    calculo de MRP gravado pro plano) - e' de la' tambem que vem a mensagem
+    de sugestao tipo "Antecipar"/"Cancelar" (só existe pra ordens ja reais,
+    nunca pra planejadas).
+    """
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        sessao = cursor.execute("SELECT SYS_CONTEXT('USERENV','SESSIONID') S FROM DUAL").fetchone()[0]
+        item_param = f"{itempr_id}#{tmasc_item_id or 0}"
+        cursor.execute(
+            "begin CLI_PERFIL_PR(:sessao, :empresa_id, :plano, 'X', '0', '0', 'MRP', '-1', '', :posicao, :estoq, :item, null); end;",
+            {
+                "sessao": sessao,
+                "empresa_id": empresa_id,
+                "plano": plano,
+                "posicao": posicao,
+                "estoq": estoq,
+                "item": item_param,
+            },
+        )
+
+        # Filtro por item explicito nas 3 consultas abaixo: com posicao=0
+        # ("Do cálculo", ver nota acima) a procedure ignora V_ITEM e carrega
+        # em CLI_PERFIL_WK o plano inteiro (todos os itens), não so' este -
+        # entao filtramos aqui do lado de fora em vez de confiar no truncate/
+        # delete que so' acontece dentro do ramo posicao=1 da procedure.
+        item_bind = {"v_itempr_id": itempr_id, "v_tmasc_item_id": tmasc_item_id or 0}
+
+        # Parametros de planejamento (linha ID>0 - unica linha, a do proprio item)
+        cursor.execute("""
+            SELECT COD_ITEM, DESC_ITEM, UNID_MED, TP_PLAN, TEMPO_REP, TEMPO_SEG,
+                   AGRUPAMENTO, COB_SEG, CONSUMO_MEDIO, ESTQ_SEG, LOTE_MIN, LOTE_MULT,
+                   ESTOQUE_INICIAL
+              FROM CLI_PERFIL_WK
+             WHERE ID > 0 AND ITEMPR_ID = :v_itempr_id AND NVL(TMASC_ITEM_ID, 0) = :v_tmasc_item_id
+        """, item_bind)
+        col_param = [d[0] for d in (cursor.description or [])]
+        row_param = list(cursor.fetchone() or [])
+
+        # Linha do tempo: SALDO INICIAL + cada evento (ID<0), com saldo
+        # projetado corrido (replica sum(EP) over (...) do .mkq original).
+        cursor.execute("""
+            SELECT TIPO, REFERENCIA, DT_INI, DT_FIM, QUANTIDADE,
+                   SUM(EP) OVER (ORDER BY ORDKEY, ID, TIPO) ESTQ_PROJ,
+                   REPLACE(MENSAGEM, ' para', '') MENSAGEM
+              FROM (
+                    SELECT 0 ID, CAST(NULL AS VARCHAR2(3)) TIPO, 'SALDO INICIAL' REFERENCIA,
+                           CAST(NULL AS DATE) DT_INI, CAST(NULL AS DATE) DT_FIM,
+                           SYSDATE - 100000 ORDKEY, CAST(NULL AS NUMBER) QUANTIDADE,
+                           ESTOQUE_INICIAL EP, CAST(NULL AS VARCHAR2(4000)) MENSAGEM
+                      FROM CLI_PERFIL_WK
+                     WHERE ID > 0 AND ITEMPR_ID = :v_itempr_id AND NVL(TMASC_ITEM_ID, 0) = :v_tmasc_item_id
+                    UNION ALL
+                    SELECT ID, TP_PLAN, COD_ITEM, DT_INI, DT_FIM, DT_FIM,
+                           ESTQ_SEG, CASE WHEN TP_PLAN LIKE 'D%' THEN -1 ELSE 1 END * ESTQ_SEG,
+                           DESC_ITEM
+                      FROM CLI_PERFIL_WK
+                     WHERE ID < 0 AND ITEMPR_ID = :v_itempr_id AND NVL(TMASC_ITEM_ID, 0) = :v_tmasc_item_id
+                   )
+             ORDER BY ORDKEY, ID, TIPO
+        """, item_bind)
+        col_dados = [d[0] for d in (cursor.description or [])]
+        rows_dados = [list(r) for r in cursor.fetchall()]
+
+        # Resumo por natureza (mesma classificacao do bloco RESUM do .mkq).
+        cursor.execute("""
+            SELECT SUBSTR(NATUREZA, 4) NATUREZA, SUM(QTDE) QUANTIDADE
+              FROM (
+                    SELECT '01.SALDO INICIAL' NATUREZA, ESTOQUE_INICIAL QTDE
+                      FROM CLI_PERFIL_WK
+                     WHERE ID > 0 AND ITEMPR_ID = :v_itempr_id AND NVL(TMASC_ITEM_ID, 0) = :v_tmasc_item_id
+                    UNION ALL
+                    SELECT CASE
+                               WHEN TP_PLAN = 'DD'      THEN '02.DEMANDAS DD'
+                               WHEN TP_PLAN = 'DC'      THEN '02.DEMANDAS DC'
+                               WHEN TP_PLAN = 'DP'      THEN '02.DEMANDAS DP'
+                               WHEN TP_PLAN = 'DIF'     THEN '02.DEMANDAS DIF'
+                               WHEN TP_PLAN = 'DIP'     THEN '02.DEMANDAS DIP'
+                               WHEN TP_PLAN = 'DE'      THEN '02.DEMANDAS DE'
+                               WHEN TP_PLAN LIKE 'D%'   THEN '02.DEMANDAS'
+                               WHEN TP_PLAN LIKE 'O%P'  THEN '04.ORDENS PLANEJADAS'
+                               ELSE '03.ORDENS LIBERADAS/FIRMES'
+                           END NATUREZA,
+                           ESTQ_SEG QTDE
+                      FROM CLI_PERFIL_WK
+                     WHERE ID < 0 AND ITEMPR_ID = :v_itempr_id AND NVL(TMASC_ITEM_ID, 0) = :v_tmasc_item_id
+                   )
+             GROUP BY NATUREZA
+             ORDER BY NATUREZA
+        """, item_bind)
+        col_resumo = [d[0] for d in (cursor.description or [])]
+        rows_resumo = [list(r) for r in cursor.fetchall()]
+
+        # Estoque atual por almoxarifado (drill do Saldo Inicial).
+        cursor.execute("""
+            SELECT AX.COD_ALMOX, AX.DESCRICAO,
+                   OTIMIZA.MAZ_RET_SLD_ESTQ_FC(:empresa_id, I.ITEM_ID, DECODE(:tmasc_item_id, 0, NULL, :tmasc_item_id), AX.ID) SALDO
+              FROM FOCCO3I.TALMOXARIFADOS AX
+              JOIN FOCCO3I.TITENS_EMPR I ON I.ID = :itempr_id
+             WHERE AX.EMPR_ID = :empresa_id AND AX.ESTOQUE_DISPONIVEL = 1
+             ORDER BY AX.COD_ALMOX
+        """, {"empresa_id": empresa_id, "tmasc_item_id": tmasc_item_id or 0, "itempr_id": itempr_id})
+        col_estoque = [d[0] for d in (cursor.description or [])]
+        rows_estoque = [list(r) for r in cursor.fetchall() if r[2] not in (None, 0)]
+
+        conn.commit()
+        cursor.close()
+        conn.close()
+
+        def _fmt(rows):
+            for row in rows:
+                for i, val in enumerate(row):
+                    if val is not None and hasattr(val, "isoformat"):
+                        row[i] = str(val)
+            return rows
+
+        return {
+            "parametros": {"columns": col_param, "row": _fmt([row_param])[0] if row_param else None},
+            "dados": {"columns": col_dados, "rows": _fmt(rows_dados)},
+            "resumo": {"columns": col_resumo, "rows": _fmt(rows_resumo)},
+            "estoque": {"columns": col_estoque, "rows": _fmt(rows_estoque)},
+        }
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
     finally:

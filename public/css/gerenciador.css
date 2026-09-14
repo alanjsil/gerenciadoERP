@@ -651,7 +651,8 @@ body {
   color: var(--accent);
 }
 .dataline input[type="date"],
-.dataline input[type="number"] {
+.dataline input[type="number"],
+.dataline select {
   padding: 8px 12px;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -665,7 +666,8 @@ body {
   width: 90px;
 }
 .dataline input[type="date"]:focus,
-.dataline input[type="number"]:focus {
+.dataline input[type="number"]:focus,
+.dataline select:focus {
   border-color: var(--accent);
 }
 .btn-limpar {

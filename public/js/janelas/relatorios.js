@@ -5,6 +5,7 @@ window.Janelas.relatorios = (function () {
   // So cai no fallback fixo se o arquivo for aberto direto (file://); ajuste a porta abaixo
   // se abrir assim e o servidor nao estiver em 8000.
   var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
+  var EMPRESA_ID = window.Mazi.empresaId();
   function hojeISO() {
     var d = new Date();
     return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
@@ -137,7 +138,7 @@ window.Janelas.relatorios = (function () {
           tipo: "select",
           padrao: "",
           carregarOpcoes: async function () {
-            var res = await fetch(API_BASE + "/api/ppcp/planejadores?empresa_id=1");
+            var res = await fetch(API_BASE + "/api/ppcp/planejadores?empresa_id=" + EMPRESA_ID);
             var data = await res.json();
             var opcoes = [{ value: "", label: "Todos" }];
             (data.rows || []).forEach(function (r) {
@@ -222,7 +223,7 @@ window.Janelas.relatorios = (function () {
           tipo: "select",
           obrigatorio: true,
           carregarOpcoes: async function () {
-            var res = await fetch(API_BASE + "/api/perfil-item/planos?empresa_id=1");
+            var res = await fetch(API_BASE + "/api/perfil-item/planos?empresa_id=" + EMPRESA_ID);
             var data = await res.json();
             return (data.rows || []).map(function (r) {
               return { value: r[0], label: r[1] + " - " + r[2] };
@@ -233,8 +234,13 @@ window.Janelas.relatorios = (function () {
       colunasLabels: {
         COD_ITEM: "Código",
         DESC_ITEM: "Descrição",
-        MASCARA: "Máscara",
+        MASCARA: "Conf",
+        CLASSE: "Class",
       },
+      // ITEMPR_ID/TMASC_ITEM_ID so' existem pra identificar o item no clique
+      // da linha (abre o perfil detalhado) - nao fazem sentido como coluna.
+      colunasOcultas: ["ITEMPR_ID", "TMASC_ITEM_ID"],
+      linhaClicavelPerfilItem: true,
     },
   ];
   var M = null;
@@ -297,6 +303,7 @@ window.Janelas.relatorios = (function () {
   var dadosAtuais = { colunas: [], linhas: [] };
   var buscaToken = 0;
   var itemOrigemToken = 0;
+  var perfilItemToken = 0;
   var ordenacao = { col: -1, asc: true };
   var relatorioAtual = null;
   var buscaSoCodigo = false;
@@ -426,6 +433,9 @@ window.Janelas.relatorios = (function () {
       theadRow.appendChild(th);
     });
     var idxNumOrdemClique = relatorioAtual && relatorioAtual.linhaClicavel ? colunasOriginais.indexOf("NUM_ORDEM") : -1;
+    var idxPerfilItemPr = relatorioAtual && relatorioAtual.linhaClicavelPerfilItem ? colunasOriginais.indexOf("ITEMPR_ID") : -1;
+    var idxPerfilItemTmasc = colunasOriginais.indexOf("TMASC_ITEM_ID");
+    var idxPerfilItemDesc = colunasOriginais.indexOf("DESC_ITEM");
     var colunasDrillOrigem = (relatorioAtual && relatorioAtual.colunasDrillOrigem) || [];
     var idxCodItem = colunasOriginais.indexOf("COD_ITEM");
     var idxItemDesc = colunasOriginais.indexOf("ITEM_DESC_TECNICA");
@@ -466,6 +476,18 @@ window.Janelas.relatorios = (function () {
           abrirModalDemandas(linha[idxNumOrdemClique]);
         });
       }
+      if (idxPerfilItemPr !== -1 && linha[idxPerfilItemPr] != null) {
+        tr.classList.add("linha-grupo");
+        tr.title = "Clique para ver o perfil do item";
+        tr.addEventListener("click", function () {
+          abrirModalPerfilItem(
+            linha[idxPerfilItemPr],
+            idxPerfilItemTmasc !== -1 ? linha[idxPerfilItemTmasc] : 0,
+            idxCodItem !== -1 ? linha[idxCodItem] : "",
+            idxPerfilItemDesc !== -1 ? linha[idxPerfilItemDesc] : ""
+          );
+        });
+      }
       tbody.appendChild(tr);
     });
   }
@@ -477,7 +499,7 @@ window.Janelas.relatorios = (function () {
     $("relatorios-modalDemandasBody").innerHTML = "<p>Carregando...</p>";
     $("relatorios-modalDemandas").classList.add("aberto");
     try {
-      var res = await fetch(API_BASE + "/api/ppcp/ordem-demandas?num_ordem=" + encodeURIComponent(numOrdem));
+      var res = await fetch(API_BASE + "/api/ppcp/ordem-demandas?num_ordem=" + encodeURIComponent(numOrdem) + "&empresa_id=" + EMPRESA_ID);
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Falha ao consultar.");
       renderModalDemandas(data);
@@ -552,6 +574,155 @@ window.Janelas.relatorios = (function () {
     }
     $("relatorios-modalDemandasBody").innerHTML = html;
   }
+  // Labels dos parametros de planejamento (bloco PARAM do con_perfil.MKQ
+  // original) - ordem de exibicao segue a mesma da tela original.
+  var PERFIL_ITEM_PARAM_LABELS = [
+    { col: "TP_PLAN", label: "Tipo Planejamento" },
+    { col: "TEMPO_REP", label: "Tempo Reposição", sufixo: " dias" },
+    { col: "TEMPO_SEG", label: "Tempo Segurança", sufixo: " dias" },
+    { col: "AGRUPAMENTO", label: "Agrup Demandas", sufixo: " dias" },
+    { col: "COB_SEG", label: "Cobertura Segurança", sufixo: " dias" },
+    { col: "CONSUMO_MEDIO", label: "Consumo Médio (mensal)", comUnidade: true },
+    { col: "ESTQ_SEG", label: "Estoque Segurança", comUnidade: true },
+    { col: "LOTE_MIN", label: "Lote Mínimo", comUnidade: true },
+    { col: "LOTE_MULT", label: "Lote Múltiplo", comUnidade: true },
+  ];
+  // Perfil do item: portado de OTM/queries/cli/ppcp/con_perfil.MKQ (ver
+  // /api/perfil-item/detalhe no backend) - abre ao clicar numa linha do
+  // relatorio "Perfil do Item (por Plano)".
+  async function abrirModalPerfilItem(itemprId, tmascItemId, codItem, descItem) {
+    var plano = valoresParametros(relatorioAtual).plano;
+    $("relatorios-modalDemandasTitulo").innerHTML = '<i class="fa-solid fa-id-card" style="color:var(--accent)"></i> Perfil do Item — ' + esc(codItem);
+    $("relatorios-modalDemandasBody").innerHTML = "<p>Carregando...</p>";
+    $("relatorios-modalDemandas").classList.add("aberto");
+    var minhaChamada = ++perfilItemToken;
+    try {
+      var url =
+        API_BASE +
+        "/api/perfil-item/detalhe?itempr_id=" +
+        encodeURIComponent(itemprId) +
+        "&tmasc_item_id=" +
+        encodeURIComponent(tmascItemId || 0) +
+        "&plano=" +
+        encodeURIComponent(plano) +
+        "&empresa_id=" +
+        EMPRESA_ID;
+      var res = await fetch(url);
+      var data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Falha ao consultar.");
+      if (minhaChamada !== perfilItemToken) return; // outro clique ja trocou o modal - descarta resposta atrasada
+      $("relatorios-modalDemandasBody").innerHTML = renderModalPerfilItem(data, codItem, descItem);
+    } catch (e) {
+      if (minhaChamada !== perfilItemToken) return;
+      $("relatorios-modalDemandasBody").innerHTML = "<p>Erro: " + esc(e.message) + "</p>";
+    }
+  }
+  function renderModalPerfilItem(data, codItem, descItem) {
+    var param = (data.parametros && data.parametros.row) || null;
+    var paramCol = (data.parametros && data.parametros.columns) || [];
+    var unidMed = param ? param[paramCol.indexOf("UNID_MED")] || "" : "";
+    var html = '<div class="linha"><b>Item:</b> ' + esc(codItem) + " — " + esc(descItem) + "</div>";
+
+    html += '<div style="display:flex;gap:20px;flex-wrap:wrap;margin-top:10px">';
+
+    // Parametros de planejamento
+    html += '<div style="flex:1;min-width:260px">';
+    html += '<div class="filtros-titulo" style="margin-bottom:6px"><i class="fa-solid fa-sliders"></i> Parâmetros</div>';
+    if (!param) {
+      html += '<div class="vazio-aviso">Item não encontrado neste plano.</div>';
+    } else {
+      html += '<table class="comp-tabela" style="border:none;border-radius:0;margin:0;width:100%">';
+      PERFIL_ITEM_PARAM_LABELS.forEach(function (p) {
+        var val = param[paramCol.indexOf(p.col)];
+        // "dias" sao sempre inteiros (sem casas decimais); as quantidades
+        // (comUnidade) seguem o mesmo padrao do con_perfil.MKQ original
+        // (otm_edt_nro(x,4) - 4 casas decimais, nao as 2 do formatarValor
+        // generico usado no resto do relatorio).
+        var texto;
+        if (p.sufixo) {
+          texto = Math.round(Number(val) || 0).toLocaleString("pt-BR") + p.sufixo;
+        } else if (p.comUnidade) {
+          texto = (Number(val) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 4, maximumFractionDigits: 4 }) + (unidMed ? " " + unidMed : "");
+        } else {
+          texto = esc(val);
+        }
+        html += "<tr><td>" + esc(p.label) + '</td><td class="text-right">' + texto + "</td></tr>";
+      });
+      html += "</table>";
+    }
+    html += "</div>";
+
+    // Resumo (Natureza x Quantidade)
+    html += '<div style="flex:1;min-width:260px">';
+    html += '<div class="filtros-titulo" style="margin-bottom:6px"><i class="fa-solid fa-layer-group"></i> Resumo</div>';
+    var resumoRows = (data.resumo && data.resumo.rows) || [];
+    if (!resumoRows.length) {
+      html += '<div class="vazio-aviso">Sem demandas/ordens em aberto.</div>';
+    } else {
+      html += '<table class="comp-tabela" style="border:none;border-radius:0;margin:0;width:100%">';
+      resumoRows.forEach(function (r) {
+        html += "<tr><td>" + esc(r[0]) + '</td><td class="text-right">' + formatarValor(r[1]) + "</td></tr>";
+      });
+      html += "</table>";
+    }
+    var estoqueRows = (data.estoque && data.estoque.rows) || [];
+    if (estoqueRows.length) {
+      html += '<div class="filtros-titulo" style="margin:14px 0 6px"><i class="fa-solid fa-warehouse"></i> Estoque por Almoxarifado</div>';
+      html += '<table class="comp-tabela" style="border:none;border-radius:0;margin:0;width:100%">';
+      estoqueRows.forEach(function (r) {
+        html += "<tr><td>" + esc(r[0]) + " - " + esc(r[1]) + '</td><td class="text-right">' + formatarValor(r[2]) + "</td></tr>";
+      });
+      html += "</table>";
+    }
+    html += "</div>";
+    html += "</div>"; // fim flex
+
+    // Linha do tempo (SALDO INICIAL + demandas/ordens, com saldo projetado)
+    var dadosRows = (data.dados && data.dados.rows) || [];
+    html += '<div class="filtros-titulo" style="margin:16px 0 6px"><i class="fa-solid fa-chart-line"></i> Linha do Tempo</div>';
+    if (!dadosRows.length) {
+      html += '<div class="vazio-aviso">Sem eventos no horizonte.</div>';
+    } else {
+      html +=
+        '<div class="tabela-grupos-wrap" style="margin-top:0"><table class="comp-tabela" style="border:none;border-radius:0;margin:0">' +
+        "<thead><tr><th>Tipo</th><th>Referência</th><th>Início</th><th>Fim</th>" +
+        '<th class="text-right">Quantidade</th><th class="text-right">Estq Proj</th><th>Mensagem</th></tr></thead><tbody>';
+      dadosRows.forEach(function (r) {
+        var tipo = r[0],
+          referencia = r[1],
+          dtIni = r[2],
+          dtFim = r[3],
+          qtde = r[4],
+          estqProj = r[5],
+          mensagem = r[6];
+        var ehDemanda = tipo && String(tipo).charAt(0) === "D";
+        var estiloLinha = ehDemanda ? ' style="color:var(--red)"' : "";
+        var estqProjNeg = valorNumericoBruto(estqProj) !== null && valorNumericoBruto(estqProj) < 0;
+        html +=
+          "<tr" +
+          estiloLinha +
+          "><td>" +
+          esc(tipo || "—") +
+          "</td><td>" +
+          esc(referencia) +
+          "</td><td>" +
+          esc(formatarValor(dtIni)) +
+          "</td><td>" +
+          esc(formatarValor(dtFim)) +
+          '</td><td class="text-right">' +
+          (qtde !== null ? formatarValor(qtde) : "") +
+          '</td><td class="text-right' +
+          (estqProjNeg ? " valor-negativo" : "") +
+          '">' +
+          formatarValor(estqProj) +
+          "</td><td>" +
+          esc(mensagem || "") +
+          "</td></tr>";
+      });
+      html += "</tbody></table></div>";
+    }
+    return html;
+  }
   // Labels amigaveis pros tipos da MAZ_PLANEJAMENTO_PRODUCAO_VW usados no
   // drill-down (mesma fonte dos totais Ordens/Demandas do MPS).
   var TIPO_PLANEJAMENTO_LABEL = {
@@ -587,7 +758,7 @@ window.Janelas.relatorios = (function () {
     $(bodyId).innerHTML = "<p>Carregando...</p>";
     $(modalId).classList.add("aberto");
     try {
-      var res = await fetch(API_BASE + "/api/ppcp/item-linhas-planejamento?cod_item=" + encodeURIComponent(codItem) + "&tipos=" + tipos.join(","));
+      var res = await fetch(API_BASE + "/api/ppcp/item-linhas-planejamento?cod_item=" + encodeURIComponent(codItem) + "&tipos=" + tipos.join(",") + "&empresa_id=" + EMPRESA_ID);
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Falha ao consultar.");
       if (minhaChamada !== itemOrigemToken) return; // outro duplo-clique ja abriu/trocou o modal - descarta esta resposta atrasada
@@ -846,7 +1017,9 @@ window.Janelas.relatorios = (function () {
     M.showLoading("Consultando " + rel.label + "...");
     var minhaBusca = ++buscaToken;
     try {
-      var qs = new URLSearchParams(valores).toString();
+      var qsParams = new URLSearchParams(valores);
+      qsParams.set("empresa_id", EMPRESA_ID);
+      var qs = qsParams.toString();
       var res = await fetch(API_BASE + rel.endpoint + (qs ? "?" + qs : ""));
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Falha ao consultar.");
@@ -904,7 +1077,7 @@ window.Janelas.relatorios = (function () {
     $("faturamento-feedback").textContent = texto || "";
   }
   async function carregarFaturamentoMensal() {
-    var res = await fetch(API_BASE + "/api/fiscal/faturamento-mensal?empresa_id=1");
+    var res = await fetch(API_BASE + "/api/fiscal/faturamento-mensal?empresa_id=" + EMPRESA_ID);
     var data = await res.json();
     var porMes = {};
     (data.rows || []).forEach(function (r) {
@@ -922,7 +1095,7 @@ window.Janelas.relatorios = (function () {
     return { labels: labels, valores: valores };
   }
   async function carregarFaturamentoAgrupado(endpoint, ordem, dtIni, dtFim) {
-    var qs = new URLSearchParams({ empresa_id: "1", order_by: ordem, limit: "15" });
+    var qs = new URLSearchParams({ empresa_id: String(EMPRESA_ID), order_by: ordem, limit: "15" });
     if (dtIni) qs.set("dt_ini", dtIni);
     if (dtFim) qs.set("dt_fim", dtFim);
     var res = await fetch(API_BASE + endpoint + "?" + qs.toString());

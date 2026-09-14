@@ -669,9 +669,21 @@
               <h1><span>Configurações</span></h1>
             </header>
             <div class="modal-tabs" id="config-tabs">
-              <button class="modal-tab ativo" data-painel="config-painelStore" type="button"><i class="fa-solid fa-database"></i> Store</button>
+              <button class="modal-tab ativo" data-painel="config-painelEmpresa" type="button"><i class="fa-solid fa-building"></i> Empresa</button>
+              <button class="modal-tab" data-painel="config-painelStore" type="button"><i class="fa-solid fa-database"></i> Store</button>
             </div>
-            <div class="modal-painel ativo" id="config-painelStore">
+            <div class="modal-painel ativo" id="config-painelEmpresa">
+              <div class="config-secao">
+                <div class="config-secao-titulo"><i class="fa-solid fa-building"></i> Empresa ativa</div>
+                <p class="config-secao-desc">Define de qual empresa os dados são consultados em todas as janelas. Trocar a empresa recarrega a página e limpa os dados carregados localmente.</p>
+                <div class="dataline">
+                  <label for="config-empresaSelect">Empresa</label>
+                  <select id="config-empresaSelect"></select>
+                </div>
+                <span class="config-feedback" id="config-feedbackEmpresa"></span>
+              </div>
+            </div>
+            <div class="modal-painel" id="config-painelStore">
               <div class="config-secao">
                 <div class="config-secao-titulo"><i class="fa-solid fa-file-csv"></i> Exportar dados</div>
                 <p class="config-secao-desc">Exporta para CSV (separador ";", compatível com Excel) — não depende de filtros ativos em nenhuma janela.</p>

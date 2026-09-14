@@ -12,6 +12,7 @@
     "files.exclude": {
       // Arquivos
       ".env": true,
+      ".claude": true,
       ".vscode": true,
       "Versão*": true,
       ".mcp.json": true,

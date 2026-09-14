@@ -1,5 +1,21 @@
 !(function () {
   var STORES = ["estoque", "estrutura", "ordens", "pedidosCompra", "pedidosVenda", "roteiros"];
+  var EMPRESA_KEY = "mazi_empresa_id";
+  var EMPRESA_PADRAO = 1;
+  var EMPRESAS_DISPONIVEIS = [
+    { id: 1, nome: "Empresa 1" },
+    { id: 3, nome: "Empresa 3" },
+    { id: 5, nome: "Empresa 5" },
+  ];
+
+  function empresaId() {
+    var v = Number(localStorage.getItem(EMPRESA_KEY));
+    return v && EMPRESAS_DISPONIVEIS.some(function (e) { return e.id === v; }) ? v : EMPRESA_PADRAO;
+  }
+
+  function listarEmpresas() {
+    return EMPRESAS_DISPONIVEIS.slice();
+  }
 
   function wDataBRparaTs(dataBr) {
     if (!dataBr) return null;
@@ -209,6 +225,18 @@
     });
   }
 
+  async function setEmpresaId(id) {
+    id = Number(id);
+    if (!EMPRESAS_DISPONIVEIS.some(function (e) { return e.id === id; }) || id === empresaId()) return;
+    localStorage.setItem(EMPRESA_KEY, String(id));
+    for (var i = 0; i < STORES.length; i++) {
+      try {
+        await dbSubstituirStore(STORES[i], []);
+      } catch (e) {}
+    }
+    location.reload();
+  }
+
   (async function () {
     for (var i = 0; i < STORES.length; i++) {
       try {
@@ -280,6 +308,9 @@
       return (await dbCount(store)) > 0;
     },
     dbGetAll: dbGetAll,
+    empresaId: empresaId,
+    setEmpresaId: setEmpresaId,
+    listarEmpresas: listarEmpresas,
     get MaziIndex() {
       return window.MaziIndex;
     },

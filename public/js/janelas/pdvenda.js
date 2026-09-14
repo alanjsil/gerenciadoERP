@@ -84,7 +84,7 @@ window.Janelas.pdvenda = (function () {
     state.grupoExpandido = null;
   }
   var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
-  var EMPRESA_ID = 1;
+  var EMPRESA_ID = window.Mazi.empresaId();
   var carregando = false;
   function mostrarStatus(msg, erro) {
     $("pdvenda-dashboard").style.display = "none";

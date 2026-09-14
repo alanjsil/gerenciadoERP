@@ -2,7 +2,7 @@ window.Janelas = window.Janelas || {};
 
 window.Janelas.config = (function () {
   var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
-  var EMPRESA_ID = 1;
+  var EMPRESA_ID = window.Mazi.empresaId();
   var M = null;
   function $(id) {
     return document.getElementById(id);
@@ -271,7 +271,7 @@ window.Janelas.config = (function () {
     try {
       var dtIni = $("config-faturamentoDtIni").value;
       var dtFim = $("config-faturamentoDtFim").value;
-      var qs = new URLSearchParams({ empresa_id: "1" });
+      var qs = new URLSearchParams({ empresa_id: String(EMPRESA_ID) });
       if (dtIni) qs.set("dt_ini", dtIni);
       if (dtFim) qs.set("dt_fim", dtFim);
       var res = await fetch(API_BASE + "/api/fiscal/faturamento-detalhado?" + qs.toString());
@@ -308,7 +308,7 @@ window.Janelas.config = (function () {
   async function exportarNfEntrada() {
     M.showLoading("Consultando notas de entrada...");
     try {
-      var res = await fetch(API_BASE + "/api/fiscal/notas-entrada?empresa_id=1");
+      var res = await fetch(API_BASE + "/api/fiscal/notas-entrada?empresa_id=" + EMPRESA_ID);
       var data = await res.json();
       var linhas = data.rows || [];
       if (!linhas.length) return false;
@@ -333,7 +333,7 @@ window.Janelas.config = (function () {
   async function exportarNfSaida() {
     M.showLoading("Consultando notas de saída...");
     try {
-      var res = await fetch(API_BASE + "/api/fiscal/notas-saida?empresa_id=1");
+      var res = await fetch(API_BASE + "/api/fiscal/notas-saida?empresa_id=" + EMPRESA_ID);
       var data = await res.json();
       var linhas = data.rows || [];
       if (!linhas.length) return false;
@@ -356,8 +356,30 @@ window.Janelas.config = (function () {
     }
   }
 
+  function montarSeletorEmpresa() {
+    var select = $("config-empresaSelect");
+    M.listarEmpresas().forEach(function (empresa) {
+      var opt = document.createElement("option");
+      opt.value = empresa.id;
+      opt.textContent = empresa.nome;
+      select.appendChild(opt);
+    });
+    select.value = String(EMPRESA_ID);
+    select.addEventListener("change", function () {
+      var novoId = Number(select.value);
+      var nome = select.options[select.selectedIndex].textContent;
+      if (!confirm('Trocar para "' + nome + '"? A página será recarregada e os dados carregados localmente serão limpos.')) {
+        select.value = String(EMPRESA_ID);
+        return;
+      }
+      feedback("config-feedbackEmpresa", "Trocando empresa...");
+      M.setEmpresaId(novoId);
+    });
+  }
+
   function montar() {
     M = window.Mazi;
+    montarSeletorEmpresa();
     document.querySelectorAll("#config-tabs .modal-tab").forEach(function (tab) {
       tab.addEventListener("click", function () {
         document.querySelectorAll("#config-tabs .modal-tab").forEach(function (t) {
