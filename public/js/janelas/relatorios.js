@@ -172,6 +172,12 @@ window.Janelas.relatorios = (function () {
       semMoldura: true,
       imprimivelComoEstrutura: true,
       colunaIndentacao: "NUM_LLC",
+      // Modo alternativo (Adicionar/Calcular): monta uma lista de varios
+      // itens+quantidade digitados um a um (sem explodir a estrutura de
+      // nenhum deles) e calcula a posicao de todos juntos de uma vez - ver
+      // itensAcumulados/adicionarItemAcumulado/calcularItensAcumulados.
+      permiteMultiplosItens: true,
+      endpointMultiplosItens: "/api/ppcp/posicao-itens",
       colunasLabels: {
         NUM_LLC: "LLC",
         COD_ITEM: "Código",
@@ -389,6 +395,10 @@ window.Janelas.relatorios = (function () {
   // obrigar a escolha de uma antes de deixar buscar (estoque/OF/OC do item
   // raiz variam por configuracao).
   var mascaraEstado = { obrigatoria: false, itemVerificado: null, token: 0 };
+  // Lista de itens acumulados pelo botao "Adicionar" (modo Adicionar/
+  // Calcular, ver permiteMultiplosItens) - cada item {cod_item, quantidade,
+  // tmasc_item_id, mascaraLabel}.
+  var itensAcumulados = [];
   function ehColunaIdentificadora(nomeCol) {
     var n = nomeCol || "";
     return /(^|_)ID$/i.test(n) || /^NUM_/i.test(n) || /COD_/i.test(n);
@@ -565,7 +575,7 @@ window.Janelas.relatorios = (function () {
             linha[idxPerfilItemPr],
             idxPerfilItemTmasc !== -1 ? linha[idxPerfilItemTmasc] : 0,
             idxCodItem !== -1 ? linha[idxCodItem] : "",
-            idxPerfilItemDesc !== -1 ? linha[idxPerfilItemDesc] : ""
+            idxPerfilItemDesc !== -1 ? linha[idxPerfilItemDesc] : "",
           );
         });
       }
@@ -1125,7 +1135,7 @@ window.Janelas.relatorios = (function () {
                 selectMascaraIM.appendChild(opt);
               });
               selectMascaraIM.style.display = "";
-              avisoMascaraIM.textContent = "Este item tem variações de máscara — selecione uma para buscar.";
+              avisoMascaraIM.textContent = "Máscara.";
               avisoMascaraIM.style.display = "";
             } else {
               mascaraEstado.obrigatoria = false;
@@ -1237,6 +1247,125 @@ window.Janelas.relatorios = (function () {
       buscar(rel);
     });
     wrap.appendChild(btnBuscar);
+    if (rel.permiteMultiplosItens) {
+      var btnAdicionar = document.createElement("button");
+      btnAdicionar.type = "button";
+      btnAdicionar.className = "btn-secundario";
+      btnAdicionar.innerHTML = '<i class="fa-solid fa-plus"></i> Adicionar';
+      btnAdicionar.addEventListener("click", function () {
+        adicionarItemAcumulado(rel);
+      });
+      wrap.appendChild(btnAdicionar);
+
+      var btnCalcular = document.createElement("button");
+      btnCalcular.type = "button";
+      btnCalcular.className = "btn-limpar";
+      btnCalcular.innerHTML = '<i class="fa-solid fa-calculator"></i> Calcular (<span id="relatorios-qtdAcumulados">0</span>)';
+      btnCalcular.addEventListener("click", function () {
+        calcularItensAcumulados(rel);
+      });
+      wrap.appendChild(btnCalcular);
+
+      var listaAcumulados = document.createElement("div");
+      listaAcumulados.id = "relatorios-itensAcumulados";
+      listaAcumulados.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;width:100%";
+      wrap.appendChild(listaAcumulados);
+      renderizarChipsAcumulados();
+    }
+  }
+  // Pega o codigo/quantidade/mascara digitados agora nos campos do
+  // parametro "itemMascara"/"quantidade" e poe na lista de itens
+  // acumulados (ver permiteMultiplosItens) - limpa os campos em seguida pra
+  // o usuario digitar o proximo item.
+  function adicionarItemAcumulado(rel) {
+    var paramItem = (rel.params || []).find(function (p) {
+      return p.tipo === "itemMascara";
+    });
+    var paramQtde = (rel.params || []).find(function (p) {
+      return p.nome === "quantidade";
+    });
+    if (!paramItem || !paramQtde) return;
+    var campoItem = $("relatorios-param-" + paramItem.nome);
+    var campoQtde = $("relatorios-param-" + paramQtde.nome);
+    var codigo = campoItem.value.trim();
+    if (!codigo) {
+      feedback("Informe o código do item antes de adicionar.");
+      return;
+    }
+    var quantidade = Number(campoQtde.value);
+    if (!quantidade || quantidade <= 0) {
+      feedback("Informe uma quantidade válida antes de adicionar.");
+      return;
+    }
+    var tmascItemId = null;
+    var mascaraLabel = "-";
+    if (mascaraEstado.obrigatoria) {
+      var selectMascaraEl = $("relatorios-param-" + paramItem.nome + "_mascara");
+      if (!selectMascaraEl || !selectMascaraEl.value) {
+        feedback("Este item possui variações de máscara — selecione uma antes de adicionar.");
+        return;
+      }
+      tmascItemId = Number(selectMascaraEl.value);
+      mascaraLabel = selectMascaraEl.options[selectMascaraEl.selectedIndex].textContent;
+    }
+    itensAcumulados.push({ cod_item: codigo, quantidade: quantidade, tmasc_item_id: tmascItemId, mascaraLabel: mascaraLabel });
+    feedback("");
+    campoItem.value = "";
+    campoQtde.value = paramQtde.padrao || 1;
+    mascaraEstado = { obrigatoria: false, itemVerificado: null, token: mascaraEstado.token };
+    var selectMascaraLimpar = $("relatorios-param-" + paramItem.nome + "_mascara");
+    if (selectMascaraLimpar) {
+      selectMascaraLimpar.style.display = "none";
+      selectMascaraLimpar.innerHTML = "";
+    }
+    renderizarChipsAcumulados();
+    campoItem.focus();
+  }
+  function renderizarChipsAcumulados() {
+    var cont = $("relatorios-itensAcumulados");
+    if (!cont) return;
+    cont.innerHTML = "";
+    itensAcumulados.forEach(function (item, idx) {
+      var chip = document.createElement("span");
+      chip.style.cssText = "display:inline-flex;align-items:center;gap:6px;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:4px 6px 4px 12px;font-size:12px";
+      chip.innerHTML = "<b>" + esc(item.cod_item) + "</b> × " + item.quantidade + (item.mascaraLabel && item.mascaraLabel !== "-" ? " (" + esc(item.mascaraLabel) + ")" : "");
+      var btnRemover = document.createElement("i");
+      btnRemover.className = "fa-solid fa-xmark";
+      btnRemover.style.cssText = "cursor:pointer;color:var(--text2);padding:2px";
+      btnRemover.title = "Remover";
+      btnRemover.addEventListener("click", function () {
+        itensAcumulados.splice(idx, 1);
+        renderizarChipsAcumulados();
+      });
+      chip.appendChild(btnRemover);
+      cont.appendChild(chip);
+    });
+    var contadorEl = $("relatorios-qtdAcumulados");
+    if (contadorEl) contadorEl.textContent = itensAcumulados.length;
+  }
+  async function calcularItensAcumulados(rel) {
+    if (!itensAcumulados.length) {
+      feedback("Adicione pelo menos um item antes de calcular.");
+      return;
+    }
+    feedback("");
+    M.showLoading("Calculando posição dos itens...");
+    var minhaBusca = ++buscaToken;
+    try {
+      var qs = new URLSearchParams({ empresa_id: String(EMPRESA_ID), itens: JSON.stringify(itensAcumulados) });
+      var res = await fetch(API_BASE + rel.endpointMultiplosItens + "?" + qs.toString());
+      var data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Falha ao consultar.");
+      if (minhaBusca !== buscaToken) return;
+      dadosAtuais = { colunas: data.columns, linhas: data.rows };
+      ordenacao = { col: -1, asc: true };
+      renderizarComFiltroEOrdenacao();
+    } catch (e) {
+      if (minhaBusca !== buscaToken) return;
+      feedback("Erro: " + e.message);
+    } finally {
+      if (minhaBusca === buscaToken) M.hideLoading();
+    }
   }
   async function buscar(rel) {
     var valores = valoresParametros(rel);
@@ -1285,6 +1414,7 @@ window.Janelas.relatorios = (function () {
     dadosAtuais = { colunas: [], linhas: [] };
     ordenacao = { col: -1, asc: true };
     mascaraEstado = { obrigatoria: false, itemVerificado: null, token: 0 };
+    itensAcumulados = [];
     $("relatorios-busca").value = "";
     buscaSoCodigo = false;
     $("relatorios-busca").placeholder = "Buscar em qualquer coluna...";
@@ -1444,7 +1574,14 @@ window.Janelas.relatorios = (function () {
     var labels = relatorioAtual.colunasLabels || {};
     var idxIndentacao = relatorioAtual.colunaIndentacao ? colunasOriginais.indexOf(relatorioAtual.colunaIndentacao) : -1;
     var idxCodigo = colunasOriginais.indexOf("COD_ITEM");
-    var theadHtml = "<tr>" + colunas.map(function (c) { return "<th>" + esc(labels[c] || c) + "</th>"; }).join("") + "</tr>";
+    var theadHtml =
+      "<tr>" +
+      colunas
+        .map(function (c) {
+          return "<th>" + esc(labels[c] || c) + "</th>";
+        })
+        .join("") +
+      "</tr>";
     var tbodyHtml = linhas
       .map(function (linha) {
         var nivel = idxIndentacao !== -1 ? Number(linha[idxIndentacao]) || 0 : 0;

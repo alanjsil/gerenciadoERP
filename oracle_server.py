@@ -1,5 +1,6 @@
 # Servidor HTTP (FastAPI) que expoe consultas Oracle do schema FOCCO3I (ERP)
 # via API REST e serve o front-end estatico em public/.
+import json
 import os
 import re
 from collections import deque
@@ -199,6 +200,184 @@ def with_cli_itens_vw(sql):
     if not CLI_ITENS_VW_RE.search(sql):
         return sql
     return f"WITH {CLI_ITENS_VW_CTE}\n{sql}"
+
+# ---------------------------------------------------------------------------
+# Helpers de explosao de estrutura (BOM) com netting nivel-a-nivel, usados
+# tanto por /api/ppcp/posicao-estrutura (uma raiz, mostra cada ocorrencia)
+# quanto por /api/ppcp/posicao-itens (varias raizes, consolida por codigo) -
+# ver o comentario de ppcp_posicao_estrutura pra explicacao do algoritmo.
+# ---------------------------------------------------------------------------
+
+def _montar_adjacencia_estrutura(cursor, empresa_id, raizes_item_ids):
+    # BFS nivel a nivel a partir de uma ou mais raizes (1 consulta por nivel
+    # de profundidade, nao 1 por no) - so' os descendentes delas, nao a base
+    # toda. Retorna adjacencia {item_id: [(filho_id, filho_cod, qtde/pai)]} e
+    # item_id_para_cod {item_id: cod} de tudo que foi alcancado.
+    adjacencia = {}
+    item_id_para_cod = {}
+    fronteira = set(raizes_item_ids)
+    visitados = set()
+    while fronteira:
+        novos = fronteira - visitados
+        if not novos:
+            break
+        visitados |= novos
+        novos = list(novos)
+        placeholders_f = ", ".join(f":f{i}" for i in range(len(novos)))
+        params_f = {f"f{i}": v for i, v in enumerate(novos)}
+        params_f["empresa_id"] = empresa_id
+        cursor.execute(with_cli_itens_vw(f"""
+            SELECT t.PAI_ID, t.FILHO_ID, filho.COD_ITEM, t.QTDE
+              FROM FOCCO3I.TCAD_EST_ITE t
+              JOIN CLI_ITENS_VW filho ON filho.ITEM_ID = t.FILHO_ID AND filho.EMPR_ID = t.EMPR_ID
+             WHERE t.EMPR_ID = :empresa_id AND t.PAI_ID IN ({placeholders_f})
+             ORDER BY t.PAI_ID, t.SEQ_ORD
+        """), params_f)
+        proxima_fronteira = set()
+        for pai_id, filho_id, filho_cod, qtde in cursor.fetchall():
+            adjacencia.setdefault(pai_id, []).append((filho_id, filho_cod, float(qtde or 0)))
+            item_id_para_cod.setdefault(filho_id, filho_cod)
+            proxima_fronteira.add(filho_id)
+        fronteira = proxima_fronteira
+    return adjacencia, item_id_para_cod
+
+def _ordem_topologica_estrutura(adjacencia, raizes_item_ids):
+    # Kahn a partir de uma ou mais raizes - profundidade[item_id] = maior
+    # distancia (em arestas) de QUALQUER raiz ate ele, considerando TODOS os
+    # caminhos (nao so' o primeiro encontrado). Garante que todo "pai" e'
+    # processado (e a necessidade dele repassada) antes de qualquer filho,
+    # mesmo com varias raizes e/ou um item usado em mais de um lugar.
+    grau_entrada = {r: 0 for r in raizes_item_ids}
+    for pai_id, lista in adjacencia.items():
+        grau_entrada.setdefault(pai_id, 0)
+        for filho_id, _cod, _qtde in lista:
+            grau_entrada[filho_id] = grau_entrada.get(filho_id, 0) + 1
+    profundidade = {r: 0 for r in raizes_item_ids}
+    restante = dict(grau_entrada)
+    fila = deque(raizes_item_ids)
+    ordem_topologica = []
+    while fila:
+        atual = fila.popleft()
+        ordem_topologica.append(atual)
+        for filho_id, _cod, _qtde in adjacencia.get(atual, []):
+            candidato = profundidade[atual] + 1
+            if candidato > profundidade.get(filho_id, -1):
+                profundidade[filho_id] = candidato
+            restante[filho_id] -= 1
+            if restante[filho_id] == 0:
+                fila.append(filho_id)
+    return ordem_topologica, profundidade
+
+def _nettar_estrutura(adjacencia, ordem_topologica, necessidade_inicial_por_item, pos_por_codigo, item_id_para_cod):
+    # Necessidade BRUTA de um item = soma do que TODOS os pais dele (na
+    # ordem topologica) ainda precisam depois de proprios nettados. Se o
+    # estoque+OF+OC do item cobre essa necessidade, a sobra repassada aos
+    # filhos e' zero - ninguem precisa produzir/comprar mais dele.
+    necessidade_por_item = dict(necessidade_inicial_por_item)
+    saldo_por_item = {}
+    for item_id in ordem_topologica:
+        cod = item_id_para_cod.get(item_id)
+        necessidade = necessidade_por_item.get(item_id, 0.0)
+        estoque, of_qtd, oc_qtd = pos_por_codigo.get(cod, (0.0, 0.0, 0.0))
+        disponivel = estoque + of_qtd + oc_qtd
+        saldo_por_item[item_id] = disponivel - necessidade
+        sobra_necessaria = max(0.0, necessidade - disponivel)
+        if sobra_necessaria > 0:
+            for filho_id, _filho_cod, qtde_unit in adjacencia.get(item_id, []):
+                necessidade_por_item[filho_id] = necessidade_por_item.get(filho_id, 0.0) + sobra_necessaria * qtde_unit
+    # Itens fora da ordem topologica (participam de um ciclo real, nunca tem
+    # o grau de entrada zerado) - fallback conservador: mostra a necessidade
+    # ja repassada ate ali, sem propagar mais nada alem dele.
+    for item_id in item_id_para_cod:
+        if item_id not in saldo_por_item:
+            cod = item_id_para_cod[item_id]
+            necessidade = necessidade_por_item.get(item_id, 0.0)
+            estoque, of_qtd, oc_qtd = pos_por_codigo.get(cod, (0.0, 0.0, 0.0))
+            saldo_por_item[item_id] = estoque + of_qtd + oc_qtd - necessidade
+    return necessidade_por_item, saldo_por_item
+
+def _buscar_llc_tipo_desc(cursor, empresa_id, codigos):
+    # LLC oficial (do ERP), procedencia (Fabricado/Comprado/Terceirizado) e
+    # descricao de cada item - consultado a parte da posicao/estoque pra nao
+    # depender do item ter movimento em aberto (senao itens parados/sem
+    # ordem ficariam sem LLC). Retorna {cod: (llc_ou_None, tipo, descricao)}.
+    if not codigos:
+        return {}
+    placeholders = ", ".join(f":c{i}" for i in range(len(codigos)))
+    params = {f"c{i}": cod for i, cod in enumerate(codigos)}
+    params["empresa_id"] = empresa_id
+    cursor.execute(with_cli_itens_vw(f"""
+        SELECT civ.COD_ITEM, MAX(p.LLC), MAX(civ.ITEG_TP_ITEM), MAX(civ.ITEM_DESC_TECNICA)
+          FROM CLI_ITENS_VW civ
+          LEFT JOIN FOCCO3I.TITENS_PLANEJAMENTO p ON p.ITEMPR_ID = civ.ITEMPR_ID
+         WHERE civ.EMPR_ID = :empresa_id AND civ.COD_ITEM IN ({placeholders})
+         GROUP BY civ.COD_ITEM
+    """), params)
+    resultado = {}
+    for cod, llc, tipo, desc in cursor.fetchall():
+        resultado[cod] = (int(llc) if llc is not None else None, tipo, desc or "")
+    return resultado
+
+def _buscar_posicao_agregada(cursor, empresa_id, codigos):
+    # Posicao (Estoque/OF/OC) agregada entre todas as mascaras de cada item -
+    # a estrutura (TCAD_EST_ITE) nao guarda mascara do componente, entao pra
+    # quem esta descendo a arvore isso e' o melhor que da pra mostrar. O
+    # agrupamento interno por TMASC_ITEM_ID evita somar o mesmo saldo de
+    # estoque (MAZ_RET_SLD_ESTQ_FC) mais de uma vez. Retorna
+    # {cod: (estoque, of, oc)}.
+    if not codigos:
+        return {}
+    placeholders = ", ".join(f":c{i}" for i in range(len(codigos)))
+    params = {f"c{i}": cod for i, cod in enumerate(codigos)}
+    params["empresa_id"] = empresa_id
+    cursor.execute(with_cli_itens_vw(f"""
+        SELECT COD_ITEM, SUM(ESTOQUE), SUM(OF_QTD), SUM(OC_QTD)
+          FROM (
+                SELECT civ.COD_ITEM,
+                       OTIMIZA.MAZ_RET_SLD_ESTQ_FC(
+                           x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID, NULL, 1
+                       ) ESTOQUE,
+                       SUM(CASE WHEN x.tipo = 'ORD' THEN x.qtde ELSE 0 END) OF_QTD,
+                       SUM(CASE WHEN x.tipo = 'PDC' THEN x.qtde ELSE 0 END) OC_QTD
+                  FROM MAZ_PLANEJAMENTO_PRODUCAO_VW x
+                  JOIN CLI_ITENS_VW civ ON x.ITEMPR_ID = civ.ITEMPR_ID
+                 WHERE x.EMPR_ID = :empresa_id
+                   AND civ.COD_ITEM IN ({placeholders})
+                 GROUP BY civ.COD_ITEM, civ.ITEM_ID, x.EMPR_ID, x.TMASC_ITEM_ID
+               )
+         GROUP BY COD_ITEM
+    """), params)
+    resultado = {}
+    for cod, estoque, of_qtd, oc_qtd in cursor.fetchall():
+        resultado[cod] = (float(estoque or 0), float(of_qtd or 0), float(oc_qtd or 0))
+    return resultado
+
+def _buscar_posicao_mascara(cursor, empresa_id, cod_item, tmasc_item_id):
+    # Posicao (Estoque/OF/OC) e nome da mascara de UM item numa configuracao
+    # especifica - usado quando o item e' configuravel (ver
+    # /api/estrutura/mascaras-item) e o usuario escolheu uma mascara.
+    cursor.execute("SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = :id", {"id": tmasc_item_id})
+    r = cursor.fetchone()
+    mascara = r[0] if r and r[0] else "-"
+    cursor.execute(with_cli_itens_vw("""
+        SELECT MAX(ESTOQUE), SUM(OF_QTD), SUM(OC_QTD)
+          FROM (
+                SELECT OTIMIZA.MAZ_RET_SLD_ESTQ_FC(
+                           x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID, NULL, 1
+                       ) ESTOQUE,
+                       SUM(CASE WHEN x.tipo = 'ORD' THEN x.qtde ELSE 0 END) OF_QTD,
+                       SUM(CASE WHEN x.tipo = 'PDC' THEN x.qtde ELSE 0 END) OC_QTD
+                  FROM MAZ_PLANEJAMENTO_PRODUCAO_VW x
+                  JOIN CLI_ITENS_VW civ ON x.ITEMPR_ID = civ.ITEMPR_ID
+                 WHERE x.EMPR_ID = :empresa_id
+                   AND civ.COD_ITEM = :cod_item
+                   AND x.TMASC_ITEM_ID = :tmasc_item_id
+                 GROUP BY x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID
+               )
+    """), {"empresa_id": empresa_id, "cod_item": cod_item, "tmasc_item_id": tmasc_item_id})
+    r2 = cursor.fetchone()
+    estoque, of_qtd, oc_qtd = (float(r2[0] or 0), float(r2[1] or 0), float(r2[2] or 0)) if r2 else (0.0, 0.0, 0.0)
+    return estoque, of_qtd, oc_qtd, mascara
 
 @app.get("/", response_class=HTMLResponse)
 async def root():
@@ -1012,6 +1191,144 @@ async def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_ite
 
         return {
             "columns": ["NUM_LLC", "COD_ITEM", "DESCRICAO", "MASCARA", "NECESSIDADE", "ESTOQUE", "OF", "OC", "SALDO", "TIPO_ITEM"],
+            "rows": rows,
+            "count": len(rows),
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
+
+@app.get("/api/ppcp/posicao-itens")
+async def ppcp_posicao_itens(itens: str, empresa_id: int = 1):
+    # Lista simples de posicao (Estoque/OF/OC/Saldo) pra varios itens de uma
+    # vez, SEM explodir estrutura - complementa /api/ppcp/posicao-estrutura
+    # pra quando o usuario quer montar um cenario com varios itens digitados
+    # manualmente (nao os componentes de UM item so'). "itens" e' um JSON
+    # (lista de {cod_item, quantidade, tmasc_item_id?}) codificado na query
+    # string - GET com corpo JSON na query pra manter o mesmo padrao
+    # (so' GET) do resto do arquivo.
+    #
+    # Cada entrada vira UMA linha independente (mesmo item digitado 2x
+    # aparece 2x, cada um comparando a quantidade dele contra a MESMA posicao
+    # de estoque/OF/OC do item - sem nettar entre entradas, propositalmente
+    # mais simples que a explosao de estrutura).
+    try:
+        lista_itens = json.loads(itens)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail="Parâmetro 'itens' inválido (esperado JSON).")
+    if not isinstance(lista_itens, list) or not lista_itens:
+        raise HTTPException(status_code=400, detail="Informe ao menos um item.")
+
+    entradas = []
+    for it in lista_itens:
+        cod = str((it or {}).get("cod_item", "")).strip()
+        if not cod:
+            continue
+        try:
+            quantidade = float(it.get("quantidade", 0) or 0)
+        except (TypeError, ValueError):
+            quantidade = 0.0
+        tmasc_item_id = it.get("tmasc_item_id")
+        try:
+            tmasc_item_id = int(tmasc_item_id) if tmasc_item_id else None
+        except (TypeError, ValueError):
+            tmasc_item_id = None
+        entradas.append({"cod_item": cod, "quantidade": quantidade, "tmasc_item_id": tmasc_item_id})
+    if not entradas:
+        raise HTTPException(status_code=400, detail="Informe ao menos um item.")
+
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+
+        codigos_digitados = sorted({e["cod_item"] for e in entradas})
+        placeholders = ", ".join(f"UPPER(:c{i})" for i in range(len(codigos_digitados)))
+        params_cod = {f"c{i}": cod for i, cod in enumerate(codigos_digitados)}
+        params_cod["empresa_id"] = empresa_id
+
+        # Resolve a grafia exata (a busca e' case-insensitive) e traz
+        # descricao/tipo de cada item digitado de uma vez so'.
+        cursor.execute(with_cli_itens_vw(f"""
+            SELECT COD_ITEM, MAX(ITEM_DESC_TECNICA), MAX(ITEG_TP_ITEM)
+              FROM CLI_ITENS_VW
+             WHERE EMPR_ID = :empresa_id AND UPPER(COD_ITEM) IN ({placeholders})
+             GROUP BY COD_ITEM
+        """), params_cod)
+        info_por_upper = {}
+        for cod_canonico, desc, tipo in cursor.fetchall():
+            info_por_upper[cod_canonico.upper()] = {"cod": cod_canonico, "descricao": desc or "", "tipo": tipo}
+
+        codigos_canonicos = list({v["cod"] for v in info_por_upper.values()})
+        pos_por_codigo = {}
+        if codigos_canonicos:
+            placeholders2 = ", ".join(f":p{i}" for i in range(len(codigos_canonicos)))
+            params_pos = {f"p{i}": cod for i, cod in enumerate(codigos_canonicos)}
+            params_pos["empresa_id"] = empresa_id
+            cursor.execute(with_cli_itens_vw(f"""
+                SELECT COD_ITEM, SUM(ESTOQUE), SUM(OF_QTD), SUM(OC_QTD)
+                  FROM (
+                        SELECT civ.COD_ITEM,
+                               OTIMIZA.MAZ_RET_SLD_ESTQ_FC(
+                                   x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID, NULL, 1
+                               ) ESTOQUE,
+                               SUM(CASE WHEN x.tipo = 'ORD' THEN x.qtde ELSE 0 END) OF_QTD,
+                               SUM(CASE WHEN x.tipo = 'PDC' THEN x.qtde ELSE 0 END) OC_QTD
+                          FROM MAZ_PLANEJAMENTO_PRODUCAO_VW x
+                          JOIN CLI_ITENS_VW civ ON x.ITEMPR_ID = civ.ITEMPR_ID
+                         WHERE x.EMPR_ID = :empresa_id
+                           AND civ.COD_ITEM IN ({placeholders2})
+                         GROUP BY civ.COD_ITEM, civ.ITEM_ID, x.EMPR_ID, x.TMASC_ITEM_ID
+                       )
+                 GROUP BY COD_ITEM
+            """), params_pos)
+            for cod, estoque, of_qtd, oc_qtd in cursor.fetchall():
+                pos_por_codigo[cod] = (float(estoque or 0), float(of_qtd or 0), float(oc_qtd or 0))
+
+        rows = []
+        for entrada in entradas:
+            info = info_por_upper.get(entrada["cod_item"].upper())
+            if not info:
+                rows.append([entrada["cod_item"], "(item não encontrado)", "-", entrada["quantidade"], 0.0, 0.0, 0.0, -entrada["quantidade"], None])
+                continue
+            cod = info["cod"]
+            mascara = "-"
+            pos = pos_por_codigo.get(cod, (0.0, 0.0, 0.0))
+            if entrada["tmasc_item_id"]:
+                cursor.execute("SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = :id", {"id": entrada["tmasc_item_id"]})
+                r = cursor.fetchone()
+                mascara = r[0] if r and r[0] else "-"
+                cursor.execute(with_cli_itens_vw("""
+                    SELECT MAX(ESTOQUE), SUM(OF_QTD), SUM(OC_QTD)
+                      FROM (
+                            SELECT OTIMIZA.MAZ_RET_SLD_ESTQ_FC(
+                                       x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID, NULL, 1
+                                   ) ESTOQUE,
+                                   SUM(CASE WHEN x.tipo = 'ORD' THEN x.qtde ELSE 0 END) OF_QTD,
+                                   SUM(CASE WHEN x.tipo = 'PDC' THEN x.qtde ELSE 0 END) OC_QTD
+                              FROM MAZ_PLANEJAMENTO_PRODUCAO_VW x
+                              JOIN CLI_ITENS_VW civ ON x.ITEMPR_ID = civ.ITEMPR_ID
+                             WHERE x.EMPR_ID = :empresa_id
+                               AND civ.COD_ITEM = :cod_item
+                               AND x.TMASC_ITEM_ID = :tmasc_item_id
+                             GROUP BY x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID
+                           )
+                """), {"empresa_id": empresa_id, "cod_item": cod, "tmasc_item_id": entrada["tmasc_item_id"]})
+                r2 = cursor.fetchone()
+                pos = (float(r2[0] or 0), float(r2[1] or 0), float(r2[2] or 0)) if r2 else (0.0, 0.0, 0.0)
+            estoque, of_qtd, oc_qtd = pos
+            necessidade = entrada["quantidade"]
+            saldo = estoque + of_qtd + oc_qtd - necessidade
+            rows.append([cod, info["descricao"], mascara, necessidade, estoque, of_qtd, oc_qtd, saldo, info["tipo"]])
+
+        cursor.close()
+        conn.close()
+
+        return {
+            "columns": ["COD_ITEM", "DESCRICAO", "MASCARA", "NECESSIDADE", "ESTOQUE", "OF", "OC", "SALDO", "TIPO_ITEM"],
             "rows": rows,
             "count": len(rows),
         }
