@@ -356,6 +356,57 @@ window.Janelas.config = (function () {
     }
   }
 
+  async function exportarMps() {
+    M.showLoading("Consultando MPS...");
+    try {
+      var res = await fetch(API_BASE + "/api/ppcp/mps?empresa_id=" + EMPRESA_ID);
+      var data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
+      var idx = {};
+      (data.columns || []).forEach(function (c, i) {
+        idx[c] = i;
+      });
+      if (!(data.rows || []).length) return false;
+
+      var mapaColunas = [
+        ["COD_ITEM", "Código", "cru"],
+        ["ITEM_DESC_TECNICA", "Descrição", "texto"],
+        ["ESTOQUE", "Estoque", "numero"],
+        ["ORDENS", "Ordens", "numero"],
+        ["PEDIDOS_VENDA", "Demandas", "numero"],
+        ["PREVISAO", "Previsão", "numero"],
+        ["MED_VENDA", "Cons. Médio", "numero"],
+        ["TR", "TR", "numero"],
+        ["L_MIN", "L Min", "numero"],
+        ["L_ECON", "Lt. múltiplo", "numero"],
+        ["DIAS_POLITICA", "Dias de segurança", "numero"],
+        ["ESTOQUE_POLITICA", "Estq. Segurança", "numero"],
+        ["ESTOQUE_SEG_EFETIVO", "Estq. Seg. Efetivo", "numero"],
+        ["PROJ_QTDE", "Projeção Estoque", "numero"],
+        ["COBERTURA_MES", "Cobertura Mês", "numero"],
+        ["NEC_PRODUCAO", "Nec. Produção", "numero"],
+        ["NEC_PROD_POLITICA", "Nec. Prod. Política", "numero"],
+        ["LP_SUGERIDO", "Data Sugerida", "cru"],
+        ["NFS_MED3M", "Méd. NFS 3M", "numero"],
+      ].filter(function (m) {
+        return idx[m[0]] !== undefined;
+      });
+
+      var colunas = mapaColunas.map(function (m) {
+        return { titulo: m[1], tipo: m[2] };
+      });
+      var linhas = (data.rows || []).map(function (row) {
+        return mapaColunas.map(function (m) {
+          return row[idx[m[0]]];
+        });
+      });
+      M.exportarCSV("mps", colunas, linhas);
+      return true;
+    } finally {
+      M.hideLoading();
+    }
+  }
+
   function montarSeletorEmpresa() {
     var select = $("config-empresaSelect");
     M.listarEmpresas().forEach(function (empresa) {
@@ -400,6 +451,7 @@ window.Janelas.config = (function () {
     $("config-btnExportarFaturamento").addEventListener("click", exportarComFeedback("Faturamento", exportarFaturamento));
     $("config-btnExportarNfEntrada").addEventListener("click", exportarComFeedback("NF de Entrada", exportarNfEntrada));
     $("config-btnExportarNfSaida").addEventListener("click", exportarComFeedback("NF de Saída", exportarNfSaida));
+    $("config-btnExportarMps").addEventListener("click", exportarComFeedback("MPS", exportarMps));
   }
 
   function ativar() {}

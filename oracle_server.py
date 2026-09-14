@@ -887,7 +887,7 @@ async def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_ite
         # Fabricados/Comprados do front - nao faz sentido como coluna visivel
         # (ver colunasOcultas em relatorios.js).
         cursor.execute(with_cli_itens_vw(f"""
-            SELECT civ.COD_ITEM, MAX(p.LLC), MAX(civ.ITEG_TP_ITEM)
+            SELECT civ.COD_ITEM, MAX(p.LLC), MAX(civ.ITEG_TP_ITEM), MAX(civ.ITEM_DESC_TECNICA)
               FROM CLI_ITENS_VW civ
               LEFT JOIN FOCCO3I.TITENS_PLANEJAMENTO p ON p.ITEMPR_ID = civ.ITEMPR_ID
              WHERE civ.EMPR_ID = :empresa_id AND civ.COD_ITEM IN ({placeholders})
@@ -895,9 +895,11 @@ async def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_ite
         """), params_cod)
         llc_por_codigo = {}
         tipo_por_codigo = {}
-        for cod, llc, tipo in cursor.fetchall():
+        desc_por_codigo = {}
+        for cod, llc, tipo, desc in cursor.fetchall():
             llc_por_codigo[cod] = int(llc) if llc is not None else None
             tipo_por_codigo[cod] = tipo
+            desc_por_codigo[cod] = desc or ""
 
         # Posicao (Estoque/OF/OC) agregada entre todas as mascaras de cada
         # item - a estrutura (TCAD_EST_ITE) nao guarda mascara do componente,
@@ -1000,7 +1002,8 @@ async def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_ite
             llc = llc_por_codigo.get(cod)
             nivel_exibido = llc if llc is not None else profundidade.get(item_id, nivel_estrutural)
             tipo_item = tipo_por_codigo.get(cod)
-            return [nivel_exibido, cod, mascara, necessidade, estoque, of_qtd, oc_qtd, saldo, tipo_item]
+            descricao = desc_por_codigo.get(cod, "")
+            return [nivel_exibido, cod, descricao, mascara, necessidade, estoque, of_qtd, oc_qtd, saldo, tipo_item]
 
         rows = []
         for i, (nivel, item_id, cod) in enumerate(resultado):
@@ -1008,7 +1011,7 @@ async def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_ite
             rows.append(montar_linha(item_id, nivel, cod, mascara))
 
         return {
-            "columns": ["NUM_LLC", "COD_ITEM", "MASCARA", "NECESSIDADE", "ESTOQUE", "OF", "OC", "SALDO", "TIPO_ITEM"],
+            "columns": ["NUM_LLC", "COD_ITEM", "DESCRICAO", "MASCARA", "NECESSIDADE", "ESTOQUE", "OF", "OC", "SALDO", "TIPO_ITEM"],
             "rows": rows,
             "count": len(rows),
         }

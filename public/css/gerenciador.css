@@ -1985,6 +1985,7 @@ tbody tr:last-child td {
   margin-bottom: 16px;
 }
 #janela-relatorios .relatorios-toolbar h2 {
+  flex: 1;
   font-size: 1.05rem;
   font-weight: 700;
   color: var(--heading);

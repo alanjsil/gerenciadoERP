@@ -169,9 +169,13 @@ window.Janelas.relatorios = (function () {
       ],
       buscarAoAbrir: false,
       ocultarBuscaGeral: true,
+      semMoldura: true,
+      imprimivelComoEstrutura: true,
+      colunaIndentacao: "NUM_LLC",
       colunasLabels: {
         NUM_LLC: "LLC",
         COD_ITEM: "Código",
+        DESCRICAO: "Descrição",
         MASCARA: "Máscara",
         NECESSIDADE: "Necessidade",
         ESTOQUE: "Estoque",
@@ -1293,6 +1297,7 @@ window.Janelas.relatorios = (function () {
     feedback("");
     $("relatorios-resultadoWrap").classList.toggle("sem-moldura", !!rel.semMoldura);
     $("relatorios-container").classList.toggle("largo", !!rel.semMoldura);
+    $("relatorios-btnImprimir").style.display = rel.imprimivelComoEstrutura ? "" : "none";
     montarFiltrosCliente(rel);
     await montarParametros(rel);
     if (rel.buscarAoAbrir === false) {
@@ -1422,6 +1427,82 @@ window.Janelas.relatorios = (function () {
     $("relatorios-faturamento").style.display = "none";
     $("relatorios-hub").style.display = "block";
   }
+  // Impressao da lista atual (respeitando busca/filtros/ordenacao) - mesmo
+  // esquema do "Imprimir estrutura completa" da janela Estrutura (nova aba,
+  // tabela HTML, chama print()). Quando o relatorio define
+  // colunaIndentacao (ex: NUM_LLC no relatorio de Posicao por Estrutura),
+  // usa o valor dessa coluna pra recuar visualmente o Código, reforcando a
+  // hierarquia - like a estrutura impressa la.
+  function imprimirRelatorioAtual() {
+    if (!relatorioAtual) return;
+    var colunasOriginais = dadosAtuais.colunas || [];
+    var escondidas = relatorioAtual.colunasOcultas || [];
+    var colunas = colunasOriginais.filter(function (c) {
+      return escondidas.indexOf(c) === -1;
+    });
+    var linhas = linhasOrdenadas(linhasFiltradas());
+    var labels = relatorioAtual.colunasLabels || {};
+    var idxIndentacao = relatorioAtual.colunaIndentacao ? colunasOriginais.indexOf(relatorioAtual.colunaIndentacao) : -1;
+    var idxCodigo = colunasOriginais.indexOf("COD_ITEM");
+    var theadHtml = "<tr>" + colunas.map(function (c) { return "<th>" + esc(labels[c] || c) + "</th>"; }).join("") + "</tr>";
+    var tbodyHtml = linhas
+      .map(function (linha) {
+        var nivel = idxIndentacao !== -1 ? Number(linha[idxIndentacao]) || 0 : 0;
+        return (
+          "<tr>" +
+          colunas
+            .map(function (c) {
+              var idxOriginal = colunasOriginais.indexOf(c);
+              var valorFormatado = esc(formatarValor(linha[idxOriginal], c));
+              if (idxOriginal === idxCodigo && idxIndentacao !== -1) {
+                return '<td style="padding-left:' + (10 + 14 * nivel) + 'px">' + (nivel > 0 ? "&#8627; " : "") + valorFormatado + "</td>";
+              }
+              return "<td>" + valorFormatado + "</td>";
+            })
+            .join("") +
+          "</tr>"
+        );
+      })
+      .join("");
+    var agora = new Date().toLocaleString("pt-BR");
+    var html =
+      "<!doctype html><html lang='pt-BR'><head><meta charset='UTF-8'><title>" +
+      esc(relatorioAtual.label) +
+      "</title><style>" +
+      "@page{size:A4 landscape;margin:12mm}" +
+      "body{font-family:Arial,Helvetica,sans-serif;color:#111;font-size:11px}" +
+      "h1{font-size:15px;margin:0 0 2px 0}" +
+      ".sub{color:#555;font-size:11px;margin-bottom:14px}" +
+      "table{width:100%;border-collapse:collapse}" +
+      "th,td{border-bottom:1px solid #ddd;padding:5px 6px;text-align:left}" +
+      "th{background:#f2f2f2;font-size:10px;text-transform:uppercase;letter-spacing:.03em}" +
+      "</style></head><body>" +
+      "<h1>" +
+      esc(relatorioAtual.label) +
+      "</h1>" +
+      "<div class='sub'>Gerado em " +
+      agora +
+      " · " +
+      linhas.length +
+      " item(ns)</div>" +
+      "<table><thead>" +
+      theadHtml +
+      "</thead><tbody>" +
+      tbodyHtml +
+      "</tbody></table></body></html>";
+    var janela = window.open("", "_blank");
+    if (!janela) {
+      alert("O navegador bloqueou a janela de impressão. Permita pop-ups pra este site e tente novamente.");
+      return;
+    }
+    janela.document.open();
+    janela.document.write(html);
+    janela.document.close();
+    janela.onload = function () {
+      janela.focus();
+      janela.print();
+    };
+  }
   function montar() {
     M = window.Mazi;
     montarHub();
@@ -1437,6 +1518,7 @@ window.Janelas.relatorios = (function () {
       $("relatorios-busca").placeholder = buscaSoCodigo ? "Buscar só no código..." : "Buscar em qualquer coluna...";
       aplicarFiltroBusca();
     });
+    $("relatorios-btnImprimir").addEventListener("click", imprimirRelatorioAtual);
     $("faturamento-btnVoltar").addEventListener("click", voltarFaturamento);
     $("faturamento-btnAtualizar").addEventListener("click", atualizarFaturamento);
     $("relatorios-fecharModalDemandas").addEventListener("click", function () {
