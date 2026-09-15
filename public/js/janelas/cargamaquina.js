@@ -23,13 +23,6 @@ window.Janelas.cargamaquina = (function () {
   // para 2026/2027 - valor inicial editavel na aba "Carga Maquina" de
   // Configuracoes, nao uma fonte de verdade fixa.
   var FERIADOS_PADRAO = [
-    { data: "2026-01-01", nome: "Confraternização Universal" },
-    { data: "2026-02-17", nome: "Carnaval" },
-    { data: "2026-02-18", nome: "Carnaval" },
-    { data: "2026-04-03", nome: "Sexta-feira Santa" },
-    { data: "2026-04-21", nome: "Tiradentes" },
-    { data: "2026-05-01", nome: "Dia do Trabalho" },
-    { data: "2026-06-04", nome: "Corpus Christi" },
     { data: "2026-09-07", nome: "Independência" },
     { data: "2026-10-12", nome: "Nossa Senhora Aparecida" },
     { data: "2026-11-02", nome: "Finados" },
@@ -152,7 +145,10 @@ window.Janelas.cargamaquina = (function () {
   }
 
   function campoModal(label, valor) {
-    return '<div class="modal-row"><span style="min-width:200px;color:var(--text2)">' + M.esc(label) + '</span><span class="mr-value">' + M.esc(valor) + "</span></div>";
+    return '<div class="det-campo"><div class="det-label">' + M.esc(label) + '</div><div class="det-valor">' + M.esc(valor) + "</div></div>";
+  }
+  function fmtDataSimples(d) {
+    return d ? d.toLocaleDateString("pt-BR") : "—";
   }
 
   // =====================================================================
@@ -365,6 +361,7 @@ window.Janelas.cargamaquina = (function () {
           semTempo: semTempo,
           tempoEstimado: tempoEstimado,
           tempoPadraoSeg: tempoPadraoSeg,
+          unidMedTempo: rot.unidMed || "",
           dtInicialDate: dtInicialDate,
           dtFinalDate: dtFinalDate,
           horasProducao: horasProducao,
@@ -678,6 +675,7 @@ window.Janelas.cargamaquina = (function () {
     }
 
     var pisosMateriais = {};
+    var ordensEmpurradas = new Set();
     for (var iter = 0; iter < MAX_ITERACOES_MATERIAL; iter++) {
       var problemas = avaliarMaterialOperacoes(resultado);
       if (!problemas.size) break;
@@ -687,6 +685,7 @@ window.Janelas.cargamaquina = (function () {
         var atual = pisosMateriais[p.numOrdem];
         if (!atual || p.dataDisponivel.getTime() > atual.getTime()) {
           pisosMateriais[p.numOrdem] = p.dataDisponivel;
+          ordensEmpurradas.add(p.numOrdem);
           mudou = true;
         }
       });
@@ -696,6 +695,12 @@ window.Janelas.cargamaquina = (function () {
 
     var problemasFinais = avaliarMaterialOperacoes(resultado);
     resultado.forEach(function (op) {
+      // agEmpurradaPorMaterial: a ordem inteira levou um piso de data por
+      // causa de material em algum momento do loop - mesmo que o problema
+      // tenha sido resolvido no final (ordem "empurrada e ok"), fica
+      // registrado pra distinguir visualmente de uma ordem que nunca teve
+      // problema nenhum. Ver legenda do Gantt.
+      op.agEmpurradaPorMaterial = ordensEmpurradas.has(op.numOrdem);
       var problema = problemasFinais.get(op.numOrdem + "§" + op.seq);
       if (problema) {
         op.agMaterialOk = false;
@@ -981,6 +986,11 @@ window.Janelas.cargamaquina = (function () {
         return v.numOrdem;
       }),
     );
+    estado._violacoesPorOrdem = new Map(
+      violacoes.map(function (v) {
+        return [v.numOrdem, v];
+      }),
+    );
     if (!violacoes.length) {
       el.innerHTML = "";
       return;
@@ -1208,8 +1218,37 @@ window.Janelas.cargamaquina = (function () {
       if (!minD || inicio.getTime() < minD.getTime()) minD = inicio;
       if (!maxD || fim.getTime() > maxD.getTime()) maxD = fim;
       var classes = [op.origem === "Terceiro" ? "op-terceiro" : "op-interno"];
-      if (estado._numsAtrasados && estado._numsAtrasados.has(op.numOrdem)) classes.push("op-atraso");
-      if (op.agMaterialOk === false) classes.push(op.agMaterialSemPrevisao ? "op-sem-material" : "op-atraso-material");
+      var atrasada = estado._numsAtrasados && estado._numsAtrasados.has(op.numOrdem);
+      if (atrasada) classes.push("op-atraso");
+      if (op.agMaterialOk === false) classes.push("op-material-sem-previsao");
+      else if (op.agEmpurradaPorMaterial) classes.push("op-material-empurrada");
+
+      var recurso = recursoCentro(op.codCentro);
+      var linhasTitle = [
+        "Ordem " + op.numOrdem + " — " + op.codItem,
+        op.descricao || "",
+        "Seq " + op.seq + " · " + (op.descOperacao || "").toUpperCase(),
+        "Qtde: " + fmtN(op.qtdePendente) + " " + (op.unidMed || ""),
+        "Carga: " + fmtN(op.horasTotal) + " h",
+        "Origem: " + (op.origem || "—"),
+        "Recurso " + (op.agRecurso || 1) + " de " + recurso.quantidade,
+      ];
+      if (op.tempoEstimado) linhasTitle.push("⏱ Tempo estimado (padrão cadastrado, sem tempo no ERP)");
+      if (atrasada) {
+        var v = estado._violacoesPorOrdem && estado._violacoesPorOrdem.get(op.numOrdem);
+        linhasTitle.push("⚠ Atraso previsto" + (v ? ": " + v.atrasoDias + "d (prazo " + fmtDataSimples(v.prazoOriginal) + ")" : ""));
+      }
+      if (op.agMaterialOk === false) {
+        var faltantes = (op.agMaterialItensFaltantes || [])
+          .map(function (i) {
+            return i.codigo + " (" + fmtN(i.faltaQtd) + (i.dataDisponivel ? ", disp. " + fmtDataSimples(i.dataDisponivel) : ", sem previsão de recebimento") + ")";
+          })
+          .join(", ");
+        linhasTitle.push("📦 Falta material: " + faltantes);
+      } else if (op.agEmpurradaPorMaterial) {
+        linhasTitle.push("📦 Ordem empurrada por disponibilidade de material");
+      }
+
       items.add({
         id: idCounter++,
         group: op.codCentro || "(sem centro)",
@@ -1218,7 +1257,7 @@ window.Janelas.cargamaquina = (function () {
         end: fim,
         content: M.esc(op.numOrdem) + " · " + M.esc(op.descOperacao),
         className: classes.join(" "),
-        title: "Ordem " + op.numOrdem + " — " + op.codItem + "\n" + op.descOperacao + "\n" + fmtData(inicio) + " → " + fmtData(fim),
+        title: linhasTitle.join("\n"),
         _op: op,
       });
     });
@@ -1273,6 +1312,7 @@ window.Janelas.cargamaquina = (function () {
       min: ganttMin,
       margin: { item: 4, axis: 8 },
       selectable: true,
+      tooltip: { followMouse: true, overflowMethod: "flip" },
     };
 
     if (timeline) {
@@ -1280,9 +1320,25 @@ window.Janelas.cargamaquina = (function () {
       timeline = null;
     }
     timeline = new vis.Timeline(container, items, groups, opts);
+    // Clique simples: destaca todas as operacoes da mesma ordem (a cadeia
+    // completa, nao so' o item clicado). Duplo clique: abre o modal de
+    // detalhe - igual o original (select != abrir modal).
     timeline.on("select", function (props) {
-      if (!props.items.length) return;
+      if (!props.items.length) {
+        return;
+      }
       var item = items.get(props.items[0]);
+      if (!item || !item._op) return;
+      var numOrdem = item._op.numOrdem;
+      var ids = [];
+      ganttItems.forEach(function (it) {
+        if (it._op && it._op.numOrdem === numOrdem) ids.push(it.id);
+      });
+      timeline.setSelection(ids);
+    });
+    timeline.on("doubleClick", function (props) {
+      if (props.item == null) return;
+      var item = items.get(props.item);
       if (item && item._op) abrirModalOperacao(item._op);
     });
 
@@ -1334,38 +1390,79 @@ window.Janelas.cargamaquina = (function () {
   function abrirModalOperacao(op) {
     var body = $("cargamaquina-modalOperacaoBody");
     if (!body) return;
-    var atrasada = estado._numsAtrasados && estado._numsAtrasados.has(op.numOrdem);
-    var html = "";
-    if (atrasada) {
-      html +=
-        '<div class="modal-row" style="border:none;background:rgba(239,68,68,.1);border-radius:8px;padding:10px;margin-bottom:10px;color:var(--red);font-weight:600"><i class="fa-solid fa-triangle-exclamation"></i>&nbsp; Esta ordem está com previsão de atraso.</div>';
+    var violacao = estado._violacoesPorOrdem && estado._violacoesPorOrdem.get(op.numOrdem);
+    var recurso = recursoCentro(op.codCentro);
+    $("cargamaquina-modalOperacaoTitulo").innerHTML = '<i class="fa-solid fa-diagram-project" style="color: var(--accent)"></i> Ordem ' + M.esc(op.numOrdem) + " — " + M.esc(op.codItem);
+
+    var h = "";
+    h += '<div class="modal-section-title"><i class="fa-solid fa-box-open"></i> Ordem</div>';
+    h += campoModal("Item", op.codItem + " — " + (op.descricao || ""));
+    h += campoModal("Quantidade pendente", fmtN(op.qtdePendente) + " " + (op.unidMed || ""));
+    h += campoModal("Prazo original (ERP)", fmtDataSimples(op.dtInicialDate) + " → " + fmtDataSimples(op.dtFinalDate));
+
+    h += '<div class="modal-section-title"><i class="fa-solid fa-gear"></i> Operação</div>';
+    h += campoModal("Sequência", op.seq);
+    h += campoModal("Operação", (op.descOperacao || "") + " (" + op.codOperacao + ")");
+    h += campoModal("Centro de trabalho", (op.descCentro || "") + " (" + op.codCentro + ")");
+    h += campoModal("Origem", op.origem || "—");
+    h += campoModal("Recurso", (op.agRecurso || 1) + " de " + recurso.quantidade);
+    h +=
+      '<div class="det-campo"><div class="det-label">Tempo padrão</div><div class="det-valor">' +
+      (op.tempoEstimado
+        ? M.esc((op.tempoPadraoSeg || 0) + " s / un.") + ' <span class="badge" style="background:rgba(234,179,8,.18);color:var(--yellow-soft-text)">estimado</span>'
+        : M.esc((op.tempo || 0) + " " + (op.unidMedTempo || "") + " / un.")) +
+      "</div></div>";
+    h += campoModal("Tempo de preparo", (op.tempoPreparo || 0) + " s");
+    h += campoModal("Carga total", fmtN(op.horasTotal) + " h");
+
+    h += '<div class="modal-section-title"><i class="fa-solid fa-timeline"></i> ' + (op.agInicioDate ? "Agendamento calculado" : "Datas da ordem (ERP)") + "</div>";
+    h += campoModal("Início" + (op.agInicioDate ? " calculado" : ""), fmtData(op.agInicioDate || op.dtInicialDate));
+    h += campoModal("Fim" + (op.agFimDate ? " calculado" : ""), fmtData(op.agFimDate || op.dtFinalDate));
+    if (violacao) {
+      h +=
+        '<div class="det-campo"><div class="det-label">Situação</div><div class="det-valor" style="color:var(--red)"><i class="fa-solid fa-triangle-exclamation"></i> Atraso previsto de ' +
+        violacao.atrasoDias +
+        " dia(s) — ordem deveria terminar em " +
+        M.esc(fmtDataSimples(violacao.prazoOriginal)) +
+        "</div></div>";
+    } else {
+      h += '<div class="det-campo"><div class="det-label">Situação</div><div class="det-valor" style="color:var(--green)">Dentro do prazo</div></div>';
     }
     if (op.agMaterialOk === false) {
-      html +=
-        '<div class="modal-row" style="border:none;background:rgba(234,179,8,.1);border-radius:8px;padding:10px;margin-bottom:10px;color:var(--yellow-soft-text);font-weight:600"><i class="fa-solid fa-boxes-packing"></i>&nbsp; Risco de falta de material para esta operação.</div>';
+      var itens = (op.agMaterialItensFaltantes || [])
+        .map(function (i) {
+          return M.esc(i.codigo) + (i.dataDisponivel ? " (disp. " + fmtDataSimples(i.dataDisponivel) + ")" : " (sem previsão)");
+        })
+        .join(", ");
+      h += '<div class="det-campo"><div class="det-label">Material</div><div class="det-valor" style="color:var(--red)"><i class="fa-solid fa-boxes-packing"></i> Faltando: ' + itens + "</div></div>";
+    } else if (op.agEmpurradaPorMaterial) {
+      h +=
+        '<div class="det-campo"><div class="det-label">Material</div><div class="det-valor" style="color:var(--yellow-soft-text)"><i class="fa-solid fa-boxes-packing"></i> Ordem empurrada por disponibilidade de material (já resolvido)</div></div>';
     }
-    html +=
-      campoModal("Ordem", op.numOrdem) +
-      campoModal("Item", op.codItem + " - " + (op.descricao || "")) +
-      campoModal("Operação", op.codOperacao + " - " + (op.descOperacao || "")) +
-      campoModal("Centro", (op.codCentro || "") + " - " + (op.descCentro || "")) +
-      campoModal("Origem", op.origem || "—") +
-      campoModal(
-        "Horas (produção + preparo)",
-        fmtN(op.horasProducao) + "h + " + fmtN(op.horasPreparo) + "h" + (op.tempoEstimado ? " (tempo estimado)" : "") + (op.semTempo ? " (sem tempo cadastrado)" : ""),
-      ) +
-      campoModal("Início calculado", fmtData(op.agInicioDate) || "—") +
-      campoModal("Fim calculado", fmtData(op.agFimDate) || "—") +
-      campoModal("Data inicial ERP", fmtData(op.dtInicialDate) || "—") +
-      campoModal("Data final ERP", fmtData(op.dtFinalDate) || "—");
     if (op.componentes && op.componentes.length) {
-      html += '<div class="modal-section-title">Componentes</div>';
+      h += '<div class="modal-section-title"><i class="fa-solid fa-cubes"></i> Componentes</div>';
       op.componentes.forEach(function (c) {
-        html += campoModal(c.codItem + " - " + (c.descItem || ""), fmtN(c.qtdePendenteNecessidade != null ? c.qtdePendenteNecessidade : c.qtdeNecessaria) + " " + (c.unidMed || ""));
+        h += campoModal(c.codItem + " — " + (c.descItem || ""), fmtN(c.qtdePendenteNecessidade != null ? c.qtdePendenteNecessidade : c.qtdeNecessaria) + " " + (c.unidMed || ""));
       });
     }
-    body.innerHTML = html;
+    h +=
+      '<div style="margin-top: 16px; text-align: right"><button class="btn-secundario" type="button" data-localizar-ordem="' +
+      M.esc(op.numOrdem) +
+      '"><i class="fa-solid fa-list"></i> Localizar na lateral</button></div>';
+
+    body.innerHTML = h;
     $("cargamaquina-modalOperacao").classList.add("show");
+  }
+
+  function localizarOrdemNaLateral(numOrdem) {
+    estado.ordemSelecionada = numOrdem;
+    var sidebar = $("cargamaquina-sidebarOrdens");
+    if (sidebar) sidebar.classList.remove("recolhida");
+    renderSidebarOrdens();
+    destacarOrdemNoGantt(numOrdem);
+    $("cargamaquina-modalOperacao").classList.remove("show");
+    var el = document.querySelector('.cm-sidebar-item[data-num-ordem="' + CSS.escape(String(numOrdem)) + '"]');
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
   }
 
   // =====================================================================
@@ -2014,6 +2111,10 @@ window.Janelas.cargamaquina = (function () {
     });
     $("cargamaquina-modalOperacao").addEventListener("click", function (e) {
       if (e.target === this) this.classList.remove("show");
+    });
+    $("cargamaquina-modalOperacaoBody").addEventListener("click", function (e) {
+      var btn = e.target.closest("[data-localizar-ordem]");
+      if (btn) localizarOrdemNaLateral(btn.dataset.localizarOrdem);
     });
   }
 

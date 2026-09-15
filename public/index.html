@@ -487,18 +487,20 @@
                       <button type="button" id="cargamaquina-zoomOut" title="Menos zoom"><i class="fa-solid fa-magnifying-glass-minus"></i></button>
                       <span id="cargamaquina-zoomLabel">100%</span>
                       <button type="button" id="cargamaquina-zoomIn" title="Mais zoom"><i class="fa-solid fa-magnifying-glass-plus"></i></button>
-                      <button type="button" id="cargamaquina-ganttAjustar">Ajustar</button>
-                      <button type="button" id="cargamaquina-ganttHoje">Ir para hoje</button>
+                      <button type="button" id="cargamaquina-ganttAjustar" title="Ajustar zoom aos dados"><i class="fa-solid fa-expand"></i></button>
+                      <button type="button" id="cargamaquina-ganttHoje" title="Ir para hoje"><i class="fa-regular fa-calendar"></i></button>
+                      <div class="legenda-gantt">
+                        <span class="legenda-item"><span class="legenda-dot" style="background: var(--accent)"></span> Interno</span>
+                        <span class="legenda-item"><span class="legenda-dot" style="background: var(--cm-terceiro)"></span> Terceiro</span>
+                        <span class="legenda-item"><span class="legenda-swatch legenda-inativo"></span> Fora do turno</span>
+                        <span class="legenda-item"><span class="legenda-swatch legenda-feriado"></span> Feriado</span>
+                        <span class="legenda-item"><i class="fa-solid fa-triangle-exclamation legenda-icone" style="color: var(--red)"></i> Atraso previsto</span>
+                        <span class="legenda-item"><span class="legenda-swatch legenda-empurrada"></span> Empurrada por falta de material</span>
+                        <span class="legenda-item"><span class="legenda-swatch legenda-sem-previsao"></span> Falta de material sem previsão</span>
+                        <span class="legenda-item"><span class="legenda-dot" style="background: var(--green)"></span> Início do planejamento</span>
+                      </div>
                     </div>
-                    <div class="legenda-gantt">
-                      <span class="legenda-item"><span class="legenda-cor" style="background: var(--accent)"></span> Interno</span>
-                      <span class="legenda-item"><span class="legenda-cor" style="background: var(--purple)"></span> Terceiro</span>
-                      <span class="legenda-item"><span class="legenda-cor" style="background: var(--red)"></span> Atraso de prazo</span>
-                      <span class="legenda-item"><span class="legenda-cor" style="background: var(--yellow)"></span> Falta de material</span>
-                      <span class="legenda-item"><span class="legenda-cor legenda-inativo"></span> Fora do turno</span>
-                      <span class="legenda-item"><span class="legenda-cor legenda-feriado"></span> Fim de semana / feriado</span>
-                      <span class="legenda-item"><span class="legenda-cor legenda-marco"></span> Início do planejamento</span>
-                    </div>
+                    <div class="cm-gantt-dica"><i class="fa-solid fa-circle-info"></i> Clique numa operação pra ver detalhes</div>
                     <div id="cargamaquina-gantt" class="cm-gantt"></div>
                   </div>
                 </div>
