@@ -11,6 +11,12 @@
 > do FOCCO3I/OTIMIZA e coexistia com este, foi **removido**: o MPS já cobre o mesmo recado
 > e mais (política de lote, cobertura em meses, data sugerida). As menções abaixo a esse
 > relatório descrevem apenas a origem histórica de algumas fórmulas.
+>
+> Também em 14/09/2026: corrigidos os parâmetros de planejamento (Cons. Médio, TR, L
+> Min, Lt. múltiplo, Dias de segurança, Estq. Segurança — itens 5 a 10) para item
+> configurado com variações/máscara (ex.: `ESTM24`, com as máscaras `INT` e `EXT`) — ver
+> detalhe no item 5. Adicionada a coluna Variação (`MASCARA`) para identificar qual
+> variação cada linha representa.
 
 ## Fonte de dados
 
@@ -58,8 +64,24 @@ Venda, Previsão ou Nec. Produção) — itens totalmente parados não aparecem.
    mês corrente (`ANO_MES` = mês atual).
 
 5. **Cons. Médio** (antigo "Med Venda") — **não é calculado**, é o campo cadastrado
-   `TITENS_PLANEJAMENTO.CONS_MEDIO` (via `CLI_ITENS_VW`), mantido pelo planejador.
-   Consumo **mensal** (ver item 12).
+   `TITENS_PLANEJAMENTO.CONS_MEDIO` (via `CLI_ITENS_VW`) para item normal, ou
+   `TITENS_PLAN_CONF.CONS_MEDIO` (via `CLI_CONF_ITENS_VW`, uma linha por
+   `TMASC_ITEM_ID`) para item **configurado** com variações/máscara (ex.:
+   `ESTM24` tem as máscaras `INT` e `EXT`) — mantido pelo planejador, por
+   variação quando o item é configurado. Consumo **mensal** (ver item 12).
+   Corrigido em 14/09/2026: até então a query só usava `CLI_ITENS_VW`
+   (registro "capa" do item, um por `ITEMPR_ID`), que não tem os parâmetros
+   por variação — para item configurado isso fazia **todas** as variações
+   mostrarem o mesmo valor da capa (normalmente zerado/não cadastrado ali),
+   em vez do valor real de cada máscara. O mesmo problema (e a mesma
+   correção) valem para TR (item 6), L Min (item 7), Lt. múltiplo (item 8),
+   Dias de segurança (item 9) e Estq. Segurança (item 10) — todos vêm de
+   `COALESCE(<valor da máscara>, <valor da capa>)`, priorizando a máscara
+   quando o item é configurado e caindo para a capa quando não é. Foi
+   adicionada também a coluna **Variação** (`MASCARA`, ex.: "INT"/"EXT",
+   vazia para item não configurado) para deixar claro qual variação cada
+   linha representa — antes disso, duas variações do mesmo `COD_ITEM`
+   apareciam sem nenhuma distinção visual.
 
 6. **TR** (Tempo de Reposição) — campo cadastrado `TITENS_PLANEJAMENTO.TEMPO_REP` (via
    `CLI_ITENS_VW`).
@@ -90,7 +112,7 @@ Venda Liberado) + Demanda de componente [DEM])`.
     Produção` — ver item 13.
 
 12. **Cobertura Mês** (antigo "Projeção de Estoque (Dias)") — `Quantidade projetada ÷
-    Cons. Médio`, arredondado em 1 casa decimal. Como o Cons. Médio já é um consumo
+Cons. Médio`, arredondado em 1 casa decimal. Como o Cons. Médio já é um consumo
     **mensal**, a divisão direta já dá o número de meses de cobertura — corrigido em
     11/09/2026 (a fórmula anterior multiplicava por 30 e expressava o resultado em dias,
     o que fazia sentido só se Cons. Médio fosse consumo diário).
@@ -128,24 +150,24 @@ componente) − (Estoque + Ordens))`.
 
 ## Resumo — o que é dado real cadastrado vs. o que é fórmula adaptada
 
-| #   | Coluna                  | Tipo                                                   |
-| --- | ----------------------- | ------------------------------------------------------ |
-| 1   | Estoque                 | Dado real (função de saldo)                            |
-| 2   | Ordens                  | Dado real (ordens + pedidos de compra abertos)         |
-| 3   | Pedidos Venda           | Dado real                                              |
-| 4   | Previsão                | Dado real (cadastro de previsão)                       |
-| 5   | Cons. Médio             | Dado real (cadastrado)                                 |
-| 6   | TR                      | Dado real (cadastrado)                                 |
-| 7   | L Min                   | Dado real (cadastrado)                                 |
-| 8   | Lt. múltiplo            | Dado real (cadastrado, `LOTE_MULT`)                    |
-| 9   | Dias de segurança       | Dado real (cadastrado, `ITPL_COB_SEG`)                 |
-| 10  | Estq. Segurança         | Dado real (cadastrado)                                 |
-| 11  | Projeção Estoque (Qtde) | **Fórmula adaptada**                                   |
-| 12  | Cobertura Mês           | **Fórmula adaptada**                                   |
-| 13  | Nec. Produção           | **Fórmula adaptada**                                   |
-| 14  | Nec. Prod. Política     | **Fórmula adaptada**                                   |
-| 15  | Data Sugerida (LP)      | **Fórmula adaptada**                                   |
-| 16  | Méd. NFS 3M             | Dado real (faturamento, só exibição)                   |
+| #   | Coluna                  | Tipo                                           |
+| --- | ----------------------- | ---------------------------------------------- |
+| 1   | Estoque                 | Dado real (função de saldo)                    |
+| 2   | Ordens                  | Dado real (ordens + pedidos de compra abertos) |
+| 3   | Pedidos Venda           | Dado real                                      |
+| 4   | Previsão                | Dado real (cadastro de previsão)               |
+| 5   | Cons. Médio             | Dado real (cadastrado)                         |
+| 6   | TR                      | Dado real (cadastrado)                         |
+| 7   | L Min                   | Dado real (cadastrado)                         |
+| 8   | Lt. múltiplo            | Dado real (cadastrado, `LOTE_MULT`)            |
+| 9   | Dias de segurança       | Dado real (cadastrado, `ITPL_COB_SEG`)         |
+| 10  | Estq. Segurança         | Dado real (cadastrado)                         |
+| 11  | Projeção Estoque (Qtde) | **Fórmula adaptada**                           |
+| 12  | Cobertura Mês           | **Fórmula adaptada**                           |
+| 13  | Nec. Produção           | **Fórmula adaptada**                           |
+| 14  | Nec. Prod. Política     | **Fórmula adaptada**                           |
+| 15  | Data Sugerida (LP)      | **Fórmula adaptada**                           |
+| 16  | Méd. NFS 3M             | Dado real (faturamento, só exibição)           |
 
 Os itens marcados como "fórmula adaptada" (11 a 15) são os pontos mais importantes para o
 PCP validar — não são fórmulas oficiais do FOCCO3I/OTIMIZA, foram construídas para tentar

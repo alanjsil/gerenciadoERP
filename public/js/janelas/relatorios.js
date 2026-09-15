@@ -30,6 +30,11 @@ window.Janelas.relatorios = (function () {
       colunasLabels: {
         COD_ITEM: "Código",
         ITEM_DESC_TECNICA: "Descrição",
+        // Mascara/variacao do item configurado (ex.: ESTM24 INT x EXT) - NULL
+        // pra item "normal" (nao configuravel). Sem essa coluna, duas
+        // variacoes do mesmo COD_ITEM apareciam como se fossem uma unica
+        // linha "capa", escondendo qual delas a linha realmente representa.
+        MASCARA: "Variação",
         ESTOQUE: "Estoque",
         ORDENS: "Ordens",
         PEDIDOS_VENDA: "Demandas",
@@ -128,10 +133,16 @@ window.Janelas.relatorios = (function () {
     {
       id: "ppcpOrdensAnalisePlanejador",
       grupo: "PPCP",
-      label: "Ordens em Aberto (Análise do Planejador)",
+      label: "Ordens em Aberto (Planejador)",
       endpoint: "/api/ppcp/ordens-analise-planejador",
       params: [
-        { nome: "data_fim", label: "Entrega até", tipo: "date", padrao: hojeISO(), obrigatorio: true },
+        {
+          nome: "data_fim",
+          label: "Entrega até",
+          tipo: "date",
+          padrao: hojeISO(),
+          obrigatorio: true,
+        },
         {
           nome: "planejador",
           label: "Planejador",
@@ -164,8 +175,19 @@ window.Janelas.relatorios = (function () {
       label: "Posição de Planejamento por Estrutura",
       endpoint: "/api/ppcp/posicao-estrutura",
       params: [
-        { nome: "cod_item", label: "Buscar item para explodir a estrutura...", tipo: "itemMascara", obrigatorio: true },
-        { nome: "quantidade", label: "Quantidade desejada", tipo: "number", obrigatorio: true, padrao: 1 },
+        {
+          nome: "cod_item",
+          label: "Buscar item para explodir a estrutura...",
+          tipo: "itemMascara",
+          obrigatorio: true,
+        },
+        {
+          nome: "quantidade",
+          label: "Quantidade desejada",
+          tipo: "number",
+          obrigatorio: true,
+          padrao: 1,
+        },
       ],
       buscarAoAbrir: false,
       ocultarBuscaGeral: true,
@@ -207,10 +229,15 @@ window.Janelas.relatorios = (function () {
             { value: "", label: "Todos" },
             { value: "critico", label: "Com faltas" },
             { value: "atencao", label: "Em atenção (cobre só com OF/OC)" },
+            {
+              value: "critico,atencao",
+              label: "Faltas + Atenção (precisa de ação)",
+            },
           ],
           aplicar: function (linha, colunas, valor) {
             if (!valor) return true;
-            return statusPosicaoEstrutura(linha, colunas) === valor;
+            var status = statusPosicaoEstrutura(linha, colunas);
+            return valor.split(",").indexOf(status) !== -1;
           },
         },
         {
@@ -247,7 +274,7 @@ window.Janelas.relatorios = (function () {
     {
       id: "ppcpDadosPlanejamento",
       grupo: "PPCP",
-      label: "Dados de Planejamento (Listagem de Itens)",
+      label: "Dados de Planejamento",
       endpoint: "/api/ppcp/dados-planejamento",
       colunasLabels: {
         COD_ITEM: "Código",
@@ -264,7 +291,21 @@ window.Janelas.relatorios = (function () {
       label: "Notas Fiscais de Entrada",
       endpoint: "/api/fiscal/notas-entrada",
       params: [
-        { nome: "cod_item", label: "Buscar por código do item...", tipo: "busca" },
+        {
+          nome: "cod_item",
+          label: "Buscar por código do item...",
+          tipo: "busca",
+        },
+        {
+          nome: "fornecedor",
+          label: "Buscar por nome do fornecedor...",
+          tipo: "busca",
+        },
+        {
+          nome: "num_nf",
+          label: "Buscar por número da NF...",
+          tipo: "busca",
+        },
         { nome: "dt_ini", label: "De", tipo: "date", padrao: "1900-01-01" },
         { nome: "dt_fim", label: "Até", tipo: "date" },
       ],
@@ -273,6 +314,8 @@ window.Janelas.relatorios = (function () {
       colunasLabels: {
         COD_ITEM: "Código",
         ITEM_DESC: "Descrição",
+        NUM_NF: "Nº NF",
+        FORNECEDOR: "Fornecedor",
       },
     },
     {
@@ -281,7 +324,21 @@ window.Janelas.relatorios = (function () {
       label: "Notas Fiscais de Saída",
       endpoint: "/api/fiscal/notas-saida",
       params: [
-        { nome: "cod_item", label: "Buscar por código do item...", tipo: "busca" },
+        {
+          nome: "cod_item",
+          label: "Buscar por código do item...",
+          tipo: "busca",
+        },
+        {
+          nome: "cliente",
+          label: "Buscar por nome do cliente...",
+          tipo: "busca",
+        },
+        {
+          nome: "num_nf",
+          label: "Buscar por número da NF...",
+          tipo: "busca",
+        },
         { nome: "dt_ini", label: "De", tipo: "date", padrao: "1900-01-01" },
         { nome: "dt_fim", label: "Até", tipo: "date" },
       ],
@@ -290,6 +347,8 @@ window.Janelas.relatorios = (function () {
       colunasLabels: {
         COD_ITEM: "Código",
         ITEM_DESC: "Descrição",
+        NUM_NF: "Nº NF",
+        CLIENTE: "Cliente",
       },
     },
     {
@@ -328,6 +387,97 @@ window.Janelas.relatorios = (function () {
       // da linha (abre o perfil detalhado) - nao fazem sentido como coluna.
       colunasOcultas: ["ITEMPR_ID", "TMASC_ITEM_ID"],
       linhaClicavelPerfilItem: true,
+    },
+    {
+      id: "suprimentosFaltas",
+      grupo: "Suprimentos",
+      label: "Lista de Faltas (Compra)",
+      endpoint: "/api/suprimentos/faltas-listar",
+      colunasLabels: {
+        DATA_SOLICITACAO: "Data Solicitação",
+        COD_ITEM: "Código",
+        DESC_ITEM: "Item",
+        QTD_FALTA: "Qtd. Falta",
+        NUM_ORDEM: "Ordem",
+        // "PROCV" contra as ordens abertas do ERP feito no backend - veja
+        // statusFaltasCompra/FALTAS_API_URL: "-" quando o numero de ordem
+        // que veio da Lista de Faltas nao bate com nenhuma ordem aberta.
+        ORDEM_DESCRICAO: "Descrição",
+        QTD_ESTOQUE: "Qtd. Estoque",
+        SOLICITACAO: "Observação",
+        PREVISAO_CHEGADA: "Previsão Chegada",
+        CHEGOU: "Chegou",
+        DATA_CHEGADA: "Data Chegada",
+      },
+      // STATUS continua vindo da API (necessario pro filtro "Status" abaixo,
+      // igual ao app original da Lista de Faltas) mas nao faz sentido como
+      // coluna visivel - mesmo padrao de PROCEDENCIA/TIPO_ITEM em outros
+      // relatorios. CHEGOU tambem fica oculta mas continua vindo da API -
+      // o filtro "Previsão: Atrasada" abaixo usa ela (ver aplicar). DATA_
+      // CHEGADA nao e' usada por nenhum filtro, mas fica oculta em vez de
+      // removida do backend por ser trivial (ver STATUS acima). ID so' serve
+      // pra identificar a falta ao atualizar (ver linhaClicavelFaltas).
+      colunasOcultas: ["ID", "STATUS", "CHEGOU", "DATA_CHEGADA"],
+      // Clique na linha abre um modal pra atualizar previsão/observação/
+      // marcar chegou (POST /api/suprimentos/faltas-atualizar, que por sua
+      // vez chama o atualizar.asp do app original da Lista de Faltas) - ver
+      // abrirModalFalta. So' "atualizar": nunca cria, exclui, ou desmarca
+      // "chegou" (isso exige usuário/senha protegidos no app original).
+      linhaClicavelFaltas: true,
+      statusFn: statusFaltasCompra,
+      statusColunas: {
+        "sem-ordem": ["NUM_ORDEM", "ORDEM_DESCRICAO"],
+      },
+      // Mesmos filtros do app original da Lista de Faltas (C:\...\Faltas\js\
+      // app.js, aplicarFiltros()) - aqui client-side, sobre os dados ja
+      // carregados (ver filtrosCliente/montarFiltrosCliente), ja que e' a
+      // mesma fonte de dados e o volume e' pequeno.
+      filtrosCliente: [
+        {
+          nome: "previsao",
+          tipo: "select",
+          label: "Previsão",
+          opcoes: [
+            { value: "", label: "Todas" },
+            { value: "com", label: "Com previsão" },
+            { value: "sem", label: "Sem previsão" },
+            { value: "atrasada", label: "Atrasada" },
+          ],
+          aplicar: function (linha, colunas, valor) {
+            if (!valor) return true;
+            var previsao = linha[colunas.indexOf("PREVISAO_CHEGADA")];
+            if (valor === "com") return !!previsao;
+            if (valor === "sem") return !previsao;
+            if (valor === "atrasada") {
+              var chegou = linha[colunas.indexOf("CHEGOU")] === "Sim";
+              if (!previsao || chegou) return false;
+              var prev = parseIsoFaltas(previsao);
+              var hoje = new Date();
+              hoje.setHours(0, 0, 0, 0);
+              return !!(prev && prev < hoje);
+            }
+            return true;
+          },
+        },
+        {
+          nome: "status",
+          tipo: "select",
+          label: "Status",
+          opcoes: [
+            { value: "", label: "Pendentes (aguardando)" },
+            { value: "enviado", label: "Aguardando Previsão (PCP)" },
+            { value: "previsao_ok", label: "Aguardando Recebimento" },
+            { value: "recebido", label: "Recebido" },
+          ],
+          // Igual ao app original: "Pendentes" (opcao padrao/vazia) mostra
+          // tudo que ainda nao chegou, em vez de literalmente "todos".
+          aplicar: function (linha, colunas, valor) {
+            var status = linha[colunas.indexOf("STATUS")];
+            if (!valor) return status !== "recebido";
+            return status === valor;
+          },
+        },
+      ],
     },
   ];
   var M = null;
@@ -427,7 +577,10 @@ window.Janelas.relatorios = (function () {
     if (!ehColunaIdentificadora(nomeCol)) {
       var n = valorNumericoBruto(val);
       if (n !== null) {
-        var formatado = n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        var formatado = n.toLocaleString("pt-BR", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        });
         return ehColunaMonetaria(nomeCol) ? "R$ " + formatado : formatado;
       }
     }
@@ -477,6 +630,36 @@ window.Janelas.relatorios = (function () {
     if (saldo !== null && saldo < 0) return "critico";
     if (saldo !== null && estoque < necessidade) return "atencao";
     return null;
+  }
+  // Faltas de Compra - ORDEM_DESCRICAO vem de um "PROCV" feito no backend
+  // contra as ordens abertas do ERP (ver /api/suprimentos/faltas-listar):
+  // "-" significa que o numero de ordem que veio da Lista de Faltas (sistema
+  // externo) nao bateu com nenhuma ordem aberta - sinaliza pra conferir se a
+  // falta ainda faz sentido.
+  function statusFaltasCompra(linha, colunas) {
+    var idxDesc = colunas.indexOf("ORDEM_DESCRICAO");
+    if (idxDesc === -1) return null;
+    return linha[idxDesc] === "-" ? "sem-ordem" : null;
+  }
+  // O backend (/api/suprimentos/faltas-listar) já converte as datas da Lista
+  // de Faltas (originalmente DD/MM/AA) para ISO (YYYY-MM-DD), pro front
+  // ordenar/exibir certo (ver _faltas_data_iso no oracle_server.py) - por
+  // isso os valores que chegam aqui (PREVISAO_CHEGADA/DATA_CHEGADA) já vem
+  // em ISO, não em BR.
+  function parseIsoFaltas(str) {
+    if (!str) return null;
+    var partes = String(str).split("-");
+    if (partes.length !== 3) return null;
+    var y = Number(partes[0]);
+    var m = Number(partes[1]);
+    var d = Number(partes[2]);
+    if (!d || !m || !y) return null;
+    return new Date(y, m - 1, d);
+  }
+  function brFromIsoFaltas(iso) {
+    var partes = String(iso || "").split("-");
+    if (partes.length !== 3) return "";
+    return partes[2] + "/" + partes[1] + "/" + partes[0].slice(2);
   }
   function indicesDivisorGrupo(colunas, grupos) {
     var indices = [];
@@ -549,6 +732,7 @@ window.Janelas.relatorios = (function () {
     var idxPerfilItemPr = relatorioAtual && relatorioAtual.linhaClicavelPerfilItem ? colunasOriginais.indexOf("ITEMPR_ID") : -1;
     var idxPerfilItemTmasc = colunasOriginais.indexOf("TMASC_ITEM_ID");
     var idxPerfilItemDesc = colunasOriginais.indexOf("DESC_ITEM");
+    var idxFaltasId = relatorioAtual && relatorioAtual.linhaClicavelFaltas ? colunasOriginais.indexOf("ID") : -1;
     var colunasDrillOrigem = (relatorioAtual && relatorioAtual.colunasDrillOrigem) || [];
     var idxCodItem = colunasOriginais.indexOf("COD_ITEM");
     var idxItemDesc = colunasOriginais.indexOf("ITEM_DESC_TECNICA");
@@ -599,6 +783,13 @@ window.Janelas.relatorios = (function () {
             idxCodItem !== -1 ? linha[idxCodItem] : "",
             idxPerfilItemDesc !== -1 ? linha[idxPerfilItemDesc] : "",
           );
+        });
+      }
+      if (idxFaltasId !== -1 && linha[idxFaltasId] != null) {
+        tr.classList.add("linha-grupo");
+        tr.title = "Clique para atualizar esta falta (previsão/observação/chegou)";
+        tr.addEventListener("click", function () {
+          abrirModalFalta(linha, colunasOriginais);
         });
       }
       tbody.appendChild(tr);
@@ -755,7 +946,11 @@ window.Janelas.relatorios = (function () {
         if (p.sufixo) {
           texto = Math.round(Number(val) || 0).toLocaleString("pt-BR") + p.sufixo;
         } else if (p.comUnidade) {
-          texto = (Number(val) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 4, maximumFractionDigits: 4 }) + (unidMed ? " " + unidMed : "");
+          texto =
+            (Number(val) || 0).toLocaleString("pt-BR", {
+              minimumFractionDigits: 4,
+              maximumFractionDigits: 4,
+            }) + (unidMed ? " " + unidMed : "");
         } else {
           texto = esc(val);
         }
@@ -879,6 +1074,74 @@ window.Janelas.relatorios = (function () {
     } catch (e) {
       if (minhaChamada !== itemOrigemToken) return;
       $(bodyId).innerHTML = "<p>Erro: " + esc(e.message) + "</p>";
+    }
+  }
+  // Modal "Atualizar Falta" (relatorio Lista de Faltas (Compra), ver
+  // linhaClicavelFaltas) - so' cobre atualizar (previsao/observacao/marcar
+  // chegou), nunca criar/excluir/desmarcar chegou (ver comentario no backend
+  // em /api/suprimentos/faltas-atualizar).
+  var faltaModalId = null;
+  function fecharModalFalta() {
+    $("relatorios-modalFalta").classList.remove("aberto");
+    faltaModalId = null;
+  }
+  function abrirModalFalta(linha, colunas) {
+    var idx = function (nome) {
+      return colunas.indexOf(nome);
+    };
+    faltaModalId = linha[idx("ID")];
+    var codItem = idx("COD_ITEM") !== -1 ? linha[idx("COD_ITEM")] : "";
+    var descItem = idx("DESC_ITEM") !== -1 ? linha[idx("DESC_ITEM")] : "";
+    var previsao = (idx("PREVISAO_CHEGADA") !== -1 && linha[idx("PREVISAO_CHEGADA")]) || "";
+    var obs = (idx("SOLICITACAO") !== -1 && linha[idx("SOLICITACAO")]) || "";
+    var chegou = idx("CHEGOU") !== -1 && linha[idx("CHEGOU")] === "Sim";
+    var dataChegada = (idx("DATA_CHEGADA") !== -1 && linha[idx("DATA_CHEGADA")]) || "";
+    $("relatorios-modalFaltaTitulo").innerHTML = '<i class="fa-solid fa-truck-field" style="color:var(--accent)"></i> Atualizar Falta — ' + esc(codItem) + (descItem ? " — " + esc(descItem) : "");
+    var html =
+      '<div class="dataline" style="margin-bottom:12px">' +
+      "<label>Previsão de chegada</label>" +
+      '<input type="date" id="relatorios-modalFalta-previsao" value="' +
+      esc(previsao) +
+      '" />' +
+      "</div>" +
+      '<div class="dataline" style="margin-bottom:12px">' +
+      "<label>Observação</label>" +
+      '<input type="text" id="relatorios-modalFalta-obs" value="' +
+      esc(obs) +
+      '" style="flex:1;min-width:220px" />' +
+      "</div>";
+    html += chegou
+      ? '<p style="color:var(--text2);font-size:.9rem">Já marcado como chegado' + (dataChegada ? " em " + esc(brFromIsoFaltas(dataChegada)) : "") + ".</p>"
+      : '<label class="dataline" style="cursor:pointer"><input type="checkbox" id="relatorios-modalFalta-chegou" /> Marcar como chegou hoje</label>';
+    html += '<p id="relatorios-modalFalta-feedback" style="color:var(--red-soft-text);font-size:.85rem;margin-top:10px"></p>';
+    $("relatorios-modalFaltaBody").innerHTML = html;
+    $("relatorios-modalFalta").classList.add("aberto");
+  }
+  async function salvarModalFalta() {
+    var feedbackEl = $("relatorios-modalFalta-feedback");
+    if (feedbackEl) feedbackEl.textContent = "";
+    var previsaoInput = $("relatorios-modalFalta-previsao");
+    var obsInput = $("relatorios-modalFalta-obs");
+    var chegouInput = $("relatorios-modalFalta-chegou");
+    var params = new URLSearchParams();
+    params.set("id", faltaModalId);
+    if (previsaoInput && previsaoInput.value) {
+      params.set("previsao_chegada", brFromIsoFaltas(previsaoInput.value));
+    }
+    if (obsInput) {
+      params.set("solicitacao", obsInput.value.trim());
+    }
+    if (chegouInput && chegouInput.checked) {
+      params.set("chegou", "true");
+    }
+    try {
+      var res = await fetch(API_BASE + "/api/suprimentos/faltas-atualizar?" + params.toString(), { method: "POST" });
+      var data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Falha ao atualizar.");
+      fecharModalFalta();
+      buscar(relatorioAtual);
+    } catch (e) {
+      if (feedbackEl) feedbackEl.textContent = "Erro: " + e.message;
     }
   }
   function renderListaItemOrigem(data, itemDesc) {
@@ -1051,6 +1314,20 @@ window.Janelas.relatorios = (function () {
           aplicarFiltroBusca();
         });
         wrap.appendChild(inp);
+      } else if (f.tipo === "texto") {
+        filtrosClienteValores[f.nome] = "";
+        var label3 = document.createElement("label");
+        label3.textContent = f.label;
+        wrap.appendChild(label3);
+        var inpTexto = document.createElement("input");
+        inpTexto.type = "text";
+        inpTexto.autocomplete = "off";
+        if (f.placeholder) inpTexto.placeholder = f.placeholder;
+        inpTexto.addEventListener("input", function () {
+          filtrosClienteValores[f.nome] = inpTexto.value;
+          aplicarFiltroBusca();
+        });
+        wrap.appendChild(inpTexto);
       }
     });
   }
@@ -1330,11 +1607,20 @@ window.Janelas.relatorios = (function () {
       tmascItemId = Number(selectMascaraEl.value);
       mascaraLabel = selectMascaraEl.options[selectMascaraEl.selectedIndex].textContent;
     }
-    itensAcumulados.push({ cod_item: codigo, quantidade: quantidade, tmasc_item_id: tmascItemId, mascaraLabel: mascaraLabel });
+    itensAcumulados.push({
+      cod_item: codigo,
+      quantidade: quantidade,
+      tmasc_item_id: tmascItemId,
+      mascaraLabel: mascaraLabel,
+    });
     feedback("");
     campoItem.value = "";
     campoQtde.value = paramQtde.padrao || 1;
-    mascaraEstado = { obrigatoria: false, itemVerificado: null, token: mascaraEstado.token };
+    mascaraEstado = {
+      obrigatoria: false,
+      itemVerificado: null,
+      token: mascaraEstado.token,
+    };
     var selectMascaraLimpar = $("relatorios-param-" + paramItem.nome + "_mascara");
     if (selectMascaraLimpar) {
       selectMascaraLimpar.style.display = "none";
@@ -1374,7 +1660,10 @@ window.Janelas.relatorios = (function () {
     M.showLoading("Calculando posição dos itens...");
     var minhaBusca = ++buscaToken;
     try {
-      var qs = new URLSearchParams({ empresa_id: String(EMPRESA_ID), itens: JSON.stringify(itensAcumulados) });
+      var qs = new URLSearchParams({
+        empresa_id: String(EMPRESA_ID),
+        itens: JSON.stringify(itensAcumulados),
+      });
       var res = await fetch(API_BASE + rel.endpointMultiplosItens + "?" + qs.toString());
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Falha ao consultar.");
@@ -1475,6 +1764,32 @@ window.Janelas.relatorios = (function () {
   function faturamentoFeedback(texto) {
     $("faturamento-feedback").textContent = texto || "";
   }
+  function formatarMoedaBR(valor) {
+    return (
+      "R$ " +
+      (Number(valor) || 0).toLocaleString("pt-BR", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })
+    );
+  }
+  function formatarDataBR(iso) {
+    if (!iso) return "";
+    var partes = String(iso).split("-");
+    return partes.length === 3 ? partes[2] + "/" + partes[1] + "/" + partes[0] : iso;
+  }
+  async function carregarFaturamentoResumoMes() {
+    var res = await fetch(API_BASE + "/api/fiscal/faturamento-resumo-mes?empresa_id=" + EMPRESA_ID);
+    return res.json();
+  }
+  function renderizarCardsFaturamento(dados) {
+    $("faturamento-resumoProdutos").textContent = formatarMoedaBR(dados.produtos);
+    $("faturamento-resumoImpostos").textContent = formatarMoedaBR(dados.impostos);
+    $("faturamento-resumoFrete").textContent = formatarMoedaBR(dados.frete);
+    $("faturamento-resumoOutras").textContent = formatarMoedaBR(dados.outras_despesas);
+    $("faturamento-resumoTotal").textContent = formatarMoedaBR(dados.total);
+    $("faturamento-resumoPeriodo").textContent = "Período: " + formatarDataBR(dados.dt_ini) + " a " + formatarDataBR(dados.dt_fim);
+  }
   async function carregarFaturamentoMensal() {
     var res = await fetch(API_BASE + "/api/fiscal/faturamento-mensal?empresa_id=" + EMPRESA_ID);
     var data = await res.json();
@@ -1494,7 +1809,11 @@ window.Janelas.relatorios = (function () {
     return { labels: labels, valores: valores };
   }
   async function carregarFaturamentoAgrupado(endpoint, ordem, dtIni, dtFim) {
-    var qs = new URLSearchParams({ empresa_id: String(EMPRESA_ID), order_by: ordem, limit: "15" });
+    var qs = new URLSearchParams({
+      empresa_id: String(EMPRESA_ID),
+      order_by: ordem,
+      limit: "15",
+    });
     if (dtIni) qs.set("dt_ini", dtIni);
     if (dtFim) qs.set("dt_fim", dtFim);
     var res = await fetch(API_BASE + endpoint + "?" + qs.toString());
@@ -1505,11 +1824,23 @@ window.Janelas.relatorios = (function () {
     if (graficoMensal) graficoMensal.destroy();
     graficoMensal = new Chart($("faturamento-chartMensal").getContext("2d"), {
       type: "bar",
-      data: { labels: dados.labels, datasets: [{ label: "Faturamento", data: dados.valores, backgroundColor: corGrafico() }] },
+      data: {
+        labels: dados.labels,
+        datasets: [
+          {
+            label: "Faturamento",
+            data: dados.valores,
+            backgroundColor: corGrafico(),
+          },
+        ],
+      },
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        plugins: { legend: { display: false }, title: { display: true, text: "Faturamento - últimos 12 meses" } },
+        plugins: {
+          legend: { display: false },
+          title: { display: true, text: "Faturamento - últimos 12 meses" },
+        },
         scales: { y: { beginAtZero: true } },
       },
     });
@@ -1536,7 +1867,10 @@ window.Janelas.relatorios = (function () {
         indexAxis: "y",
         responsive: true,
         maintainAspectRatio: false,
-        plugins: { legend: { display: false }, title: { display: true, text: titulo } },
+        plugins: {
+          legend: { display: false },
+          title: { display: true, text: titulo },
+        },
         scales: { x: { beginAtZero: true } },
       },
     });
@@ -1550,8 +1884,11 @@ window.Janelas.relatorios = (function () {
     try {
       var dtIni = $("faturamento-dtIni").value;
       var dtFim = $("faturamento-dtFim").value;
-      var mensal = await carregarFaturamentoMensal();
+      var resumoMes = await carregarFaturamentoResumoMes();
       if (!aindaValido()) return; // clique/atualizacao mais nova em andamento - descarta esta rodada inteira
+      renderizarCardsFaturamento(resumoMes);
+      var mensal = await carregarFaturamentoMensal();
+      if (!aindaValido()) return;
       renderizarGraficoMensal(mensal);
       var porValor = await carregarFaturamentoAgrupado("/api/fiscal/faturamento-por-produto", "valor", dtIni, dtFim);
       if (!aindaValido()) return;
@@ -1689,6 +2026,11 @@ window.Janelas.relatorios = (function () {
     $("relatorios-modalDemandas").addEventListener("click", function (e) {
       if (e.target === e.currentTarget) e.currentTarget.classList.remove("aberto");
     });
+    $("relatorios-fecharModalFalta").addEventListener("click", fecharModalFalta);
+    $("relatorios-modalFalta").addEventListener("click", function (e) {
+      if (e.target === e.currentTarget) fecharModalFalta();
+    });
+    $("relatorios-modalFaltaSalvar").addEventListener("click", salvarModalFalta);
     // Fechar dos modais genericos de Ordens/Pedidos de Compra (reaproveitados
     // no drill-down do MPS, ver abrirModalItemOrigem) - registrados aqui
     // porque as janelas Ordens/Pedidos de Compra so' montam (e ligam seus

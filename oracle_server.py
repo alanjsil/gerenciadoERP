@@ -3,6 +3,8 @@
 import json
 import os
 import re
+import urllib.parse
+import urllib.request
 from collections import deque
 from datetime import datetime
 from pathlib import Path
@@ -63,6 +65,16 @@ DB_SERVICE_NAME = os.environ.get("DB_SERVICE_NAME")
 DB_USER = os.environ["DB_USER"]
 DB_PASS = os.environ["DB_PASS"]
 SERVER_PORT = int(os.environ.get("SERVER_PORT", "8000"))
+
+# Lista de Faltas: sistema externo (fora do Oracle, portal corporativo) que
+# registra falta de material apontada na producao e o acompanhamento da
+# compra ate a chegada. Configuravel via .env pra nao deixar host/porta fixo
+# no codigo (ex.: trocar de ambiente/empresa sem editar o .py).
+FALTAS_API_URL = os.environ.get(
+    "FALTAS_API_URL",
+    "http://portalcorporativo.mazi.com.br:8090/ListaFaltas/api/listar.asp",
+)
+FALTAS_API_COMPANY = os.environ.get("FALTAS_API_COMPANY", "maquinas")
 
 def get_connection():
     if DB_SID:
@@ -570,6 +582,7 @@ async def ppcp_mps(empresa_id: int = 1):
         cursor.execute(with_cli_itens_vw("""
             SELECT COD_ITEM,
                    ITEM_DESC_TECNICA,
+                   MASCARA,
                    ESTOQUE,
                    ORDENS,
                    PEDIDOS_VENDA,
@@ -695,6 +708,19 @@ async def ppcp_mps(empresa_id: int = 1):
                                     SELECT civ.COD_ITEM,
                                            civ.ITEM_DESC_TECNICA,
 
+                                           /*
+                                            * Mascara/variacao (ex.: INT, EXT)
+                                            * quando x.TMASC_ITEM_ID aponta pra
+                                            * um item configurado - NULL pra
+                                            * item "normal" (nao configuravel).
+                                            * So' exibicao, mas essencial pra
+                                            * nao confundir duas variacoes do
+                                            * mesmo COD_ITEM numa unica linha
+                                            * "capa" (ver comentario abaixo
+                                            * sobre MED_VENDA/TR/etc).
+                                            */
+                                           civc.MASCARA MASCARA,
+
                                            OTIMIZA.MAZ_RET_SLD_ESTQ_FC(
                                                x.EMPR_ID,
                                                civ.ITEM_ID,
@@ -767,12 +793,38 @@ async def ppcp_mps(empresa_id: int = 1):
                                                END
                                            ) NFS_MED3M,
 
-                                           civ.ITPL_CONS_MEDIO MED_VENDA,
-                                           civ.ITPL_TEMPO_REP TR,
-                                           civ.LOTE_MIN L_MIN,
-                                           civ.LOTE_MULT L_ECON,
-                                           civ.ITPL_COB_SEG DIAS_POLITICA,
-                                           civ.ITPL_ESTQ_SEG ESTOQUE_POLITICA,
+                                           /*
+                                            * Cons. Medio/TR/L Min/Lt.
+                                            * multiplo/Dias de seguranca/Estq.
+                                            * Seguranca: um item CONFIGURADO
+                                            * (com variacoes/mascara, ex.:
+                                            * ESTM24 INT x EXT) mantem esses
+                                            * parametros por TMASC_ITEM_ID em
+                                            * FOCCO3I.TITENS_PLAN_CONF (via
+                                            * CLI_CONF_ITENS_VW), nao no
+                                            * registro do item "capa" (via
+                                            * CLI_ITENS_VW, que so' tem uma
+                                            * linha por ITEMPR_ID). Usar so'
+                                            * civ.* aqui fazia toda mascara do
+                                            * mesmo item mostrar o mesmo
+                                            * (as vezes zerado/nao cadastrado)
+                                            * valor da capa, em vez do
+                                            * valor real de cada variacao.
+                                            * COALESCE prioriza o valor da
+                                            * mascara (civc, quando
+                                            * x.TMASC_ITEM_ID nao e' nulo) e
+                                            * cai pro valor do item (civ)
+                                            * quando o item nao e' configurado
+                                            * (civc nao tem linha correspondente)
+                                            * - preserva o comportamento
+                                            * anterior pra esse caso.
+                                            */
+                                           COALESCE(civc.CONS_MEDIO, civ.ITPL_CONS_MEDIO) MED_VENDA,
+                                           COALESCE(civc.TEMPO_REP, civ.ITPL_TEMPO_REP) TR,
+                                           COALESCE(civc.LOTE_MIN, civ.LOTE_MIN) L_MIN,
+                                           COALESCE(civc.LOTE_MULT, civ.LOTE_MULT) L_ECON,
+                                           COALESCE(civc.COB_SEG, civ.ITPL_COB_SEG) DIAS_POLITICA,
+                                           COALESCE(civc.ESTQ_SEG, civ.ITPL_ESTQ_SEG) ESTOQUE_POLITICA,
                                            civ.ITEG_TP_ITEM PROCEDENCIA
 
                                       FROM MAZ_PLANEJAMENTO_PRODUCAO_VW x
@@ -780,11 +832,15 @@ async def ppcp_mps(empresa_id: int = 1):
                                       JOIN CLI_ITENS_VW civ
                                         ON x.ITEMPR_ID = civ.ITEMPR_ID
 
+                                      LEFT JOIN CLI_CONF_ITENS_VW civc
+                                        ON x.TMASC_ITEM_ID = civc.TMASC_ITEM_ID
+
                                      WHERE x.EMPR_ID = :empresa_id
 
                                      GROUP BY
                                            civ.COD_ITEM,
                                            civ.ITEM_DESC_TECNICA,
+                                           civc.MASCARA,
                                            x.EMPR_ID,
                                            civ.ITEM_ID,
                                            x.TMASC_ITEM_ID,
@@ -794,7 +850,13 @@ async def ppcp_mps(empresa_id: int = 1):
                                            civ.LOTE_MULT,
                                            civ.ITPL_COB_SEG,
                                            civ.ITPL_ESTQ_SEG,
-                                           civ.ITEG_TP_ITEM
+                                           civ.ITEG_TP_ITEM,
+                                           civc.CONS_MEDIO,
+                                           civc.TEMPO_REP,
+                                           civc.LOTE_MIN,
+                                           civc.LOTE_MULT,
+                                           civc.COB_SEG,
+                                           civc.ESTQ_SEG
                                    ) c
                            ) d
                    )
@@ -1190,7 +1252,7 @@ async def ppcp_posicao_itens(itens: str, empresa_id: int = 1):
         _close_db(conn)
 
 @app.get("/api/fiscal/notas-entrada")
-async def fiscal_notas_entrada(empresa_id: int = 1, cod_item: str | None = None, descricao:  str | None = None, dt_ini:  str | None = None, dt_fim:  str | None = None):
+async def fiscal_notas_entrada(empresa_id: int = 1, cod_item: str | None = None, descricao:  str | None = None, dt_ini:  str | None = None, dt_fim:  str | None = None, num_nf: str | None = None, fornecedor: str | None = None):
     conn = None
     try:
         conn = get_connection()
@@ -1211,6 +1273,8 @@ async def fiscal_notas_entrada(empresa_id: int = 1, cod_item: str | None = None,
                AND (:dt_fim IS NULL OR te.DT_ENT <= TO_DATE(:dt_fim, 'YYYY-MM-DD'))
                AND (:cod_item IS NULL OR UPPER(it.COD_ITEM) LIKE UPPER('%' || :cod_item || '%'))
                AND (:descricao IS NULL OR UPPER(it.DESC_TECNICA) LIKE UPPER('%' || :descricao || '%'))
+               AND (:num_nf IS NULL OR UPPER(TO_CHAR(te.NUM_NF)) LIKE UPPER('%' || :num_nf || '%'))
+               AND (:fornecedor IS NULL OR UPPER(f.DESCRICAO) LIKE UPPER('%' || :fornecedor || '%'))
              ORDER BY te.DT_ENT, te.NUM_NF, tn.NUM_ITE
         """, {
             "dt_ini": dt_ini or None,
@@ -1218,6 +1282,8 @@ async def fiscal_notas_entrada(empresa_id: int = 1, cod_item: str | None = None,
             "empresa_id": empresa_id,
             "cod_item": cod_item or None,
             "descricao": descricao or None,
+            "num_nf": num_nf or None,
+            "fornecedor": fornecedor or None,
         })
         col_desc = [d[0] for d in (cursor.description or [])]
         rows = [list(row) for row in cursor.fetchall()]
@@ -1285,14 +1351,14 @@ async def ppcp_dados_planejamento(empresa_id: int = 1, cod_item:  str | None = N
         _close_db(conn)
 
 @app.get("/api/fiscal/notas-saida")
-async def fiscal_notas_saida(empresa_id: int = 1, cod_item:  str | None = None, descricao:  str | None = None, dt_ini:  str | None = None, dt_fim:  str | None = None):
+async def fiscal_notas_saida(empresa_id: int = 1, cod_item:  str | None = None, descricao:  str | None = None, dt_ini:  str | None = None, dt_fim:  str | None = None, num_nf: str | None = None, cliente: str | None = None):
     conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
         cursor.execute("""
             SELECT t4.COD_ITEM, t4.DESC_TECNICA ITEM_DESC,
-                   ts.DT_EMIS, ts.NUM_NF,
+                   ts.DT_EMIS, ts.NUM_NF, cli.DESCRICAO CLIENTE,
                    tn.VLR_CONTABIL, tn.BASE_ICMS, tn.VLR_ICMS,
                    tn.BASE_PIS, tn.VLR_PIS, tn.VLR_COFINS
               FROM FOCCO3I.TNFS_SAIDA ts
@@ -1302,12 +1368,15 @@ async def fiscal_notas_saida(empresa_id: int = 1, cod_item:  str | None = None, 
               JOIN FOCCO3I.TNATUREZAS_OPERACAO to2 ON tn2.NAOP_ID = to2.ID
               JOIN FOCCO3I.TITENS_EMPR te ON tc.ITEMPR_ID = te.ID
               JOIN FOCCO3I.TITENS t4 ON te.ITEM_ID = t4.ID
+              JOIN FOCCO3I.TCLIENTES cli ON cli.ID = ts.CLI_ID
              WHERE ts.DT_CANC IS NULL
                AND ts.EMPR_ID = :empresa_id
                AND (:dt_ini IS NULL OR ts.DT_EMIS >= TO_DATE(:dt_ini, 'YYYY-MM-DD'))
                AND (:dt_fim IS NULL OR ts.DT_EMIS <= TO_DATE(:dt_fim, 'YYYY-MM-DD'))
                AND (:cod_item IS NULL OR UPPER(t4.COD_ITEM) LIKE UPPER('%' || :cod_item || '%'))
                AND (:descricao IS NULL OR UPPER(t4.DESC_TECNICA) LIKE UPPER('%' || :descricao || '%'))
+               AND (:num_nf IS NULL OR UPPER(TO_CHAR(ts.NUM_NF)) LIKE UPPER('%' || :num_nf || '%'))
+               AND (:cliente IS NULL OR UPPER(cli.DESCRICAO) LIKE UPPER('%' || :cliente || '%'))
              ORDER BY ts.DT_EMIS, ts.NUM_NF
         """, {
             "dt_ini": dt_ini or None,
@@ -1315,6 +1384,8 @@ async def fiscal_notas_saida(empresa_id: int = 1, cod_item:  str | None = None, 
             "empresa_id": empresa_id,
             "cod_item": cod_item or None,
             "descricao": descricao or None,
+            "num_nf": num_nf or None,
+            "cliente": cliente or None,
         })
         col_desc = [d[0] for d in (cursor.description or [])]
         rows = [list(row) for row in cursor.fetchall()]
@@ -1335,7 +1406,33 @@ async def fiscal_notas_saida(empresa_id: int = 1, cod_item:  str | None = None, 
 # quanto, principalmente, o total por quantidade).
 COD_ITEM_EXCLUIDO_FATURAMENTO = "30.010.0737"
 
+# Valor liquido de produto (preco x qtde, liquido de desconto e das reducoes
+# de zona franca) - usado nos rankings por produto/mascara. NAO bate com o
+# faturamento oficial do ERP porque nao inclui frete/IPI (ver
+# claude/diagnostico-divergencia-faturamento-setembro.md no projeto: conferido
+# contra o export "Intermediador de fontes de dados" de set/2026, diferenca de
+# ~R$14,8k no mes veio exatamente disso).
 FATURAMENTO_VALOR_SQL = "(tn.VLR_LIQ - NVL(tn.VLR_DESC, 0) - NVL(tn.VLR_DESC_ZF, 0) - NVL(tn.VLR_PIS_ZF, 0) - NVL(tn.VLR_COFINS_ZF, 0))"
+
+# Valor contabil da nota (TITENS_NFS.VLR_CONTABIL) - este SIM bate, nota a
+# nota, com o "faturamento oficial" que o Otimiza reporta (conferido 1:1 contra
+# o export nativo em set/2026). E o total "oficial" que o dashboard deve
+# mostrar como Faturamento do mes.
+FATURAMENTO_TOTAL_SQL = "tn.VLR_CONTABIL"
+
+# Componentes que, junto com FATURAMENTO_VALOR_SQL (produtos), reconciliam
+# exatamente com FATURAMENTO_TOTAL_SQL - conferido linha a linha contra o
+# export oficial: VLR_CONTABIL = produtos + IPI + frete + (seguro + despesas
+# acessorias + ICMS-ST + eventuais ajustes de ZF, agrupados aqui em "outras
+# despesas"). ICMS ja vem embutido no valor de produtos (praxe fiscal
+# brasileira - nao e somado "por fora"), entao o card de Impostos abaixo e
+# informativo (referencia de carga tributaria), nao soma ao total.
+FATURAMENTO_IMPOSTO_SQL = "(NVL(tn.VLR_IPI, 0) + NVL(tn.VLR_ICMS, 0))"
+FATURAMENTO_FRETE_SQL = "NVL(tn.VLR_FRETE, 0)"
+FATURAMENTO_OUTRAS_DESPESAS_SQL = (
+    f"({FATURAMENTO_TOTAL_SQL} - {FATURAMENTO_VALOR_SQL} - NVL(tn.VLR_IPI, 0) - NVL(tn.VLR_FRETE, 0))"
+)
+
 FATURAMENTO_JOIN_TIPO_NF = "JOIN FOCCO3I.TTIPOS_NF tp ON tp.ID = tn.TPNF_ID"
 FATURAMENTO_FILTRO_RECEITA = "ts.SIT_NF <> 'C' AND tp.RECEITA = 1"
 
@@ -1353,7 +1450,7 @@ async def fiscal_faturamento_mensal(empresa_id: int = 1):
         conn = get_connection()
         cursor = conn.cursor()
         cursor.execute(f"""
-            SELECT TO_CHAR(ts.DT_EMIS, 'YYYY-MM') MES, SUM({FATURAMENTO_VALOR_SQL}) VLR_TOTAL
+            SELECT TO_CHAR(ts.DT_EMIS, 'YYYY-MM') MES, SUM({FATURAMENTO_TOTAL_SQL}) VLR_TOTAL
               FROM FOCCO3I.TNFS_SAIDA ts
               JOIN FOCCO3I.TITENS_NFS tn ON ts.ID = tn.NFS_ID
               {FATURAMENTO_JOIN_TIPO_NF}
@@ -1367,6 +1464,59 @@ async def fiscal_faturamento_mensal(empresa_id: int = 1):
         cursor.close()
         conn.close()
         return {"rows": rows}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
+
+@app.get("/api/fiscal/faturamento-resumo-mes")
+async def fiscal_faturamento_resumo_mes(empresa_id: int = 1, dt_ini: str | None = None, dt_fim: str | None = None):
+    """
+    Quebra do faturamento do periodo (cards acima do grafico mensal) em
+    produtos / impostos (IPI+ICMS, informativo) / frete / outras despesas.
+    produtos + IPI + frete + outras_despesas = total (bate com o oficial do
+    ERP - ver FATURAMENTO_TOTAL_SQL). Default: mes corrente (dia 1 ate hoje).
+    """
+    dt_ini_efetivo = dt_ini or datetime.now().strftime("%Y-%m-01")
+    dt_fim_efetivo = dt_fim or datetime.now().strftime("%Y-%m-%d")
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute(f"""
+            SELECT SUM({FATURAMENTO_VALOR_SQL}) PRODUTOS,
+                   SUM(NVL(tn.VLR_IPI, 0)) IPI,
+                   SUM(NVL(tn.VLR_ICMS, 0)) ICMS,
+                   SUM({FATURAMENTO_FRETE_SQL}) FRETE,
+                   SUM({FATURAMENTO_OUTRAS_DESPESAS_SQL}) OUTRAS_DESPESAS,
+                   SUM({FATURAMENTO_TOTAL_SQL}) TOTAL
+              FROM FOCCO3I.TNFS_SAIDA ts
+              JOIN FOCCO3I.TITENS_NFS tn ON ts.ID = tn.NFS_ID
+              {FATURAMENTO_JOIN_TIPO_NF}
+             WHERE {FATURAMENTO_FILTRO_RECEITA}
+               AND ts.EMPR_ID = :empresa_id
+               AND ts.DT_EMIS >= TO_DATE(:dt_ini, 'YYYY-MM-DD')
+               AND ts.DT_EMIS <= TO_DATE(:dt_fim, 'YYYY-MM-DD')
+        """, {
+            "empresa_id": empresa_id,
+            "dt_ini": dt_ini_efetivo,
+            "dt_fim": dt_fim_efetivo,
+        })
+        row = cursor.fetchone() or (0, 0, 0, 0, 0, 0)
+        cursor.close()
+        conn.close()
+        produtos, ipi, icms, frete, outras_despesas, total = [float(v or 0) for v in row]
+        return {
+            "dt_ini": dt_ini_efetivo,
+            "dt_fim": dt_fim_efetivo,
+            "produtos": produtos,
+            "impostos": ipi + icms,
+            "ipi": ipi,
+            "icms": icms,
+            "frete": frete,
+            "outras_despesas": outras_despesas,
+            "total": total,
+        }
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
     finally:
@@ -1958,6 +2108,163 @@ def _ts_ms(dt):
     if dt is None:
         return None
     return int(datetime(dt.year, dt.month, dt.day).timestamp() * 1000)
+
+def _faltas_data_iso(data_str):
+    # Datas da Lista de Faltas (sistema externo) vem como texto DD/MM/AA -
+    # o frontend generico de relatorios so' reconhece ("valorNumericoBruto"/
+    # ordenacao) datas em ISO (YYYY-MM-DD), senao ordena a coluna como texto
+    # puro (errado: "01/12/26" viria antes de "25/01/26"). Convertida aqui
+    # ela ordena certo e ainda e' reformatada pro padrao BR na exibicao
+    # (ver formatarValor no relatorios.js).
+    if not data_str:
+        return None
+    texto = str(data_str).strip()
+    for fmt in ("%d/%m/%y", "%d/%m/%Y"):
+        try:
+            return datetime.strptime(texto, fmt).strftime("%Y-%m-%d")
+        except ValueError:
+            continue
+    return texto  # formato inesperado - devolve como veio, sem quebrar
+
+@app.get("/api/suprimentos/faltas-listar")
+async def suprimentos_faltas_listar(empresa_id: int = 1):
+    # Lista de Faltas: dados vem de um sistema externo (portal corporativo,
+    # fora do Oracle - ver FALTAS_API_URL), nao de uma tabela do FOCCO3I. O
+    # campo "ordem" que vem de la e' o NUM_ORDEM da ordem de fabricacao onde a
+    # falta foi apontada - mas esse sistema externo nao sabe se essa ordem
+    # ainda esta aberta no ERP (pode ja ter sido encerrada/cancelada desde
+    # que a falta foi registrada). Por isso fazemos aqui um "PROCV" contra
+    # FOCCO3I.TORDENS: se o numero de ordem ainda corresponde a uma ordem
+    # aberta (FINAL = 0) dessa empresa, ORDEM_DESCRICAO vem preenchida com o
+    # item da ordem; senao fica "-" (sinaliza ordem encerrada/inexistente -
+    # vale conferir se a falta ainda faz sentido).
+    try:
+        url = FALTAS_API_URL + "?company=" + urllib.parse.quote(FALTAS_API_COMPANY)
+        with urllib.request.urlopen(url, timeout=15) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Falha ao consultar a Lista de Faltas: {e}")
+
+    # A API externa ora responde com um array JSON puro, ora com um objeto
+    # {"rows": [...]} (ou variantes tipo {"data": [...]}) - aceita as duas
+    # formas em vez de assumir uma so.
+    if isinstance(payload, list):
+        linhas_raw = payload
+    elif isinstance(payload, dict):
+        linhas_raw = payload.get("rows") or payload.get("data") or []
+    else:
+        linhas_raw = []
+
+    numeros_ordem = sorted({
+        str(r.get("ordem")).strip()
+        for r in linhas_raw
+        if r.get("ordem") not in (None, "", "0", 0)
+    })
+
+    descricao_por_ordem = {}
+    if numeros_ordem:
+        conn = None
+        try:
+            conn = get_connection()
+            cursor = conn.cursor()
+            binds = {f"o{i}": num for i, num in enumerate(numeros_ordem)}
+            binds["empresa_id"] = empresa_id
+            placeholders = ", ".join(f":o{i}" for i in range(len(numeros_ordem)))
+            cursor.execute(with_cli_itens_vw(f"""
+                SELECT TO_CHAR(o.NUM_ORDEM), z.COD_ITEM, z.ITEM_DESC_TECNICA
+                  FROM FOCCO3I.TORDENS o
+                  JOIN CLI_ITENS_VW z ON (o.ITPL_ID = z.ITPL_ID)
+                 WHERE o.EMPR_ID = :empresa_id
+                   AND o.FINAL = 0
+                   AND TO_CHAR(o.NUM_ORDEM) IN ({placeholders})
+            """), binds)
+            for num_ordem, cod_item, desc_item in cursor.fetchall():
+                descricao_por_ordem[str(num_ordem)] = (
+                    f"{cod_item} - {desc_item}" if cod_item else (desc_item or "-")
+                )
+            cursor.close()
+        except Exception:
+            # Nao derruba o relatorio inteiro por causa do "procv" - sem o
+            # cruzamento, toda linha simplesmente cai no "-" (mesmo efeito de
+            # "ordem nao encontrada").
+            descricao_por_ordem = {}
+        finally:
+            _close_db(conn)
+
+    colunas = [
+        "ID", "DATA_SOLICITACAO", "COD_ITEM", "DESC_ITEM", "QTD_FALTA",
+        "NUM_ORDEM", "ORDEM_DESCRICAO", "QTD_ESTOQUE", "SOLICITACAO",
+        "PREVISAO_CHEGADA", "CHEGOU", "DATA_CHEGADA", "STATUS",
+    ]
+    linhas = []
+    for r in linhas_raw:
+        num_ordem = str(r.get("ordem") or "").strip()
+        ordem_desc = (
+            descricao_por_ordem.get(num_ordem, "-")
+            if num_ordem not in ("", "0")
+            else "-"
+        )
+        linhas.append([
+            r.get("id"),
+            _faltas_data_iso(r.get("data_solicitacao")),
+            r.get("cod_item"),
+            r.get("descricao"),
+            r.get("qtd_falta"),
+            r.get("ordem"),
+            ordem_desc,
+            r.get("qtd_estoque"),
+            r.get("solicitacao"),
+            _faltas_data_iso(r.get("previsao_chegada")),
+            "Sim" if r.get("chegou") else "Não",
+            _faltas_data_iso(r.get("data_chegada")),
+            r.get("status"),
+        ])
+    return {"columns": colunas, "rows": linhas, "count": len(linhas)}
+
+@app.post("/api/suprimentos/faltas-atualizar")
+async def suprimentos_faltas_atualizar(
+    id: str,
+    previsao_chegada: str | None = None,
+    solicitacao: str | None = None,
+    chegou: bool | None = None,
+):
+    # Atualiza uma falta existente no sistema externo (mesmo endpoint
+    # atualizar.asp que o app original da Lista de Faltas usa - ver
+    # server.py, do_POST). So' cobre "atualizar" (definir previsao, editar
+    # observacao, marcar como chegou); NUNCA cria, exclui, ou desmarca
+    # "chegou" - o app original exige usuario/senha protegidos pra desmarcar
+    # (ver toggleChegou em js/app.js) e essa credencial nao foi replicada
+    # aqui de proposito.
+    if chegou is False:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Desmarcar \"chegou\" exige usuário/senha protegidos - "
+                "use o app original da Lista de Faltas para isso."
+            ),
+        )
+
+    form = {"id": id}
+    if previsao_chegada is not None:
+        form["previsao_chegada"] = previsao_chegada
+    if solicitacao is not None:
+        form["solicitacao"] = solicitacao
+    if chegou is True:
+        form["chegou"] = "true"
+        form["data_chegada"] = datetime.now().strftime("%d/%m/%y")
+
+    url = FALTAS_API_URL.rsplit("/", 1)[0] + "/atualizar.asp"
+    body = urllib.parse.urlencode(form).encode("utf-8")
+    try:
+        req = urllib.request.Request(url, data=body, method="POST")
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Falha ao atualizar na Lista de Faltas: {e}")
+
+    if isinstance(payload, dict) and payload.get("ok") is False:
+        raise HTTPException(status_code=400, detail=payload.get("error") or "Falha ao atualizar.")
+    return {"ok": True}
 
 TP_UTILIZACAO_MAP = {"C": "Consumo", "M": "Imobilizado", "I": "Industrialização"}
 

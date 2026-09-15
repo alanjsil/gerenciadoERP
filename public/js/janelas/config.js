@@ -407,6 +407,29 @@ window.Janelas.config = (function () {
     }
   }
 
+  var TEMA_KEY = "mazi_tema";
+
+  function aplicarTema(tema) {
+    document.documentElement.setAttribute("data-theme", tema);
+    localStorage.setItem(TEMA_KEY, tema);
+    var toggle = $("config-temaToggle");
+    var rotulo = $("config-temaRotulo");
+    var icone = document.querySelector("#config-temaToggle ~ .bolinha i");
+    if (toggle) toggle.checked = tema === "light";
+    if (icone) icone.className = tema === "light" ? "fa-solid fa-sun" : "fa-solid fa-moon";
+    if (rotulo) {
+      rotulo.innerHTML = (tema === "light" ? "Claro" : "Escuro") + "<small>Ativa o tema claro para uma leitura mais clara em ambientes bem iluminados.</small>";
+    }
+  }
+
+  function montarTema() {
+    var salvo = localStorage.getItem(TEMA_KEY) || "dark";
+    aplicarTema(salvo);
+    $("config-temaToggle").addEventListener("change", function (e) {
+      aplicarTema(e.target.checked ? "light" : "dark");
+    });
+  }
+
   function montarSeletorEmpresa() {
     var select = $("config-empresaSelect");
     M.listarEmpresas().forEach(function (empresa) {
@@ -431,6 +454,7 @@ window.Janelas.config = (function () {
   function montar() {
     M = window.Mazi;
     montarSeletorEmpresa();
+    montarTema();
     document.querySelectorAll("#config-tabs .modal-tab").forEach(function (tab) {
       tab.addEventListener("click", function () {
         document.querySelectorAll("#config-tabs .modal-tab").forEach(function (t) {

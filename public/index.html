@@ -5,6 +5,19 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Gerenciador MAZI</title>
+
+    <script>
+      // Aplica o tema salvo antes da primeira renderização, evitando o "flash" do tema errado.
+      (function () {
+        try {
+          var tema = localStorage.getItem("mazi_tema");
+          if (tema === "light" || tema === "dark") {
+            document.documentElement.setAttribute("data-theme", tema);
+          }
+        } catch (e) {}
+      })();
+    </script>
+
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
     <link rel="stylesheet" href="css/gerenciador.css" />
   </head>
@@ -153,7 +166,6 @@
                   <option value="100">100 por página</option>
                 </select>
               </div>
-              <footer>Relatório de Estoque consultado diretamente do banco de dados &mdash; MAZI</footer>
             </div>
           </div>
         </div>
@@ -271,7 +283,6 @@
                   <option value="100">100 por página</option>
                 </select>
               </div>
-              <footer>Relatório de Ordens consultado diretamente do banco de dados &mdash; MAZI</footer>
             </div>
           </div>
         </div>
@@ -389,7 +400,6 @@
                   <option value="100">100 por página</option>
                 </select>
               </div>
-              <footer>Relatório de Estrutura consultado diretamente do banco de dados &mdash; MAZI</footer>
             </div>
           </div>
         </div>
@@ -462,7 +472,6 @@
                   <option value="100">100 por pagina</option>
                 </select>
               </div>
-              <footer>Relatorio de Pedidos de Venda consultado diretamente do banco de dados &mdash; MAZI</footer>
             </div>
           </div>
           <div class="modal-overlay" id="pdvenda-modalDetalhe">
@@ -568,7 +577,6 @@
                   <option value="100">100 por pagina</option>
                 </select>
               </div>
-              <footer>Relatorio de Pedidos de Compras consultado diretamente do banco de dados &mdash; MAZI</footer>
             </div>
           </div>
         </div>
@@ -581,6 +589,18 @@
                 <button id="relatorios-fecharModalDemandas">&times;</button>
               </div>
               <div class="modal-body" id="relatorios-modalDemandasBody"></div>
+            </div>
+          </div>
+          <div class="modal-overlay" id="relatorios-modalFalta">
+            <div class="modal-card">
+              <div class="modal-header">
+                <span class="modal-header-titulo" id="relatorios-modalFaltaTitulo"><i class="fa-solid fa-truck-field" style="color: var(--accent)"></i> Atualizar Falta</span>
+                <button id="relatorios-fecharModalFalta">&times;</button>
+              </div>
+              <div class="modal-body" id="relatorios-modalFaltaBody"></div>
+              <div style="display: flex; justify-content: flex-end; gap: 10px; padding: 0 20px 20px">
+                <button class="btn-limpar" id="relatorios-modalFaltaSalvar" type="button">Salvar</button>
+              </div>
             </div>
           </div>
           <div class="container" id="relatorios-container">
@@ -627,6 +647,28 @@
                 <button class="btn-secundario" id="faturamento-btnVoltar" type="button"><i class="fa-solid fa-arrow-left"></i> Voltar</button>
                 <h2>Faturamento</h2>
               </div>
+              <div class="faturamento-resumo-grid" id="faturamento-resumoGrid">
+                <div class="faturamento-resumo-card produtos">
+                  <span class="faturamento-resumo-label">Faturamento (produtos)</span>
+                  <span class="faturamento-resumo-valor" id="faturamento-resumoProdutos">—</span>
+                </div>
+                <div class="faturamento-resumo-card impostos">
+                  <span class="faturamento-resumo-label">Impostos (IPI + ICMS)</span>
+                  <span class="faturamento-resumo-valor" id="faturamento-resumoImpostos">—</span>
+                </div>
+                <div class="faturamento-resumo-card frete">
+                  <span class="faturamento-resumo-label">Frete</span>
+                  <span class="faturamento-resumo-valor" id="faturamento-resumoFrete">—</span>
+                </div>
+                <div class="faturamento-resumo-card outras">
+                  <span class="faturamento-resumo-label">Outras despesas</span>
+                  <span class="faturamento-resumo-valor" id="faturamento-resumoOutras">—</span>
+                </div>
+              </div>
+              <div class="faturamento-resumo-rodape">
+                <span id="faturamento-resumoPeriodo"></span>
+                <span>Faturamento total (oficial): <strong id="faturamento-resumoTotal">—</strong></span>
+              </div>
               <div class="faturamento-card">
                 <canvas id="faturamento-chartMensal"></canvas>
               </div>
@@ -662,7 +704,6 @@
               </div>
               <span class="config-feedback" id="faturamento-feedback"></span>
             </div>
-            <footer>Relatórios via conexão direta ao Oracle (oracle_server.py) &mdash; MAZI</footer>
           </div>
         </div>
         <!-- ===================== JANELA: CONFIGURAÇÕES ================ -->
@@ -674,6 +715,7 @@
             <div class="modal-tabs" id="config-tabs">
               <button class="modal-tab ativo" data-painel="config-painelEmpresa" type="button"><i class="fa-solid fa-building"></i> Empresa</button>
               <button class="modal-tab" data-painel="config-painelStore" type="button"><i class="fa-solid fa-database"></i> Store</button>
+              <button class="modal-tab" data-painel="config-painelAparencia" type="button"><i class="fa-solid fa-sun"></i> Aparência</button>
             </div>
             <div class="modal-painel ativo" id="config-painelEmpresa">
               <div class="config-secao">
@@ -710,7 +752,20 @@
                 <span class="config-feedback" id="config-feedbackExportar"></span>
               </div>
             </div>
-            <footer>Configurações do Gerenciador MAZI &mdash; alterações são salvas localmente no seu navegador (IndexedDB)</footer>
+            <div class="modal-painel" id="config-painelAparencia">
+              <div class="config-secao">
+                <div class="config-secao-titulo"><i class="fa-solid fa-sun"></i> Tema</div>
+                <p class="config-secao-desc">Escolhe entre o tema escuro (padrão) e o tema claro. A preferência é salva neste navegador.</p>
+                <div class="tema-opcoes">
+                  <label class="theme-switch">
+                    <input type="checkbox" id="config-temaToggle" />
+                    <span class="trilho"></span>
+                    <span class="bolinha"><i class="fa-solid fa-moon"></i></span>
+                  </label>
+                  <span class="tema-rotulo" id="config-temaRotulo">Escuro<small>Ativa o tema claro para uma leitura mais clara em ambientes bem iluminados.</small></span>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </main>
