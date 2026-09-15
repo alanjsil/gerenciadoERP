@@ -473,46 +473,6 @@
                 <button class="tab-btn" data-view="tempos" type="button"><i class="fa-solid fa-clock"></i> Tempo Padrão</button>
               </div>
 
-              <div class="filtros">
-                <div class="filtros-esq">
-                  <div class="filtros-titulo"><i class="fa-solid fa-filter"></i> Filtros</div>
-                  <div class="atalhos-grupo">
-                    <div class="filtros-busca">
-                      <i class="fa-solid fa-magnifying-glass"></i>
-                      <input id="cargamaquina-busca" placeholder="Buscar ordem, item, centro..." />
-                    </div>
-                    <div class="dataline">
-                      <label>De</label>
-                      <input type="date" id="cargamaquina-dataDe" />
-                      <label>Até</label>
-                      <input type="date" id="cargamaquina-dataAte" />
-                    </div>
-                    <button type="button" id="cargamaquina-toggleInterno" class="atalho ativo">Interno</button>
-                    <button type="button" id="cargamaquina-toggleTerceiro" class="atalho ativo">Terceiro</button>
-                    <button class="btn-limpar" id="cargamaquina-btnLimparFiltros" type="button"><i class="fa-solid fa-xmark"></i> Limpar</button>
-                  </div>
-                </div>
-              </div>
-
-              <div class="resumo" id="cargamaquina-kpis">
-                <div class="box">
-                  <div>Horas Totais</div>
-                  <h2 id="cargamaquina-kpiHoras">-</h2>
-                </div>
-                <div class="box">
-                  <div>Ordens</div>
-                  <h2 id="cargamaquina-kpiOrdens">-</h2>
-                </div>
-                <div class="box">
-                  <div>Operações</div>
-                  <h2 id="cargamaquina-kpiOperacoes">-</h2>
-                </div>
-                <div class="box">
-                  <div>Gargalo</div>
-                  <h2 id="cargamaquina-kpiGargalo">-</h2>
-                </div>
-              </div>
-
               <div class="cm-view" id="cargamaquina-viewGantt">
                 <div class="cm-gantt-shell">
                   <div class="cm-gantt-sidebar" id="cargamaquina-sidebarOrdens">
@@ -530,12 +490,62 @@
                       <button type="button" id="cargamaquina-ganttAjustar">Ajustar</button>
                       <button type="button" id="cargamaquina-ganttHoje">Ir para hoje</button>
                     </div>
+                    <div class="legenda-gantt">
+                      <span class="legenda-item"><span class="legenda-cor" style="background: var(--accent)"></span> Interno</span>
+                      <span class="legenda-item"><span class="legenda-cor" style="background: var(--purple)"></span> Terceiro</span>
+                      <span class="legenda-item"><span class="legenda-cor" style="background: var(--red)"></span> Atraso de prazo</span>
+                      <span class="legenda-item"><span class="legenda-cor" style="background: var(--yellow)"></span> Falta de material</span>
+                      <span class="legenda-item"><span class="legenda-cor legenda-inativo"></span> Fora do turno</span>
+                      <span class="legenda-item"><span class="legenda-cor legenda-feriado"></span> Fim de semana / feriado</span>
+                      <span class="legenda-item"><span class="legenda-cor legenda-marco"></span> Início do planejamento</span>
+                    </div>
                     <div id="cargamaquina-gantt" class="cm-gantt"></div>
                   </div>
                 </div>
               </div>
 
               <div class="cm-view" id="cargamaquina-viewCarga" style="display: none">
+                <div class="filtros">
+                  <div class="filtros-esq">
+                    <div class="filtros-titulo"><i class="fa-solid fa-filter"></i> Filtros</div>
+                    <div class="atalhos-grupo">
+                      <div class="filtros-busca">
+                        <i class="fa-solid fa-magnifying-glass"></i>
+                        <input id="cargamaquina-busca" placeholder="Buscar ordem, item, centro..." />
+                      </div>
+                      <div class="dataline">
+                        <label>De</label>
+                        <input type="date" id="cargamaquina-dataDe" />
+                        <label>Até</label>
+                        <input type="date" id="cargamaquina-dataAte" />
+                      </div>
+                      <button type="button" id="cargamaquina-toggleInterno" class="atalho ativo">Interno</button>
+                      <button type="button" id="cargamaquina-toggleTerceiro" class="atalho ativo">Terceiro</button>
+                      <button class="btn-limpar" id="cargamaquina-btnLimparFiltros" type="button"><i class="fa-solid fa-xmark"></i> Limpar</button>
+                    </div>
+                  </div>
+                </div>
+                <p style="font-size: 0.78rem; color: var(--text2); margin: -6px 0 14px">
+                  <i class="fa-solid fa-circle-info"></i> Estes filtros também recortam o que aparece no Gantt — os KPIs abaixo e a Ocupação/Violações mais abaixo sempre mostram a carga completa.
+                </p>
+                <div class="resumo" id="cargamaquina-kpis">
+                  <div class="box">
+                    <div>Horas Totais</div>
+                    <h2 id="cargamaquina-kpiHoras">-</h2>
+                  </div>
+                  <div class="box">
+                    <div>Ordens</div>
+                    <h2 id="cargamaquina-kpiOrdens">-</h2>
+                  </div>
+                  <div class="box">
+                    <div>Operações</div>
+                    <h2 id="cargamaquina-kpiOperacoes">-</h2>
+                  </div>
+                  <div class="box">
+                    <div>Gargalo</div>
+                    <h2 id="cargamaquina-kpiGargalo">-</h2>
+                  </div>
+                </div>
                 <div class="cm-carga-grid">
                   <div class="faturamento-card" style="height: 360px">
                     <canvas id="cargamaquina-chart"></canvas>
@@ -923,11 +933,36 @@
                   <label>Fim</label>
                   <input type="time" id="cargamaquina-turno2Fim" />
                 </div>
-                <div class="config-radio-group" style="margin-top: 14px; flex-wrap: wrap">
-                  <label class="config-radio"><input type="checkbox" id="cargamaquina-toggleAgendamento" /> Ativar Agendamento</label>
-                  <label class="config-radio"><input type="checkbox" id="cargamaquina-togglePisoErp" /> Respeitar Data Inicial do ERP como piso</label>
-                  <label class="config-radio"><input type="checkbox" id="cargamaquina-toggleVerificarMaterial" /> Verificar disponibilidade de material</label>
+                <div class="config-campo" style="margin-top: 14px">
+                  <label class="config-radio"><input type="checkbox" id="cargamaquina-schedToggleInput" /> Ativar Agendamento</label>
                 </div>
+                <p class="config-secao-desc" style="margin-bottom: 0">
+                  Quando ativo, calcula datas reais de início/fim de cada operação respeitando dias úteis, feriados e turnos. Centros com múltiplas operações são sequenciados automaticamente. Quando
+                  desativado, o Gantt e as Violações de Prazo usam as datas de início/fim reais da própria ordem, vindas do ERP.
+                </p>
+                <div class="config-campo">
+                  <label class="config-radio">
+                    <input type="checkbox" id="cargamaquina-pisoDtInicialInput" />
+                    Não adiantar antes da data inicial do ERP
+                  </label>
+                </div>
+                <p class="config-secao-desc" style="margin-bottom: 0">
+                  Desmarcado (padrão): uma ordem pode ser puxada pra antes da própria data inicial do ERP, se a máquina/centro de trabalho estiver disponível — limitado só por "agora", pela
+                  disponibilidade real do centro e pela sequência das operações dentro da própria ordem. Marcado: preserva o comportamento anterior, em que a ordem nunca começa antes da data inicial
+                  cadastrada no ERP.
+                </p>
+                <div class="config-campo">
+                  <label class="config-radio">
+                    <input type="checkbox" id="cargamaquina-verificarMaterialInput" checked />
+                    Verificar disponibilidade de material (saldo projetado)
+                  </label>
+                </div>
+                <p class="config-secao-desc" style="margin-bottom: 0">
+                  Quando ativo, depois de agendar por capacidade o motor confere, pra cada operação, se o saldo projetado (estoque atual + recebimentos de pedidos de compra pendentes − consumo de
+                  outras operações já agendadas) cobre o material necessário na data agendada. Se não cobrir, empurra a ordem inteira pra depois da data em que o material fica disponível e reagenda —
+                  repete até não haver mais ordens pra empurrar. Ordens sem nenhuma previsão de recebimento que resolva a falta ficam marcadas em "Violações de Material" sem ter a data movida
+                  indefinidamente.
+                </p>
                 <div class="dataline" style="margin-top: 16px">
                   <button class="btn-salvar" id="cargamaquina-btnSalvarTurnos" type="button">Salvar Configurações</button>
                   <span class="config-feedback" id="cargamaquina-feedbackTurnos"></span>

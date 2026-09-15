@@ -159,7 +159,12 @@ window.Janelas.cargamaquina = (function () {
   // Calendario / turnos - primitivas usadas pelo motor de agendamento.
   // =====================================================================
   function turnosPadrao() {
-    return { turno1Inicio: "07:30", turno1Fim: "11:40", turno2Inicio: "12:40", turno2Fim: "17:30", agendamento: true, pisoDtInicial: true, verificarMaterial: true };
+    // pisoDtInicial comeca desmarcado por padrao: uma ordem pode ser puxada
+    // pra antes da propria data inicial do ERP se o centro estiver livre
+    // (limitado so por "agora" + disponibilidade real + sequencia da propria
+    // ordem) - marcar preserva o comportamento antigo, nunca comecar antes
+    // da data inicial cadastrada no ERP.
+    return { turno1Inicio: "07:30", turno1Fim: "11:40", turno2Inicio: "12:40", turno2Fim: "17:30", agendamento: true, pisoDtInicial: false, verificarMaterial: true };
   }
 
   function paraSegundos(valor, unidMed) {
@@ -853,7 +858,12 @@ window.Janelas.cargamaquina = (function () {
   // Renderizacao: KPIs, grafico, ocupacao, violacoes, lista por centro.
   // =====================================================================
   function renderKpis() {
-    var ops = estado.operacoesAgendadas;
+    // Sempre sobre o conjunto COMPLETO (nao o filtrado por busca/data/
+    // interno-terceiro) - os filtros de tela so devem afetar o Gantt e a
+    // lista por centro (aba Carga), igual Ocupacao/Violacoes abaixo; os
+    // KPIs do topo (inclusive Gargalo) precisam refletir a carga real da
+    // fabrica, nao um recorte de exibicao.
+    var ops = estado.operacoesAgendadasCompleto;
     var horasTotal = ops.reduce(function (s, op) {
       return s + (op.horasTotal || 0);
     }, 0);
@@ -1116,6 +1126,48 @@ window.Janelas.cargamaquina = (function () {
   }
 
   // =====================================================================
+  // Faixas de fundo do Gantt: horario fora de turno (dentro de um dia util)
+  // e dias inteiros nao uteis (fim de semana/feriado) - type:"background" do
+  // vis-timeline, sem "group" pra cobrir a altura inteira do grafico.
+  // =====================================================================
+  function feriadoDoDia(date) {
+    var iso = fmtDataIso(date);
+    return (estado.feriados || []).find(function (f) {
+      return f.data === iso;
+    });
+  }
+
+  function construirItensInativos(inicio, fim) {
+    var cfg = obterTurnosConfig();
+    var itens = [];
+    var idc = 1;
+    function addMin(base, min) {
+      return new Date(base.getFullYear(), base.getMonth(), base.getDate(), 0, min, 0, 0);
+    }
+    function bg(ini, f, cls) {
+      if (f.getTime() <= ini.getTime()) return;
+      itens.push({ id: "bg" + idc++, start: ini, end: f, type: "background", className: cls });
+    }
+    var atual = new Date(inicio.getFullYear(), inicio.getMonth(), inicio.getDate());
+    var limite = new Date(fim.getFullYear(), fim.getMonth(), fim.getDate() + 1);
+    var guarda = 0;
+    while (atual.getTime() < limite.getTime() && guarda++ < 3660) {
+      var diaSemana = atual.getDay();
+      var feriado = feriadoDoDia(atual);
+      if (diaSemana === 0 || diaSemana === 6 || feriado) {
+        bg(new Date(atual), addMin(atual, 1440), feriado ? "cm-bg-feriado" : "cm-bg-inativo");
+      } else {
+        if (cfg.turno1.iniMin > 0) bg(addMin(atual, 0), addMin(atual, cfg.turno1.iniMin), "cm-bg-inativo");
+        if (cfg.turno2.duracao > 0 && cfg.turno2.iniMin > cfg.turno1.fimMin) bg(addMin(atual, cfg.turno1.fimMin), addMin(atual, cfg.turno2.iniMin), "cm-bg-inativo");
+        var fimUltimoTurno = cfg.turno2.duracao > 0 ? cfg.turno2.fimMin : cfg.turno1.fimMin;
+        if (fimUltimoTurno < 1440) bg(addMin(atual, fimUltimoTurno), addMin(atual, 1440), "cm-bg-inativo");
+      }
+      atual.setDate(atual.getDate() + 1);
+    }
+    return itens;
+  }
+
+  // =====================================================================
   // Gantt (vis-timeline) - uma faixa por centro, subfaixas por recurso
   // paralelo (op.agRecurso), marca do "Início do planejamento".
   // =====================================================================
@@ -1129,21 +1181,32 @@ window.Janelas.cargamaquina = (function () {
       var cod = op.codCentro || "(sem centro)";
       if (!infoCentro[cod]) infoCentro[cod] = op.descCentro || "";
     });
+    // Respeita a ordem definida em Configurações > Carga Máquina > Recursos
+    // por Centro (botões ▲▼, persistida em recursosCentros[cod].ordem) em
+    // vez de alfabética - equivalente ao drag-order do módulo original.
+    var codsOrdenados = Object.keys(infoCentro).sort(function (a, b) {
+      var oa = ordemCentro(a),
+        ob = ordemCentro(b);
+      if (oa !== ob) return oa - ob;
+      return String(a).localeCompare(String(b), undefined, { numeric: true });
+    });
     var groups = new vis.DataSet(
-      Object.keys(infoCentro)
-        .sort()
-        .map(function (cod) {
-          return { id: cod, content: M.esc(cod) + (infoCentro[cod] ? " - " + M.esc(infoCentro[cod]) : "") };
-        }),
+      codsOrdenados.map(function (cod, i) {
+        return { id: cod, content: M.esc(cod) + (infoCentro[cod] ? " - " + M.esc(infoCentro[cod]) : ""), order: i };
+      }),
     );
 
     var items = new vis.DataSet();
     var idCounter = 1;
+    var minD = null,
+      maxD = null;
     ops.forEach(function (op) {
       var inicio = op.agInicioDate || op.dtInicialDate;
       var fim = op.agFimDate || op.dtFinalDate;
       if (!inicio || !fim) return;
       if (fim.getTime() <= inicio.getTime()) fim = new Date(inicio.getTime() + PISO_DURACAO_OPERACAO_HORAS * 3600000);
+      if (!minD || inicio.getTime() < minD.getTime()) minD = inicio;
+      if (!maxD || fim.getTime() > maxD.getTime()) maxD = fim;
       var classes = [op.origem === "Terceiro" ? "op-terceiro" : "op-interno"];
       if (estado._numsAtrasados && estado._numsAtrasados.has(op.numOrdem)) classes.push("op-atraso");
       if (op.agMaterialOk === false) classes.push(op.agMaterialSemPrevisao ? "op-sem-material" : "op-atraso-material");
@@ -1159,7 +1222,26 @@ window.Janelas.cargamaquina = (function () {
         _op: op,
       });
     });
+
+    // Sombreado de fora-de-turno/feriado: gerado numa janela mais larga que o
+    // periodo real das operacoes (soh pra cobrir o que da pra rolar ate o
+    // limite "min" abaixo e um pouco de folga adiante), independente do
+    // limite de navegacao em si.
+    if (minD && maxD) {
+      var padIni = new Date(minD.getTime() - 21 * 86400000);
+      var padFim = new Date(maxD.getTime() + 21 * 86400000);
+      var maxSpanMs = 400 * 86400000;
+      if (padFim.getTime() - padIni.getTime() > maxSpanMs) padFim = new Date(padIni.getTime() + maxSpanMs);
+      construirItensInativos(padIni, padFim).forEach(function (bgItem) {
+        items.add(bgItem);
+      });
+    }
     ganttItems = items;
+
+    // Igual ao modulo original: so' trava o passado (1 dia antes da operacao
+    // mais cedo) - "min", sem "max" nenhum, pra nao impedir o usuario de
+    // rolar pro futuro o quanto quiser.
+    var ganttMin = minD ? new Date(minD.getTime() - 86400000) : undefined;
 
     var opts = {
       // altura fixa via option (nao so' CSS): sem isso, o vis-timeline mede o
@@ -1167,15 +1249,28 @@ window.Janelas.cargamaquina = (function () {
       // (.cm-gantt-shell/.cm-gantt-main/.cm-gantt), gerando um ciclo de
       // redraw->remedir->redraw ("infinite loop in redraw?" no console).
       height: "100%",
-      stack: true,
+      // stack:false (em vez do default true) e proposital: com stack:true o
+      // vis-timeline evita sobreposicao VISUAL (empurrando pra novas linhas
+      // quando o retangulo renderizado - que inclui a largura do texto do
+      // content, nao so' a duracao real - colide com outro item), o que com
+      // muitas operacoes curtas gera dezenas de linhas por centro sem
+      // relacao com o numero real de recursos paralelos configurado. Com
+      // stack:false + stackSubgroups:true, cada subgroup (op.agRecurso, uma
+      // pista/recurso) vira exatamente UMA linha - o motor de agendamento ja
+      // garante que operacoes da mesma pista nunca se sobrepoem no tempo,
+      // entao nao ha necessidade do vis re-empacotar visualmente.
+      stack: false,
       stackSubgroups: true,
-      groupOrder: "content",
+      groupOrder: "order",
       orientation: "top",
       zoomable: true,
       moveable: true,
       horizontalScroll: true,
       zoomMin: 1000 * 60 * 60,
       zoomMax: 1000 * 60 * 60 * 24 * 365,
+      // so' trava o passado (ganttMin, calculado acima) - igual o original,
+      // sem "max": o futuro fica livre pra rolar/arrastar sem limite.
+      min: ganttMin,
       margin: { item: 4, axis: 8 },
       selectable: true,
     };
@@ -1322,9 +1417,9 @@ window.Janelas.cargamaquina = (function () {
     if ($("cargamaquina-turno1Fim")) $("cargamaquina-turno1Fim").value = t.turno1Fim;
     if ($("cargamaquina-turno2Inicio")) $("cargamaquina-turno2Inicio").value = t.turno2Inicio;
     if ($("cargamaquina-turno2Fim")) $("cargamaquina-turno2Fim").value = t.turno2Fim;
-    if ($("cargamaquina-toggleAgendamento")) $("cargamaquina-toggleAgendamento").checked = !!t.agendamento;
-    if ($("cargamaquina-togglePisoErp")) $("cargamaquina-togglePisoErp").checked = !!t.pisoDtInicial;
-    if ($("cargamaquina-toggleVerificarMaterial")) $("cargamaquina-toggleVerificarMaterial").checked = !!t.verificarMaterial;
+    if ($("cargamaquina-schedToggleInput")) $("cargamaquina-schedToggleInput").checked = !!t.agendamento;
+    if ($("cargamaquina-pisoDtInicialInput")) $("cargamaquina-pisoDtInicialInput").checked = !!t.pisoDtInicial;
+    if ($("cargamaquina-verificarMaterialInput")) $("cargamaquina-verificarMaterialInput").checked = !!t.verificarMaterial;
     if (estado._turnosWired) return;
     estado._turnosWired = true;
     $("cargamaquina-btnSalvarTurnos").addEventListener("click", async function () {
@@ -1333,9 +1428,9 @@ window.Janelas.cargamaquina = (function () {
         turno1Fim: $("cargamaquina-turno1Fim").value || "11:40",
         turno2Inicio: $("cargamaquina-turno2Inicio").value || "12:40",
         turno2Fim: $("cargamaquina-turno2Fim").value || "17:30",
-        agendamento: $("cargamaquina-toggleAgendamento").checked,
-        pisoDtInicial: $("cargamaquina-togglePisoErp").checked,
-        verificarMaterial: $("cargamaquina-toggleVerificarMaterial").checked,
+        agendamento: $("cargamaquina-schedToggleInput").checked,
+        pisoDtInicial: $("cargamaquina-pisoDtInicialInput").checked,
+        verificarMaterial: $("cargamaquina-verificarMaterialInput").checked,
       };
       await configSet(CHAVE_TURNOS, estado.turnos);
       invalidarTurnosConfigCache();
@@ -1430,8 +1525,46 @@ window.Janelas.cargamaquina = (function () {
         return !(r && r.excluido);
       })
       .sort(function (a, b) {
+        var ra = (estado.recursosCentros || {})[a.codCentro],
+          rb = (estado.recursosCentros || {})[b.codCentro];
+        var oa = ra && ra.ordem != null ? ra.ordem : Infinity;
+        var ob = rb && rb.ordem != null ? rb.ordem : Infinity;
+        if (oa !== ob) return oa - ob;
         return String(a.codCentro).localeCompare(String(b.codCentro), undefined, { numeric: true });
       });
+  }
+
+  // Ordem de exibicao dos centros no Gantt (agregarPorCentro/renderTimeline)
+  // e na propria tabela de config - persistida em recursosCentros[cod].ordem,
+  // editavel pelos botoes ▲▼ abaixo (equivalente ao drag-order do original).
+  function ordemCentro(cod) {
+    var r = (estado.recursosCentros || {})[cod];
+    return r && r.ordem != null ? r.ordem : Infinity;
+  }
+
+  function moverCentro(cod, direcao) {
+    var lista = listarCentrosRecursos();
+    var idx = lista.findIndex(function (c) {
+      return c.codCentro === cod;
+    });
+    var alvo = idx + direcao;
+    if (idx === -1 || alvo < 0 || alvo >= lista.length) return;
+    estado.recursosCentros = estado.recursosCentros || {};
+    // materializa um "ordem" concreto pra todos os centros visiveis antes de
+    // trocar (na 1a vez que o usuario reordena, todos ainda estao com ordem
+    // implicito = Infinity/alfabetico) - sem isso, trocar dois "Infinity"
+    // entre si nao muda nada.
+    lista.forEach(function (c, i) {
+      var atual = estado.recursosCentros[c.codCentro] || {};
+      if (atual.ordem == null) atual.ordem = i;
+      estado.recursosCentros[c.codCentro] = atual;
+    });
+    var a = estado.recursosCentros[lista[idx].codCentro];
+    var b = estado.recursosCentros[lista[alvo].codCentro];
+    var tmp = a.ordem;
+    a.ordem = b.ordem;
+    b.ordem = tmp;
+    renderRecursosCentros();
   }
 
   function renderRecursosCentros() {
@@ -1443,12 +1576,23 @@ window.Janelas.cargamaquina = (function () {
       return;
     }
     var html = "";
-    centros.forEach(function (c) {
+    centros.forEach(function (c, i) {
       var r = (estado.recursosCentros || {})[c.codCentro] || {};
       var qtd = r.quantidade || 1,
         ef = r.eficiencia != null ? r.eficiencia : 100;
       html +=
-        '<div class="cm-recurso-linha"><span style="width:190px">' +
+        '<div class="cm-recurso-linha"><span class="cm-recurso-ordem">' +
+        '<button type="button" class="cm-btn-mover" data-mover="' +
+        M.esc(c.codCentro) +
+        '" data-dir="-1" title="Mover pra cima"' +
+        (i === 0 ? " disabled" : "") +
+        '><i class="fa-solid fa-chevron-up"></i></button>' +
+        '<button type="button" class="cm-btn-mover" data-mover="' +
+        M.esc(c.codCentro) +
+        '" data-dir="1" title="Mover pra baixo"' +
+        (i === centros.length - 1 ? " disabled" : "") +
+        '><i class="fa-solid fa-chevron-down"></i></button>' +
+        '</span><span style="width:190px">' +
         M.esc(c.codCentro) +
         " - " +
         M.esc(c.descCentro || "") +
@@ -1489,6 +1633,11 @@ window.Janelas.cargamaquina = (function () {
       renderRecursosCentros();
     });
     $("cargamaquina-recursosCentrosLista").addEventListener("click", function (e) {
+      var btnMover = e.target.closest("[data-mover]");
+      if (btnMover) {
+        moverCentro(btnMover.dataset.mover, Number(btnMover.dataset.dir));
+        return;
+      }
       var btn = e.target.closest("[data-remover]");
       if (!btn) return;
       var cod = btn.dataset.remover;

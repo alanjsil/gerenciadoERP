@@ -2438,6 +2438,42 @@ tbody tr:last-child td {
   flex: 1;
   min-height: 0;
 }
+.legenda-gantt {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--text2);
+  flex-shrink: 0;
+}
+.legenda-gantt .legenda-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.legenda-gantt .legenda-cor {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.legenda-gantt .legenda-inativo {
+  background: var(--overlay-soft);
+  border: 1px solid var(--border);
+}
+.legenda-gantt .legenda-feriado {
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid var(--red);
+}
+.legenda-gantt .legenda-marco {
+  background: var(--green);
+  width: 3px;
+  border-radius: 0;
+}
 .cm-carga-grid {
   margin-bottom: 18px;
 }
@@ -2607,6 +2643,33 @@ tbody tr:last-child td {
 .cm-recurso-linha input[type="number"]:focus {
   outline: none;
   border-color: var(--accent);
+}
+.cm-recurso-ordem {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.cm-btn-mover {
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text2);
+  cursor: pointer;
+  width: 20px;
+  height: 16px;
+  font-size: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.cm-btn-mover:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.cm-btn-mover:disabled {
+  opacity: 0.25;
+  cursor: not-allowed;
 }
 .cm-btn-remover {
   background: none;
