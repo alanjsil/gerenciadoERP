@@ -1,5 +1,5 @@
 !(function () {
-  var STORES = ["estoque", "estrutura", "ordens", "pedidosCompra", "pedidosVenda", "roteiros"];
+  var STORES = ["estoque", "estrutura", "ordens", "pedidosCompra", "pedidosVenda", "roteiros", "cargaMaquinaSnapshot", "cargaMaquinaCenarios"];
   var EMPRESA_KEY = "mazi_empresa_id";
   var EMPRESA_PADRAO = 1;
   var EMPRESAS_DISPONIVEIS = [
@@ -10,7 +10,12 @@
 
   function empresaId() {
     var v = Number(localStorage.getItem(EMPRESA_KEY));
-    return v && EMPRESAS_DISPONIVEIS.some(function (e) { return e.id === v; }) ? v : EMPRESA_PADRAO;
+    return v &&
+      EMPRESAS_DISPONIVEIS.some(function (e) {
+        return e.id === v;
+      })
+      ? v
+      : EMPRESA_PADRAO;
   }
 
   function listarEmpresas() {
@@ -87,7 +92,7 @@
       dbPromise ||
       (dbPromise = new Promise(function (resolve, reject) {
         if (!("indexedDB" in window)) return reject(new Error("IndexedDB indisponivel."));
-        var req = indexedDB.open("MaziMRP", 4);
+        var req = indexedDB.open("MaziMRP", 5);
         req.onupgradeneeded = function (e) {
           var dbc = e.target.result;
           var tx = req.transaction;
@@ -98,6 +103,15 @@
           if (!dbc.objectStoreNames.contains("pedidosVenda")) dbc.createObjectStore("pedidosVenda", { keyPath: "numPedido" });
           if (!dbc.objectStoreNames.contains("roteiros")) dbc.createObjectStore("roteiros", { keyPath: "codigo" });
           if (!dbc.objectStoreNames.contains("ordensVistas")) dbc.createObjectStore("ordensVistas", { keyPath: "numOrdem" });
+          // Carga Maquina: config (turnos/feriados/recursos por centro/tempos
+          // padrao, nao esvaziada ao trocar de empresa - mesmo comportamento
+          // do modulo original), snapshot do ultimo agendamento calculado e
+          // cenarios nomeados salvos pelo usuario (ambos esvaziados ao trocar
+          // de empresa, ver STORES acima - referenciam numeros de ordem de
+          // uma empresa especifica).
+          if (!dbc.objectStoreNames.contains("cargaMaquinaConfig")) dbc.createObjectStore("cargaMaquinaConfig", { keyPath: "chave" });
+          if (!dbc.objectStoreNames.contains("cargaMaquinaSnapshot")) dbc.createObjectStore("cargaMaquinaSnapshot", { keyPath: "id" });
+          if (!dbc.objectStoreNames.contains("cargaMaquinaCenarios")) dbc.createObjectStore("cargaMaquinaCenarios", { keyPath: "id" });
           // "configuracoes" so guardava a chave "ordensVistas" (nunca foi uma
           // config de verdade) - migra o mapa numOrdem->timestamp pra store
           // dedicada e remove a store antiga.
@@ -227,7 +241,13 @@
 
   async function setEmpresaId(id) {
     id = Number(id);
-    if (!EMPRESAS_DISPONIVEIS.some(function (e) { return e.id === id; }) || id === empresaId()) return;
+    if (
+      !EMPRESAS_DISPONIVEIS.some(function (e) {
+        return e.id === id;
+      }) ||
+      id === empresaId()
+    )
+      return;
     localStorage.setItem(EMPRESA_KEY, String(id));
     for (var i = 0; i < STORES.length; i++) {
       try {

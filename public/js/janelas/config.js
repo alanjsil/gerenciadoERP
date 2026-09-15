@@ -420,6 +420,7 @@ window.Janelas.config = (function () {
     if (rotulo) {
       rotulo.innerHTML = (tema === "light" ? "Claro" : "Escuro") + "<small>Ativa o tema claro para uma leitura mais clara em ambientes bem iluminados.</small>";
     }
+    if (window.Janelas.cargamaquina && window.Janelas.cargamaquina.recolorirGrafico) window.Janelas.cargamaquina.recolorirGrafico();
   }
 
   function montarTema() {
@@ -465,6 +466,11 @@ window.Janelas.config = (function () {
           p.classList.remove("ativo");
         });
         $(tab.dataset.painel).classList.add("ativo");
+        if (tab.dataset.painel === "config-painelCargaMaquina" && window.Janelas.cargamaquina) {
+          window.Janelas.cargamaquina.prepararConfigTurnos();
+          window.Janelas.cargamaquina.prepararConfigRecursosCentros();
+          window.Janelas.cargamaquina.prepararConfigFeriados();
+        }
       });
     });
     $("config-btnExportarOrdens").addEventListener("click", exportarComFeedback("Ordens", exportarOrdens));

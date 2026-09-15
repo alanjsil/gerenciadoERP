@@ -2624,6 +2624,158 @@ async def ordens_producao_detalhe(num_ordem: str, empresa_id: int = 1):
     finally:
         _close_db(conn)
 
+ORIGEM_OPERACAO_MAP = {"I": "Interno", "T": "Terceiro"}
+
+@app.get("/api/carga-maquina/ordens")
+async def carga_maquina_ordens(empresa_id: int = 1):
+    # Fonte de dados do modulo Carga Maquina (agendamento fill-forward por
+    # centro de trabalho): todas as ordens de producao abertas da empresa,
+    # cada uma com seu roteiro completo (TORDENS_ROT) e, por operacao, os
+    # componentes que ela consome (TORDENS_CON -> TDEMANDAS), usados no
+    # calculo de disponibilidade de material. Endpoint "bulk" (3 queries,
+    # zero N+1) porque a tela precisa do roteiro de TODAS as ordens abertas
+    # de uma vez so para rodar o agendamento - diferente de
+    # /api/ordens-producao/detalhe, que busca sob demanda pra UMA ordem
+    # (e inclui apontamentos, que aqui nao interessam).
+    #
+    # TORDENS_CON.TORDEN_ROT_ID e a FK que amarra um componente a operacao
+    # especifica que o consome (join com TORDENS_ROT.ID) - ao contrario do
+    # endpoint de detalhe, que usa TDEMANDAS "achatado" sem essa quebra.
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute(with_cli_itens_vw("""
+            SELECT o.ID, o.NUM_ORDEM, o.TIPO_ORDEM, o.SITUACAO,
+                   z.COD_ITEM, z.ITEM_DESC_TECNICA, z.COD_UNID_MED,
+                   o.TMASC_ITEM_ID,
+                   (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = o.TMASC_ITEM_ID) MASCARA,
+                   o.QTDE, o.QTDE_ENTREGUE, o.QTDE_PENDENTE, o.QTDE_REFUGO,
+                   o.DT_INICIAL, o.DT_FINAL
+              FROM FOCCO3I.TORDENS o
+              JOIN CLI_ITENS_VW z ON z.ITPL_ID = o.ITPL_ID
+             WHERE o.EMPR_ID = :empresa_id
+               AND o.FINAL = 0
+               AND o.TIPO_ORDEM <> 'OFE'
+             ORDER BY o.DT_INICIAL
+        """), {"empresa_id": empresa_id})
+        cab_rows = cursor.fetchall()
+
+        ordens_por_id = {}
+        ordem_ids = []
+        for row in cab_rows:
+            (oid, num_ordem, tipo_ordem, situacao, cod_item, desc_tecnica, cod_unid_med,
+             tmasc_item_id, mascara, qtde, qtde_entregue, qtde_pendente, qtde_refugo,
+             dt_inicial, dt_final) = row
+            ordem = {
+                "id": str(oid),
+                "numOrdem": num_ordem,
+                "tipoOrdem": tipo_ordem,
+                "codItem": cod_item,
+                "mascaraId": str(tmasc_item_id) if tmasc_item_id else "",
+                "descricao": desc_tecnica,
+                "unidMed": cod_unid_med or "",
+                "qtde": float(qtde or 0),
+                "qtdeEntregue": float(qtde_entregue or 0),
+                "qtdeRefugo": float(qtde_refugo or 0),
+                "qtdePendente": float(qtde_pendente or 0),
+                "situacao": SITUACAO_ORDEM_MAP.get(situacao, situacao),
+                "dtInicial": _fmt_data_br(dt_inicial),
+                "dtFinal": _fmt_data_br(dt_final),
+                "dtInicialTs": _ts_ms(dt_inicial),
+                "dtFinalTs": _ts_ms(dt_final),
+                "roteiro": [],
+            }
+            ordens_por_id[oid] = ordem
+            ordem_ids.append(oid)
+
+        if not ordem_ids:
+            cursor.close()
+            conn.close()
+            return {"ordens": [], "count": 0}
+
+        cursor.execute("""
+            SELECT r.ORDEM_ID, r.ID, r.SEQ, op.COD_OPERACAO, op.DESCRICAO, op.ORIGEM,
+                   ct.COD_CENTRO, ct.DESCRICAO, r.TEMPO, r.TEMPO_PREPAR, um.COD_UNID_MED
+              FROM FOCCO3I.TORDENS_ROT r
+              JOIN FOCCO3I.TORDENS o ON o.ID = r.ORDEM_ID
+              JOIN FOCCO3I.TOPERACAO op ON op.ID = r.OPERACAO_ID
+              LEFT JOIN FOCCO3I.TCENTROS_TRAB ct ON ct.ID = r.CENTR_TRAB_ID
+              LEFT JOIN FOCCO3I.TUNID_MED um ON um.ID = r.UNID_MED_ID
+             WHERE o.EMPR_ID = :empresa_id
+               AND o.FINAL = 0
+               AND o.TIPO_ORDEM <> 'OFE'
+             ORDER BY r.ORDEM_ID, r.SEQ
+        """, {"empresa_id": empresa_id})
+        rot_rows = cursor.fetchall()
+
+        roteiro_por_id = {}
+        for row in rot_rows:
+            (ordem_id, rot_id, seq, cod_operacao, desc_operacao, origem,
+             cod_centro, desc_centro, tempo, tempo_prepar, unid_med) = row
+            ordem = ordens_por_id.get(ordem_id)
+            if ordem is None:
+                continue
+            op = {
+                "rotId": str(rot_id),
+                "seq": seq,
+                "codOperacao": cod_operacao,
+                "descOperacao": desc_operacao,
+                "origem": ORIGEM_OPERACAO_MAP.get(origem, origem or ""),
+                "codCentro": cod_centro or "",
+                "descCentro": desc_centro or "",
+                "tempo": float(tempo or 0),
+                "tempoPreparo": float(tempo_prepar or 0),
+                "unidMed": unid_med or "",
+                "componentes": [],
+            }
+            roteiro_por_id[rot_id] = op
+            ordem["roteiro"].append(op)
+
+        cursor.execute("""
+            SELECT co.TORDEN_ROT_ID, i.COD_ITEM, i.DESC_TECNICA, d.TMASC_ITEM_ID,
+                   (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = d.TMASC_ITEM_ID) MASCARA,
+                   um.COD_UNID_MED, d.QTDE, d.QTDE_REQUIS, d.QTDE_PENDENTE
+              FROM FOCCO3I.TORDENS_CON co
+              JOIN FOCCO3I.TDEMANDAS d ON d.ID = co.DEMANDA_ID
+              JOIN FOCCO3I.TORDENS o ON o.ID = d.ORDEM_ID
+              JOIN FOCCO3I.TITENS_PLANEJAMENTO p ON p.ID = d.ITPL_ID
+              JOIN FOCCO3I.TITENS_EMPR ie ON ie.ID = p.ITEMPR_ID
+              JOIN FOCCO3I.TITENS i ON i.ID = ie.ITEM_ID
+              LEFT JOIN FOCCO3I.TITENS_ESTOQUE iest ON iest.ITEMPR_ID = ie.ID
+              LEFT JOIN FOCCO3I.TUNID_MED um ON um.ID = iest.UNID_MED_ID
+             WHERE o.EMPR_ID = :empresa_id
+               AND o.FINAL = 0
+               AND o.TIPO_ORDEM <> 'OFE'
+        """, {"empresa_id": empresa_id})
+        comp_rows = cursor.fetchall()
+        cursor.close()
+        conn.close()
+
+        for row in comp_rows:
+            (tordem_rot_id, cod_item, desc_tecnica, tmasc_item_id, mascara,
+             unid_med, qtde, qtde_requis, qtde_pendente) = row
+            op = roteiro_por_id.get(tordem_rot_id)
+            if op is None:
+                continue
+            op["componentes"].append({
+                "codItem": cod_item,
+                "mascaraId": str(tmasc_item_id) if tmasc_item_id else "",
+                "descItem": desc_tecnica,
+                "unidMed": unid_med or "",
+                "qtdeNecessaria": float(qtde or 0),
+                "qtdeRequisitada": float(qtde_requis or 0),
+                "qtdePendenteNecessidade": float(qtde_pendente or 0),
+                "mascaraDesc": mascara or "",
+            })
+
+        ordens = [ordens_por_id[oid] for oid in ordem_ids]
+        return {"ordens": ordens, "count": len(ordens)}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        _close_db(conn)
+
 @app.get("/api/estrutura/listar")
 async def estrutura_listar(empresa_id: int = 1):
     # Substitui o antigo fluxo de upload manual do XML de estrutura de produto

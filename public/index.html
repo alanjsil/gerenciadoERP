@@ -47,6 +47,9 @@
           <button class="sidebar-item" data-janela="estrutura">
             <i class="fa-solid fa-sitemap icone"></i><span class="rotulo">Estrutura</span><span class="sidebar-dot" id="dot-estrutura"></span>
           </button>
+          <button class="sidebar-item" data-janela="cargamaquina">
+            <i class="fa-solid fa-chart-gantt icone"></i><span class="rotulo">Carga Máquina</span><span class="sidebar-dot" id="dot-cargamaquina"></span>
+          </button>
           <button class="sidebar-item" data-janela="estoque"><i class="fa-solid fa-warehouse icone"></i><span class="rotulo">Estoque</span><span class="sidebar-dot" id="dot-estoque"></span></button>
           <button class="sidebar-item" data-janela="pdvenda">
             <i class="fa-solid fa-file-invoice icone"></i><span class="rotulo">Pedidos de Venda</span><span class="sidebar-dot" id="dot-pdvenda"></span>
@@ -403,6 +406,157 @@
             </div>
           </div>
         </div>
+        <!-- ===================== JANELA: CARGA MAQUINA ================= -->
+        <div id="janela-cargamaquina" class="janela" style="display: none">
+          <div class="cm-toast-container" id="cargamaquina-toastContainer"></div>
+
+          <div class="modal-overlay" id="cargamaquina-modalOperacao">
+            <div class="modal-card">
+              <div class="modal-header">
+                <span class="modal-header-titulo" id="cargamaquina-modalOperacaoTitulo"><i class="fa-solid fa-gears" style="color: var(--accent)"></i> Operação</span>
+                <button id="cargamaquina-fecharModalOperacao">&times;</button>
+              </div>
+              <div class="modal-body" id="cargamaquina-modalOperacaoBody"></div>
+            </div>
+          </div>
+
+          <div class="modal-overlay" id="cargamaquina-modalSalvarCenario">
+            <div class="modal-box">
+              <button class="modal-close" id="cargamaquina-fecharModalSalvarCenario">&times;</button>
+              <h2><i class="fa-solid fa-floppy-disk"></i> Salvar Cenário</h2>
+              <div class="dataline">
+                <label for="cargamaquina-nomeCenario">Nome</label>
+                <input type="text" id="cargamaquina-nomeCenario" placeholder="Ex: Cenário base" style="flex: 1" />
+              </div>
+              <div style="margin-top: 16px; display: flex; justify-content: flex-end; gap: 10px">
+                <button class="btn-salvar" id="cargamaquina-confirmarSalvarCenario" type="button">Salvar</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="modal-overlay" id="cargamaquina-modalCenarios">
+            <div class="modal-card">
+              <div class="modal-header">
+                <span>Cenários Salvos</span>
+                <button id="cargamaquina-fecharModalCenarios">&times;</button>
+              </div>
+              <div class="modal-body" id="cargamaquina-listaCenarios"></div>
+            </div>
+          </div>
+
+          <div class="container">
+            <header>
+              <h1>Carga Máquina <span>MAZI</span></h1>
+              <div class="header-meta">
+                <span id="cargamaquina-statusSnapshot">Nenhum cálculo realizado ainda.</span>
+                <div class="cm-menu-wrap">
+                  <button class="btn-back" id="cargamaquina-btnGestao" type="button"><i class="fa-solid fa-bars"></i> Gestão</button>
+                  <div class="cm-menu-dropdown" id="cargamaquina-menuGestao" hidden>
+                    <button type="button" id="cargamaquina-btnCalcular"><i class="fa-solid fa-calculator"></i> Calcular Carga Máquina</button>
+                    <button type="button" id="cargamaquina-btnAbrirSalvarCenario"><i class="fa-solid fa-floppy-disk"></i> Salvar Cenário</button>
+                    <button type="button" id="cargamaquina-btnAbrirCenarios"><i class="fa-solid fa-folder-open"></i> Cenários Salvos</button>
+                  </div>
+                </div>
+              </div>
+            </header>
+
+            <div id="cargamaquina-estadoVazio" class="vazio-aviso" style="display: none; padding: 60px 20px">Nenhuma ordem de produção em aberto encontrada para esta empresa.</div>
+            <div id="cargamaquina-estadoSemCalculo" style="display: none; text-align: center; padding: 60px 20px">
+              <p style="color: var(--text2); margin-bottom: 16px">Nenhum cálculo salvo para esta empresa ainda.</p>
+              <button class="browse-btn" id="cargamaquina-btnCalcularInicial" type="button">Calcular Carga Máquina</button>
+            </div>
+
+            <div id="cargamaquina-conteudo" style="display: none">
+              <div class="cm-tabs">
+                <button class="tab-btn ativo" data-view="gantt" type="button"><i class="fa-solid fa-chart-gantt"></i> Gantt</button>
+                <button class="tab-btn" data-view="carga" type="button"><i class="fa-solid fa-industry"></i> Carga</button>
+                <button class="tab-btn" data-view="tempos" type="button"><i class="fa-solid fa-clock"></i> Tempo Padrão</button>
+              </div>
+
+              <div class="filtros">
+                <div class="filtros-esq">
+                  <div class="filtros-titulo"><i class="fa-solid fa-filter"></i> Filtros</div>
+                  <div class="atalhos-grupo">
+                    <div class="filtros-busca">
+                      <i class="fa-solid fa-magnifying-glass"></i>
+                      <input id="cargamaquina-busca" placeholder="Buscar ordem, item, centro..." />
+                    </div>
+                    <div class="dataline">
+                      <label>De</label>
+                      <input type="date" id="cargamaquina-dataDe" />
+                      <label>Até</label>
+                      <input type="date" id="cargamaquina-dataAte" />
+                    </div>
+                    <button type="button" id="cargamaquina-toggleInterno" class="atalho ativo">Interno</button>
+                    <button type="button" id="cargamaquina-toggleTerceiro" class="atalho ativo">Terceiro</button>
+                    <button class="btn-limpar" id="cargamaquina-btnLimparFiltros" type="button"><i class="fa-solid fa-xmark"></i> Limpar</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="resumo" id="cargamaquina-kpis">
+                <div class="box">
+                  <div>Horas Totais</div>
+                  <h2 id="cargamaquina-kpiHoras">-</h2>
+                </div>
+                <div class="box">
+                  <div>Ordens</div>
+                  <h2 id="cargamaquina-kpiOrdens">-</h2>
+                </div>
+                <div class="box">
+                  <div>Operações</div>
+                  <h2 id="cargamaquina-kpiOperacoes">-</h2>
+                </div>
+                <div class="box">
+                  <div>Gargalo</div>
+                  <h2 id="cargamaquina-kpiGargalo">-</h2>
+                </div>
+              </div>
+
+              <div class="cm-view" id="cargamaquina-viewGantt">
+                <div class="cm-gantt-shell">
+                  <div class="cm-gantt-sidebar" id="cargamaquina-sidebarOrdens">
+                    <div class="cm-sidebar-header">
+                      <input id="cargamaquina-sidebarBusca" placeholder="Buscar ordem..." />
+                      <button id="cargamaquina-toggleSidebar" type="button" title="Recolher/expandir"><i class="fa-solid fa-angles-left"></i></button>
+                    </div>
+                    <div id="cargamaquina-sidebarLista" class="cm-sidebar-lista"></div>
+                  </div>
+                  <div class="cm-gantt-main">
+                    <div class="cm-gantt-toolbar">
+                      <button type="button" id="cargamaquina-zoomOut" title="Menos zoom"><i class="fa-solid fa-magnifying-glass-minus"></i></button>
+                      <span id="cargamaquina-zoomLabel">100%</span>
+                      <button type="button" id="cargamaquina-zoomIn" title="Mais zoom"><i class="fa-solid fa-magnifying-glass-plus"></i></button>
+                      <button type="button" id="cargamaquina-ganttAjustar">Ajustar</button>
+                      <button type="button" id="cargamaquina-ganttHoje">Ir para hoje</button>
+                    </div>
+                    <div id="cargamaquina-gantt" class="cm-gantt"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="cm-view" id="cargamaquina-viewCarga" style="display: none">
+                <div class="cm-carga-grid">
+                  <div class="faturamento-card" style="height: 360px">
+                    <canvas id="cargamaquina-chart"></canvas>
+                  </div>
+                </div>
+                <div id="cargamaquina-ocupacao" class="cm-ocupacao-grid"></div>
+                <div id="cargamaquina-violacoes"></div>
+                <div id="cargamaquina-violacoesMaterial"></div>
+                <div id="cargamaquina-listaCentros"></div>
+              </div>
+
+              <div class="cm-view" id="cargamaquina-viewTempos" style="display: none">
+                <div class="dataline" style="margin-bottom: 16px">
+                  <button class="btn-salvar" id="cargamaquina-btnSalvarTempos" type="button">Salvar Tempos Padrão</button>
+                  <span class="config-feedback" id="cargamaquina-feedbackTempos"></span>
+                </div>
+                <div id="cargamaquina-temposPadrao"></div>
+              </div>
+            </div>
+          </div>
+        </div>
         <!-- ===================== JANELA: PEDIDOS DE VENDA ============= -->
         <div id="janela-pdvenda" class="janela" style="display: none">
           <div id="pdvenda-uploadScreen" class="tela-upload">
@@ -715,6 +869,7 @@
             <div class="modal-tabs" id="config-tabs">
               <button class="modal-tab ativo" data-painel="config-painelEmpresa" type="button"><i class="fa-solid fa-building"></i> Empresa</button>
               <button class="modal-tab" data-painel="config-painelStore" type="button"><i class="fa-solid fa-database"></i> Store</button>
+              <button class="modal-tab" data-painel="config-painelCargaMaquina" type="button"><i class="fa-solid fa-chart-gantt"></i> Carga Máquina</button>
               <button class="modal-tab" data-painel="config-painelAparencia" type="button"><i class="fa-solid fa-sun"></i> Aparência</button>
             </div>
             <div class="modal-painel ativo" id="config-painelEmpresa">
@@ -750,6 +905,63 @@
                   <button class="btn-secundario" id="config-btnExportarFaturamento" type="button"><i class="fa-solid fa-chart-column"></i> Exportar Faturamento</button>
                 </div>
                 <span class="config-feedback" id="config-feedbackExportar"></span>
+              </div>
+            </div>
+            <div class="modal-painel" id="config-painelCargaMaquina">
+              <div class="config-secao">
+                <div class="config-secao-titulo"><i class="fa-solid fa-clock"></i> Turnos e opções de agendamento</div>
+                <p class="config-secao-desc">Define os dois turnos de trabalho usados no cálculo da Carga Máquina, e as opções gerais do agendamento.</p>
+                <div class="dataline">
+                  <label>Turno 1 — Início</label>
+                  <input type="time" id="cargamaquina-turno1Inicio" />
+                  <label>Fim</label>
+                  <input type="time" id="cargamaquina-turno1Fim" />
+                </div>
+                <div class="dataline" style="margin-top: 10px">
+                  <label>Turno 2 — Início</label>
+                  <input type="time" id="cargamaquina-turno2Inicio" />
+                  <label>Fim</label>
+                  <input type="time" id="cargamaquina-turno2Fim" />
+                </div>
+                <div class="config-radio-group" style="margin-top: 14px; flex-wrap: wrap">
+                  <label class="config-radio"><input type="checkbox" id="cargamaquina-toggleAgendamento" /> Ativar Agendamento</label>
+                  <label class="config-radio"><input type="checkbox" id="cargamaquina-togglePisoErp" /> Respeitar Data Inicial do ERP como piso</label>
+                  <label class="config-radio"><input type="checkbox" id="cargamaquina-toggleVerificarMaterial" /> Verificar disponibilidade de material</label>
+                </div>
+                <div class="dataline" style="margin-top: 16px">
+                  <button class="btn-salvar" id="cargamaquina-btnSalvarTurnos" type="button">Salvar Configurações</button>
+                  <span class="config-feedback" id="cargamaquina-feedbackTurnos"></span>
+                </div>
+              </div>
+              <div class="config-secao">
+                <div class="config-secao-titulo"><i class="fa-solid fa-industry"></i> Recursos por Centro de Trabalho</div>
+                <p class="config-secao-desc">Quantidade de recursos paralelos e eficiência (%) usados no cálculo de capacidade de cada centro.</p>
+                <div class="dataline" style="margin-bottom: 10px">
+                  <input type="text" id="cargamaquina-novoCentroCod" placeholder="Código" style="width: 100px" />
+                  <input type="text" id="cargamaquina-novoCentroNome" placeholder="Nome do centro" style="width: 220px" />
+                  <button class="btn-secundario" id="cargamaquina-btnAddCentro" type="button"><i class="fa-solid fa-plus"></i> Adicionar</button>
+                </div>
+                <div id="cargamaquina-recursosCentrosLista"></div>
+                <div class="dataline" style="margin-top: 14px">
+                  <button class="btn-salvar" id="cargamaquina-btnSalvarRecursos" type="button">Salvar Capacidade dos Centros</button>
+                  <button class="btn-secundario" id="cargamaquina-btnRestaurarCentros" type="button">Restaurar lista padrão</button>
+                  <span class="config-feedback" id="cargamaquina-feedbackRecursos"></span>
+                </div>
+              </div>
+              <div class="config-secao">
+                <div class="config-secao-titulo"><i class="fa-solid fa-calendar-xmark"></i> Feriados</div>
+                <p class="config-secao-desc">Datas não úteis consideradas no cálculo de agendamento.</p>
+                <div class="dataline" style="margin-bottom: 10px">
+                  <input type="date" id="cargamaquina-novoFeriadoData" />
+                  <input type="text" id="cargamaquina-novoFeriadoNome" placeholder="Nome do feriado" style="width: 220px" />
+                  <button class="btn-secundario" id="cargamaquina-btnAddFeriado" type="button"><i class="fa-solid fa-plus"></i> Adicionar</button>
+                </div>
+                <div id="cargamaquina-feriadosLista"></div>
+                <div class="dataline" style="margin-top: 14px">
+                  <button class="btn-salvar" id="cargamaquina-btnSalvarFeriados" type="button">Salvar Feriados</button>
+                  <button class="btn-secundario" id="cargamaquina-btnRestaurarFeriados" type="button">Restaurar lista padrão</button>
+                  <span class="config-feedback" id="cargamaquina-feedbackFeriados"></span>
+                </div>
               </div>
             </div>
             <div class="modal-painel" id="config-painelAparencia">
@@ -809,6 +1021,11 @@
 
     <!-- ===================== JANELA: ESTRUTURA ================== -->
     <script src="js/janelas/estrutura.js"></script>
+
+    <!-- ===================== JANELA: CARGA MAQUINA =============== -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/vis-timeline@7.7.3/styles/vis-timeline-graph2d.min.css" />
+    <script src="https://cdn.jsdelivr.net/npm/vis-timeline@7.7.3/standalone/umd/vis-timeline-graph2d.min.js"></script>
+    <script src="js/janelas/cargamaquina.js"></script>
 
     <!-- ===================== JANELA: PEDIDOS DE VENDA =========== -->
     <script src="js/janelas/pdvenda.js"></script>
