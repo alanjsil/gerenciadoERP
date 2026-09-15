@@ -83,6 +83,11 @@ Key things that aren't obvious from reading one endpoint in isolation:
   a report needs "LLC".
 - **`TCAD_EST_ITE`** rows carry `DT_INI`/`DT_FIM` validity dates but none of the existing structure
   queries filter by them — that's a pre-existing gap, not something introduced recently.
+- **`/api/carga-maquina/ordens`** (bulk: header + full routing + per-operation components for every
+  open order) is the only endpoint that reads `FOCCO3I.TORDENS_CON` (the FK from a routing line to
+  the `TDEMANDAS` rows it consumes — every other endpoint only reads `TDEMANDAS` flattened at the
+  order level) and `TOPERACAO.ORIGEM` (`'I'`/`'T'`, Interno/Terceiro — other endpoints hardcode this
+  field empty). See `CARGA_MAQUINA_calculos.md` before touching it.
 
 ### Frontend: no framework, "janela" (window) modules
 
@@ -95,7 +100,7 @@ Key things that aren't obvious from reading one endpoint in isolation:
 
 `window-manager.js` owns tab switching (`WindowManager.ativarJanela(nome)`), toggles `.janela`
 visibility, and persists the last-open tab in `localStorage`. Windows: `estoque`, `ordens`,
-`estrutura`, `pdvenda`, `pdcompra`, `relatorios`, `config`.
+`estrutura`, `cargamaquina`, `pdvenda`, `pdcompra`, `relatorios`, `config`.
 
 `main-logic.js` exposes shared state as `window.Mazi`:
 - `empresaId()` / `setEmpresaId()` — the selected company, backed by `localStorage`
@@ -105,8 +110,9 @@ visibility, and persists the last-open tab in `localStorage`. Windows: `estoque`
   IndexedDB store and reloads the page.
 - An IndexedDB wrapper (`dbGet`/`dbPut`/`dbGetAll`/`dbSubstituirStore`/`dbCount`) over a database
   named `MaziMRP`, with one object store per data domain (`estoque`, `estrutura`, `ordens`,
-  `pedidosCompra`, `pedidosVenda`, `roteiros`, `ordensVistas`) — this is a local cache of whatever
-  the corresponding janela last loaded from the backend, not a source of truth.
+  `pedidosCompra`, `pedidosVenda`, `roteiros`, `ordensVistas`, plus `cargaMaquinaConfig`/
+  `cargaMaquinaSnapshot`/`cargaMaquinaCenarios` — see `CARGA_MAQUINA_calculos.md`) — this is a local
+  cache of whatever the corresponding janela last loaded from the backend, not a source of truth.
 - `window.MaziIndex` — in-memory `Map`s built from those stores (`construirIndices`) so one janela
   can cross-reference another's data without re-fetching (e.g. Estrutura's modal looks up open
   orders for a component via `MaziIndex.ordensPorItem`).
@@ -130,6 +136,12 @@ IndexedDB and indexed into `window.MaziIndex` for cross-janela lookups; for on-d
 
 - `MPS_calculos.md` documents the `/api/ppcp/mps` formulas and the `MAZ_PLANEJAMENTO_PRODUCAO_VW`
   column semantics in detail — read it before touching MPS-adjacent planning logic.
+- `CARGA_MAQUINA_calculos.md` documents the Carga Máquina module in full: the
+  `/api/carga-maquina/ordens` data source, the fill-forward scheduling engine (calendar math,
+  resource-lane slot search, EDD priority by `DT_FINAL`), the material-availability fixed-point
+  loop, the Gantt (vis-timeline quirks, precedence/dependency arrows), and deliberate scope
+  decisions (no `CLI_PERFIL_PR`, no drag-and-drop reschedule). Read it before touching
+  `public/js/janelas/cargamaquina.js` or `/api/carga-maquina/ordens`.
 - `AUDITORIA-*.md` are point-in-time audit snapshots from past sessions, not living docs — useful
   for history, but don't treat them as current state without checking the code.
 - `.mcp.json` registers the local MCP servers for this project (`oracle-local`, `playwright`).

@@ -426,11 +426,14 @@ window.Janelas.cargamaquina = (function () {
       });
       if (!fimMax) return;
       var chaveExata = op0.codItem + "|" + (op0.mascaraId || "");
-      var entrada = { data: fimMax, qtde: op0.qtdePendente };
+      // numOrdem viaja junto com o evento de producao - e' o que permite
+      // desenhar a seta "ordem fornecedora -> ordem que faltou material"
+      // depois (ver avaliarMaterialOperacoes / desenharSetasPrecedencia).
+      var entrada = { data: fimMax, qtde: op0.qtdePendente, numOrdem: op0.numOrdem };
       if (!porExato.has(chaveExata)) porExato.set(chaveExata, []);
       porExato.get(chaveExata).push(entrada);
       if (!porCodigo.has(op0.codItem)) porCodigo.set(op0.codItem, []);
-      porCodigo.get(op0.codItem).push({ mascaraId: op0.mascaraId || "", data: fimMax, qtde: op0.qtdePendente });
+      porCodigo.get(op0.codItem).push({ mascaraId: op0.mascaraId || "", data: fimMax, qtde: op0.qtdePendente, numOrdem: op0.numOrdem });
     });
     return { porExato: porExato, porCodigo: porCodigo };
   }
@@ -536,7 +539,28 @@ window.Janelas.cargamaquina = (function () {
             break;
           }
         }
-        itensFaltantes.push({ codigo: c.codItem, descricao: c.descItem, mascaraId: c.mascaraId, faltaQtd: qtdNecessaria, dataDisponivel: dataOk });
+        // ordemFornecedora: dentre as ordens (do proprio conjunto agendado)
+        // que produzem este componente, a que entrega mais tarde ainda
+        // dentro do prazo (a ultima antes/igual a dataOk) - usada so' pra
+        // desenhar a seta de dependencia entre ordens no Gantt, nao entra no
+        // calculo do agendamento em si. null quando a folga veio de saldo
+        // de estoque/pedido de compra (sem ordem pra apontar a seta).
+        var ordemFornecedora = null;
+        if (dataOk) {
+          resolverProducao(producaoPendente, c.codItem, c.mascaraId).forEach(function (p) {
+            if (p.data.getTime() <= dataOk.getTime() && (!ordemFornecedora || p.data.getTime() > ordemFornecedora.data.getTime())) {
+              ordemFornecedora = p;
+            }
+          });
+        }
+        itensFaltantes.push({
+          codigo: c.codItem,
+          descricao: c.descItem,
+          mascaraId: c.mascaraId,
+          faltaQtd: qtdNecessaria,
+          dataDisponivel: dataOk,
+          ordemFornecedora: ordemFornecedora ? ordemFornecedora.numOrdem : null,
+        });
       });
       if (itensFaltantes.length) {
         var semPrevisao = itensFaltantes.some(function (i) {
@@ -706,6 +730,20 @@ window.Janelas.cargamaquina = (function () {
         op.agMaterialOk = false;
         op.agMaterialSemPrevisao = problema.semPrevisao;
         op.agMaterialItensFaltantes = problema.itensFaltantes;
+        // Ordens (do proprio conjunto agendado) que fornecem algum dos
+        // componentes faltantes - usado so' pra desenhar a seta de
+        // dependencia entre ordens (ver destacarCadeiaPrecedencia).
+        op.agOrdensFornecedoras = Array.from(
+          new Set(
+            problema.itensFaltantes
+              .map(function (i) {
+                return i.ordemFornecedora;
+              })
+              .filter(function (n) {
+                return n != null && n !== op.numOrdem;
+              }),
+          ),
+        );
       } else {
         op.agMaterialOk = true;
       }
@@ -1210,6 +1248,11 @@ window.Janelas.cargamaquina = (function () {
     var idCounter = 1;
     var minD = null,
       maxD = null;
+    // numOrdem -> [{itemId, seq}] ordenado por seq - usado pra desenhar as
+    // setas de sequencia (OP10->OP20->...) e localizar a ULTIMA operacao de
+    // uma ordem fornecedora (seta de dependencia de material). Espelha
+    // ganttOpsPorId/itemIdsPorOrdemGantt do modulo original.
+    var itemIdsPorOrdem = {};
     ops.forEach(function (op) {
       var inicio = op.agInicioDate || op.dtInicialDate;
       var fim = op.agFimDate || op.dtFinalDate;
@@ -1217,7 +1260,10 @@ window.Janelas.cargamaquina = (function () {
       if (fim.getTime() <= inicio.getTime()) fim = new Date(inicio.getTime() + PISO_DURACAO_OPERACAO_HORAS * 3600000);
       if (!minD || inicio.getTime() < minD.getTime()) minD = inicio;
       if (!maxD || fim.getTime() > maxD.getTime()) maxD = fim;
-      var classes = [op.origem === "Terceiro" ? "op-terceiro" : "op-interno"];
+      var itemId = idCounter++;
+      var classes = ["gantt-op-" + itemId, op.origem === "Terceiro" ? "op-terceiro" : "op-interno"];
+      if (!itemIdsPorOrdem[op.numOrdem]) itemIdsPorOrdem[op.numOrdem] = [];
+      itemIdsPorOrdem[op.numOrdem].push({ itemId: itemId, seq: Number(op.seq) || 0 });
       var atrasada = estado._numsAtrasados && estado._numsAtrasados.has(op.numOrdem);
       if (atrasada) classes.push("op-atraso");
       if (op.agMaterialOk === false) classes.push("op-material-sem-previsao");
@@ -1241,7 +1287,14 @@ window.Janelas.cargamaquina = (function () {
       if (op.agMaterialOk === false) {
         var faltantes = (op.agMaterialItensFaltantes || [])
           .map(function (i) {
-            return i.codigo + " (" + fmtN(i.faltaQtd) + (i.dataDisponivel ? ", disp. " + fmtDataSimples(i.dataDisponivel) : ", sem previsão de recebimento") + ")";
+            return (
+              i.codigo +
+              " (" +
+              fmtN(i.faltaQtd) +
+              (i.dataDisponivel ? ", disp. " + fmtDataSimples(i.dataDisponivel) : ", sem previsão de recebimento") +
+              (i.ordemFornecedora ? ", ordem " + i.ordemFornecedora : "") +
+              ")"
+            );
           })
           .join(", ");
         linhasTitle.push("📦 Falta material: " + faltantes);
@@ -1250,7 +1303,7 @@ window.Janelas.cargamaquina = (function () {
       }
 
       items.add({
-        id: idCounter++,
+        id: itemId,
         group: op.codCentro || "(sem centro)",
         subgroup: "r" + (op.agRecurso || 1),
         start: inicio,
@@ -1276,6 +1329,12 @@ window.Janelas.cargamaquina = (function () {
       });
     }
     ganttItems = items;
+    Object.keys(itemIdsPorOrdem).forEach(function (numOrdem) {
+      itemIdsPorOrdem[numOrdem].sort(function (a, b) {
+        return a.seq - b.seq;
+      });
+    });
+    estado._itemIdsPorOrdem = itemIdsPorOrdem;
 
     // Igual ao modulo original: so' trava o passado (1 dia antes da operacao
     // mais cedo) - "min", sem "max" nenhum, pra nao impedir o usuario de
@@ -1325,11 +1384,14 @@ window.Janelas.cargamaquina = (function () {
       timeline = null;
     }
     timeline = new vis.Timeline(container, items, groups, opts);
-    // Clique simples: destaca todas as operacoes da mesma ordem (a cadeia
-    // completa, nao so' o item clicado). Duplo clique: abre o modal de
-    // detalhe - igual o original (select != abrir modal).
+    // Clique simples: destaca todas as operacoes da mesma ordem + desenha a
+    // cadeia de setas (sequencia dentro da ordem + dependencia de material
+    // com outras ordens do proprio conjunto agendado). Duplo clique: abre o
+    // modal de detalhe - igual o original (select != abrir modal).
     timeline.on("select", function (props) {
       if (!props.items.length) {
+        timeline.setSelection([]);
+        destacarCadeiaPrecedencia(null);
         return;
       }
       var item = items.get(props.items[0]);
@@ -1340,12 +1402,31 @@ window.Janelas.cargamaquina = (function () {
         if (it._op && it._op.numOrdem === numOrdem) ids.push(it.id);
       });
       timeline.setSelection(ids);
+      destacarCadeiaPrecedencia(item._op);
     });
     timeline.on("doubleClick", function (props) {
       if (props.item == null) return;
       var item = items.get(props.item);
       if (item && item._op) abrirModalOperacao(item._op);
     });
+    // As setas sao posicionadas via getBoundingClientRect() dos elementos
+    // .gantt-op-<id> - precisam ser redesenhadas sempre que o vis-timeline
+    // muda o pan/zoom (evento "changed") ou o container muda de tamanho
+    // (ResizeObserver, ex: recolher a sidebar/redimensionar a janela).
+    timeline.on("changed", function () {
+      desenharSetasPrecedencia(estado._setasAtuais, estado._setasAtuaisAtrasada);
+    });
+    if (typeof ResizeObserver !== "undefined") {
+      if (estado._resizeObs) estado._resizeObs.disconnect();
+      estado._resizeObs = new ResizeObserver(function () {
+        if (!timeline) return;
+        try {
+          timeline.redraw();
+          desenharSetasPrecedencia(estado._setasAtuais, estado._setasAtuaisAtrasada);
+        } catch (e) {}
+      });
+      estado._resizeObs.observe(container);
+    }
 
     if (estado.agendamentoAgora) {
       try {
@@ -1357,6 +1438,85 @@ window.Janelas.cargamaquina = (function () {
     }
 
     if (estado.ordemSelecionada) destacarOrdemNoGantt(estado.ordemSelecionada);
+    else desenharSetasPrecedencia([]);
+  }
+
+  // =====================================================================
+  // Setas de precedencia/dependencia - overlay SVG sobre o Gantt, desenhado
+  // por cima dos blocos via getBoundingClientRect() (vis-timeline nao tem
+  // uma API nativa pra "linha entre dois itens"). Dois tipos de par:
+  // "sequencia" (OP10->OP20->... dentro da MESMA ordem, sempre visivel ao
+  // selecionar) e "material" (da ULTIMA operacao da ordem que FORNECE um
+  // componente até a operacao desta ordem que ficou faltando esse
+  // componente - ver op.agOrdensFornecedoras em avaliarMaterialOperacoes).
+  // =====================================================================
+  function destacarCadeiaPrecedencia(op) {
+    if (!op) {
+      desenharSetasPrecedencia([]);
+      return;
+    }
+    var mapaOrdem = estado._itemIdsPorOrdem || {};
+    var cadeia = mapaOrdem[op.numOrdem] || [];
+    var pares = [];
+    for (var i = 1; i < cadeia.length; i++) {
+      pares.push({ deId: cadeia[i - 1].itemId, paraId: cadeia[i].itemId, tipo: "sequencia" });
+    }
+    (estado.operacoesAgendadas || []).forEach(function (opAtual) {
+      if (opAtual.numOrdem !== op.numOrdem || !opAtual.agOrdensFornecedoras || !opAtual.agOrdensFornecedoras.length) return;
+      var itemAtual = cadeia.find(function (c) {
+        return c.seq === (Number(opAtual.seq) || 0);
+      });
+      if (!itemAtual) return;
+      opAtual.agOrdensFornecedoras.forEach(function (numOrdemFornecedora) {
+        var cadeiaFornecedora = mapaOrdem[numOrdemFornecedora];
+        if (!cadeiaFornecedora || !cadeiaFornecedora.length) return;
+        var ultimaOp = cadeiaFornecedora[cadeiaFornecedora.length - 1];
+        pares.push({ deId: ultimaOp.itemId, paraId: itemAtual.itemId, tipo: "material" });
+      });
+    });
+    var atrasada = estado._numsAtrasados && estado._numsAtrasados.has(op.numOrdem);
+    desenharSetasPrecedencia(pares, atrasada);
+  }
+
+  function desenharSetasPrecedencia(pares, atrasada) {
+    var container = $("cargamaquina-gantt");
+    if (!container) return;
+    estado._setasAtuais = pares || [];
+    estado._setasAtuaisAtrasada = !!atrasada;
+    var svg = container.querySelector(".gantt-setas-svg");
+    if (!svg) {
+      svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("class", "gantt-setas-svg");
+      svg.innerHTML =
+        "<defs>" +
+        '<marker id="cmSetaPonta" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8 Z" class="gantt-seta-arrowhead"></path></marker>' +
+        '<marker id="cmSetaPontaAtraso" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8 Z" class="gantt-seta-arrowhead atraso"></path></marker>' +
+        '<marker id="cmSetaPontaMaterial" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8 Z" class="gantt-seta-arrowhead material"></path></marker>' +
+        "</defs>";
+      container.appendChild(svg);
+    }
+    while (svg.childNodes.length > 1) svg.removeChild(svg.lastChild);
+    if (!pares || !pares.length) return;
+    var containerRect = container.getBoundingClientRect();
+    pares.forEach(function (par) {
+      var elDe = container.querySelector(".gantt-op-" + par.deId);
+      var elPara = container.querySelector(".gantt-op-" + par.paraId);
+      if (!elDe || !elPara) return;
+      var rDe = elDe.getBoundingClientRect();
+      var rPara = elPara.getBoundingClientRect();
+      var x1 = rDe.left + rDe.width / 2 - containerRect.left;
+      var y1 = rDe.top + rDe.height / 2 - containerRect.top;
+      var x2 = rPara.left + rPara.width / 2 - containerRect.left;
+      var y2 = rPara.top + rPara.height / 2 - containerRect.top;
+      var midX = (x1 + x2) / 2;
+      var d = "M" + x1 + "," + y1 + " C" + midX + "," + y1 + " " + midX + "," + y2 + " " + x2 + "," + y2;
+      var path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", d);
+      var ehMaterial = par.tipo === "material";
+      path.setAttribute("class", "gantt-seta-path" + (ehMaterial ? " material" : "") + (atrasada && !ehMaterial ? " atraso" : ""));
+      path.setAttribute("marker-end", ehMaterial ? "url(#cmSetaPontaMaterial)" : atrasada ? "url(#cmSetaPontaAtraso)" : "url(#cmSetaPonta)");
+      svg.appendChild(path);
+    });
   }
 
   function zoomGantt(fator) {
@@ -1382,10 +1542,15 @@ window.Janelas.cargamaquina = (function () {
   function destacarOrdemNoGantt(numOrdem) {
     if (!timeline || !ganttItems) return;
     var ids = [];
+    var primeiroOp = null;
     ganttItems.forEach(function (it) {
-      if (it._op && it._op.numOrdem === numOrdem) ids.push(it.id);
+      if (it._op && it._op.numOrdem === numOrdem) {
+        ids.push(it.id);
+        if (!primeiroOp) primeiroOp = it._op;
+      }
     });
     timeline.setSelection(ids);
+    destacarCadeiaPrecedencia(primeiroOp);
     if (ids.length) {
       var it = ganttItems.get(ids[0]);
       timeline.moveTo(it.start);
@@ -1436,7 +1601,12 @@ window.Janelas.cargamaquina = (function () {
     if (op.agMaterialOk === false) {
       var itens = (op.agMaterialItensFaltantes || [])
         .map(function (i) {
-          return M.esc(i.codigo) + (i.dataDisponivel ? " (disp. " + fmtDataSimples(i.dataDisponivel) + ")" : " (sem previsão)");
+          return (
+            M.esc(i.codigo) +
+            (i.dataDisponivel ? " (disp. " + fmtDataSimples(i.dataDisponivel) : " (sem previsão") +
+            (i.ordemFornecedora ? " — ordem " + M.esc(i.ordemFornecedora) : "") +
+            ")"
+          );
         })
         .join(", ");
       h += '<div class="det-campo"><div class="det-label">Material</div><div class="det-valor" style="color:var(--red)"><i class="fa-solid fa-boxes-packing"></i> Faltando: ' + itens + "</div></div>";

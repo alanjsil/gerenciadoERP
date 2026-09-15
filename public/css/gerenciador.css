@@ -2485,6 +2485,43 @@ tbody tr:last-child td {
 .cm-gantt {
   flex: 1;
   min-height: 0;
+  position: relative;
+}
+/* Setas de precedencia/dependencia - overlay SVG por cima do vis-timeline,
+   posicionado via JS (getBoundingClientRect) porque a lib nao tem uma API
+   nativa de "linha entre dois itens". pointer-events:none pra nao bloquear
+   clique/hover nos blocos por baixo. */
+.gantt-setas-svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 30;
+  overflow: visible;
+}
+.gantt-seta-path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  opacity: 0.85;
+}
+.gantt-seta-path.atraso {
+  stroke: var(--red);
+}
+.gantt-seta-path.material {
+  stroke: var(--yellow);
+  stroke-dasharray: 5 4;
+}
+.gantt-seta-arrowhead {
+  fill: var(--accent);
+}
+.gantt-seta-arrowhead.atraso {
+  fill: var(--red);
+}
+.gantt-seta-arrowhead.material {
+  fill: var(--yellow);
 }
 .cm-gantt-dica {
   padding: 4px 12px;
