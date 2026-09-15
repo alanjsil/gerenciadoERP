@@ -430,10 +430,10 @@ window.Janelas.pdvenda = (function () {
       state.paginaAtual = 1;
       filtrar();
     });
-    document.querySelectorAll("#janela-pdvenda .atalho").forEach(function (btn) {
+    document.querySelectorAll("#janela-pdvenda .atalhos .atalho").forEach(function (btn) {
       btn.addEventListener("click", function () {
         state.filtroStatus = btn.dataset.status;
-        document.querySelectorAll("#janela-pdvenda .atalho").forEach(function (b) {
+        document.querySelectorAll("#janela-pdvenda .atalhos .atalho").forEach(function (b) {
           b.classList.remove("ativo");
         });
         btn.classList.add("ativo");

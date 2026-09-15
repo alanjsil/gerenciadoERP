@@ -587,10 +587,10 @@ window.Janelas.estrutura = (function () {
       state.paginaAtual = 1;
       filtrar();
     });
-    document.querySelectorAll("#janela-estrutura .atalho").forEach(function (btn) {
+    document.querySelectorAll("#janela-estrutura .atalhos .atalho").forEach(function (btn) {
       btn.addEventListener("click", function () {
         state.filtroTipo = btn.dataset.tipo;
-        document.querySelectorAll("#janela-estrutura .atalho").forEach(function (b) {
+        document.querySelectorAll("#janela-estrutura .atalhos .atalho").forEach(function (b) {
           b.classList.remove("ativo");
         });
         btn.classList.add("ativo");

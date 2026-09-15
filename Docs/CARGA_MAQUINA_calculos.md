@@ -1,7 +1,7 @@
 # Carga Máquina — arquitetura e cálculos
 
 Documenta o módulo **Carga Máquina** (`public/js/janelas/cargamaquina.js`, ~1950 linhas): um
-mini-APS (*Advanced Planning & Scheduling*) que roda **inteiramente no browser**, calculando um
+mini-APS (_Advanced Planning & Scheduling_) que roda **inteiramente no browser**, calculando um
 agendamento fill-forward por centro de trabalho a partir das ordens de produção abertas lidas ao
 vivo do Oracle. Não usa nenhuma tabela/view de agendamento do ERP — a "verdade" sobre onde cada
 operação cai no tempo é 100% calculada no cliente, a partir de dados brutos de roteiro/capacidade.
@@ -11,6 +11,7 @@ upload de XML) para este projeto (dados ao vivo via Oracle, sem upload). Ler est
 de mexer em qualquer coisa relacionada a agendamento, disponibilidade de material ou no Gantt.
 
 ## Índice
+
 1. Fonte de dados (`/api/carga-maquina/ordens`)
 2. Modelo de dados: "operação agendável"
 3. Configuração e persistência (IndexedDB)
@@ -32,11 +33,13 @@ empresa, cada uma com o roteiro completo e, por operação, os componentes que e
 Escopo (igual a `/api/ordens-producao/listar`): `TORDENS.FINAL = 0 AND TIPO_ORDEM <> 'OFE'`.
 
 ### Query 1 — cabeçalho da ordem
+
 Mesma forma de `/api/ordens-producao/listar` (via `with_cli_itens_vw`, junta `CLI_ITENS_VW` pra
 pegar `COD_ITEM`/`DESC_TECNICA`/unidade). Devolve `numOrdem, codItem, mascaraId, descricao,
 unidMed, qtde, qtdeEntregue, qtdeRefugo, qtdePendente, situacao, dtInicial(Ts), dtFinal(Ts)`.
 
 ### Query 2 — roteiro de TODAS as ordens abertas de uma vez
+
 ```sql
 SELECT r.ORDEM_ID, r.ID, r.SEQ, op.COD_OPERACAO, op.DESCRICAO, op.ORIGEM,
        ct.COD_CENTRO, ct.DESCRICAO, r.TEMPO, r.TEMPO_PREPAR, um.COD_UNID_MED
@@ -48,7 +51,9 @@ SELECT r.ORDEM_ID, r.ID, r.SEQ, op.COD_OPERACAO, op.DESCRICAO, op.ORIGEM,
  WHERE o.EMPR_ID = :empresa_id AND o.FINAL = 0 AND o.TIPO_ORDEM <> 'OFE'
  ORDER BY r.ORDEM_ID, r.SEQ
 ```
+
 Duas colunas que **nenhum outro endpoint deste projeto usava antes desta feature**:
+
 - **`TOPERACAO.ORIGEM`** — `VARCHAR2(1)`, valores confirmados no banco: `'I'` (Interno) / `'T'`
   (Terceiro). É por-operação-mestre (não por-linha-de-roteiro), mapeado no Python
   (`ORIGEM_OPERACAO_MAP`) pra `"Interno"`/`"Terceiro"` antes de sair na API. Endpoints antigos
@@ -60,6 +65,7 @@ Duas colunas que **nenhum outro endpoint deste projeto usava antes desta feature
   conversão — é sempre segundos, direto.
 
 ### Query 3 — componentes por operação (todas as ordens abertas de uma vez)
+
 ```sql
 SELECT co.TORDEN_ROT_ID, i.COD_ITEM, i.DESC_TECNICA, d.TMASC_ITEM_ID,
        (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = d.TMASC_ITEM_ID) MASCARA,
@@ -74,6 +80,7 @@ SELECT co.TORDEN_ROT_ID, i.COD_ITEM, i.DESC_TECNICA, d.TMASC_ITEM_ID,
   LEFT JOIN FOCCO3I.TUNID_MED um ON um.ID = iest.UNID_MED_ID
  WHERE o.EMPR_ID = :empresa_id AND o.FINAL = 0 AND o.TIPO_ORDEM <> 'OFE'
 ```
+
 **`FOCCO3I.TORDENS_CON`** — primeira e única query do projeto que usa essa tabela (todo o resto do
 código só usa `TDEMANDAS` "achatado", sem quebra por operação). Colunas: `ID, DEMANDA_ID,
 PER_CONSUMO, TORDEN_ROT_ID, IND_GERADO, IND_REM_RET` — é a ponte que diz **qual operação
@@ -122,15 +129,16 @@ Não existe um `M.getConfig` genérico no projeto (main-logic.js só expõe `dbG
 dbSubstituirStore/dbCount`) — Carga Máquina implementa a própria persistência de config em cima
 desses primitivos, banco `MaziMRP`, versão 5 (bump feito pra esta feature):
 
-| Store | keyPath | Conteúdo | Zera ao trocar empresa? |
-|---|---|---|---|
-| `cargaMaquinaConfig` | `chave` | `{chave, valor}` — turnos/feriados/temposPadrao/recursosCentros | **Não** (mesmo padrão do módulo original: config não é por empresa) |
-| `cargaMaquinaSnapshot` | `id` (só `"atual"`) | Último agendamento calculado (operações serializadas + meta) | Sim |
-| `cargaMaquinaCenarios` | `id` (`"cm_"+timestamp`) | Cenários nomeados salvos pelo usuário | Sim |
+| Store                  | keyPath                  | Conteúdo                                                        | Zera ao trocar empresa?                                             |
+| ---------------------- | ------------------------ | --------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `cargaMaquinaConfig`   | `chave`                  | `{chave, valor}` — turnos/feriados/temposPadrao/recursosCentros | **Não** (mesmo padrão do módulo original: config não é por empresa) |
+| `cargaMaquinaSnapshot` | `id` (só `"atual"`)      | Último agendamento calculado (operações serializadas + meta)    | Sim                                                                 |
+| `cargaMaquinaCenarios` | `id` (`"cm_"+timestamp`) | Cenários nomeados salvos pelo usuário                           | Sim                                                                 |
 
 Chaves em `cargaMaquinaConfig`:
+
 - **`turnos`** — `{turno1Inicio, turno1Fim, turno2Inicio, turno2Fim, agendamento, pisoDtInicial,
-  verificarMaterial}`. Padrão: `07:30-11:40` / `12:40-17:30`, `agendamento: true`,
+verificarMaterial}`. Padrão: `07:30-11:40` / `12:40-17:30`, `agendamento: true`,
   **`pisoDtInicial: false`**, `verificarMaterial: true`.
 - **`feriados`** — `[{data:"YYYY-MM-DD", nome}]`. Padrão embutido `FERIADOS_PADRAO` (feriados
   nacionais 2026/2027, fixos + móveis), 100% editável/restaurável pela UI.
@@ -153,21 +161,24 @@ demanda** (clique explícito em "Calcular Carga Máquina"), nunca automático ao
 ## 4. Motor de agendamento (fill-forward)
 
 ### Primitivas de calendário (`obterTurnosConfig`, `ehDiaUtil`, `proximoInstanteUtil`,
+
 `avancarHorasUteis`)
 Só dois turnos suportados (hardcoded). `avancarHorasUteis(inicio, horas)` é a primitiva "some N
 horas úteis" — consome tempo dentro do(s) turno(s), pulando fim de semana/feriado/almoço/fora de
 expediente automaticamente. `clampFuturo(date, agora)` nunca deixa uma âncora cair no passado.
 
 ### Busca de vaga (`primeiroSlotLivre`)
+
 Dado um array ordenado de intervalos já ocupados **de uma pista específica** (um recurso paralelo
 de um centro) + instante mínimo + duração necessária: percorre os intervalos, primeiro "buraco"
-onde a operação cabe inteira (sem sobrepor) vence. *First-fit* clássico, O(n) por tentativa.
+onde a operação cabe inteira (sem sobrepor) vence. _First-fit_ clássico, O(n) por tentativa.
 
 ### Passe único (`executarPasseAgendamento(ops, agora, respeitarPisoErp, pisosMateriais)`)
+
 1. Agrupa por `numOrdem`, ordena operações de cada ordem por `seq` (sempre sequencial dentro da
    mesma ordem — nunca paraleliza operações de UMA ordem entre si).
 2. **Prioridade entre ordens diferentes = `DT_FINAL` (prazo), não `DT_INICIAL`.** Ordens são
-   processadas em ordem crescente de prazo (EDD — *earliest due date first*); sem `DT_FINAL` vai
+   processadas em ordem crescente de prazo (EDD — _earliest due date first_); sem `DT_FINAL` vai
    pro fim (`Infinity`). Isso decide **quem pega o slot mais cedo** quando duas ordens disputam o
    mesmo centro/recurso — a data de início do ERP não entra nessa decisão.
 3. Âncora de início de cada ordem: `agora`, a menos que `respeitarPisoErp` (toggle "Não adiantar
@@ -182,10 +193,11 @@ onde a operação cabe inteira (sem sobrepor) vence. *First-fit* clássico, O(n)
    operação da mesma ordem.
 
 ### Orquestrador (`calcularAgendamento`)
+
 - Toggle "Ativar Agendamento" desligado → devolve as operações sem nenhum campo `ag*` (Gantt cai
   pro fallback: datas do ERP por ordem, repetidas em todas as operações dela).
 - Ligado → 1 passe fill-forward. Se "Verificar Material" desligado, para aqui (`agMaterialOk =
-  undefined`). Ligado → entra no loop de ponto-fixo de material (§5), até 6 iterações.
+undefined`). Ligado → entra no loop de ponto-fixo de material (§5), até 6 iterações.
 
 ---
 
@@ -194,6 +206,7 @@ onde a operação cabe inteira (sem sobrepor) vence. *First-fit* clássico, O(n)
 Simulação de saldo corrente **independente do MPS/MRP** (não usa `MAZ_PLANEJAMENTO_PRODUCAO_VW`
 nem `CLI_PERFIL_PR`/`TPERFIL_ITENS` — ver §10 sobre essa decisão), construída em cima de dados já
 carregados no IndexedDB por outras janelas:
+
 - **Saldo atual**: `M.MaziIndex.estoquePorChave` (populado pela janela Estoque), somado por
   `codigo|mascaraId` — a chave do store inclui almoxarifado, então soma todos.
 - **Compras pendentes**: `M.MaziIndex.pedidosCompraPorId` (janela Pedidos de Compra), linhas com
@@ -255,6 +268,7 @@ evento `timeline.on("changed")` (pan/zoom) e via `ResizeObserver` no container.
 
 Desenhado ao **clicar** numa operação (`destacarCadeiaPrecedencia`), não permanentemente pra todas
 as ~850 operações de uma vez (ruído visual + custo). Dois tipos de par, na mesma cadeia:
+
 - **`sequencia`** — entre operações consecutivas (por `seq`) da **mesma ordem**, sempre desenhada.
   Azul; vermelha se a ordem está com violação de prazo.
 - **`material`** — da **última operação** da ordem fornecedora (`op.agOrdensFornecedoras`) até a
@@ -282,7 +296,7 @@ snapshot ativo. Carregar um cenário salvo sobrescreve o snapshot ativo e re-ren
 - **vis-timeline 7.7.3** via CDN (jsdelivr), carregado antes de `cargamaquina.js` no
   `index.html`. Único consumidor de vis-timeline no projeto.
 - **`stack: false` + `stackSubgroups: true`** (não o default `stack:true`): com `stack:true` o
-  vis-timeline evita sobreposição *visual* olhando a largura renderizada do texto (não só a
+  vis-timeline evita sobreposição _visual_ olhando a largura renderizada do texto (não só a
   duração real), o que com muitas operações curtas gerava dezenas de linhas por centro sem relação
   nenhuma com `recurso.quantidade`. Com `stack:false`, cada `subgroup` (`op.agRecurso`, uma
   pista/recurso) vira exatamente **uma** linha fixa — o motor já garante que operações da mesma
@@ -320,7 +334,7 @@ snapshot ativo. Carregar um cenário salvo sobrescreve o snapshot ativo e re-ren
 
 - **`CLI_PERFIL_PR` (pegging oficial do MRP) não é usado.** Cogitado pra alimentar as setas de
   dependência de material e/ou a prioridade entre ordens, mas descartado por custo: é uma
-  *stored procedure* chamada **por item** (não em lote), e o agendamento envolve ~490 itens
+  _stored procedure_ chamada **por item** (não em lote), e o agendamento envolve ~490 itens
   distintos nas 634 ordens abertas atuais. Medido na prática via `/api/perfil-item/detalhe` (mesma
   procedure): **~1,1s por item**, sequencial → **~9 minutos** só pra essa parte se fosse chamada
   pra todos os itens a cada "Calcular". As setas de dependência de material usam só dados já
@@ -329,8 +343,8 @@ snapshot ativo. Carregar um cenário salvo sobrescreve o snapshot ativo e re-ren
   matéria-prima, nem dependência entre planos de MRP diferentes).
 - **Sem reagendamento manual (drag-and-drop) no Gantt** — qualquer replanejamento fino exige mexer
   direto no ERP.
-- **Sequenciamento único (EDD por prazo de entrega)** — sem priorização alternativa (FIFO, *critical
-  ratio*, prioridade manual).
+- **Sequenciamento único (EDD por prazo de entrega)** — sem priorização alternativa (FIFO, _critical
+  ratio_, prioridade manual).
 - **`TCAD_EST_ITE`**/roteiro não filtra por `DT_INI`/`DT_FIM` de vigência (mesmo gap pré-existente
   documentado no `CLAUDE.md` pra Estrutura).
 - Todo o cálculo roda **sob demanda** (clique em "Calcular"), nunca automático — trocar de aba,

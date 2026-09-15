@@ -1219,6 +1219,25 @@ window.Janelas.cargamaquina = (function () {
   // Gantt (vis-timeline) - uma faixa por centro, subfaixas por recurso
   // paralelo (op.agRecurso), marca do "Início do planejamento".
   // =====================================================================
+
+  // Cor de cada bloco do Gantt agora é por item (op.codItem), nao por
+  // origem - assim uma mesma trilha/centro pode mostrar varias cores ao
+  // mesmo tempo (uma por item diferente passando por ali). Hash simples
+  // (djb2) do codigo do item vira um "hue" estavel: o mesmo item sempre
+  // cai na mesma cor, em qualquer render/sessao, sem precisar guardar um
+  // mapa item->cor em disco. S/L fixos numa faixa que mantem o texto
+  // branco do bloco legivel em cima (ver uso em renderTimeline abaixo).
+  var _corItemCache = new Map();
+  function corPorItem(codItem) {
+    var chave = codItem || "";
+    if (_corItemCache.has(chave)) return _corItemCache.get(chave);
+    var hash = 0;
+    for (var i = 0; i < chave.length; i++) hash = (hash * 31 + chave.charCodeAt(i)) >>> 0;
+    var cor = "hsl(" + (hash % 360) + ", 58%, 42%)";
+    _corItemCache.set(chave, cor);
+    return cor;
+  }
+
   function renderTimeline() {
     var container = $("cargamaquina-gantt");
     if (!container || !window.vis) return;
@@ -1261,7 +1280,10 @@ window.Janelas.cargamaquina = (function () {
       if (!minD || inicio.getTime() < minD.getTime()) minD = inicio;
       if (!maxD || fim.getTime() > maxD.getTime()) maxD = fim;
       var itemId = idCounter++;
-      var classes = ["gantt-op-" + itemId, op.origem === "Terceiro" ? "op-terceiro" : "op-interno"];
+      // op-origem-* nao pinta mais o fundo do bloco (isso agora e' por item,
+      // ver corPorItem) - vira so uma faixa lateral (border-left) pra ainda
+      // dar pra distinguir Interno/Terceiro so' de bater o olho.
+      var classes = ["gantt-op-" + itemId, op.origem === "Terceiro" ? "op-origem-terceiro" : "op-origem-interno"];
       if (!itemIdsPorOrdem[op.numOrdem]) itemIdsPorOrdem[op.numOrdem] = [];
       itemIdsPorOrdem[op.numOrdem].push({ itemId: itemId, seq: Number(op.seq) || 0 });
       var atrasada = estado._numsAtrasados && estado._numsAtrasados.has(op.numOrdem);
@@ -1308,8 +1330,12 @@ window.Janelas.cargamaquina = (function () {
         subgroup: "r" + (op.agRecurso || 1),
         start: inicio,
         end: fim,
-        content: M.esc(op.numOrdem) + " · " + M.esc(op.descOperacao),
+        // Operacao nao entra mais aqui - a trilha (centro/maquina) ja deixa
+        // isso implicito. Numero da OP tambem saiu do texto do bloco (ainda
+        // aparece no tooltip/title abaixo) - so' item + qtde no bloco.
+        content: M.esc(op.codItem) + " · " + fmtN(op.qtdePendente),
         className: classes.join(" "),
+        style: "background-color: " + corPorItem(op.codItem) + ";",
         title: linhasTitle.join("\n"),
         _op: op,
       });
@@ -2272,6 +2298,25 @@ window.Janelas.cargamaquina = (function () {
     });
   }
 
+  // Tela cheia do Gantt: oculta o menu lateral/cabecalho/abas via classe no
+  // #appShell (CSS em gerenciador.css) pra sobrar o maximo de espaco pro
+  // grafico. O vis-timeline se redesenha sozinho (ResizeObserver ja
+  // observando o container, ver renderTimeline) quando o tamanho muda.
+  function ganttFullscreenAtivo() {
+    var appShell = document.getElementById("appShell");
+    return !!appShell && appShell.classList.contains("cm-fullscreen");
+  }
+
+  function toggleGanttFullscreen() {
+    var appShell = document.getElementById("appShell");
+    if (!appShell) return;
+    var ativo = appShell.classList.toggle("cm-fullscreen");
+    var btn = $("cargamaquina-ganttFullscreen");
+    var icone = btn.querySelector("i");
+    icone.className = ativo ? "fa-solid fa-compress" : "fa-solid fa-expand";
+    btn.title = ativo ? "Sair da tela cheia (Esc)" : "Tela cheia";
+  }
+
   function wireGanttToolbar() {
     $("cargamaquina-zoomIn").addEventListener("click", function () {
       zoomGantt(1.4);
@@ -2281,6 +2326,10 @@ window.Janelas.cargamaquina = (function () {
     });
     $("cargamaquina-ganttAjustar").addEventListener("click", ganttAjustar);
     $("cargamaquina-ganttHoje").addEventListener("click", ganttIrParaHoje);
+    $("cargamaquina-ganttFullscreen").addEventListener("click", toggleGanttFullscreen);
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && ganttFullscreenAtivo()) toggleGanttFullscreen();
+    });
     $("cargamaquina-toggleSidebar").addEventListener("click", function () {
       $("cargamaquina-sidebarOrdens").classList.toggle("recolhida");
     });

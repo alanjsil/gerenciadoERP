@@ -916,6 +916,14 @@ window.Janelas.relatorios = (function () {
       if (!res.ok) throw new Error(data.detail || "Falha ao consultar.");
       if (minhaChamada !== perfilItemToken) return; // outro clique ja trocou o modal - descarta resposta atrasada
       $("relatorios-modalDemandasBody").innerHTML = renderModalPerfilItem(data, codItem, descItem);
+      var toggleParamResumo = $("perfilItemToggleParamResumo");
+      if (toggleParamResumo) {
+        toggleParamResumo.addEventListener("click", function () {
+          toggleParamResumo.classList.toggle("recolhido");
+          var conteudo = $("perfilItemConteudoParamResumo");
+          if (conteudo) conteudo.classList.toggle("recolhido");
+        });
+      }
     } catch (e) {
       if (minhaChamada !== perfilItemToken) return;
       $("relatorios-modalDemandasBody").innerHTML = "<p>Erro: " + esc(e.message) + "</p>";
@@ -927,6 +935,11 @@ window.Janelas.relatorios = (function () {
     var unidMed = param ? param[paramCol.indexOf("UNID_MED")] || "" : "";
     var html = '<div class="linha"><b>Item:</b> ' + esc(codItem) + " — " + esc(descItem) + "</div>";
 
+    html += '<div class="perfil-item-secao">';
+    html +=
+      '<button type="button" class="perfil-item-toggle" id="perfilItemToggleParamResumo">' +
+      '<i class="fa-solid fa-chevron-down"></i> Parâmetros e Resumo</button>';
+    html += '<div class="perfil-item-conteudo" id="perfilItemConteudoParamResumo">';
     html += '<div style="display:flex;gap:20px;flex-wrap:wrap;margin-top:10px">';
 
     // Parametros de planejamento
@@ -984,6 +997,8 @@ window.Janelas.relatorios = (function () {
     }
     html += "</div>";
     html += "</div>"; // fim flex
+    html += "</div>"; // fim perfil-item-conteudo
+    html += "</div>"; // fim perfil-item-secao
 
     // Linha do tempo (SALDO INICIAL + demandas/ordens, com saldo projetado)
     var dadosRows = (data.dados && data.dados.rows) || [];

@@ -575,6 +575,33 @@ body {
   align-items: center;
   gap: 10px;
 }
+.perfil-item-secao {
+  margin-bottom: 10px;
+}
+.perfil-item-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  font-weight: 700;
+  font-size: 16px;
+  color: var(--heading);
+  background: none;
+  border: none;
+  padding: 4px 0;
+  margin: 0;
+  cursor: pointer;
+  text-align: left;
+}
+.perfil-item-toggle i.fa-chevron-down {
+  transition: transform 0.15s ease;
+}
+.perfil-item-toggle.recolhido i.fa-chevron-down {
+  transform: rotate(-90deg);
+}
+.perfil-item-conteudo.recolhido {
+  display: none;
+}
 .filtros-busca {
   position: relative;
   margin-bottom: 14px;
@@ -2530,6 +2557,26 @@ tbody tr:last-child td {
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
+/* Tela cheia do Gantt - oculta o menu lateral, o cabecalho da janela e as
+   abas pra maximizar a area util do grafico (botao/logica em
+   wireGanttToolbar/toggleGanttFullscreen, cargamaquina.js). A classe vai no
+   #appShell (nao em .janela) porque o #sidebar fica fora de
+   #janela-cargamaquina; o vis-timeline se redesenha sozinho via
+   ResizeObserver quando o container muda de tamanho. */
+#appShell.cm-fullscreen #sidebar {
+  display: none;
+}
+#appShell.cm-fullscreen #janela-cargamaquina .container {
+  padding: 10px 14px 6px;
+}
+#appShell.cm-fullscreen #janela-cargamaquina .container > header,
+#appShell.cm-fullscreen #janela-cargamaquina .cm-tabs,
+#appShell.cm-fullscreen #janela-cargamaquina .cm-gantt-dica {
+  display: none;
+}
+#appShell.cm-fullscreen #janela-cargamaquina .cm-gantt-shell {
+  border-radius: 0;
+}
 /* Legenda do Gantt - compacta, na mesma linha da barra de zoom (empurrada
    pra direita), igual o modulo original. */
 .legenda-gantt {
@@ -2565,6 +2612,17 @@ tbody tr:last-child td {
   border-radius: 3px;
   display: inline-block;
   flex-shrink: 0;
+}
+.legenda-gantt .legenda-cor-item {
+  background: linear-gradient(90deg, #ef4444, #f59e0b, #22c55e, #3b82f6, #a855f7);
+}
+.legenda-gantt .legenda-borda-interno {
+  background: var(--overlay-soft);
+  border-left: 3px solid var(--accent);
+}
+.legenda-gantt .legenda-borda-terceiro {
+  background: var(--overlay-soft);
+  border-left: 3px solid var(--cm-terceiro);
 }
 .legenda-gantt .legenda-inativo {
   background: var(--overlay-soft);
@@ -2844,11 +2902,17 @@ preenche a faixa toda por conta própria. */
   display: flex;
   align-items: center;
 }
-.cm-gantt .vis-item.op-interno {
-  background: var(--accent);
+/* Cor de fundo do bloco agora vem por item (op.codItem), aplicada via
+   inline style no proprio item do vis-timeline (ver corPorItem/
+   renderTimeline em cargamaquina.js) - assim uma mesma trilha/centro pode
+   mostrar varios itens em cores diferentes ao mesmo tempo. Interno/
+   Terceiro deixou de pintar o fundo inteiro e virou so' uma faixa lateral,
+   pra continuar dando pra distinguir a origem so' de bater o olho. */
+.cm-gantt .vis-item.op-origem-interno {
+  border-left: 4px solid var(--accent);
 }
-.cm-gantt .vis-item.op-terceiro {
-  background: var(--cm-terceiro);
+.cm-gantt .vis-item.op-origem-terceiro {
+  border-left: 4px solid var(--cm-terceiro);
 }
 /* Atraso/material NAO recolorem o bloco inteiro (isso apagaria a cor de
    origem, que a legenda promete continuar mostrando) - viram contorno +
@@ -2856,7 +2920,11 @@ preenche a faixa toda por conta própria. */
    borda tracejada; material usa box-shadow (assim os dois podem coexistir
    sem brigar pela borda). */
 .cm-gantt .vis-item.op-atraso {
-  border: 2px dashed var(--red);
+  /* TODO: contorno tracejado vermelho ao redor da ordem removido a pedido
+     do Alan (15/09/2026) - ficava poluido visualmente em volta de cada
+     ordem atrasada. Mantido comentado (nao removido) caso queiram
+     reativar; o selo "⚠" abaixo continua marcando o atraso no texto. */
+  /* border: 2px dashed var(--red); */
 }
 .cm-gantt .vis-item.op-atraso .vis-item-content::before {
   content: "⚠ ";

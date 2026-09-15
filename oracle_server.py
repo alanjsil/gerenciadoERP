@@ -282,9 +282,21 @@ def _ordem_topologica_estrutura(adjacencia, raizes_item_ids):
 
 def _nettar_estrutura(adjacencia, ordem_topologica, necessidade_inicial_por_item, pos_por_codigo, item_id_para_cod):
     # Necessidade BRUTA de um item = soma do que TODOS os pais dele (na
-    # ordem topologica) ainda precisam depois de proprios nettados. Se o
-    # estoque+OF+OC do item cobre essa necessidade, a sobra repassada aos
-    # filhos e' zero - ninguem precisa produzir/comprar mais dele.
+    # ordem topologica) ainda precisam depois de proprios nettados.
+    #
+    # IMPORTANTE (corrigido em 15/09/2026, ver
+    # claude/correcao-netting-of-nao-gera-demanda-componentes.md): o SALDO
+    # exibido pro proprio item (usado pra decidir se ELE precisa de uma nova
+    # ordem) considera Estoque+OF+OC como disponibilidade, igual antes. Mas a
+    # quantidade REPASSADA PROS FILHOS nao pode usar essa mesma soma - OF
+    # (ordem de fabricacao) e' producao que AINDA VAI ACONTECER, entao ainda
+    # depende dos componentes dela; so' Estoque (unidade pronta) e OC (compra
+    # que chega pronta) abatem a necessidade sem exigir componente. Por isso
+    # aqui subtraimos so' estoque+oc (NUNCA of_qtd) pra saber quanto ainda
+    # depende de fabricacao - e essa quantidade, nao a "sobra" do saldo geral,
+    # e' que desce pra arvore. Sem isso, uma OF aberta do pai "escondia" a
+    # falta real dos componentes dela (ela nunca vai sair do papel se faltar
+    # material, mas o relatorio dizia que estava tudo bem).
     necessidade_por_item = dict(necessidade_inicial_por_item)
     saldo_por_item = {}
     for item_id in ordem_topologica:
@@ -293,10 +305,10 @@ def _nettar_estrutura(adjacencia, ordem_topologica, necessidade_inicial_por_item
         estoque, of_qtd, oc_qtd = pos_por_codigo.get(cod, (0.0, 0.0, 0.0))
         disponivel = estoque + of_qtd + oc_qtd
         saldo_por_item[item_id] = disponivel - necessidade
-        sobra_necessaria = max(0.0, necessidade - disponivel)
-        if sobra_necessaria > 0:
+        necessidade_producao = max(0.0, necessidade - estoque - oc_qtd)
+        if necessidade_producao > 0:
             for filho_id, _filho_cod, qtde_unit in adjacencia.get(item_id, []):
-                necessidade_por_item[filho_id] = necessidade_por_item.get(filho_id, 0.0) + sobra_necessaria * qtde_unit
+                necessidade_por_item[filho_id] = necessidade_por_item.get(filho_id, 0.0) + necessidade_producao * qtde_unit
     # Itens fora da ordem topologica (participam de um ciclo real, nunca tem
     # o grau de entrada zerado) - fallback conservador: mostra a necessidade
     # ja repassada ate ali, sem propagar mais nada alem dele.
@@ -333,22 +345,52 @@ def _buscar_llc_tipo_desc(cursor, empresa_id, codigos):
 def _buscar_posicao_agregada(cursor, empresa_id, codigos):
     # Posicao (Estoque/OF/OC) agregada entre todas as mascaras de cada item -
     # a estrutura (TCAD_EST_ITE) nao guarda mascara do componente, entao pra
-    # quem esta descendo a arvore isso e' o melhor que da pra mostrar. O
-    # agrupamento interno por TMASC_ITEM_ID evita somar o mesmo saldo de
-    # estoque (MAZ_RET_SLD_ESTQ_FC) mais de uma vez. Retorna
+    # quem esta descendo a arvore isso e' o melhor que da pra mostrar. Retorna
     # {cod: (estoque, of, oc)}.
+    #
+    # IMPORTANTE (corrigido em 15/09/2026, ver
+    # claude/correcao-estoque-zerado-sem-planejamento-em-aberto.md): Estoque e
+    # OF/OC vem de fontes DIFERENTES e nao podem ser buscados na mesma query
+    # dirigida por MAZ_PLANEJAMENTO_PRODUCAO_VW. A versao anterior fazia um
+    # JOIN dessa view com CLI_ITENS_VW e so' calculava ESTOQUE pra quem
+    # aparecia nesse JOIN - ou seja, um item parado (sem nenhuma ORD/PDC/
+    # PDV_LIB/PDV_BLQ/DEM/PV/NFS_MED3M em aberto no momento) simplesmente
+    # sumia do resultado e virava Estoque=0 em _nettar_estrutura, mesmo tendo
+    # saldo real (ex.: 40.010.1270/40.010.1271, 58 unidades cada, sem nenhuma
+    # ordem aberta no momento). Estoque agora e' calculado numa query
+    # separada, dirigida pela LISTA DE ITENS (CLI_ITENS_VW), somando
+    # MAZ_RET_SLD_ESTQ_FC de TODAS as mascaras cadastradas do item
+    # (FOCCO3I.TMASC_ITEM) quando ele e' configuravel - nao so' as mascaras
+    # que por acaso tem alguma linha na view de planejamento. OF/OC continuam
+    # vindo so' de quem tem ordem de fabricacao/compra REALMENTE aberta (aqui
+    # faz sentido ser 0 quando nao ha nenhuma).
     if not codigos:
         return {}
     placeholders = ", ".join(f":c{i}" for i in range(len(codigos)))
     params = {f"c{i}": cod for i, cod in enumerate(codigos)}
     params["empresa_id"] = empresa_id
+
     cursor.execute(with_cli_itens_vw(f"""
-        SELECT COD_ITEM, SUM(ESTOQUE), SUM(OF_QTD), SUM(OC_QTD)
+        SELECT COD_ITEM, SUM(ESTOQUE)
           FROM (
                 SELECT civ.COD_ITEM,
                        OTIMIZA.MAZ_RET_SLD_ESTQ_FC(
-                           x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID, NULL, 1
-                       ) ESTOQUE,
+                           civ.EMPR_ID, civ.ITEM_ID, tm.ID, NULL, 1
+                       ) ESTOQUE
+                  FROM CLI_ITENS_VW civ
+                  LEFT JOIN FOCCO3I.TMASC_ITEM tm
+                    ON tm.ITEMPR_ID = civ.ITEMPR_ID AND civ.ITEM_CONFIGURADO = 1
+                 WHERE civ.EMPR_ID = :empresa_id
+                   AND civ.COD_ITEM IN ({placeholders})
+               )
+         GROUP BY COD_ITEM
+    """), params)
+    estoque_por_codigo = {cod: float(estoque or 0) for cod, estoque in cursor.fetchall()}
+
+    cursor.execute(with_cli_itens_vw(f"""
+        SELECT COD_ITEM, SUM(OF_QTD), SUM(OC_QTD)
+          FROM (
+                SELECT civ.COD_ITEM,
                        SUM(CASE WHEN x.tipo = 'ORD' THEN x.qtde ELSE 0 END) OF_QTD,
                        SUM(CASE WHEN x.tipo = 'PDC' THEN x.qtde ELSE 0 END) OC_QTD
                   FROM MAZ_PLANEJAMENTO_PRODUCAO_VW x
@@ -360,24 +402,39 @@ def _buscar_posicao_agregada(cursor, empresa_id, codigos):
          GROUP BY COD_ITEM
     """), params)
     resultado = {}
-    for cod, estoque, of_qtd, oc_qtd in cursor.fetchall():
-        resultado[cod] = (float(estoque or 0), float(of_qtd or 0), float(oc_qtd or 0))
+    for cod, of_qtd, oc_qtd in cursor.fetchall():
+        resultado[cod] = (estoque_por_codigo.get(cod, 0.0), float(of_qtd or 0), float(oc_qtd or 0))
+    for cod in codigos:
+        resultado.setdefault(cod, (estoque_por_codigo.get(cod, 0.0), 0.0, 0.0))
     return resultado
 
 def _buscar_posicao_mascara(cursor, empresa_id, cod_item, tmasc_item_id):
     # Posicao (Estoque/OF/OC) e nome da mascara de UM item numa configuracao
     # especifica - usado quando o item e' configuravel (ver
     # /api/estrutura/mascaras-item) e o usuario escolheu uma mascara.
+    #
+    # Estoque calculado a parte (mesma correcao de _buscar_posicao_agregada,
+    # ver claude/correcao-estoque-zerado-sem-planejamento-em-aberto.md) -
+    # nao pode depender do item/mascara ter alguma linha em
+    # MAZ_PLANEJAMENTO_PRODUCAO_VW, senao um item parado aparece com
+    # Estoque=0 mesmo tendo saldo real.
     cursor.execute("SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = :id", {"id": tmasc_item_id})
     r = cursor.fetchone()
     mascara = r[0] if r and r[0] else "-"
+
     cursor.execute(with_cli_itens_vw("""
-        SELECT MAX(ESTOQUE), SUM(OF_QTD), SUM(OC_QTD)
+        SELECT OTIMIZA.MAZ_RET_SLD_ESTQ_FC(civ.EMPR_ID, civ.ITEM_ID, :tmasc_item_id, NULL, 1)
+          FROM CLI_ITENS_VW civ
+         WHERE civ.EMPR_ID = :empresa_id AND civ.COD_ITEM = :cod_item
+         FETCH FIRST 1 ROW ONLY
+    """), {"empresa_id": empresa_id, "cod_item": cod_item, "tmasc_item_id": tmasc_item_id})
+    r_estoque = cursor.fetchone()
+    estoque = float(r_estoque[0] or 0) if r_estoque else 0.0
+
+    cursor.execute(with_cli_itens_vw("""
+        SELECT SUM(OF_QTD), SUM(OC_QTD)
           FROM (
-                SELECT OTIMIZA.MAZ_RET_SLD_ESTQ_FC(
-                           x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID, NULL, 1
-                       ) ESTOQUE,
-                       SUM(CASE WHEN x.tipo = 'ORD' THEN x.qtde ELSE 0 END) OF_QTD,
+                SELECT SUM(CASE WHEN x.tipo = 'ORD' THEN x.qtde ELSE 0 END) OF_QTD,
                        SUM(CASE WHEN x.tipo = 'PDC' THEN x.qtde ELSE 0 END) OC_QTD
                   FROM MAZ_PLANEJAMENTO_PRODUCAO_VW x
                   JOIN CLI_ITENS_VW civ ON x.ITEMPR_ID = civ.ITEMPR_ID
@@ -388,7 +445,7 @@ def _buscar_posicao_mascara(cursor, empresa_id, cod_item, tmasc_item_id):
                )
     """), {"empresa_id": empresa_id, "cod_item": cod_item, "tmasc_item_id": tmasc_item_id})
     r2 = cursor.fetchone()
-    estoque, of_qtd, oc_qtd = (float(r2[0] or 0), float(r2[1] or 0), float(r2[2] or 0)) if r2 else (0.0, 0.0, 0.0)
+    of_qtd, oc_qtd = (float(r2[0] or 0), float(r2[1] or 0)) if r2 else (0.0, 0.0)
     return estoque, of_qtd, oc_qtd, mascara
 
 @app.get("/", response_class=HTMLResponse)
@@ -1000,13 +1057,21 @@ async def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_ite
     # tem estoque, ja tem OF/OC aberta cobrindo, ou realmente falta"?
     #
     # O calculo faz "netting" nivel a nivel (igual MRP classico), nao so'
-    # multiplica a quantidade pedida por toda a arvore: se o ESTOQUE+OF+OC de
-    # um item ja cobre a necessidade dele, considera-se que NADA de novo
-    # precisa ser produzido desse item - logo os componentes dele nao herdam
-    # nenhuma demanda nova (ou herdam so' a sobra, se a cobertura for
-    # parcial). Sem isso, um item com estoque de sobra no nivel de cima
-    # continuaria "pedindo" material pros filhos mesmo sem nenhuma ordem nova
-    # realmente planejada pra ele.
+    # multiplica a quantidade pedida por toda a arvore: se o ESTOQUE+OC de um
+    # item ja cobre a necessidade dele, considera-se que NADA precisa ser
+    # fabricado desse item - logo os componentes dele nao herdam nenhuma
+    # demanda (ou herdam so' a parte que falta, se a cobertura for parcial).
+    # Sem isso, um item com estoque de sobra no nivel de cima continuaria
+    # "pedindo" material pros filhos mesmo sem nenhuma ordem nova realmente
+    # planejada pra ele.
+    #
+    # OF (ordem de fabricacao) em aberto do proprio item NAO entra nessa
+    # conta de cobertura pra fins de repasse aos filhos (ver comentario em
+    # _nettar_estrutura) - so' entra no SALDO exibido pra ele mesmo. Uma OF
+    # ainda e' producao que vai acontecer, entao ainda depende dos
+    # componentes dela; tratar OF como se fosse estoque pronto escondia falta
+    # real de componente por baixo de uma ordem que talvez nem consiga sair
+    # do papel.
     #
     # Pra isso funcionar certo quando o mesmo item aparece em mais de um
     # ramo da arvore (a necessidade dele tem que ser a SOMA de todos os pais
