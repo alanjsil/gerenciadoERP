@@ -2220,9 +2220,37 @@ tbody tr:last-child td {
 /* =====================================================================
    Carga Máquina — Gantt (vis-timeline), KPIs, ocupação, toasts, menu.
    ===================================================================== */
+/* Layout full-bleed/full-height: diferente das outras janelas (que rolam a
+   pagina inteira dentro de um .container com largura maxima e altura
+   natural), Carga Maquina eh uma ferramenta tipo "app" - o Gantt precisa de
+   toda a largura e altura da viewport disponiveis, sem sobra nas laterais
+   nem no rodape. Aplicado direto no .container (nao no .janela, que o
+   window-manager.js alterna via inline style.display block/none - mexer
+   nisso quebraria a troca de abas). */
 #janela-cargamaquina .container {
-  width: 97%;
-  max-width: 1900px;
+  width: 100%;
+  max-width: 100%;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 16px 24px;
+}
+#janela-cargamaquina .container > header {
+  flex-shrink: 0;
+  padding: 0 0 14px;
+  margin-bottom: 14px;
+}
+#janela-cargamaquina #cargamaquina-estadoVazio,
+#janela-cargamaquina #cargamaquina-estadoSemCalculo {
+  flex-shrink: 0;
+  overflow-y: auto;
+}
+#janela-cargamaquina #cargamaquina-conteudo {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 .cm-toast-container {
   position: fixed;
@@ -2301,9 +2329,24 @@ tbody tr:last-child td {
 }
 .cm-tabs {
   display: flex;
+  flex-shrink: 0;
   gap: 6px;
-  margin-bottom: 18px;
+  margin-bottom: 14px;
   border-bottom: 1px solid var(--border);
+}
+/* Cada aba ocupa o resto da altura da coluna flex (#cargamaquina-conteudo);
+   Carga/Tempo Padrão rolam dentro de si mesmas (overflow-y), o Gantt não -
+   quem cuida do próprio scroll/pan ali é o vis-timeline (ver override
+   abaixo). */
+.cm-view {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+#cargamaquina-viewGantt {
+  overflow: hidden;
 }
 .cm-tabs .tab-btn {
   background: none;
@@ -2332,8 +2375,8 @@ tbody tr:last-child td {
   border-radius: 12px;
   overflow: hidden;
   background: var(--card);
-  height: 70vh;
-  min-height: 460px;
+  flex: 1;
+  min-height: 0;
 }
 .cm-gantt-sidebar {
   width: 280px;
@@ -2748,6 +2791,21 @@ tbody tr:last-child td {
   color: #fff;
   border-radius: 5px;
   font-size: 11px;
+}
+/* Cada operação ocupa uma faixa de altura fixa. A altura de cada grupo
+é calculada pelo vis-timeline a partir da posição/altura dos itens
+(groupHeightMode: "fitItems") — com isso ela vira naturalmente um
+múltiplo exato de 60px: 1 recurso = 1 faixa = 60px, 2 recursos = 2
+faixas = 120px etc. Forçar a altura do grupo/label direto via CSS
+(tentativa anterior) descolava o rótulo do conteúdo real desenhado
+e não muda a altura que o vis-timeline usa internamente pra layout.
+Fundo (vis-background: feriado, fora do turno) fica de fora, ele
+preenche a faixa toda por conta própria. */
+#janela-cargamaquina .vis-item:not(.vis-background) {
+  height: 50px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
 }
 .cm-gantt .vis-item.op-interno {
   background: var(--accent);

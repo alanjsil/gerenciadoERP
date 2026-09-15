@@ -1313,6 +1313,11 @@ window.Janelas.cargamaquina = (function () {
       margin: { item: 4, axis: 8 },
       selectable: true,
       tooltip: { followMouse: true, overflowMethod: "flip" },
+      // "fitItems" (igual o original) em vez do default "auto": cada faixa
+      // de centro/recurso fica do tamanho exato do conteudo, sem sobra de
+      // altura por linha - o resto do espaço vertical vai pra caber mais
+      // centros na tela, nao pra inflar as linhas que ja tem.
+      groupHeightMode: "fitItems",
     };
 
     if (timeline) {
@@ -1935,7 +1940,10 @@ window.Janelas.cargamaquina = (function () {
   function mostrarConteudoPrincipal() {
     $("cargamaquina-estadoVazio").style.display = "none";
     $("cargamaquina-estadoSemCalculo").style.display = "none";
-    $("cargamaquina-conteudo").style.display = "block";
+    // "flex" (nao "block"): #cargamaquina-conteudo eh uma coluna flex que
+    // faz a aba ativa (.cm-view) esticar pro resto da altura da janela - ver
+    // wireTabs() e o bloco de layout full-height no CSS.
+    $("cargamaquina-conteudo").style.display = "flex";
   }
 
   async function calcularCargaMaquina() {
@@ -2013,7 +2021,10 @@ window.Janelas.cargamaquina = (function () {
         });
         var view = btn.dataset.view;
         var alvo = $("cargamaquina-view" + view.charAt(0).toUpperCase() + view.slice(1));
-        if (alvo) alvo.style.display = "block";
+        // "flex" (nao "block"): cada .cm-view eh uma coluna flex que ocupa o
+        // resto da altura disponivel (ver CSS) - a do Gantt esticando a
+        // .cm-gantt-shell, as outras duas so ganhando scroll interno proprio.
+        if (alvo) alvo.style.display = "flex";
         if (view === "gantt" && timeline)
           setTimeout(function () {
             timeline.redraw();
