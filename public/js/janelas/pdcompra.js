@@ -1,6 +1,11 @@
 window.Janelas = window.Janelas || {};
+
 window.Janelas.pdcompra = (function () {
   var M = null;
+  var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
+  var EMPRESA_ID = window.Mazi.empresaId();
+  var carregando = false;
+
   var state = {
     pedidos: [],
     itens: [],
@@ -19,12 +24,15 @@ window.Janelas.pdcompra = (function () {
     sortAsc: true,
     buscaSoCodigo: false,
   };
+
   function $(id) {
     return document.getElementById(id);
   }
+
   function esc(s) {
     return M.esc(s);
   }
+
   function debounce(fn, delay) {
     var t;
     return function () {
@@ -35,6 +43,7 @@ window.Janelas.pdcompra = (function () {
       }, delay);
     };
   }
+
   function fmtBRL(v) {
     return (
       "R$ " +
@@ -44,6 +53,7 @@ window.Janelas.pdcompra = (function () {
       })
     );
   }
+
   function achatarItens(pedidos) {
     var itens = [];
     pedidos.forEach(function (p) {
@@ -70,6 +80,7 @@ window.Janelas.pdcompra = (function () {
     });
     return itens;
   }
+
   function aplicarPedidosCarregados(registros, meta, hash) {
     state.pedidos = registros || [];
     state.itens = achatarItens(state.pedidos);
@@ -82,9 +93,7 @@ window.Janelas.pdcompra = (function () {
     state.paginaAtual = 1;
     state.grupoExpandido = null;
   }
-  var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
-  var EMPRESA_ID = window.Mazi.empresaId();
-  var carregando = false;
+
   function mostrarStatus(msg, erro) {
     $("pdcompra-dashboard").style.display = "none";
     $("pdcompra-uploadScreen").style.display = "flex";
@@ -92,6 +101,7 @@ window.Janelas.pdcompra = (function () {
     $("pdcompra-progressWrap").style.display = erro ? "none" : "flex";
     $("pdcompra-btnTentarNovamente").style.display = erro ? "inline-block" : "none";
   }
+
   async function carregarDoBanco() {
     if (carregando) return;
     carregando = true;
@@ -102,7 +112,12 @@ window.Janelas.pdcompra = (function () {
       if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
       var registros = data.pedidos || [];
       var agora = Date.now();
-      var linhas = ["Empresa: " + EMPRESA_ID, "Pedidos carregados: " + registros.length, "Escopo: somente itens com saldo em aberto (atendidos nao aparecem)", "Atualizado em: " + new Date(agora).toLocaleString("pt-BR")];
+      var linhas = [
+        "Empresa: " + EMPRESA_ID,
+        "Pedidos carregados: " + registros.length,
+        "Escopo: somente itens com saldo em aberto (atendidos nao aparecem)",
+        "Atualizado em: " + new Date(agora).toLocaleString("pt-BR"),
+      ];
       aplicarPedidosCarregados(registros, linhas, null);
       if (window.Mazi) {
         try {
@@ -122,6 +137,7 @@ window.Janelas.pdcompra = (function () {
       carregando = false;
     }
   }
+
   function agruparPorCodigo(lista) {
     var mapa = new Map();
     var ordemCodigos = [];
@@ -144,6 +160,7 @@ window.Janelas.pdcompra = (function () {
       return g;
     });
   }
+
   function ordenarGrupos(grupos) {
     var campo = state.sortCol;
     var dir = state.sortAsc ? 1 : -1;
@@ -178,11 +195,13 @@ window.Janelas.pdcompra = (function () {
       return dir * (va - vb);
     });
   }
+
   function totalPendenteGrupo(itens) {
     return itens.reduce(function (s, it) {
       return s + Number(it.qtdePendente || 0);
     }, 0);
   }
+
   function dataCriticaGrupo(itens) {
     var comData = itens.filter(function (it) {
       return it.dtEntregaTs;
@@ -192,12 +211,14 @@ window.Janelas.pdcompra = (function () {
       return it.dtEntregaTs < menor.dtEntregaTs ? it : menor;
     });
   }
+
   function itemAtrasado(it) {
     if (!it.dtEntregaTs) return false;
     var hoje = new Date();
     hoje.setHours(0, 0, 0, 0);
     return it.dtEntregaTs < hoje.getTime();
   }
+
   function filtrar() {
     if (!state.itens.length) {
       state.gruposPagina = [];
@@ -233,6 +254,7 @@ window.Janelas.pdcompra = (function () {
     renderTabelaGrupos(paginaGrupos);
     renderPaginacao(grupos.length);
   }
+
   function limparFiltros() {
     $("pdcompra-busca").value = "";
     $("pdcompra-busca").placeholder = "";
@@ -245,6 +267,7 @@ window.Janelas.pdcompra = (function () {
     state.paginaAtual = 1;
     filtrar();
   }
+
   function renderDrillHtml(g) {
     var html =
       '<div class="drill-lista">' +
@@ -282,6 +305,7 @@ window.Janelas.pdcompra = (function () {
     html += "</div>";
     return html;
   }
+
   function renderTabelaGrupos(grupos) {
     var tbody = $("pdcompra-tbodyGrupos");
     if (!grupos.length) {
@@ -326,15 +350,18 @@ window.Janelas.pdcompra = (function () {
       if (th.dataset.campo === state.sortCol) th.classList.add(state.sortAsc ? "sorted-asc" : "sorted-desc");
     });
   }
+
   function renderPaginacao(totalFiltradas) {
     var totalPaginas = Math.max(1, Math.ceil(totalFiltradas / state.itensPorPagina));
     $("pdcompra-pagInfo").textContent = "Página " + state.paginaAtual + " de " + totalPaginas + " (" + totalFiltradas + " códigos)";
     $("pdcompra-btnPagAnterior").disabled = state.paginaAtual <= 1;
     $("pdcompra-btnPagProxima").disabled = state.paginaAtual >= totalPaginas;
   }
+
   function campoModal(label, valor) {
     return '<div class="det-campo"><div class="det-label">' + esc(label) + '</div><div class="det-valor">' + esc(valor) + "</div></div>";
   }
+
   function abrirModalDetalhe(id) {
     var ped = state.pedidosPorId.get(id);
     if (!ped) return;
@@ -342,12 +369,11 @@ window.Janelas.pdcompra = (function () {
     var h = "";
     h += '<div class="modal-section-title"><i class="fa-solid fa-boxes-stacked"></i> Itens do Pedido (' + ped.totalItens + ")</div>";
     h += '<div class="tabela-grupos-wrap"><table class="comp-tabela" style="border:none;border-radius:0;margin:0">';
-    h += "<thead><tr><th>#</th><th>Codigo</th><th>Descricao</th><th>Qtde</th><th>Atendida</th><th>Unit.</th><th>Bruto</th><th>Unid.</th><th>Entrega</th><th>Posicao</th></tr></thead><tbody>";
+    h += "<thead><tr><th>#</th><th>Codigo</th><th>Descricao</th><th>Qtde</th><th>Atendida</th><th>Unit.</th><th>Bruto</th><th>Unid.</th><th>Entrega</th></tr></thead><tbody>";
     if (!ped.itens || !ped.itens.length) {
-      h += '<tr><td colspan="10" style="text-align:center;color:var(--text2);padding:20px">Nenhum item</td></tr>';
+      h += '<tr><td colspan="9" style="text-align:center;color:var(--text2);padding:20px">Nenhum item</td></tr>';
     } else {
       ped.itens.forEach(function (it) {
-        var statusItem = it.posicao === "A" ? '<span style="color:var(--green)">A</span>' : it.posicao === "P" ? '<span style="color:var(--yellow)">P</span>' : esc(it.posicao);
         h +=
           "<tr>" +
           "<td>" +
@@ -377,9 +403,6 @@ window.Janelas.pdcompra = (function () {
           "<td>" +
           esc(it.dtEntrega) +
           "</td>" +
-          "<td>" +
-          statusItem +
-          "</td>" +
           "</tr>";
       });
     }
@@ -396,9 +419,10 @@ window.Janelas.pdcompra = (function () {
     h += campoModal("Valor Bruto", fmtBRL(ped.cfVlrBrt));
     h += campoModal("Valor Liquido", fmtBRL(ped.cfVlrLiq));
     h += campoModal("Valor Liquido c/ IPI", fmtBRL(ped.vlrLiqIpi));
-    h += '<div class="modal-section-title"><i class="fa-solid fa-flag"></i> Status</div>';
-    h += campoModal("Posicao", ped.sitPdv === "A" ? "Atendido" : ped.sitPdv === "P" ? "Pendente" : ped.sitPdv);
-    if (ped.tipo) h += campoModal("Tipo", ped.tipo);
+    if (ped.tipo) {
+      h += '<div class="modal-section-title"><i class="fa-solid fa-flag"></i> Status</div>';
+      h += campoModal("Tipo", ped.tipo);
+    }
     if (ped.obs) {
       h += '<div class="modal-section-title"><i class="fa-solid fa-sticky-note"></i> Observacoes</div>';
       h += '<div class="det-campo"><div class="det-valor" style="white-space:pre-wrap;width:100%">' + esc(ped.obs) + "</div></div>";
@@ -406,6 +430,7 @@ window.Janelas.pdcompra = (function () {
     $("pdcompra-modalDetalheBody").innerHTML = h;
     $("pdcompra-modalDetalhe").classList.add("aberto");
   }
+
   function montar() {
     M = window.Mazi;
     $("pdcompra-btnReset").addEventListener("click", carregarDoBanco);
@@ -514,5 +539,6 @@ window.Janelas.pdcompra = (function () {
     $("pdcompra-modalDetalhe").classList.remove("aberto");
     $("pdcompra-modalInfo").classList.remove("aberto");
   }
+
   return { montar: montar, ativar: ativar, desativar: desativar };
 })();

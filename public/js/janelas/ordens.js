@@ -1,6 +1,12 @@
 window.Janelas = window.Janelas || {};
+
 window.Janelas.ordens = (function () {
   var M = null;
+  var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
+  var EMPRESA_ID = window.Mazi.empresaId();
+  var carregando = false;
+  var PRIORIDADE_RISCO = { atrasada: 0, atencao: 1, emdia: 2 };
+
   var state = {
     ordens: [],
     ordensFiltradas: [],
@@ -17,12 +23,15 @@ window.Janelas.ordens = (function () {
     sortAsc: true,
     buscaSoCodigo: false,
   };
+
   function $(id) {
     return document.getElementById(id);
   }
+
   function esc(s) {
     return M.esc(s);
   }
+
   function debounce(fn, delay) {
     var t;
     return function () {
@@ -33,19 +42,19 @@ window.Janelas.ordens = (function () {
       }, delay);
     };
   }
+
   function bloquearUI(bloquear) {
     state.processando = bloquear;
     document.querySelectorAll("#janela-ordens .btn-limpar").forEach(function (el) {
       el.classList.toggle("bloqueado", bloquear);
     });
   }
+
   function renderizarOrdens() {
     state.paginaAtual = 1;
     filtrar();
   }
-  var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
-  var EMPRESA_ID = window.Mazi.empresaId();
-  var carregando = false;
+
   function mostrarStatus(msg, erro) {
     $("ordens-dashboard").style.display = "none";
     $("ordens-uploadScreen").style.display = "flex";
@@ -53,6 +62,7 @@ window.Janelas.ordens = (function () {
     $("ordens-progressWrap").style.display = erro ? "none" : "flex";
     $("ordens-btnTentarNovamente").style.display = erro ? "inline-block" : "none";
   }
+
   async function obterVistosMap() {
     var registros = await M.dbGetAll("ordensVistas");
     var mapa = {};
@@ -61,9 +71,11 @@ window.Janelas.ordens = (function () {
     });
     return mapa;
   }
+
   async function salvarVistoConfig(numOrdem, valor) {
     await M.dbPut("ordensVistas", { numOrdem: numOrdem, vistoEm: valor });
   }
+
   async function carregarDoBanco() {
     if (carregando) return;
     carregando = true;
@@ -100,6 +112,7 @@ window.Janelas.ordens = (function () {
       carregando = false;
     }
   }
+
   function ordenarLista(lista) {
     switch (state.ordenacao) {
       case "recente":
@@ -134,6 +147,7 @@ window.Janelas.ordens = (function () {
         break;
     }
   }
+
   function passaFiltrosBase(o, busca) {
     if (o.tipoOrdem === "OFE") return false;
     o._risco = classificarRisco(o);
@@ -149,9 +163,11 @@ window.Janelas.ordens = (function () {
     if (state.filtroRisco !== "todos" && (!o._risco || o._risco.tipo !== state.filtroRisco)) return false;
     return true;
   }
+
   function pad3(n) {
     return String(n).padStart(3, "0");
   }
+
   function renderContador(filtradasBase) {
     var total = filtradasBase.length;
     var encontradas = filtradasBase.filter(function (o) {
@@ -159,6 +175,7 @@ window.Janelas.ordens = (function () {
     }).length;
     $("ordens-contadorOrdens").textContent = pad3(total) + "/" + pad3(encontradas);
   }
+
   function filtrar() {
     if (!state.ordens.length) {
       state.gruposPagina = [];
@@ -190,6 +207,7 @@ window.Janelas.ordens = (function () {
     renderPaginacao(grupos.length);
     renderContador(filtradasBase);
   }
+
   function estoqueDetalhePorCodigo() {
     var mapa = new Map();
     M.MaziIndex.estoquePorChave.forEach(function (item) {
@@ -207,6 +225,7 @@ window.Janelas.ordens = (function () {
     });
     return mapa;
   }
+
   function pendenteComprasPorCodigo() {
     var mapa = new Map();
     M.MaziIndex.pedidosCompraPorId.forEach(function (pedido) {
@@ -218,11 +237,13 @@ window.Janelas.ordens = (function () {
     });
     return mapa;
   }
+
   function mascaraTexto(codigo, mascaraId) {
     if (!mascaraId) return "";
     var produto = M.MaziIndex.produtosPorCodigoMascara.get(codigo + "|" + mascaraId);
     return (produto && produto.mascaraRetorna) || "";
   }
+
   function classificarRisco(o) {
     if (!o.qtdePendente || o.qtdePendente <= 0) return null;
     if (!o.dtFinalTs) return null;
@@ -254,11 +275,12 @@ window.Janelas.ordens = (function () {
     }
     return { tipo: "emdia", label: "Em dia", icone: "fa-check" };
   }
+
   function badgeRiscoHtml(risco) {
     if (!risco) return "";
     return '<span class="badge-risco badge-risco-' + risco.tipo + '"><i class="fa-solid ' + risco.icone + '"></i> ' + risco.label + "</span>";
   }
-  var PRIORIDADE_RISCO = { atrasada: 0, atencao: 1, emdia: 2 };
+
   function agruparPorCodigo(lista) {
     var mapa = new Map();
     var ordemCodigos = [];
@@ -281,6 +303,7 @@ window.Janelas.ordens = (function () {
       return g;
     });
   }
+
   function ordenarGrupos(grupos) {
     var campo = state.sortCol;
     var dir = state.sortAsc ? 1 : -1;
@@ -322,6 +345,7 @@ window.Janelas.ordens = (function () {
       return dir * (va - vb);
     });
   }
+
   function piorRiscoGrupo(ordens) {
     var pior = null;
     ordens.forEach(function (o) {
@@ -330,11 +354,13 @@ window.Janelas.ordens = (function () {
     });
     return pior;
   }
+
   function totalPendenteGrupo(ordens) {
     return ordens.reduce(function (s, o) {
       return s + Number(o.qtdePendente || 0);
     }, 0);
   }
+
   function dataCriticaGrupo(ordens) {
     var comData = ordens.filter(function (o) {
       return o.dtFinalTs;
@@ -344,6 +370,7 @@ window.Janelas.ordens = (function () {
       return o.dtFinalTs < menor.dtFinalTs ? o : menor;
     });
   }
+
   function renderDrillHtml(grupo) {
     var html =
       '<div class="drill-lista">' +
@@ -392,6 +419,7 @@ window.Janelas.ordens = (function () {
     html += "</div>";
     return html;
   }
+
   function renderTabelaGrupos(grupos) {
     var tbody = $("ordens-tbodyGrupos");
     if (!grupos.length) {
@@ -440,12 +468,14 @@ window.Janelas.ordens = (function () {
       if (th.dataset.campo === state.sortCol) th.classList.add(state.sortAsc ? "sorted-asc" : "sorted-desc");
     });
   }
+
   function renderPaginacao(totalFiltradas) {
     var totalPaginas = Math.max(1, Math.ceil(totalFiltradas / state.itensPorPagina));
     $("ordens-pagInfo").textContent = "Página " + state.paginaAtual + " de " + totalPaginas + " (" + totalFiltradas + " códigos)";
     $("ordens-btnPagAnterior").disabled = state.paginaAtual <= 1;
     $("ordens-btnPagProxima").disabled = state.paginaAtual >= totalPaginas;
   }
+
   function limparFiltros() {
     if (state.processando) return;
     bloquearUI(true);
@@ -468,6 +498,7 @@ window.Janelas.ordens = (function () {
       bloquearUI(false);
     }, 50);
   }
+
   function obterResumoOrdem(id) {
     var cache = M.cacheDemandas;
     if (cache.has(id)) return cache.get(id);
@@ -511,6 +542,7 @@ window.Janelas.ordens = (function () {
     cache.set(id, resumo);
     return resumo;
   }
+
   async function garantirDetalheOrdem(id) {
     var ordem = M.MaziIndex.ordensPorId.get(id);
     if (!ordem) return null;
@@ -539,6 +571,7 @@ window.Janelas.ordens = (function () {
     }
     return detalhe;
   }
+
   async function abrirModalOrdem(id) {
     var ordem;
     M.showLoading("Carregando ordem...");
@@ -774,6 +807,7 @@ window.Janelas.ordens = (function () {
     $("ordens-painelVisao").classList.add("ativo");
     $("ordens-modalOrdem").classList.add("aberto");
   }
+
   async function marcarVisto(id) {
     var ordem = M.MaziIndex.ordensPorId.get(id);
     if (!ordem) return;
@@ -799,6 +833,7 @@ window.Janelas.ordens = (function () {
     }
     filtrar();
   }
+
   function montar() {
     M = window.Mazi;
     $("ordens-btnReset").addEventListener("click", carregarDoBanco);
@@ -926,7 +961,9 @@ window.Janelas.ordens = (function () {
     });
     carregarDoBanco();
   }
+
   function ativar() {}
   function desativar() {}
+
   return { montar: montar, ativar: ativar, desativar: desativar };
 })();

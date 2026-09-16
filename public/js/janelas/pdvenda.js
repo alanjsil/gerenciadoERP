@@ -1,7 +1,12 @@
 window.Janelas = window.Janelas || {};
+
 window.Janelas.pdvenda = (function () {
   var M = null;
+  var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
+  var EMPRESA_ID = window.Mazi.empresaId();
+  var carregando = false;
   var PRIORIDADE_STATUS = { BLQ: 0, LIB: 1 };
+
   var state = {
     pedidos: [],
     itens: [],
@@ -20,12 +25,15 @@ window.Janelas.pdvenda = (function () {
     sortAsc: true,
     buscaSoCodigo: false,
   };
+
   function $(id) {
     return document.getElementById(id);
   }
+
   function esc(s) {
     return M.esc(s);
   }
+
   function debounce(fn, delay) {
     var t;
     return function () {
@@ -36,6 +44,7 @@ window.Janelas.pdvenda = (function () {
       }, delay);
     };
   }
+
   function fmtBRL(v) {
     return (
       "R$ " +
@@ -45,6 +54,7 @@ window.Janelas.pdvenda = (function () {
       })
     );
   }
+
   function achatarItens(pedidos) {
     var itens = [];
     pedidos.forEach(function (p) {
@@ -71,6 +81,7 @@ window.Janelas.pdvenda = (function () {
     });
     return itens;
   }
+
   function aplicarPedidosCarregados(registros, meta, hash) {
     state.pedidos = registros || [];
     state.itens = achatarItens(state.pedidos);
@@ -83,9 +94,7 @@ window.Janelas.pdvenda = (function () {
     state.paginaAtual = 1;
     state.grupoExpandido = null;
   }
-  var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
-  var EMPRESA_ID = window.Mazi.empresaId();
-  var carregando = false;
+
   function mostrarStatus(msg, erro) {
     $("pdvenda-dashboard").style.display = "none";
     $("pdvenda-uploadScreen").style.display = "flex";
@@ -93,6 +102,7 @@ window.Janelas.pdvenda = (function () {
     $("pdvenda-progressWrap").style.display = erro ? "none" : "flex";
     $("pdvenda-btnTentarNovamente").style.display = erro ? "inline-block" : "none";
   }
+
   async function carregarDoBanco() {
     if (carregando) return;
     carregando = true;
@@ -103,7 +113,12 @@ window.Janelas.pdvenda = (function () {
       if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
       var registros = data.pedidos || [];
       var agora = Date.now();
-      var linhas = ["Empresa: " + EMPRESA_ID, "Pedidos carregados: " + registros.length, "Escopo: somente pedidos com saldo em aberto (atendidos nao aparecem)", "Atualizado em: " + new Date(agora).toLocaleString("pt-BR")];
+      var linhas = [
+        "Empresa: " + EMPRESA_ID,
+        "Pedidos carregados: " + registros.length,
+        "Escopo: somente pedidos com saldo em aberto (atendidos nao aparecem)",
+        "Atualizado em: " + new Date(agora).toLocaleString("pt-BR"),
+      ];
       aplicarPedidosCarregados(registros, linhas, null);
       if (window.Mazi) {
         try {
@@ -123,6 +138,7 @@ window.Janelas.pdvenda = (function () {
       carregando = false;
     }
   }
+
   function agruparPorCodigo(lista) {
     var mapa = new Map();
     var ordemChaves = [];
@@ -148,6 +164,7 @@ window.Janelas.pdvenda = (function () {
       return g;
     });
   }
+
   function ordenarGrupos(grupos) {
     var campo = state.sortCol;
     var dir = state.sortAsc ? 1 : -1;
@@ -191,11 +208,13 @@ window.Janelas.pdvenda = (function () {
       return dir * (va - vb);
     });
   }
+
   function quantidadeGrupo(itens) {
     return itens.reduce(function (s, it) {
       return s + Number(it.qtde || 0);
     }, 0);
   }
+
   function dataCriticaGrupo(itens) {
     var comData = itens.filter(function (it) {
       return it.dtEntregaTs;
@@ -205,6 +224,7 @@ window.Janelas.pdvenda = (function () {
       return it.dtEntregaTs < menor.dtEntregaTs ? it : menor;
     });
   }
+
   function piorStatusGrupo(itens) {
     var pior = null;
     itens.forEach(function (it) {
@@ -215,14 +235,17 @@ window.Janelas.pdvenda = (function () {
     });
     return pior;
   }
+
   function ehExportacao(divisaoVenda) {
     return !!divisaoVenda && divisaoVenda.indexOf("EXPORTACAO") !== -1;
   }
+
   function grupoTemExportacao(itens) {
     return itens.some(function (it) {
       return ehExportacao(it.divisaoVenda);
     });
   }
+
   function filtrar() {
     if (!state.itens.length) {
       state.gruposPagina = [];
@@ -241,7 +264,6 @@ window.Janelas.pdvenda = (function () {
       }
       if (state.filtroStatus === "LIB" && it.sitPdv !== "LIB") return false;
       if (state.filtroStatus === "BLQ" && it.sitPdv !== "BLQ") return false;
-      if (state.filtroStatus === "ATD" && it.sitPdv !== "Atendido") return false;
       if (state.filtroStatus === "EXP" && !ehExportacao(it.divisaoVenda)) return false;
       return true;
     });
@@ -257,6 +279,7 @@ window.Janelas.pdvenda = (function () {
     renderTabelaGrupos(paginaGrupos);
     renderPaginacao(grupos.length);
   }
+
   function badgeStatusHtml(sitPdv, exportacao) {
     if (sitPdv === "BLQ") return '<span class="badge badge-blq"><i class="fa-solid fa-lock"></i> Bloqueado</span>';
     if (sitPdv === "Atendido") return '<span class="badge badge-atd"><i class="fa-solid fa-check"></i> Atendido</span>';
@@ -264,6 +287,7 @@ window.Janelas.pdvenda = (function () {
     if (sitPdv === "LIB") return '<span class="badge badge-lib"><i class="fa-solid fa-check"></i> Liberado</span>';
     return '<span class="badge" style="background:var(--bg);color:var(--text2);border:1px solid var(--border)">' + esc(sitPdv) + "</span>";
   }
+
   function renderDrillHtml(g) {
     var html =
       '<div class="drill-lista">' +
@@ -293,6 +317,7 @@ window.Janelas.pdvenda = (function () {
     html += "</div>";
     return html;
   }
+
   function renderTabelaGrupos(grupos) {
     var tbody = $("pdvenda-tbodyGrupos");
     if (!grupos.length) {
@@ -342,15 +367,18 @@ window.Janelas.pdvenda = (function () {
       if (th.dataset.campo === state.sortCol) th.classList.add(state.sortAsc ? "sorted-asc" : "sorted-desc");
     });
   }
+
   function renderPaginacao(totalFiltradas) {
     var totalPaginas = Math.max(1, Math.ceil(totalFiltradas / state.itensPorPagina));
     $("pdvenda-pagInfo").textContent = "Página " + state.paginaAtual + " de " + totalPaginas + " (" + totalFiltradas + " códigos)";
     $("pdvenda-btnPagAnterior").disabled = state.paginaAtual <= 1;
     $("pdvenda-btnPagProxima").disabled = state.paginaAtual >= totalPaginas;
   }
+
   function campoModal(label, valor) {
     return '<div class="det-campo"><div class="det-label">' + esc(label) + '</div><div class="det-valor">' + esc(valor) + "</div></div>";
   }
+
   async function abrirModalDetalhe(id) {
     var ped = state.pedidosPorId.get(id);
     if (!ped) return;
@@ -412,6 +440,7 @@ window.Janelas.pdvenda = (function () {
     $("pdvenda-modalDetalheBody").innerHTML = h;
     $("pdvenda-modalDetalhe").classList.add("aberto");
   }
+
   function montar() {
     M = window.Mazi;
     $("pdvenda-btnReset").addEventListener("click", carregarDoBanco);
@@ -519,5 +548,6 @@ window.Janelas.pdvenda = (function () {
     $("pdvenda-modalDetalhe").classList.remove("aberto");
     $("pdvenda-modalInfo").classList.remove("aberto");
   }
+
   return { montar: montar, ativar: ativar, desativar: desativar };
 })();
