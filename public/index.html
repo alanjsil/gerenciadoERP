@@ -243,22 +243,7 @@
                       <button class="btn-limpar" id="ordens-btnLimpar" type="button"><i class="fa-solid fa-xmark"></i> Limpar</button>
                       <button type="button" id="ordens-chkSoVistas" class="atalho" title="Mostrar somente encontradas">Encontradas</button>
                     </div>
-                  </div>
-                </div>
-              </div>
-              <div class="resumo-linha">
-                <div class="resumo" id="ordens-resumo">
-                  <div class="box">
-                    <div>Entregue</div>
-                    <h2 style="color: #22c55e">-</h2>
-                  </div>
-                  <div class="box">
-                    <div>Pendente</div>
-                    <h2 style="color: #ef4444">-</h2>
-                  </div>
-                  <div class="box">
-                    <div>Ordens</div>
-                    <h2>-</h2>
+                    <div class="contador-ordens" id="ordens-contadorOrdens" title="Total de ordens / Encontradas">000/000</div>
                   </div>
                 </div>
               </div>
@@ -712,10 +697,7 @@
                       <option value="Industrialização">Industrialização</option>
                     </select>
                     <div class="dataline">
-                      <label title="Filtra pela data de entrega do item."><i class="fa-regular fa-calendar"></i> De</label>
-                      <input type="date" id="pdcompra-dataDe" />
-                      <label title="Filtra pela data de entrega do item."><i class="fa-regular fa-calendar-check"></i> Até</label>
-                      <input type="date" id="pdcompra-dataAte" />
+                      <button type="button" id="pdcompra-toggleAtrasado" class="atalho" title="Mostrar somente itens com entrega atrasada"><i class="fa-solid fa-triangle-exclamation"></i> Atrasado</button>
                       <button class="btn-limpar" id="pdcompra-btnLimpar" type="button"><i class="fa-solid fa-xmark"></i> Limpar</button>
                     </div>
                   </div>
@@ -731,7 +713,6 @@
                       <th data-campo="pedidos" class="text-right">Pedidos</th>
                       <th data-campo="pendente" class="text-right">Pendente</th>
                       <th data-campo="critica">Entrega mais crítica</th>
-                      <th data-campo="status">Status</th>
                     </tr>
                   </thead>
                   <tbody id="pdcompra-tbodyGrupos"></tbody>

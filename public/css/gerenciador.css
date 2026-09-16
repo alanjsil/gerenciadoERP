@@ -1,3 +1,9 @@
+/* =====================================================================
+   VARIAVEIS GLOBAIS E RESET
+   Reset basico, paleta de cores do tema escuro (padrao) e os overrides do
+   tema claro via [data-theme="light"] (Configuracoes > Aparencia).
+   ===================================================================== */
+
 * {
   margin: 0;
   padding: 0;
@@ -54,6 +60,12 @@
   --scrim: rgba(30, 34, 44, 0.45);
   --scrim-forte: rgba(244, 245, 248, 0.9);
 }
+
+/* =====================================================================
+   BASE
+   Tipografia da pagina e altura total de html/body.
+   ===================================================================== */
+
 body {
   font-family:
     "Segoe UI",
@@ -64,6 +76,18 @@ body {
   color: var(--text);
   line-height: 1.5;
 }
+html,
+body {
+  height: 100%;
+}
+
+/* =====================================================================
+   TELA DE CARREGAMENTO INICIAL
+   Splash exibido enquanto os dados sao consultados no banco (.tela-upload),
+   barra de progresso, overlay de loading (#loadingOverlay) e os badges de
+   tabela reaproveitados nela (.tb-*).
+   ===================================================================== */
+
 /* Tela de status exibida enquanto os dados são consultados no banco,
    e barra de progresso reaproveitada para o carregamento. */
 .tela-upload {
@@ -179,36 +203,17 @@ body {
 .tela-dashboard {
   display: none;
 }
+
+/* =====================================================================
+   LAYOUT: SHELL, SIDEBAR E CONTEINER DE JANELAS
+   Header/footer da pagina, #appShell (sidebar retratil + #janelasContainer)
+   e o .container generico reaproveitado como base por cada janela.
+   ===================================================================== */
+
 .container {
   max-width: 1200px;
   margin: auto;
   padding: 20px;
-}
-#janela-estoque .container {
-  width: 95%;
-  max-width: 1500px;
-}
-#janela-estoque .resumo {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-  margin-bottom: 0;
-}
-#janela-ordens .container {
-  width: 95%;
-  max-width: 1500px;
-}
-#janela-relatorios .container {
-  width: 97%;
-  max-width: 1900px;
-}
-/* Relatorios largos (ex.: MPS, muitas colunas) usam quase a tela toda,
-   pra caber o maximo de colunas possivel sem precisar de scroll horizontal. */
-#relatorios-container.largo {
-  width: 100%;
-  max-width: 100%;
-  padding-left: 16px;
-  padding-right: 16px;
 }
 header {
   display: flex;
@@ -259,13 +264,6 @@ footer {
   border-top: 1px solid var(--border);
   margin-top: 20px;
 }
-html,
-body {
-  height: 100%;
-}
-/* =====================================================================
-   Shell — sidebar retrátil + contêiner de janelas (ver #appShell no body).
-   ===================================================================== */
 #appShell {
   display: flex;
   min-height: 100vh;
@@ -474,9 +472,15 @@ body {
 .janela {
   min-height: 100vh;
 }
+
 /* =====================================================================
-   Modais genéricos — overlay, caixa, linhas de informação e botão fechar.
+   COMPONENTES GENERICOS: MODAIS
+   Modal simples (.modal-overlay/.modal-box) e o modal de drill-down com
+   abas (.modal-card/.modal-tabs/.modal-painel) usado por varias janelas
+   (estoque, estrutura, MRP...), incluindo o resumo em grade e as tabelas
+   .comp-tabela/.apont-tabela dos apontamentos.
    ===================================================================== */
+
 .modal-overlay {
   display: none;
   position: fixed;
@@ -548,402 +552,6 @@ body {
 .info-icon:hover {
   color: var(--accent);
 }
-/* =====================================================================
-   Filtros, atalhos, resumo, cards e badges — estilos compartilhados
-   entre as janelas (classes genéricas, sem escopo de janela).
-   ===================================================================== */
-.section {
-  margin-bottom: 32px;
-}
-.filtros {
-  background: var(--card);
-  padding: 22px 25px;
-  border-radius: 15px;
-  border: 1px solid var(--border);
-  margin-bottom: 25px;
-  position: relative;
-}
-.filtros-esq {
-  min-width: 0;
-}
-.filtros-titulo {
-  font-weight: 700;
-  font-size: 16px;
-  margin-bottom: 14px;
-  color: var(--heading);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.perfil-item-secao {
-  margin-bottom: 10px;
-}
-.perfil-item-toggle {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  font-weight: 700;
-  font-size: 16px;
-  color: var(--heading);
-  background: none;
-  border: none;
-  padding: 4px 0;
-  margin: 0;
-  cursor: pointer;
-  text-align: left;
-}
-.perfil-item-toggle i.fa-chevron-down {
-  transition: transform 0.15s ease;
-}
-.perfil-item-toggle.recolhido i.fa-chevron-down {
-  transform: rotate(-90deg);
-}
-.perfil-item-conteudo.recolhido {
-  display: none;
-}
-.filtros-busca {
-  position: relative;
-  margin-bottom: 14px;
-}
-.filtros-busca i {
-  position: absolute;
-  left: 14px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--text2);
-  font-size: 14px;
-}
-.filtros-busca input {
-  width: 100%;
-  padding: 10px 14px 10px 40px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  font-size: 14px;
-  outline: none;
-  background: var(--bg);
-  color: var(--text);
-  transition: border-color 0.2s;
-}
-.filtros-busca input:focus {
-  border-color: var(--accent);
-}
-.atalhos {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 14px;
-}
-.atalho {
-  padding: 6px 14px;
-  border-radius: 20px;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text2);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: 0.2s;
-}
-.atalho:hover {
-  background: rgba(59, 130, 246, 0.1);
-  color: var(--accent);
-  border-color: var(--accent);
-}
-.atalho.ativo {
-  background: var(--accent);
-  color: white;
-  border-color: var(--accent);
-}
-.atalho-flag.ativo {
-  background: var(--purple);
-  color: white;
-  border-color: var(--purple);
-}
-.atalhos-grupo {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 14px;
-}
-.atalhos-grupo .filtros-busca {
-  margin-bottom: 0;
-  flex: 1 1 240px;
-  max-width: 320px;
-}
-.atalhos-grupo .atalhos {
-  margin-bottom: 0;
-}
-.atalhos-grupo select {
-  background: var(--surface-1);
-  border: 1px solid var(--border);
-  color: var(--text);
-  padding: 8px 14px;
-  border-radius: 8px;
-  font-size: 0.85rem;
-  cursor: pointer;
-}
-.atalhos-grupo select:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-.dataline {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.dataline label {
-  font-weight: 600;
-  color: var(--text2);
-  font-size: 14px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  cursor: help;
-}
-.dataline label i {
-  color: var(--accent);
-}
-.dataline input[type="date"],
-.dataline input[type="number"],
-.dataline input[type="text"],
-.dataline select {
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  font-size: 14px;
-  outline: none;
-  background: var(--bg);
-  color: var(--text);
-  transition: border-color 0.2s;
-}
-.dataline input[type="number"] {
-  width: 90px;
-}
-.dataline input[type="text"] {
-  width: 160px;
-}
-.dataline input[type="date"]:focus,
-.dataline input[type="number"]:focus,
-.dataline input[type="text"]:focus,
-.dataline select:focus {
-  border-color: var(--accent);
-}
-.btn-limpar {
-  padding: 8px 14px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text2);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  transition: 0.2s;
-}
-.btn-limpar:hover {
-  background: rgba(239, 68, 68, 0.1);
-  color: var(--red);
-  border-color: var(--red);
-}
-.filtros-btn-exportar {
-  position: absolute;
-  top: 22px;
-  right: 25px;
-  padding: 6px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text2);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  transition: 0.2s;
-}
-.filtros-btn-exportar:hover {
-  background: rgba(59, 130, 246, 0.1);
-  color: var(--accent);
-  border-color: var(--accent);
-}
-.resumo {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 10px;
-  margin-bottom: 25px;
-}
-.box {
-  background: var(--bg);
-  border: 1px solid var(--border);
-  padding: 12px 10px;
-  border-radius: 12px;
-  text-align: center;
-}
-.box div {
-  font-size: 11px;
-  color: var(--text2);
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.3px;
-}
-.box h2 {
-  margin: 2px 0 0;
-  color: var(--heading);
-  font-size: 20px;
-}
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
-  gap: 18px;
-}
-.resumo-linha {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-bottom: 25px;
-}
-.resumo-linha .resumo {
-  flex: 1;
-  margin-bottom: 0;
-  grid-template-columns: repeat(3, 1fr);
-}
-.card {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 15px;
-  padding: 18px;
-  transition: 0.2s;
-  cursor: pointer;
-  position: relative;
-}
-.card:hover {
-  transform: translateY(-4px);
-  border-color: var(--accent);
-}
-.badge-seq {
-  position: absolute;
-  top: 14px;
-  right: 14px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  color: var(--text2);
-  font-size: 11px;
-  font-weight: 700;
-  padding: 3px 9px;
-  border-radius: 20px;
-}
-.badge {
-  background: var(--accent);
-  color: #fff;
-  font-size: 0.7rem;
-  padding: 2px 8px;
-  border-radius: 10px;
-  font-weight: 500;
-}
-.badge-lib {
-  background: rgba(34, 197, 94, 0.15);
-  color: var(--green);
-}
-.badge-atd {
-  background: var(--overlay);
-  color: var(--text2);
-  border: 1px solid var(--border);
-}
-.badge-blq {
-  background: rgba(239, 68, 68, 0.15);
-  color: var(--red);
-}
-.badge-pe {
-  background: rgba(234, 179, 8, 0.15);
-  color: var(--yellow);
-}
-.badge-exp {
-  background: rgba(168, 85, 247, 0.15);
-  color: var(--purple);
-}
-.badges-mini {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-  margin-top: 10px;
-}
-.badge-mini {
-  font-size: 11px;
-  color: var(--text2);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  padding: 3px 9px;
-  border-radius: 20px;
-}
-.sem-resultado {
-  color: var(--text2);
-  text-align: center;
-  padding: 60px 20px;
-  grid-column: 1 / -1;
-}
-.paginacao {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  margin-top: 28px;
-  flex-wrap: wrap;
-}
-.paginacao button {
-  background: var(--card);
-  border: 1px solid var(--border);
-  color: var(--text);
-  padding: 8px 16px;
-  border-radius: 10px;
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 600;
-}
-.paginacao button:hover:not(:disabled) {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-.paginacao button:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-.paginacao span {
-  color: var(--text2);
-  font-size: 13px;
-}
-.paginacao select {
-  background: var(--card);
-  border: 1px solid var(--border);
-  color: var(--text);
-  padding: 8px 10px;
-  border-radius: 10px;
-  font-size: 13px;
-}
-.btn-header {
-  padding: 5px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text2);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  transition: 0.2s;
-}
-.btn-header:hover {
-  background: rgba(59, 130, 246, 0.1);
-  color: var(--accent);
-  border-color: var(--accent);
-}
 .modal-section-title {
   font-size: 11px;
   font-weight: 700;
@@ -957,515 +565,6 @@ body {
 .modal-section-title:first-child {
   margin-top: 0;
 }
-table {
-  width: 100%;
-  border-collapse: collapse;
-  background: var(--card);
-  border-radius: 12px;
-  overflow: hidden;
-  border: 1px solid var(--border);
-}
-.tabela-grupos-wrap {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  overflow-x: auto;
-  margin-bottom: 20px;
-}
-/* Relatórios que pedem o máximo de espaço, sem moldura de card (ex.: MPS). */
-.tabela-grupos-wrap.sem-moldura {
-  background: transparent;
-  border: none;
-  border-radius: 0;
-  margin: 0;
-  width: 100%;
-}
-.faturamento-card {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 20px;
-  margin-bottom: 24px;
-  height: 460px;
-  position: relative;
-  min-width: 0;
-}
-.faturamento-resumo-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 16px;
-  margin-bottom: 12px;
-}
-.faturamento-resumo-card {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--border);
-  border-radius: 12px;
-  padding: 14px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-.faturamento-resumo-card.produtos {
-  border-left-color: var(--accent);
-}
-.faturamento-resumo-card.impostos {
-  border-left-color: var(--yellow);
-}
-.faturamento-resumo-card.frete {
-  border-left-color: var(--purple);
-}
-.faturamento-resumo-card.outras {
-  border-left-color: var(--text2);
-}
-.faturamento-resumo-label {
-  font-size: 12px;
-  color: var(--text2);
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.3px;
-}
-.faturamento-resumo-valor {
-  font-size: 20px;
-  font-weight: 700;
-  color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.faturamento-resumo-rodape {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  color: var(--text2);
-  font-size: 13px;
-  margin-bottom: 18px;
-}
-.faturamento-resumo-rodape strong {
-  color: var(--text);
-}
-@media (max-width: 900px) {
-  .faturamento-resumo-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-@media (max-width: 520px) {
-  .faturamento-resumo-grid {
-    grid-template-columns: 1fr;
-  }
-}
-.faturamento-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 24px;
-  margin-bottom: 24px;
-}
-.faturamento-grid .faturamento-card {
-  margin-bottom: 0;
-  height: 520px;
-}
-@media (max-width: 900px) {
-  .faturamento-grid {
-    grid-template-columns: 1fr;
-  }
-}
-.tabela-grupos {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13.5px;
-}
-.tabela-grupos thead th {
-  text-align: left;
-  padding: 12px 16px;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-  color: var(--text2);
-  border-bottom: 1px solid var(--border);
-  white-space: nowrap;
-  cursor: pointer;
-  user-select: none;
-}
-.tabela-grupos thead th.text-right {
-  text-align: right;
-}
-.tabela-grupos thead tr.thead-grupo th {
-  text-align: center;
-  font-size: 10.5px;
-  font-weight: 700;
-  color: var(--accent);
-  background: var(--surface-1);
-  padding: 6px 16px;
-  cursor: default;
-  border-bottom: 1px solid var(--border);
-}
-.tabela-grupos thead tr.thead-grupo th.thead-grupo-vazio {
-  background: transparent;
-  border-bottom: none;
-}
-.tabela-grupos thead tr.thead-grupo + tr th {
-  border-top: none;
-}
-/* Linha vertical separando cada grupo de colunas (cabeçalho e corpo). */
-.tabela-grupos th.grupo-divisor,
-.tabela-grupos td.grupo-divisor {
-  border-left: 1px solid var(--border);
-}
-/* Destaque de status por linha (ex.: MPS) - fundo translúcido só nas
-   colunas que motivaram a classificação, mantendo a borda de divisor por
-   cima. Uma cor por gravidade: crítico (vermelho) > atenção (amarelo) >
-   excedente (azul) > sem parâmetro (cinza, cadastro incompleto). */
-.tabela-grupos td.celula-status-critico {
-  background: rgba(239, 68, 68, 0.16);
-  color: var(--red-soft-text);
-  font-weight: 700;
-}
-.tabela-grupos td.celula-status-atencao {
-  background: rgba(234, 179, 8, 0.16);
-  color: var(--yellow-soft-text);
-  font-weight: 700;
-}
-.tabela-grupos td.celula-status-excedente {
-  background: rgba(59, 130, 246, 0.16);
-  color: var(--blue-soft-text);
-  font-weight: 700;
-}
-.tabela-grupos td.celula-status-sem-parametro {
-  background: rgba(156, 163, 175, 0.14);
-  color: var(--gray-soft-text);
-  font-weight: 600;
-}
-/* Faltas de Compra: "PROCV" sem correspondencia (ordem encerrada/inexistente
-   no ERP) - mesmo tratamento visual de "sem parametro" (neutro, cinza). */
-.tabela-grupos td.celula-status-sem-ordem {
-  background: rgba(156, 163, 175, 0.14);
-  color: var(--gray-soft-text);
-  font-weight: 600;
-}
-.tabela-grupos tbody tr.linha-grupo {
-  cursor: pointer;
-  border-bottom: 1px solid var(--border);
-  transition: background 0.12s;
-}
-.tabela-grupos tbody tr.linha-grupo:hover {
-  background: rgba(59, 130, 246, 0.06);
-}
-.tabela-grupos tbody tr.linha-grupo.expandida {
-  background: rgba(59, 130, 246, 0.08);
-  border-bottom-color: transparent;
-}
-.tabela-grupos td {
-  padding: 13px 16px;
-  vertical-align: middle;
-}
-.tabela-grupos td.text-right {
-  text-align: right;
-}
-.tabela-grupos .grupo-codigo {
-  color: var(--accent);
-  font-weight: 700;
-  font-family: Consolas, "Courier New", monospace;
-}
-.tabela-grupos .grupo-toggle {
-  color: var(--text2);
-  transition: transform 0.15s;
-  display: inline-block;
-}
-.tabela-grupos tr.expandida .grupo-toggle {
-  transform: rotate(90deg);
-  color: var(--accent);
-}
-.contagem-chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 24px;
-  padding: 2px 8px;
-  border-radius: 20px;
-  background: var(--overlay);
-  border: 1px solid var(--border);
-  font-size: 12px;
-  font-weight: 700;
-  font-family: Consolas, "Courier New", monospace;
-}
-thead th {
-  background: var(--surface-1);
-  padding: 10px 14px;
-  text-align: left;
-  font-size: 0.78rem;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--text2);
-  font-weight: 600;
-  border-bottom: 1px solid var(--border);
-  cursor: pointer;
-  user-select: none;
-  white-space: nowrap;
-}
-thead th:hover {
-  color: var(--accent);
-}
-thead th.sorted-asc::after {
-  content: " \25B2";
-  color: var(--accent);
-}
-thead th.sorted-desc::after {
-  content: " \25BC";
-  color: var(--accent);
-}
-tbody td {
-  padding: 9px 14px;
-  border-bottom: 1px solid var(--border);
-  font-size: 0.85rem;
-}
-tbody tr:hover {
-  background: var(--surface-1);
-}
-tbody tr:last-child td {
-  border-bottom: none;
-}
-.text-right {
-  text-align: right;
-}
-.valor-negativo {
-  color: var(--red);
-  font-weight: 600;
-}
-.text-center {
-  text-align: center;
-}
-.cod-cell {
-  font-family: "Consolas", "Courier New", monospace;
-  font-size: 0.8rem;
-  color: var(--accent);
-  white-space: nowrap;
-}
-.val-cell {
-  font-family: "Consolas", "Courier New", monospace;
-  text-align: right;
-}
-.toolbar {
-  display: flex;
-  gap: 12px;
-  margin-bottom: 14px;
-  flex-wrap: wrap;
-  align-items: center;
-}
-.toolbar input:not([type="checkbox"]),
-.toolbar select {
-  background: var(--surface-1);
-  border: 1px solid var(--border);
-  color: var(--text);
-  padding: 8px 14px;
-  border-radius: 8px;
-  font-size: 0.85rem;
-}
-.toolbar input:not([type="checkbox"]) {
-  flex: 1;
-  min-width: 220px;
-}
-.toolbar input:focus,
-.toolbar select:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-.alert-dot {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  margin-right: 6px;
-}
-.dot-red {
-  background: var(--red);
-}
-.dot-yellow {
-  background: var(--yellow);
-}
-.dot-green {
-  background: var(--green);
-}
-.dot-neutro {
-  background: var(--text2);
-}
-#janela-ordens .filtros-titulo {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-#janela-ordens .badge-risco {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11px;
-  font-weight: 700;
-  padding: 3px 9px;
-  border-radius: 20px;
-  white-space: nowrap;
-}
-#janela-ordens .badge-risco-emdia {
-  background: rgba(34, 197, 94, 0.15);
-  color: var(--green);
-}
-#janela-ordens .badge-risco-atencao {
-  background: rgba(234, 179, 8, 0.15);
-  color: var(--yellow);
-}
-#janela-ordens .badge-risco-atrasada {
-  background: rgba(239, 68, 68, 0.15);
-  color: var(--red);
-}
-#janela-ordens .resumo {
-  margin-bottom: 0;
-}
-#janela-ordens .linha-drill {
-  background: var(--overlay-soft);
-}
-#janela-ordens .linha-drill > td {
-  padding: 0 16px 14px;
-}
-#janela-ordens .drill-lista {
-  display: grid;
-  grid-template-columns:
-    140px minmax(110px, 1fr) minmax(44px, auto)
-    minmax(160px, auto) 82px 92px minmax(96px, auto);
-  column-gap: 14px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  overflow: hidden;
-}
-#janela-ordens .drill-cols {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  align-items: center;
-}
-#janela-ordens .drill-cabecalho {
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--border);
-  background: var(--overlay-soft);
-}
-#janela-ordens .drill-cabecalho span {
-  font-size: 10.5px;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-  color: var(--text2);
-}
-#janela-ordens .drill-cabecalho .drill-col-num,
-#janela-ordens .drill-cabecalho .drill-col-pend {
-  text-align: right;
-}
-#janela-ordens .drill-item {
-  padding: 10px 14px;
-  cursor: pointer;
-  transition: background 0.12s;
-  border-bottom: 1px solid var(--border);
-}
-#janela-ordens .drill-item:last-child {
-  border-bottom: none;
-}
-#janela-ordens .drill-item:hover {
-  background: rgba(59, 130, 246, 0.08);
-}
-#janela-ordens .drill-num {
-  font-weight: 700;
-  font-size: 13px;
-  font-family: Consolas, "Courier New", monospace;
-}
-#janela-ordens .drill-periodo {
-  color: var(--text2);
-  font-size: 12px;
-  font-family: Consolas, "Courier New", monospace;
-}
-#janela-ordens .drill-mascara {
-  color: var(--text2);
-  font-size: 12px;
-  font-family: Consolas, "Courier New", monospace;
-}
-#janela-ordens .drill-visto {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-#janela-ordens .btn-visto {
-  width: 24px;
-  height: 24px;
-  background: transparent;
-  border: none;
-  color: var(--text2);
-  font-size: 15px;
-  cursor: pointer;
-  transition: 0.15s;
-}
-#janela-ordens .btn-visto:hover {
-  transform: scale(1.15);
-  color: var(--accent);
-}
-#janela-ordens .btn-visto.ativo {
-  color: var(--accent);
-}
-#janela-ordens .drill-visto-data {
-  font-size: 11px;
-  font-family: Consolas, "Courier New", monospace;
-  color: var(--text2);
-  white-space: nowrap;
-}
-#janela-ordens .drill-total,
-#janela-ordens .drill-pend {
-  font-family: Consolas, "Courier New", monospace;
-  font-size: 13px;
-  text-align: right;
-}
-#janela-ordens .drill-pend {
-  color: var(--red);
-  font-weight: 700;
-}
-#janela-ordens .drill-badges {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  justify-self: end;
-  gap: 6px;
-  flex-wrap: nowrap;
-}
-#janela-ordens .linha {
-  margin: 6px 0;
-  color: var(--text2);
-}
-#janela-ordens .linha b {
-  color: var(--text);
-}
-#janela-ordens .progresso-wrap {
-  margin-top: 10px;
-}
-#janela-ordens .progresso-bar {
-  height: 6px;
-  background: var(--bg);
-  border-radius: 4px;
-  overflow: hidden;
-  border: 1px solid var(--border);
-}
-#janela-ordens .progresso-fill {
-  height: 100%;
-  background: var(--green);
-}
-#janela-ordens .bloqueado {
-  opacity: 0.5 !important;
-  pointer-events: none !important;
-}
-#janela-ordens .paginacao span#ordens-pagInfo {
-  color: var(--text2);
-  font-size: 13px;
-}
-/* =====================================================================
-   Modais de drill-down com abas (.modal-tabs/.modal-painel) — usados por
-   várias janelas (estoque, estrutura, MRP...). O resumo em grade e as
-   tabelas .apont-tabela dos apontamentos vêm na sequência.
-   ===================================================================== */
 .modal-card {
   background: var(--card);
   border: 1px solid var(--border);
@@ -1652,6 +751,696 @@ tbody tr:last-child td {
 .celula-clicavel:hover {
   background: var(--overlay);
 }
+
+/* =====================================================================
+   COMPONENTES GENERICOS: FILTROS, ATALHOS E TOOLBAR
+   .filtros, busca, atalhos, .dataline (campos de parametro) e .toolbar -
+   compartilhados entre as janelas, sem escopo de janela especifica.
+   ===================================================================== */
+
+.section {
+  margin-bottom: 32px;
+}
+.filtros {
+  background: var(--card);
+  padding: 22px 25px;
+  border-radius: 15px;
+  border: 1px solid var(--border);
+  margin-bottom: 25px;
+  position: relative;
+}
+.filtros-esq {
+  min-width: 0;
+}
+.filtros-titulo {
+  font-weight: 700;
+  font-size: 16px;
+  margin-bottom: 14px;
+  color: var(--heading);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.perfil-item-secao {
+  margin-bottom: 10px;
+}
+.perfil-item-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  font-weight: 700;
+  font-size: 16px;
+  color: var(--heading);
+  background: none;
+  border: none;
+  padding: 4px 0;
+  margin: 0;
+  cursor: pointer;
+  text-align: left;
+}
+.perfil-item-toggle i.fa-chevron-down {
+  transition: transform 0.15s ease;
+}
+.perfil-item-toggle.recolhido i.fa-chevron-down {
+  transform: rotate(-90deg);
+}
+.perfil-item-conteudo.recolhido {
+  display: none;
+}
+.filtros-busca {
+  position: relative;
+  margin-bottom: 14px;
+}
+.filtros-busca i {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text2);
+  font-size: 14px;
+}
+.filtros-busca input {
+  width: 100%;
+  padding: 10px 14px 10px 40px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 14px;
+  outline: none;
+  background: var(--bg);
+  color: var(--text);
+  transition: border-color 0.2s;
+}
+.filtros-busca input:focus {
+  border-color: var(--accent);
+}
+.atalhos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.atalho {
+  padding: 6px 14px;
+  border-radius: 20px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text2);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.2s;
+}
+.atalho:hover {
+  background: rgba(59, 130, 246, 0.1);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.atalho.ativo {
+  background: var(--accent);
+  color: white;
+  border-color: var(--accent);
+}
+.atalho-flag.ativo {
+  background: var(--purple);
+  color: white;
+  border-color: var(--purple);
+}
+.atalhos-grupo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.atalhos-grupo .filtros-busca {
+  margin-bottom: 0;
+  flex: 1 1 240px;
+  max-width: 320px;
+}
+.atalhos-grupo .atalhos {
+  margin-bottom: 0;
+}
+.atalhos-grupo select {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.atalhos-grupo select:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.contador-ordens {
+  margin-left: auto;
+  font-family: Consolas, monospace;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text2);
+  white-space: nowrap;
+  padding: 7px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.dataline {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.dataline label {
+  font-weight: 600;
+  color: var(--text2);
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: help;
+}
+.dataline label i {
+  color: var(--accent);
+}
+.dataline input[type="date"],
+.dataline input[type="number"],
+.dataline input[type="text"],
+.dataline select {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 14px;
+  outline: none;
+  background: var(--bg);
+  color: var(--text);
+  transition: border-color 0.2s;
+}
+.dataline input[type="number"] {
+  width: 90px;
+}
+.dataline input[type="text"] {
+  width: 160px;
+}
+.dataline input[type="date"]:focus,
+.dataline input[type="number"]:focus,
+.dataline input[type="text"]:focus,
+.dataline select:focus {
+  border-color: var(--accent);
+}
+.btn-limpar {
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text2);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transition: 0.2s;
+}
+.btn-limpar:hover {
+  background: rgba(239, 68, 68, 0.1);
+  color: var(--red);
+  border-color: var(--red);
+}
+.filtros-btn-exportar {
+  position: absolute;
+  top: 22px;
+  right: 25px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transition: 0.2s;
+}
+.filtros-btn-exportar:hover {
+  background: rgba(59, 130, 246, 0.1);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.toolbar {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.toolbar input:not([type="checkbox"]),
+.toolbar select {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 0.85rem;
+}
+.toolbar input:not([type="checkbox"]) {
+  flex: 1;
+  min-width: 220px;
+}
+.toolbar input:focus,
+.toolbar select:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.dataline input[type="time"] {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 14px;
+  outline: none;
+  background: var(--bg);
+  color: var(--text);
+  transition: border-color 0.2s;
+}
+.dataline input[type="time"]:focus {
+  border-color: var(--accent);
+}
+
+/* =====================================================================
+   COMPONENTES GENERICOS: RESUMO, CARDS E BADGES
+   .resumo/.box (cards de totais), .cards/.card (listagem em card) e os
+   badges de status reaproveitados entre janelas.
+   ===================================================================== */
+
+.resumo {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin-bottom: 25px;
+}
+.box {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  padding: 12px 10px;
+  border-radius: 12px;
+  text-align: center;
+}
+.box div {
+  font-size: 11px;
+  color: var(--text2);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+.box h2 {
+  margin: 2px 0 0;
+  color: var(--heading);
+  font-size: 20px;
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+  gap: 18px;
+}
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  padding: 18px;
+  transition: 0.2s;
+  cursor: pointer;
+  position: relative;
+}
+.card:hover {
+  transform: translateY(-4px);
+  border-color: var(--accent);
+}
+.badge-seq {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text2);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 20px;
+}
+.badge {
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.7rem;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-weight: 500;
+}
+.badge-lib {
+  background: rgba(34, 197, 94, 0.15);
+  color: var(--green);
+}
+.badge-atd {
+  background: var(--overlay);
+  color: var(--text2);
+  border: 1px solid var(--border);
+}
+.badge-blq {
+  background: rgba(239, 68, 68, 0.15);
+  color: var(--red);
+}
+.badge-pe {
+  background: rgba(234, 179, 8, 0.15);
+  color: var(--yellow);
+}
+.badge-exp {
+  background: rgba(168, 85, 247, 0.15);
+  color: var(--purple);
+}
+.badges-mini {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.badge-mini {
+  font-size: 11px;
+  color: var(--text2);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  padding: 3px 9px;
+  border-radius: 20px;
+}
+.sem-resultado {
+  color: var(--text2);
+  text-align: center;
+  padding: 60px 20px;
+  grid-column: 1 / -1;
+}
+.contagem-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  padding: 2px 8px;
+  border-radius: 20px;
+  background: var(--overlay);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 700;
+  font-family: Consolas, "Courier New", monospace;
+}
+.alert-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+}
+.dot-red {
+  background: var(--red);
+}
+.dot-yellow {
+  background: var(--yellow);
+}
+.dot-green {
+  background: var(--green);
+}
+.dot-neutro {
+  background: var(--text2);
+}
+
+/* =====================================================================
+   COMPONENTES GENERICOS: TABELAS
+   Tabela padrao (table/thead/tbody), .tabela-grupos (linhas expansiveis com
+   destaque de status) e paginacao.
+   ===================================================================== */
+
+.paginacao {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 28px;
+  flex-wrap: wrap;
+}
+.paginacao button {
+  background: var(--card);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 8px 16px;
+  border-radius: 10px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+.paginacao button:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.paginacao button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.paginacao span {
+  color: var(--text2);
+  font-size: 13px;
+}
+.paginacao select {
+  background: var(--card);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+.btn-header {
+  padding: 5px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: 0.2s;
+}
+.btn-header:hover {
+  background: rgba(59, 130, 246, 0.1);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--card);
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+.tabela-grupos-wrap {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow-x: auto;
+  margin-bottom: 20px;
+}
+/* Relatórios que pedem o máximo de espaço, sem moldura de card (ex.: MPS). */
+.tabela-grupos-wrap.sem-moldura {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  margin: 0;
+  width: 100%;
+}
+.tabela-grupos {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+.tabela-grupos thead th {
+  text-align: left;
+  padding: 12px 16px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--text2);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+.tabela-grupos thead th.text-right {
+  text-align: right;
+}
+.tabela-grupos thead tr.thead-grupo th {
+  text-align: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--accent);
+  background: var(--surface-1);
+  padding: 6px 16px;
+  cursor: default;
+  border-bottom: 1px solid var(--border);
+}
+.tabela-grupos thead tr.thead-grupo th.thead-grupo-vazio {
+  background: transparent;
+  border-bottom: none;
+}
+.tabela-grupos thead tr.thead-grupo + tr th {
+  border-top: none;
+}
+/* Linha vertical separando cada grupo de colunas (cabeçalho e corpo). */
+.tabela-grupos th.grupo-divisor,
+.tabela-grupos td.grupo-divisor {
+  border-left: 1px solid var(--border);
+}
+/* Destaque de status por linha (ex.: MPS) - fundo translúcido só nas
+   colunas que motivaram a classificação, mantendo a borda de divisor por
+   cima. Uma cor por gravidade: crítico (vermelho) > atenção (amarelo) >
+   excedente (azul) > sem parâmetro (cinza, cadastro incompleto). */
+.tabela-grupos td.celula-status-critico {
+  background: rgba(239, 68, 68, 0.16);
+  color: var(--red-soft-text);
+  font-weight: 700;
+}
+.tabela-grupos td.celula-status-atencao {
+  background: rgba(234, 179, 8, 0.16);
+  color: var(--yellow-soft-text);
+  font-weight: 700;
+}
+.tabela-grupos td.celula-status-excedente {
+  background: rgba(59, 130, 246, 0.16);
+  color: var(--blue-soft-text);
+  font-weight: 700;
+}
+.tabela-grupos td.celula-status-sem-parametro {
+  background: rgba(156, 163, 175, 0.14);
+  color: var(--gray-soft-text);
+  font-weight: 600;
+}
+/* Faltas de Compra: "PROCV" sem correspondencia (ordem encerrada/inexistente
+   no ERP) - mesmo tratamento visual de "sem parametro" (neutro, cinza). */
+.tabela-grupos td.celula-status-sem-ordem {
+  background: rgba(156, 163, 175, 0.14);
+  color: var(--gray-soft-text);
+  font-weight: 600;
+}
+.tabela-grupos tbody tr.linha-grupo {
+  cursor: pointer;
+  border-bottom: 1px solid var(--border);
+  transition: background 0.12s;
+}
+.tabela-grupos tbody tr.linha-grupo:hover {
+  background: rgba(59, 130, 246, 0.06);
+}
+.tabela-grupos tbody tr.linha-grupo.expandida {
+  background: rgba(59, 130, 246, 0.08);
+  border-bottom-color: transparent;
+}
+.tabela-grupos td {
+  padding: 13px 16px;
+  vertical-align: middle;
+}
+.tabela-grupos td.text-right {
+  text-align: right;
+}
+.tabela-grupos .grupo-codigo {
+  color: var(--accent);
+  font-weight: 700;
+  font-family: Consolas, "Courier New", monospace;
+}
+.tabela-grupos .grupo-toggle {
+  color: var(--text2);
+  transition: transform 0.15s;
+  display: inline-block;
+}
+.tabela-grupos tr.expandida .grupo-toggle {
+  transform: rotate(90deg);
+  color: var(--accent);
+}
+thead th {
+  background: var(--surface-1);
+  padding: 10px 14px;
+  text-align: left;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text2);
+  font-weight: 600;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+thead th:hover {
+  color: var(--accent);
+}
+thead th.sorted-asc::after {
+  content: " \25B2";
+  color: var(--accent);
+}
+thead th.sorted-desc::after {
+  content: " \25BC";
+  color: var(--accent);
+}
+tbody td {
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.85rem;
+}
+tbody tr:hover {
+  background: var(--surface-1);
+}
+tbody tr:last-child td {
+  border-bottom: none;
+}
+.text-right {
+  text-align: right;
+}
+.valor-negativo {
+  color: var(--red);
+  font-weight: 600;
+}
+.text-center {
+  text-align: center;
+}
+.cod-cell {
+  font-family: "Consolas", "Courier New", monospace;
+  font-size: 0.8rem;
+  color: var(--accent);
+  white-space: nowrap;
+}
+.val-cell {
+  font-family: "Consolas", "Courier New", monospace;
+  text-align: right;
+}
+.vazio-aviso {
+  text-align: center;
+  color: var(--text2);
+  padding: 30px 10px;
+  font-size: 13px;
+}
+
+/* =====================================================================
+   JANELA: ESTOQUE
+   ===================================================================== */
+
+#janela-estoque .container {
+  width: 95%;
+  max-width: 1500px;
+}
+#janela-estoque .resumo {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-bottom: 0;
+}
 #janela-estoque .disponivel-negativo {
   background: rgba(239, 68, 68, 0.14);
   border-radius: 4px;
@@ -1662,12 +1451,187 @@ tbody tr:last-child td {
 #janela-estoque .icone-tipo-c {
   color: var(--accent);
 }
-.vazio-aviso {
-  text-align: center;
+
+/* =====================================================================
+   JANELA: ORDENS
+   ===================================================================== */
+
+#janela-ordens .container {
+  width: 95%;
+  max-width: 1500px;
+}
+#janela-ordens .filtros-titulo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+#janela-ordens .badge-risco {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 20px;
+  white-space: nowrap;
+}
+#janela-ordens .badge-risco-emdia {
+  background: rgba(34, 197, 94, 0.15);
+  color: var(--green);
+}
+#janela-ordens .badge-risco-atencao {
+  background: rgba(234, 179, 8, 0.15);
+  color: var(--yellow);
+}
+#janela-ordens .badge-risco-atrasada {
+  background: rgba(239, 68, 68, 0.15);
+  color: var(--red);
+}
+#janela-ordens .linha-drill {
+  background: var(--overlay-soft);
+}
+#janela-ordens .linha-drill > td {
+  padding: 0 16px 14px;
+}
+#janela-ordens .drill-lista {
+  display: grid;
+  grid-template-columns:
+    140px minmax(110px, 1fr) minmax(44px, auto)
+    minmax(160px, auto) 82px 92px minmax(96px, auto);
+  column-gap: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+#janela-ordens .drill-cols {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+#janela-ordens .drill-cabecalho {
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--overlay-soft);
+}
+#janela-ordens .drill-cabecalho span {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
   color: var(--text2);
-  padding: 30px 10px;
+}
+#janela-ordens .drill-cabecalho .drill-col-num,
+#janela-ordens .drill-cabecalho .drill-col-pend {
+  text-align: right;
+}
+#janela-ordens .drill-item {
+  padding: 10px 14px;
+  cursor: pointer;
+  transition: background 0.12s;
+  border-bottom: 1px solid var(--border);
+}
+#janela-ordens .drill-item:last-child {
+  border-bottom: none;
+}
+#janela-ordens .drill-item:hover {
+  background: rgba(59, 130, 246, 0.08);
+}
+#janela-ordens .drill-num {
+  font-weight: 700;
+  font-size: 13px;
+  font-family: Consolas, "Courier New", monospace;
+}
+#janela-ordens .drill-periodo {
+  color: var(--text2);
+  font-size: 12px;
+  font-family: Consolas, "Courier New", monospace;
+}
+#janela-ordens .drill-mascara {
+  color: var(--text2);
+  font-size: 12px;
+  font-family: Consolas, "Courier New", monospace;
+}
+#janela-ordens .drill-visto {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#janela-ordens .btn-visto {
+  width: 24px;
+  height: 24px;
+  background: transparent;
+  border: none;
+  color: var(--text2);
+  font-size: 15px;
+  cursor: pointer;
+  transition: 0.15s;
+}
+#janela-ordens .btn-visto:hover {
+  transform: scale(1.15);
+  color: var(--accent);
+}
+#janela-ordens .btn-visto.ativo {
+  color: var(--accent);
+}
+#janela-ordens .drill-visto-data {
+  font-size: 11px;
+  font-family: Consolas, "Courier New", monospace;
+  color: var(--text2);
+  white-space: nowrap;
+}
+#janela-ordens .drill-total,
+#janela-ordens .drill-pend {
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 13px;
+  text-align: right;
+}
+#janela-ordens .drill-pend {
+  color: var(--red);
+  font-weight: 700;
+}
+#janela-ordens .drill-badges {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  justify-self: end;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+#janela-ordens .linha {
+  margin: 6px 0;
+  color: var(--text2);
+}
+#janela-ordens .linha b {
+  color: var(--text);
+}
+#janela-ordens .progresso-wrap {
+  margin-top: 10px;
+}
+#janela-ordens .progresso-bar {
+  height: 6px;
+  background: var(--bg);
+  border-radius: 4px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+#janela-ordens .progresso-fill {
+  height: 100%;
+  background: var(--green);
+}
+#janela-ordens .bloqueado {
+  opacity: 0.5 !important;
+  pointer-events: none !important;
+}
+#janela-ordens .paginacao span#ordens-pagInfo {
+  color: var(--text2);
   font-size: 13px;
 }
+
+/* =====================================================================
+   JANELA: ESTRUTURA
+   ===================================================================== */
+
 #janela-estrutura .container {
   width: 95%;
   max-width: 1500px;
@@ -1787,6 +1751,11 @@ tbody tr:last-child td {
   font-size: 13px;
   outline: none;
 }
+
+/* =====================================================================
+   JANELA: PEDIDOS DE VENDA
+   ===================================================================== */
+
 #janela-pdvenda .container {
   width: 95%;
   max-width: 1500px;
@@ -1858,6 +1827,11 @@ tbody tr:last-child td {
   font-size: 13px;
   text-align: right;
 }
+
+/* =====================================================================
+   JANELA: PEDIDOS DE COMPRA
+   ===================================================================== */
+
 #janela-pdcompra .container {
   width: 95%;
   max-width: 1500px;
@@ -1934,30 +1908,155 @@ tbody tr:last-child td {
 #janela-pdcompra .drill-item .badge-mini {
   justify-self: start;
 }
-#janela-config .config-secao,
-#janela-relatorios .config-secao {
+
+/* =====================================================================
+   JANELA: RELATORIOS
+   Framework generico de relatorios (RELATORIOS[] em relatorios.js) e o
+   relatorio de Faturamento (graficos e cards de resumo).
+   ===================================================================== */
+
+#janela-relatorios .container {
+  width: 97%;
+  max-width: 1900px;
+}
+/* Relatorios largos (ex.: MPS, muitas colunas) usam quase a tela toda,
+   pra caber o maximo de colunas possivel sem precisar de scroll horizontal. */
+#relatorios-container.largo {
+  width: 100%;
+  max-width: 100%;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+.faturamento-card {
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 15px;
-  padding: 24px;
-  margin-bottom: 20px;
+  border-radius: 12px;
+  padding: 20px;
+  margin-bottom: 24px;
+  height: 460px;
+  position: relative;
+  min-width: 0;
 }
-#janela-config .config-secao-perigo {
-  border-color: rgba(239, 68, 68, 0.35);
+.faturamento-resumo-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+  margin-bottom: 12px;
 }
-#janela-config .config-secao-titulo,
-#janela-relatorios .config-secao-titulo {
-  font-size: 1rem;
+.faturamento-resumo-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.faturamento-resumo-card.produtos {
+  border-left-color: var(--accent);
+}
+.faturamento-resumo-card.impostos {
+  border-left-color: var(--yellow);
+}
+.faturamento-resumo-card.frete {
+  border-left-color: var(--purple);
+}
+.faturamento-resumo-card.outras {
+  border-left-color: var(--text2);
+}
+.faturamento-resumo-label {
+  font-size: 12px;
+  color: var(--text2);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+.faturamento-resumo-valor {
+  font-size: 20px;
   font-weight: 700;
-  color: var(--heading);
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.faturamento-resumo-rodape {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: var(--text2);
+  font-size: 13px;
+  margin-bottom: 18px;
+}
+.faturamento-resumo-rodape strong {
+  color: var(--text);
+}
+@media (max-width: 900px) {
+  .faturamento-resumo-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+@media (max-width: 520px) {
+  .faturamento-resumo-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.faturamento-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  margin-bottom: 24px;
+}
+.faturamento-grid .faturamento-card {
+  margin-bottom: 0;
+  height: 520px;
+}
+@media (max-width: 900px) {
+  .faturamento-grid {
+    grid-template-columns: 1fr;
+  }
+}
+#janela-relatorios .relatorios-toolbar {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 10px;
+  gap: 14px;
+  margin-bottom: 16px;
 }
-#janela-config .config-secao-titulo i,
-#janela-relatorios .config-secao-titulo i {
-  color: var(--accent);
+#janela-relatorios .relatorios-toolbar h2 {
+  flex: 1;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--heading);
+}
+/* #relatorios-parametros/#relatorios-filtrosCliente sao .dataline dentro do
+   mesmo .atalhos-grupo da busca geral - mesmo padrao usado em qualquer outro
+   grupo de filtros do sistema (ex.: o "De/Ate" do Faturamento), sem regra
+   especial: ficam na mesma linha da busca e so' quebram quando nao couberem,
+   igual a tudo mais. So' precisam ficar com display:none quando vazios
+   (relatorio sem "params" e/ou sem filtrosCliente) - do contrario um <div>
+   vazio ainda conta como item do flex e sobra um gap "fantasma" no meio da
+   linha. */
+#relatorios-parametros:empty,
+#relatorios-filtrosCliente:empty {
+  display: none;
+}
+#janela-relatorios .relatorios-vazio {
+  color: var(--text2);
+  font-size: 0.85rem;
+  font-style: italic;
+  padding: 20px 4px;
+}
+
+/* =====================================================================
+   JANELA: CONFIGURACOES
+   Inclui o seletor de tema claro/escuro (.theme-switch/.tema-opcoes).
+   ===================================================================== */
+
+#janela-config .config-secao-perigo {
+  border-color: rgba(239, 68, 68, 0.35);
 }
 #janela-config .config-secao-perigo .config-secao-titulo i {
   color: var(--red);
@@ -1972,17 +2071,6 @@ tbody tr:last-child td {
   color: var(--text);
   font-size: 0.85em;
 }
-#janela-config .config-secao-desc,
-#janela-relatorios .config-secao-desc {
-  color: var(--text2);
-  font-size: 0.85rem;
-  line-height: 1.6;
-  max-width: 720px;
-  margin-bottom: 18px;
-}
-/* =====================================================================
-   Seletor de tema (claro/escuro) — Configurações > Aparência.
-   ===================================================================== */
 .tema-opcoes {
   display: flex;
   align-items: center;
@@ -2134,6 +2222,49 @@ tbody tr:last-child td {
   width: 15px;
   height: 15px;
 }
+#janela-config .modal-tabs {
+  padding-left: 0;
+  padding-right: 0;
+  margin-bottom: 20px;
+}
+
+/* =====================================================================
+   COMPARTILHADO ENTRE CONFIG / RELATORIOS / CARGA MAQUINA
+   Secoes de configuracao (.config-secao) e botoes de acao
+   (.btn-salvar/.btn-perigo/.btn-secundario) reaproveitados por essas tres
+   janelas.
+   ===================================================================== */
+
+#janela-config .config-secao,
+#janela-relatorios .config-secao {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  padding: 24px;
+  margin-bottom: 20px;
+}
+#janela-config .config-secao-titulo,
+#janela-relatorios .config-secao-titulo {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--heading);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+#janela-config .config-secao-titulo i,
+#janela-relatorios .config-secao-titulo i {
+  color: var(--accent);
+}
+#janela-config .config-secao-desc,
+#janela-relatorios .config-secao-desc {
+  color: var(--text2);
+  font-size: 0.85rem;
+  line-height: 1.6;
+  max-width: 720px;
+  margin-bottom: 18px;
+}
 #janela-config .btn-perigo,
 #janela-config .btn-salvar,
 #janela-config .btn-secundario,
@@ -2196,57 +2327,13 @@ tbody tr:last-child td {
   gap: 10px;
   margin-bottom: 4px;
 }
-#janela-relatorios .relatorios-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-bottom: 16px;
-}
-#janela-relatorios .relatorios-toolbar h2 {
-  flex: 1;
-  font-size: 1.05rem;
-  font-weight: 700;
-  color: var(--heading);
-}
-/* #relatorios-parametros/#relatorios-filtrosCliente sao .dataline dentro do
-   mesmo .atalhos-grupo da busca geral - mesmo padrao usado em qualquer outro
-   grupo de filtros do sistema (ex.: o "De/Ate" do Faturamento), sem regra
-   especial: ficam na mesma linha da busca e so' quebram quando nao couberem,
-   igual a tudo mais. So' precisam ficar com display:none quando vazios
-   (relatorio sem "params" e/ou sem filtrosCliente) - do contrario um <div>
-   vazio ainda conta como item do flex e sobra um gap "fantasma" no meio da
-   linha. */
-#relatorios-parametros:empty,
-#relatorios-filtrosCliente:empty {
-  display: none;
-}
-#janela-relatorios .relatorios-vazio {
-  color: var(--text2);
-  font-size: 0.85rem;
-  font-style: italic;
-  padding: 20px 4px;
-}
-.dataline input[type="time"] {
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  font-size: 14px;
-  outline: none;
-  background: var(--bg);
-  color: var(--text);
-  transition: border-color 0.2s;
-}
-.dataline input[type="time"]:focus {
-  border-color: var(--accent);
-}
-#janela-config .modal-tabs {
-  padding-left: 0;
-  padding-right: 0;
-  margin-bottom: 20px;
-}
+
 /* =====================================================================
-   Carga Máquina — Gantt (vis-timeline), KPIs, ocupação, toasts, menu.
+   JANELA: CARGA MAQUINA
+   Gantt (vis-timeline), KPIs de ocupacao, toasts e menu - ver
+   Docs/CARGA_MAQUINA_calculos.md.
    ===================================================================== */
+
 /* Layout full-bleed/full-height: diferente das outras janelas (que rolam a
    pagina inteira dentro de um .container com largura maxima e altura
    natural), Carga Maquina eh uma ferramenta tipo "app" - o Gantt precisa de

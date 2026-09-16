@@ -1,7 +1,6 @@
 window.Janelas = window.Janelas || {};
 window.Janelas.pdcompra = (function () {
   var M = null;
-  var PRIORIDADE_STATUS = { P: 0, A: 1 };
   var state = {
     pedidos: [],
     itens: [],
@@ -12,6 +11,7 @@ window.Janelas.pdcompra = (function () {
     paginaAtual: 1,
     itensPorPagina: 20,
     filtroStatus: "todos",
+    filtroAtrasado: false,
     hashAtual: null,
     processando: false,
     grupoExpandido: null,
@@ -34,11 +34,6 @@ window.Janelas.pdcompra = (function () {
         fn.apply(null, args);
       }, delay);
     };
-  }
-  function parseDateInput(val) {
-    if (!val) return null;
-    var parts = val.split("-");
-    return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
   }
   function fmtBRL(v) {
     return (
@@ -178,15 +173,6 @@ window.Janelas.pdcompra = (function () {
           vb = cb ? cb.dtEntregaTs : Infinity;
           break;
         }
-        case "status": {
-          var pa = piorStatusGrupo(a.itens);
-          var pb = piorStatusGrupo(b.itens);
-          va = pa ? PRIORIDADE_STATUS[pa] : Infinity;
-          vb = pb ? PRIORIDADE_STATUS[pb] : Infinity;
-          if (va === undefined) va = Infinity;
-          if (vb === undefined) vb = Infinity;
-          break;
-        }
       }
       if (typeof va === "string") return dir * va.localeCompare(vb, "pt-BR");
       return dir * (va - vb);
@@ -206,15 +192,11 @@ window.Janelas.pdcompra = (function () {
       return it.dtEntregaTs < menor.dtEntregaTs ? it : menor;
     });
   }
-  function piorStatusGrupo(itens) {
-    var pior = null;
-    itens.forEach(function (it) {
-      var prio = PRIORIDADE_STATUS[it.sitPdv];
-      if (prio === undefined) prio = 2;
-      var prioPior = pior === null ? 99 : PRIORIDADE_STATUS[pior] === undefined ? 2 : PRIORIDADE_STATUS[pior];
-      if (pior === null || prio < prioPior) pior = it.sitPdv;
-    });
-    return pior;
+  function itemAtrasado(it) {
+    if (!it.dtEntregaTs) return false;
+    var hoje = new Date();
+    hoje.setHours(0, 0, 0, 0);
+    return it.dtEntregaTs < hoje.getTime();
   }
   function filtrar() {
     if (!state.itens.length) {
@@ -225,10 +207,6 @@ window.Janelas.pdcompra = (function () {
     }
     var busca = $("pdcompra-busca").value.trim().toLowerCase();
     var utilizacao = $("pdcompra-utilizacaoFilter").value;
-    var dataDe = parseDateInput($("pdcompra-dataDe").value);
-    var dataAte = parseDateInput($("pdcompra-dataAte").value);
-    var dataDeTs = dataDe ? dataDe.getTime() : null;
-    var dataAteTs = dataAte ? dataAte.getTime() : null;
     var filtrados = state.itens.filter(function (it) {
       if (busca) {
         if (state.buscaSoCodigo) {
@@ -240,8 +218,7 @@ window.Janelas.pdcompra = (function () {
       if (state.filtroStatus === "A" && it.sitPdv !== "A") return false;
       if (state.filtroStatus === "P" && it.sitPdv !== "P") return false;
       if (utilizacao !== "todos" && it.tpUtilizacao !== utilizacao) return false;
-      if (dataDeTs !== null && (!it.dtEntregaTs || it.dtEntregaTs < dataDeTs)) return false;
-      if (dataAteTs !== null && (!it.dtEntregaTs || it.dtEntregaTs > dataAteTs)) return false;
+      if (state.filtroAtrasado && !itemAtrasado(it)) return false;
       return true;
     });
     state.itensFiltrados = filtrados;
@@ -257,21 +234,16 @@ window.Janelas.pdcompra = (function () {
     renderPaginacao(grupos.length);
   }
   function limparFiltros() {
-    $("pdcompra-dataDe").value = "";
-    $("pdcompra-dataAte").value = "";
     $("pdcompra-busca").value = "";
     $("pdcompra-busca").placeholder = "";
     state.buscaSoCodigo = false;
     $("pdcompra-toggleSoCodigo").classList.remove("ativo");
     $("pdcompra-utilizacaoFilter").value = "todos";
     state.filtroStatus = "todos";
+    state.filtroAtrasado = false;
+    $("pdcompra-toggleAtrasado").classList.remove("ativo");
     state.paginaAtual = 1;
     filtrar();
-  }
-  function badgeStatusHtml(sitPdv) {
-    if (sitPdv === "A") return '<span class="badge badge-lib"><i class="fa-solid fa-check"></i> Atendido</span>';
-    if (sitPdv === "P") return '<span class="badge badge-pe"><i class="fa-solid fa-clock"></i> Pendente</span>';
-    return '<span class="badge" style="background:var(--bg);color:var(--text2);border:1px solid var(--border)">' + esc(sitPdv) + "</span>";
   }
   function renderDrillHtml(g) {
     var html =
@@ -314,13 +286,12 @@ window.Janelas.pdcompra = (function () {
     var tbody = $("pdcompra-tbodyGrupos");
     if (!grupos.length) {
       tbody.innerHTML =
-        '<tr><td colspan="7" class="sem-resultado"><i class="fa-solid fa-inbox" style="font-size:28px;opacity:.5"></i><p style="margin-top:10px">Nenhum item encontrado com os filtros atuais.</p></td></tr>';
+        '<tr><td colspan="6" class="sem-resultado"><i class="fa-solid fa-inbox" style="font-size:28px;opacity:.5"></i><p style="margin-top:10px">Nenhum item encontrado com os filtros atuais.</p></td></tr>';
       return;
     }
     var html = "";
     grupos.forEach(function (g) {
       var critica = dataCriticaGrupo(g.itens);
-      var pior = piorStatusGrupo(g.itens);
       var expandida = state.grupoExpandido === g.codigo;
       html +=
         '<tr class="linha-grupo' +
@@ -344,12 +315,9 @@ window.Janelas.pdcompra = (function () {
         "<td>" +
         (critica ? esc(critica.dtEntrega) : "—") +
         "</td>" +
-        "<td>" +
-        (pior ? badgeStatusHtml(pior) : "—") +
-        "</td>" +
         "</tr>";
       if (expandida) {
-        html += '<tr class="linha-drill"><td colspan="7">' + renderDrillHtml(g) + "</td></tr>";
+        html += '<tr class="linha-drill"><td colspan="6">' + renderDrillHtml(g) + "</td></tr>";
       }
     });
     tbody.innerHTML = html;
@@ -460,11 +428,9 @@ window.Janelas.pdcompra = (function () {
       state.paginaAtual = 1;
       filtrar();
     });
-    $("pdcompra-dataDe").addEventListener("change", function () {
-      state.paginaAtual = 1;
-      filtrar();
-    });
-    $("pdcompra-dataAte").addEventListener("change", function () {
+    $("pdcompra-toggleAtrasado").addEventListener("click", function () {
+      state.filtroAtrasado = !state.filtroAtrasado;
+      this.classList.toggle("ativo", state.filtroAtrasado);
       state.paginaAtual = 1;
       filtrar();
     });

@@ -1,6 +1,10 @@
 window.Janelas = window.Janelas || {};
 window.Janelas.estrutura = (function () {
   var M = null;
+  var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
+  var EMPRESA_ID = window.Mazi.empresaId();
+  var carregando = false;
+
   var state = {
     produtos: [],
     componentes: [],
@@ -18,12 +22,15 @@ window.Janelas.estrutura = (function () {
     modalHistorico: [],
     buscaSoCodigo: false,
   };
+
   function $(id) {
     return document.getElementById(id);
   }
+
   function esc(s) {
     return M.esc(s);
   }
+
   function debounce(fn, delay) {
     var t;
     return function () {
@@ -34,6 +41,7 @@ window.Janelas.estrutura = (function () {
       }, delay);
     };
   }
+
   function aplicarDadosCarregados(produtos, reportInfo) {
     state.produtos = produtos;
     state.linhas = reportInfo || [];
@@ -44,13 +52,12 @@ window.Janelas.estrutura = (function () {
       });
     });
   }
+
   function renderizarEstrutura() {
     state.paginaAtual = 1;
     filtrar();
   }
-  var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
-  var EMPRESA_ID = window.Mazi.empresaId();
-  var carregando = false;
+
   function mostrarStatus(msg, erro) {
     $("estrutura-dashboard").style.display = "none";
     $("estrutura-uploadScreen").style.display = "flex";
@@ -58,6 +65,7 @@ window.Janelas.estrutura = (function () {
     $("estrutura-progressWrap").style.display = erro ? "none" : "flex";
     $("estrutura-btnTentarNovamente").style.display = erro ? "inline-block" : "none";
   }
+
   async function carregarRoteirosDoBanco() {
     try {
       var res = await fetch(API_BASE + "/api/roteiros/listar?empresa_id=" + EMPRESA_ID);
@@ -74,6 +82,7 @@ window.Janelas.estrutura = (function () {
       console.error("Falha ao carregar roteiros:", e);
     }
   }
+
   async function carregarDoBanco() {
     if (carregando) return;
     carregando = true;
@@ -104,6 +113,7 @@ window.Janelas.estrutura = (function () {
       carregando = false;
     }
   }
+
   function filtrar() {
     var termo = $("estrutura-busca").value.trim().toLowerCase();
     var filtrados = state.produtos.filter(function (p) {
@@ -133,12 +143,14 @@ window.Janelas.estrutura = (function () {
     renderTabelaGrupos(pagina);
     renderPaginacao(filtrados.length);
   }
+
   function ordensDoProduto(p) {
     var mascaraIdProduto = p.mascaraItemIdP || "";
     return (M.MaziIndex.ordensPorItem.get(p.codigo) || []).filter(function (o) {
       return (o.mascaraId || "") === mascaraIdProduto;
     });
   }
+
   function ordenarProdutos(produtos) {
     var campo = state.sortCol;
     var dir = state.sortAsc ? 1 : -1;
@@ -177,12 +189,14 @@ window.Janelas.estrutura = (function () {
       return dir * (va - vb);
     });
   }
+
   function badgeTipoHtml(tipo, estrutura) {
     if (estrutura === "Fant") return '<span class="badge badge-fant"><i class="fa-solid fa-ghost"></i> Fant</span>';
     if (tipo === "F") return '<span class="badge badge-f"><i class="fa-solid fa-industry"></i> Fabricado</span>';
     if (tipo === "C") return '<span class="badge badge-c"><i class="fa-solid fa-cart-shopping"></i> Comprado</span>';
     return '<span class="badge" style="background:var(--bg);color:var(--text2);border:1px solid var(--border)">' + esc(tipo) + "</span>";
   }
+
   function renderTabelaGrupos(pagina) {
     var tbody = $("estrutura-tbodyGrupos");
     var termo = $("estrutura-busca").value.trim().toLowerCase();
@@ -229,19 +243,23 @@ window.Janelas.estrutura = (function () {
       if (th.dataset.campo === state.sortCol) th.classList.add(state.sortAsc ? "sorted-asc" : "sorted-desc");
     });
   }
+
   function renderPaginacao(total) {
     var totalPaginas = Math.max(1, Math.ceil(total / state.itensPorPagina));
     $("estrutura-pagInfo").textContent = "Página " + state.paginaAtual + " de " + totalPaginas + " (" + total + " produtos)";
     $("estrutura-btnPagAnterior").disabled = state.paginaAtual <= 1;
     $("estrutura-btnPagProxima").disabled = state.paginaAtual >= totalPaginas;
   }
+
   function painelAtivoId() {
     var tabAtivo = document.querySelector("#estrutura-modalDetalheTabs .modal-tab.ativo");
     return tabAtivo ? tabAtivo.dataset.painel : "estrutura-painelExplosao";
   }
+
   function linhaVoltarHtml() {
     return state.modalHistorico.length ? '<div class="modal-voltar-linha"><a href="#" class="link-modal-voltar"><i class="fa-solid fa-arrow-left"></i> Voltar</a></div>' : "";
   }
+
   function renderPainelExplosao(prod) {
     var html = linhaVoltarHtml();
     html +=
@@ -280,6 +298,7 @@ window.Janelas.estrutura = (function () {
     html += "</tbody></table></div>";
     $("estrutura-painelExplosao").innerHTML = html;
   }
+
   function renderPainelImplosao(codigo) {
     var html = linhaVoltarHtml();
     var paisEncontrados = state.produtos.filter(function (p) {
@@ -311,6 +330,7 @@ window.Janelas.estrutura = (function () {
     }
     $("estrutura-painelImplosao").innerHTML = html;
   }
+
   function renderPainelOrdens(prod) {
     var ordensItem = ordensDoProduto(prod)
       .slice()
@@ -339,6 +359,7 @@ window.Janelas.estrutura = (function () {
     }
     $("estrutura-painelOrdens").innerHTML = html;
   }
+
   function renderPainelRoteiro(codigo) {
     var roteiroItem = M.MaziIndex.roteirosPorCodigo.get(codigo);
     var html = "";
@@ -366,6 +387,7 @@ window.Janelas.estrutura = (function () {
     }
     $("estrutura-painelRoteiro").innerHTML = html;
   }
+
   function explodirEstruturaCompletaParaImpressao(prod) {
     var alertasCiclo = [];
     var produtosPorCodigo = new Map();
@@ -428,6 +450,7 @@ window.Janelas.estrutura = (function () {
     }
     return { linhas: achatar(raiz, 1, []), alertasCiclo: alertasCiclo };
   }
+
   function imprimirEstruturaCompleta(prod) {
     if (!prod) return;
     var resultado = explodirEstruturaCompletaParaImpressao(prod);
@@ -510,6 +533,7 @@ window.Janelas.estrutura = (function () {
       janela.print();
     };
   }
+
   function abrirModalProduto(id, manterHistorico, painelPadrao) {
     var prod = state.produtos.find(function (p) {
       return String(p.id) === String(id);
@@ -531,6 +555,7 @@ window.Janelas.estrutura = (function () {
     });
     $("estrutura-modalDetalhe").classList.add("aberto");
   }
+
   function abrirComponente(codigo) {
     var prod = state.produtos.find(function (p) {
       return p.codigo.toLowerCase() === codigo.toLowerCase();
@@ -545,6 +570,7 @@ window.Janelas.estrutura = (function () {
       abrirOndeUsado(codigo);
     }
   }
+
   function abrirOndeUsado(codigoComponente) {
     $("estrutura-modalDetalhe").classList.remove("aberto");
     var paisEncontrados = state.produtos.filter(function (p) {
@@ -554,6 +580,7 @@ window.Janelas.estrutura = (function () {
     });
     renderModalOndeUsado(codigoComponente, paisEncontrados);
   }
+
   function renderModalOndeUsado(codigo, listaPais) {
     $("estrutura-modalOndeUsadoTitulo").innerHTML = '<i class="fa-solid fa-link" style="color:var(--accent)"></i> Onde o item <b>' + esc(codigo) + "</b> é usado";
     var html = "";
@@ -571,6 +598,7 @@ window.Janelas.estrutura = (function () {
     $("estrutura-modalOndeUsadoBody").innerHTML = html;
     $("estrutura-modalOndeUsado").classList.add("aberto");
   }
+
   function montar() {
     M = window.Mazi;
     $("estrutura-btnReset").addEventListener("click", carregarDoBanco);
@@ -728,15 +756,18 @@ window.Janelas.estrutura = (function () {
     });
     carregarDoBanco();
   }
+
   function ativar() {
     if (state.produtos.length) {
       filtrar();
     }
   }
+
   function desativar() {
     $("estrutura-modalDetalhe").classList.remove("aberto");
     $("estrutura-modalOndeUsado").classList.remove("aberto");
     $("estrutura-modalInfo").classList.remove("aberto");
   }
+
   return { montar: montar, ativar: ativar, desativar: desativar };
 })();

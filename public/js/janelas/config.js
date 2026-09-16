@@ -4,14 +4,13 @@ window.Janelas.config = (function () {
   var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
   var EMPRESA_ID = window.Mazi.empresaId();
   var M = null;
+  var TEMA_KEY = "mazi_tema";
+
   function $(id) {
     return document.getElementById(id);
   }
 
-  function esc(s) {
-    return M.esc(s);
-  }
-
+  // Mostra uma mensagem temporária no elemento e a apaga sozinha depois de 3s.
   function feedback(id, texto) {
     var el = $(id);
     el.textContent = texto;
@@ -21,6 +20,8 @@ window.Janelas.config = (function () {
     }, 3000);
   }
 
+  // Embrulha uma função de exportação para mostrar feedback de sucesso/vazio/erro
+  // sem repetir o try/catch em cada botão de exportar.
   function exportarComFeedback(nomeTipo, fn) {
     return async function () {
       try {
@@ -33,6 +34,10 @@ window.Janelas.config = (function () {
     };
   }
 
+  // As funções exportarX abaixo seguem sempre o mesmo padrão: buscam os dados
+  // do endpoint correspondente, remontam as linhas no formato esperado pelo CSV
+  // e chamam M.exportarCSV. Retornam false quando não há dados (aí o botão avisa
+  // "nenhum dado carregado" em vez de gerar um arquivo vazio).
   async function exportarEstoque() {
     var res = await fetch(API_BASE + "/api/estoque/saldo?empresa_id=" + EMPRESA_ID);
     var data = await res.json();
@@ -266,6 +271,8 @@ window.Janelas.config = (function () {
     return true;
   }
 
+  // Única exportação com filtro de período: usa as datas dos campos
+  // config-faturamentoDtIni/DtFim, se preenchidas, na query string.
   async function exportarFaturamento() {
     M.showLoading("Consultando faturamento...");
     try {
@@ -368,6 +375,8 @@ window.Janelas.config = (function () {
       });
       if (!(data.rows || []).length) return false;
 
+      // Mapa nome-da-coluna-na-API -> título/tipo no CSV, filtrado pelas colunas
+      // que a API realmente devolveu (o endpoint MPS pode variar as colunas).
       var mapaColunas = [
         ["COD_ITEM", "Código", "cru"],
         ["ITEM_DESC_TECNICA", "Descrição", "texto"],
@@ -407,8 +416,9 @@ window.Janelas.config = (function () {
     }
   }
 
-  var TEMA_KEY = "mazi_tema";
-
+  // Aplica o tema (dark/light) no <html>, persiste em localStorage e sincroniza
+  // o toggle/ícone/rótulo na tela; também manda o Gantt da Carga Máquina re-renderizar,
+  // já que ele não reage sozinho à troca de tema.
   function aplicarTema(tema) {
     document.documentElement.setAttribute("data-theme", tema);
     localStorage.setItem(TEMA_KEY, tema);
@@ -423,6 +433,7 @@ window.Janelas.config = (function () {
     if (window.Janelas.cargamaquina && window.Janelas.cargamaquina.recolorirGrafico) window.Janelas.cargamaquina.recolorirGrafico();
   }
 
+  // Restaura o tema salvo ao abrir e liga o toggle na tela de config.
   function montarTema() {
     var salvo = localStorage.getItem(TEMA_KEY) || "dark";
     aplicarTema(salvo);
@@ -431,6 +442,9 @@ window.Janelas.config = (function () {
     });
   }
 
+  // Popula o select de empresas e troca de empresa_id ao selecionar; trocar
+  // empresa é uma ação destrutiva (window.Mazi.setEmpresaId limpa o IndexedDB
+  // local e recarrega a página), por isso pede confirmação antes.
   function montarSeletorEmpresa() {
     var select = $("config-empresaSelect");
     M.listarEmpresas().forEach(function (empresa) {
@@ -452,6 +466,8 @@ window.Janelas.config = (function () {
     });
   }
 
+  // Ponto de entrada da janela: liga o seletor de empresa, o tema, as abas do
+  // modal de configuração e cada botão de exportação CSV.
   function montar() {
     M = window.Mazi;
     montarSeletorEmpresa();
@@ -466,6 +482,8 @@ window.Janelas.config = (function () {
           p.classList.remove("ativo");
         });
         $(tab.dataset.painel).classList.add("ativo");
+        // A aba de Carga Máquina só popula seus formulários (turnos, recursos,
+        // feriados) quando é aberta, em vez de fazer isso já no carregamento da página.
         if (tab.dataset.painel === "config-painelCargaMaquina" && window.Janelas.cargamaquina) {
           window.Janelas.cargamaquina.prepararConfigTurnos();
           window.Janelas.cargamaquina.prepararConfigRecursosCentros();

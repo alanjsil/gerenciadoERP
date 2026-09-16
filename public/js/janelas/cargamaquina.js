@@ -1,4 +1,5 @@
 window.Janelas = window.Janelas || {};
+
 window.Janelas.cargamaquina = (function () {
   // M e atribuido direto (nao esperando montar(), como as outras janelas
   // fazem) porque as funcoes prepararConfigTurnos/Feriados/RecursosCentros
@@ -8,7 +9,6 @@ window.Janelas.cargamaquina = (function () {
   var M = window.Mazi;
   var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
   var EMPRESA_ID = window.Mazi.empresaId();
-
   var STORE_CONFIG = "cargaMaquinaConfig";
   var STORE_SNAPSHOT = "cargaMaquinaSnapshot";
   var STORE_CENARIOS = "cargaMaquinaCenarios";
@@ -18,6 +18,12 @@ window.Janelas.cargamaquina = (function () {
   var CHAVE_RECURSOS_CENTROS = "recursosCentros";
   var PISO_DURACAO_OPERACAO_HORAS = 0.08;
   var MAX_ITERACOES_MATERIAL = 6;
+  var timeline = null;
+  var ganttItems = null;
+  var chartInstance = null;
+  var zoomPercent = 100;
+  var _corItemCache = new Map();
+  var turnosConfigCache = null;
 
   // Feriados nacionais fixos + moveis (Carnaval/Sexta Santa/Corpus Christi)
   // para 2026/2027 - valor inicial editavel na aba "Carga Maquina" de
@@ -87,11 +93,6 @@ window.Janelas.cargamaquina = (function () {
     _recursosWired: false,
   };
 
-  var timeline = null;
-  var ganttItems = null;
-  var chartInstance = null;
-  var zoomPercent = 100;
-
   function $(id) {
     return document.getElementById(id);
   }
@@ -111,13 +112,16 @@ window.Janelas.cargamaquina = (function () {
   function fmtN(v) {
     return Number(v || 0).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   }
+
   function fmtData(d) {
     if (!d) return "";
     return d.toLocaleDateString("pt-BR") + " " + d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
   }
+
   function fmtDataHora(d) {
     return d ? d.toLocaleString("pt-BR") : "";
   }
+
   function fmtDataIso(date) {
     return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
   }
@@ -147,6 +151,7 @@ window.Janelas.cargamaquina = (function () {
   function campoModal(label, valor) {
     return '<div class="det-campo"><div class="det-label">' + M.esc(label) + '</div><div class="det-valor">' + M.esc(valor) + "</div></div>";
   }
+
   function fmtDataSimples(d) {
     return d ? d.toLocaleDateString("pt-BR") : "—";
   }
@@ -174,10 +179,10 @@ window.Janelas.cargamaquina = (function () {
     return (codCentro || "") + "::" + (codOperacao || "");
   }
 
-  var turnosConfigCache = null;
   function invalidarTurnosConfigCache() {
     turnosConfigCache = null;
   }
+
   function obterTurnosConfig() {
     if (turnosConfigCache) return turnosConfigCache;
     var t = estado.turnos || turnosPadrao();
@@ -294,6 +299,7 @@ window.Janelas.cargamaquina = (function () {
     var r = await M.dbGet(STORE_CONFIG, chave);
     return r && r.valor !== undefined ? r.valor : padrao;
   }
+
   async function configSet(chave, valor) {
     await M.dbPut(STORE_CONFIG, { chave: chave, valor: valor });
   }
@@ -1227,7 +1233,7 @@ window.Janelas.cargamaquina = (function () {
   // cai na mesma cor, em qualquer render/sessao, sem precisar guardar um
   // mapa item->cor em disco. S/L fixos numa faixa que mantem o texto
   // branco do bloco legivel em cima (ver uso em renderTimeline abaixo).
-  var _corItemCache = new Map();
+
   function corPorItem(codItem) {
     var chave = codItem || "";
     if (_corItemCache.has(chave)) return _corItemCache.get(chave);
@@ -1555,12 +1561,14 @@ window.Janelas.cargamaquina = (function () {
     zoomPercent = Math.max(10, Math.round(zoomPercent * fator));
     if ($("cargamaquina-zoomLabel")) $("cargamaquina-zoomLabel").textContent = zoomPercent + "%";
   }
+
   function ganttAjustar() {
     if (!timeline) return;
     timeline.fit();
     zoomPercent = 100;
     if ($("cargamaquina-zoomLabel")) $("cargamaquina-zoomLabel").textContent = "100%";
   }
+
   function ganttIrParaHoje() {
     if (timeline) timeline.moveTo(new Date());
   }
@@ -1627,12 +1635,7 @@ window.Janelas.cargamaquina = (function () {
     if (op.agMaterialOk === false) {
       var itens = (op.agMaterialItensFaltantes || [])
         .map(function (i) {
-          return (
-            M.esc(i.codigo) +
-            (i.dataDisponivel ? " (disp. " + fmtDataSimples(i.dataDisponivel) : " (sem previsão") +
-            (i.ordemFornecedora ? " — ordem " + M.esc(i.ordemFornecedora) : "") +
-            ")"
-          );
+          return M.esc(i.codigo) + (i.dataDisponivel ? " (disp. " + fmtDataSimples(i.dataDisponivel) : " (sem previsão") + (i.ordemFornecedora ? " — ordem " + M.esc(i.ordemFornecedora) : "") + ")";
         })
         .join(", ");
       h += '<div class="det-campo"><div class="det-label">Material</div><div class="det-valor" style="color:var(--red)"><i class="fa-solid fa-boxes-packing"></i> Faltando: ' + itens + "</div></div>";
@@ -1997,6 +2000,7 @@ window.Janelas.cargamaquina = (function () {
       return clone;
     });
   }
+
   function desserializarOperacoes(ops) {
     return (ops || []).map(function (op) {
       var clone = Object.assign({}, op);
@@ -2235,6 +2239,7 @@ window.Janelas.cargamaquina = (function () {
     var menu = $("cargamaquina-menuGestao");
     if (menu) menu.hidden = true;
   }
+
   function wireGestaoMenu() {
     $("cargamaquina-btnGestao").addEventListener("click", function (e) {
       e.stopPropagation();

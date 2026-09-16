@@ -134,31 +134,48 @@ window.Janelas.ordens = (function () {
         break;
     }
   }
+  function passaFiltrosBase(o, busca) {
+    if (o.tipoOrdem === "OFE") return false;
+    o._risco = classificarRisco(o);
+    if (busca) {
+      if (state.buscaSoCodigo) {
+        if (String(o.codItem).toLowerCase().indexOf(busca) === -1) return false;
+      } else if (o._busca.indexOf(busca) === -1) {
+        return false;
+      }
+    }
+    if (state.filtroStatus === "iniciadas" && o.qtdeEntregue === 0) return false;
+    if (state.filtroStatus === "pendentes" && o.qtdeEntregue > 0) return false;
+    if (state.filtroRisco !== "todos" && (!o._risco || o._risco.tipo !== state.filtroRisco)) return false;
+    return true;
+  }
+  function pad3(n) {
+    return String(n).padStart(3, "0");
+  }
+  function renderContador(filtradasBase) {
+    var total = filtradasBase.length;
+    var encontradas = filtradasBase.filter(function (o) {
+      return o.visto;
+    }).length;
+    $("ordens-contadorOrdens").textContent = pad3(total) + "/" + pad3(encontradas);
+  }
   function filtrar() {
     if (!state.ordens.length) {
       state.gruposPagina = [];
       renderTabelaGrupos([]);
-      renderResumo([]);
       renderPaginacao(0);
+      renderContador([]);
       return;
     }
     var busca = $("ordens-busca").value.trim().toLowerCase();
-    var filtradas = state.ordens.filter(function (o) {
-      if (o.tipoOrdem === "OFE") return false;
-      o._risco = classificarRisco(o);
-      if (busca) {
-        if (state.buscaSoCodigo) {
-          if (String(o.codItem).toLowerCase().indexOf(busca) === -1) return false;
-        } else if (o._busca.indexOf(busca) === -1) {
-          return false;
-        }
-      }
-      if (state.filtroStatus === "iniciadas" && o.qtdeEntregue === 0) return false;
-      if (state.filtroStatus === "pendentes" && o.qtdeEntregue > 0) return false;
-      if (state.filtroRisco !== "todos" && (!o._risco || o._risco.tipo !== state.filtroRisco)) return false;
-      if (state.filtroVisto && !o.visto) return false;
-      return true;
+    var filtradasBase = state.ordens.filter(function (o) {
+      return passaFiltrosBase(o, busca);
     });
+    var filtradas = state.filtroVisto
+      ? filtradasBase.filter(function (o) {
+          return o.visto;
+        })
+      : filtradasBase;
     ordenarLista(filtradas);
     state.ordensFiltradas = filtradas;
     var grupos = agruparPorCodigo(filtradas);
@@ -171,7 +188,7 @@ window.Janelas.ordens = (function () {
     state.gruposPagina = paginaGrupos;
     renderTabelaGrupos(paginaGrupos);
     renderPaginacao(grupos.length);
-    renderResumo(filtradas);
+    renderContador(filtradasBase);
   }
   function estoqueDetalhePorCodigo() {
     var mapa = new Map();
@@ -423,24 +440,6 @@ window.Janelas.ordens = (function () {
       if (th.dataset.campo === state.sortCol) th.classList.add(state.sortAsc ? "sorted-asc" : "sorted-desc");
     });
   }
-  function renderResumo(filtradas) {
-    var somaEnt = 0,
-      somaPend = 0;
-    filtradas.forEach(function (o) {
-      somaEnt += o.qtdeEntregue;
-      somaPend += o.qtdePendente;
-    });
-    $("ordens-resumo").innerHTML =
-      '<div class="box"><div>Entregue</div><h2 style="color:#22c55e">' +
-      somaEnt.toLocaleString("pt-BR") +
-      "</h2></div>" +
-      '<div class="box"><div>Pendente</div><h2 style="color:#ef4444">' +
-      somaPend.toLocaleString("pt-BR") +
-      "</h2></div>" +
-      '<div class="box"><div>Ordens</div><h2>' +
-      filtradas.length.toLocaleString("pt-BR") +
-      "</h2></div>";
-  }
   function renderPaginacao(totalFiltradas) {
     var totalPaginas = Math.max(1, Math.ceil(totalFiltradas / state.itensPorPagina));
     $("ordens-pagInfo").textContent = "Página " + state.paginaAtual + " de " + totalPaginas + " (" + totalFiltradas + " códigos)";
@@ -632,7 +631,7 @@ window.Janelas.ordens = (function () {
       htmlVisao +=
         "</tbody></table></div>" +
         '<div style="font-size:11px;color:var(--text2);margin-bottom:10px;">' +
-        "Horas apontadas = soma do campo TEMPO1 (tempo real lançado no ERP) de cada apontamento, não o tempo padrão (TEMPO) do roteiro." +
+        "Horas apontadas = soma do campo TEMPO dos apontamentos, não o tempo padrão (TEMPO) do roteiro." +
         "</div>";
     }
     $("ordens-painelVisao").innerHTML = htmlVisao;

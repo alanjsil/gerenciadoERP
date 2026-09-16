@@ -6,10 +6,7 @@
   "mcp": {
     "oracle": {
       "type": "local",
-      "command": [
-        "node",
-        "C:\\Users\\alan_\\OneDrive\\Mazi\\Projeto Injetion\\oracle-mcp-server\\dist\\index.js"
-      ],
+      "command": ["node", "C:\\Users\\alan_\\OneDrive\\scripts\\oracle-mcp-server\\dist\\index.js"],
       "enabled": true
     }
   },
