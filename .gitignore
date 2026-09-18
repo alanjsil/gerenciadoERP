@@ -1,28 +1,23 @@
 
 # Env
 .env
-.env.*
-!.env.example
 
 # PyInstaller
-**/__pycache__/
-build/
 dist/
+build/
 *.spec
+**/__pycache__/
 
-# virtualenv
-.venv
-venv/
-ENV/
-
+# Pastas
 src/
+OTM/
+_Pica/
 .vscode/
-oracle-mcp-server/
 .mcp.json
 Versão */
-instantclient-basic-windows.x64-21.22.0.0.0dbru/
 sqlnet.log
-OTM/
-Injection.zip
 Backup.rar
-_Pica/
+Injection.zip
+oracle-mcp-server/
+instantclient-basic-windows.x64-21.22.0.0.0dbru/
+

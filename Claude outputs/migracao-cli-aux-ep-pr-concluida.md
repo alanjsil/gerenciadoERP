@@ -1,0 +1,113 @@
+# Migração concluída: motor de explosão de estrutura agora usa `CLI_AUX_EP_PR`/`CLI_AUX_EP_WK`
+
+**Data:** 17/09/2026
+**Status:** implementado, validado ao vivo, endpoint de diagnóstico removido
+**Arquivo afetado:** `oracle_server.py` (`_montar_estrutura_via_ep`, `_nettar_estrutura`,
+`/api/ppcp/posicao-estrutura`, `/api/ppcp/posicao-itens`), repo "Gerenciador MAZI"
+
+Este documento substitui, na prática, a causa raiz comum descrita em três correções anteriores:
+
+- `claude/correcao-estrutura-ignora-vinculo-vencido.md`
+- `claude/correcao-estrutura-exclui-vinculo-fantasma.md`
+- `claude/correcao-posicao-itens-mascaras-raiz-mescladas.md` (a separação de máscara na raiz,
+  descrita ali, continua valendo e foi generalizada — ver abaixo)
+
+e conclui o plano descrito em `claude/plano-migracao-cli-aux-ep-pr.md`.
+
+## O que mudou
+
+O motor de explosão de estrutura deixou de fazer BFS nível-a-nível na mão em cima de
+`FOCCO3I.TCAD_EST_ITE` (`_montar_adjacencia_estrutura`, removida) e passou a chamar a mesma
+procedure que o próprio ERP usa no relatório nativo "Consulta Estrutura de Produtos"
+(`cli/eng/consulta_ep.mkq`):
+
+```sql
+OTIMIZA.CLI_AUX_EP_PR(V_ITEMPR_ID, V_MASC_ID, SYSDATE, 'ITENS_ESTR', 1)
+```
+
+que povoa a Global Temporary Table `OTIMIZA.CLI_AUX_EP_WK` com a estrutura já explodida a partir da
+raiz e máscara escolhidas — nova função `_montar_estrutura_via_ep`.
+
+Isso resolve, na fonte, os três problemas que antes precisavam de correção manual um a um:
+
+1. **Vínculo vencido (`DT_FIM` no passado):** a procedure já filtra sozinha — não aparece mais em
+   `CLI_AUX_EP_WK`, sem precisar repetir a condição no SQL.
+2. **Vínculo "Fantasma":** vem pronto em `IND_FANTASMA`, por VÍNCULO (não por item — confirmado que
+   o mesmo item pode ter um vínculo Fantasma sob um pai e normal sob outro). O código que exclui a
+   subárvore fantasma do cálculo continua igual, só a fonte do flag mudou.
+3. **Máscara (`TMASC_ITEM_ID`) de QUALQUER componente configurável na árvore, não só da raiz** —
+   este era o problema novo que motivou a investigação (`30.010.3264` dentro de `DEHM32T`, que tem
+   variação 500MM/600MM). `TCAD_EST_ITE` sozinho não tem como saber isso (o vínculo referencia o
+   item base, não a máscara), mas a procedure resolve em cascata: cada nó da árvore devolvido por
+   `CLI_AUX_EP_WK` já vem com o `TMASC_ITEM_ID` certo pra aquele caminho específico.
+
+## Identidade do nó: `(item_id, tmasc_item_id)`
+
+A mudança estrutural mais importante: em vez de identificar um item da árvore só pelo `item_id`,
+todo o motor (adjacência, netting, posição, consolidação) agora trata cada nó como a dupla
+`(item_id, tmasc_item_id)`. Isso generaliza, para QUALQUER nível da árvore, a mesma separação por
+máscara que antes só existia pra raiz (`correcao-posicao-itens-mascaras-raiz-mescladas.md`):
+
+- **Explosão/adjacência:** `_montar_estrutura_via_ep` monta `adjacencia[(item_id_pai, masc_pai)] =
+  [((item_id_filho, masc_filho), cod, qtde), ...]` lendo `NULLIF(TMASC_ITEM_ID, 0)` de cada linha de
+  `CLI_AUX_EP_WK` (normalizado pra `None` quando o item não é configurável).
+- **Netting:** `_nettar_estrutura` recebe e devolve dicionários chaveados por nó, não por
+  `item_id`/código — a posição (estoque/OF/OC) é buscada diretamente pelo nó certo, sem a
+  indireção antiga por `item_id_para_cod`/`pos_por_codigo` que causava o bug de sobrescrita.
+- **Exibição:** ao consolidar por código pra exibição (regra de negócio inalterada: componentes
+  compartilhados aparecem numa linha só, com necessidade somada), a posição agora é a SOMA de
+  `pos_por_no` de todo nó distinto que compartilha aquele código — generalizando pra qualquer nível
+  da árvore o mesmo "somar em vez de sobrescrever" que already tinha sido corrigido só pra raiz.
+
+## Validação ao vivo (pós-migração, servidor reiniciado)
+
+Refeitos os mesmos três casos de teste dos fixes anteriores, direto contra o servidor rodando:
+
+- **`MAP55/21 DUPLA` (máscara 220V#INT, id 2905) via `/api/ppcp/posicao-estrutura`:** 194 linhas
+  no resultado final, 224 linhas cruas em `CLI_AUX_EP_WK`. `30.010.2518` (vínculo vencido) ausente
+  tanto do resultado quanto da tabela crua — confirma que a procedure já filtra na fonte.
+  `30.010.1816` presente na tabela crua como filho de `40.020.1955`, com `IND_FANTASMA=1`, e
+  corretamente ausente do resultado final (não tem outro caminho não-fantasma até ele nesta árvore
+  específica).
+- **`DEHM32T` pedido duas vezes (máscara 500MM id 5034 e 600MM id 5035) via
+  `/api/ppcp/posicao-itens`:** as duas máscaras aparecem como duas linhas de raiz separadas, cada
+  uma com estoque/OF/OC próprios (500MM: estoque 5, OF 10 → necessidade de produção 5; 600MM:
+  estoque 11, OF 10 → necessidade de produção 0), confirmando que a generalização por
+  `(item_id, tmasc_item_id)` manteve o comportamento do fix de separação de raiz. A necessidade que
+  desce pros componentes (`30.010.1392`, `30.010.3264`, etc.) é 5 — exatamente a soma das duas
+  necessidades de produção (5 + 0), como esperado.
+- **Cascata de máscara do `30.010.3264` dentro de `DEHM32T`:** confirmado nos dados crus de
+  `CLI_AUX_EP_WK` que, pedindo a raiz na máscara 500MM (id 5034), o componente volta com
+  `TMASC_ITEM_ID=5053` (variante 500MM dele); pedindo a raiz na máscara 600MM (id 5035), volta com
+  `TMASC_ITEM_ID=5050` (variante 600MM). Como o motor usa `(item_id, tmasc_item_id)` como chave de
+  nó por construção, cada ocorrência do `30.010.3264` em `/api/ppcp/posicao-itens` já fica
+  automaticamente associada à posição da máscara certa — sem precisar de nenhum código adicional
+  além da mudança de identidade do nó.
+
+## O que NÃO mudou
+
+- Parâmetros e formato de resposta de `/api/ppcp/posicao-estrutura` e `/api/ppcp/posicao-itens`
+  continuam idênticos — só a fonte dos dados por baixo mudou.
+- `estrutura_listar` (janela "Estrutura" do frontend) continua lendo `TCAD_EST_ITE` diretamente,
+  de propósito — o objetivo dela é mostrar vínculos fantasma pra referência do usuário, diferente
+  do cálculo de netting.
+- A regra de negócio de consolidação por código pra componentes (LLC1+) não muda: eles continuam
+  aparecendo numa linha só por código no relatório, mesmo quando alcançados por mais de um
+  caminho/máscara — só a base de cálculo da posição consolidada ficou mais precisa (soma por nó
+  real, não mais uma agregação genérica única).
+
+## Limpeza pós-migração
+
+- Endpoint temporário de diagnóstico `/api/debug/consulta-ep` (usado só durante a investigação)
+  **removido** de `oracle_server.py` após a validação acima.
+
+## Pontos em aberto (não bloqueiam a migração, mas vale acompanhar)
+
+- **Semântica de `QUANTIDADE`:** os testes confirmam que é a quantidade por unidade do PAI
+  IMEDIATO (igual `TCAD_EST_ITE.QTDE`), consistente com a multiplicação em cascata que o Python já
+  fazia — nenhuma mudança necessária na lógica de explosão além da troca de fonte dos vínculos.
+- **`TP_QTDE=1` / `P_TIPO='ITENS_ESTR'`:** seguimos usando os mesmos valores que o relatório nativo
+  do ERP usa; não foi necessário nem investigado nenhum outro valor.
+- O comentário do relatório do ERP sobre "SEM CONSIDERAR REGRA DE VALIDAÇÃO" não foi aprofundado —
+  não apareceu nenhuma discrepância nos testes feitos (vencido e fantasma continuam corretos), mas
+  se surgir algum caso estranho de estrutura no futuro, vale investigar essa regra primeiro.

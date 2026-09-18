@@ -241,7 +241,7 @@ window.Janelas.ordens = (function () {
   function mascaraTexto(codigo, mascaraId) {
     if (!mascaraId) return "";
     var produto = M.MaziIndex.produtosPorCodigoMascara.get(codigo + "|" + mascaraId);
-    return (produto && produto.mascaraRetorna) || "";
+    return (produto && produto.mascara) || "";
   }
 
   function classificarRisco(o) {
