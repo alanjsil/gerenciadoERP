@@ -20,6 +20,7 @@
       ".gitignore": true,
       "sqlnet.log": true,
       "__pycache__": true,
+      ".pytest_cache": true,
       "opencode.json": true,
       ".gitattributes": true,
       "oracle-mcp-server": true,

@@ -1,0 +1,52 @@
+{
+  "cabecalho": {
+    "cod_item": "30.010.0797",
+    "dt_final": "2026-01-09 00:00:00",
+    "dt_inicial": "2026-01-07 00:00:00",
+    "id": 670205,
+    "item_desc_tecnica": "CONJUNTO ENGRENAGEM HELICOIDAL MP100/130",
+    "mascara": null,
+    "num_ordem": 23434608,
+    "qtde": 48.0,
+    "qtde_pendente": 35.0
+  },
+  "columns": [
+    "COD_ITEM",
+    "TMASC_ITEM_ID",
+    "DESC_TECNICA",
+    "TP_ITEM",
+    "QTDE",
+    "QTDE_PENDENTE",
+    "SITUACAO_ESTOQUE",
+    "ESTOQUE_ATUAL",
+    "UM",
+    "MENSAGEM"
+  ],
+  "count": 2,
+  "rows": [
+    [
+      "30.010.0866",
+      null,
+      "ENGRENAGEM HELICOIDAL ESQUERDO MP100/130",
+      "F",
+      48.0,
+      35.0,
+      "OK",
+      210,
+      "UN",
+      "Em estoque"
+    ],
+    [
+      "30.010.0867",
+      null,
+      "ENGRENAGEM HELICOIDAL DIREITO MP 100/130",
+      "F",
+      48.0,
+      35.0,
+      "OK",
+      78,
+      "UN",
+      "Em estoque"
+    ]
+  ]
+}

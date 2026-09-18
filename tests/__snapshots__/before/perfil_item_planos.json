@@ -1,0 +1,40 @@
+{
+  "columns": [
+    "ID",
+    "COD_PLANO",
+    "DESCRICAO"
+  ],
+  "count": 6,
+  "rows": [
+    [
+      10,
+      1,
+      "PLANO OFICIAL"
+    ],
+    [
+      21,
+      2,
+      "PLANO DE COMPRAS MAQUINAS"
+    ],
+    [
+      14,
+      3,
+      "PLANO DE ORDENS MAQUINAS"
+    ],
+    [
+      22,
+      66,
+      "INTATIVO"
+    ],
+    [
+      17,
+      666,
+      "INATIVO"
+    ],
+    [
+      18,
+      667,
+      "INATIVO"
+    ]
+  ]
+}
