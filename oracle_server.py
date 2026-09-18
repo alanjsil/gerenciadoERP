@@ -8,7 +8,9 @@ import oracledb
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from functools import wraps
 from collections import deque
+from contextlib import contextmanager
 from datetime import datetime
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
@@ -32,6 +34,14 @@ def load_env(filename=".env"):
 load_env()
 
 ORACLE_LIB_DIR = os.environ.get("ORACLE_LIB_DIR")
+DB_HOST = os.environ["DB_HOST"]
+DB_PORT = int(os.environ.get("DB_PORT", "1521"))
+DB_SID = os.environ.get("DB_SID") or None
+DB_SERVICE_NAME = os.environ.get("DB_SERVICE_NAME")
+DB_USER = os.environ["DB_USER"]
+DB_PASS = os.environ["DB_PASS"]
+SERVER_PORT = int(os.environ.get("SERVER_PORT", "8000"))
+
 if ORACLE_LIB_DIR:
 # Modo "thick" do driver oracledb: necessario para versoes antigas do Oracle
 # ou quando se precisa de recursos nao suportados pelo modo "thin" padrao.
@@ -53,17 +63,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Configuracao Oracle (via .env). DB_HOST, DB_USER e DB_PASS sao obrigatorios:
-# a leitura via os.environ[...] (sem default) faz o processo falhar na
-# importacao do modulo se alguma delas nao estiver definida.
-DB_HOST = os.environ["DB_HOST"]
-DB_PORT = int(os.environ.get("DB_PORT", "1521"))
-DB_SID = os.environ.get("DB_SID") or None
-DB_SERVICE_NAME = os.environ.get("DB_SERVICE_NAME")
-DB_USER = os.environ["DB_USER"]
-DB_PASS = os.environ["DB_PASS"]
-SERVER_PORT = int(os.environ.get("SERVER_PORT", "8000"))
-
 # Lista de Faltas: sistema externo (fora do Oracle, portal corporativo) que
 # registra falta de material apontada na producao e o acompanhamento da
 # compra ate a chegada. Configuravel via .env pra nao deixar host/porta fixo
@@ -72,6 +71,7 @@ FALTAS_API_URL = os.environ.get(
     "FALTAS_API_URL",
     "http://portalcorporativo.mazi.com.br:8090/ListaFaltas/api/listar.asp",
 )
+
 FALTAS_API_COMPANY = os.environ.get("FALTAS_API_COMPANY", "maquinas")
 
 @app.get("/favicon.png")
@@ -116,6 +116,68 @@ def _close_db(conn):
             conn.close()
         except Exception:
             pass
+
+@contextmanager
+def db_cursor():
+    # Substitui o padrao repetido "conn = None; try: conn = get_connection();
+    # cursor = conn.cursor() ... finally: _close_db(conn)" que aparecia em
+    # quase todo endpoint. get_connection() nao usa pool (conexao nova por
+    # requisicao), entao fechar aqui no __exit__ (via _close_db, que ja
+    # tolera excecao/double-close) e' seguro mesmo quando o corpo do "with"
+    # lanca (inclusive HTTPException de proposito, ex.: 404).
+    conn = get_connection()
+    try:
+        yield conn, conn.cursor()
+    finally:
+        _close_db(conn)
+
+def rota_api(func):
+    # Traduz qualquer excecao nao tratada em HTTPException 500 (preservando
+    # um HTTPException ja lancado de proposito dentro do endpoint, ex.:
+    # 400/404) - igual o "except Exception as e: raise HTTPException(500,
+    # str(e))" repetido no fim de cada endpoint. Aplicado via @rota_api logo
+    # abaixo de cada @app.get/@app.post.
+    @wraps(func)
+    async def wrapper(*args, **kwargs):
+        try:
+            return await func(*args, **kwargs)
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+    return wrapper
+
+def _linhas_com_datas_str(cursor):
+    # columns/rows a partir de um cursor.execute() ja rodado, com qualquer
+    # valor tipo data (DATE/TIMESTAMP do Oracle) convertido pra string - o
+    # front nao espera o objeto datetime cru que o driver oracledb devolve.
+    # Repetido no fim de quase todo endpoint que devolve
+    # {"columns", "rows", "count"}.
+    columns = [d[0] for d in (cursor.description or [])]
+    rows = [list(row) for row in cursor.fetchall()]
+    for row in rows:
+        for i, val in enumerate(row):
+            if val is not None and hasattr(val, "isoformat"):
+                row[i] = str(val)
+    return columns, rows
+
+def _fmt_data_br(dt):
+    # Formata DATE do Oracle como "DD/MM/AAAA" para casar com o parser de data
+    # BR usado no front (window.Mazi.wDataBRparaTs em main-logic.js). Usado por
+    # Pedidos de Venda/Compra e Ordens de Producao/Carga Maquina.
+    return dt.strftime("%d/%m/%Y") if dt is not None else ""
+
+def _ts_ms(dt):
+    # Epoch em milissegundos (meia-noite local), equivalente ao que o front
+    # calculava lendo o texto DD/MM/AAAA do XML (window.Mazi.wDataBRparaTs).
+    # Usado so para ordenacao/comparacao (dtEntregaTs), nao para exibicao.
+    if dt is None:
+        return None
+    return int(datetime(dt.year, dt.month, dt.day).timestamp() * 1000)
+
+# Rotulo de exibicao da situacao de uma ordem de fabricacao (TORDENS.SITUACAO) -
+# usado por Ordens de Producao (listar/detalhe) e por Carga Maquina.
+SITUACAO_ORDEM_MAP = {"L": "Liberada", "F": "Firme", "P": "Planejada"}
 
 CLI_ITENS_VW_CTE = """CLI_ITENS_VW (EMPR_ID, ITEM_ID, COD_ITEM, ITEM_DESC_TECNICA, ITEM_DT_CAD, ITEM_SIT, ITEM_PROTOTIPO, ITEM_CONFIGURADO, ITEMPR_ID, ITESTQ_ID, ITES_ID, ITPL_ID, ITPL_FUNC_ID, ITPL_COD_FUNC, ITPL_NOME_FUNC, ITCM_ID, ITEG_ID, ITCT_ID, ITCN_ID, ITEG_DESENHO, ITEG_TP_ITEM, ITEG_TP_ESTRUTURA, ITEG_REFERENCIA, IPLA_CLAS_COD_GRP, IPLA_CLAS_DESCRICAO, ALMOX_ID, COD_ALMOX, ALMOX_DESCRICAO, COD_UNID_MED, ICON_GRP_INVENT_ID, ICON_COD_GRP_INVENT, ICON_DESCRICAO_GRP_INVENT, LLC, IPLA_TANQUE_ID, UEP, ITPL_TP_PLANEJAM, ITPL_ESTQ_SEG, ITPL_CONS_MEDIO, ITPL_TEMPO_REP, ITPL_TEMPO_SEG, ITPL_COB_SEG, FANTASMA, LOTE_MULT, LOTE_MAX, LOTE_MIN, AGRUPA_DEM, ECOMMERCE, ITCM_SIT, ISUP_GRP_CLAS_ID, TIPO_PRODUTO, PERIODO_FIRME, TP_MRP, AGRUPAMENTO, VLR_CST_MO_TERC, VLR_CST_MAT_DIR, VLR_CST_MO_DIR, VLR_CST_GGF, ICOM_COD_GRP_ITE, ICOM_CLAS_DESCRICAO, IENG_COD_GRP_ITE, IENG_CLAS_DESCRICAO, ISUP_SIT, IENG_SIT, REQUIS_CONSUMOS, PESO_LIQ, PESO_BRT, ITEMPR_ID_SIT, CAMINHO_DESENHO, ATU_ESTQ, UNID_MED_ID, NBM, ALIQ_IPI, AC_QTDE_FRAC) AS (
   SELECT
@@ -671,187 +733,14 @@ async def root():
     # Front-end (HTML/CSS/JS) servido de forma estatica a partir de public/.
     return FileResponse("public/index.html")
 
-
-@app.get("/api/ppcp/ordens-analise-planejador")
-async def ppcp_ordens_analise_planejador(data_fim: str, empresa_id: int = 1, planejador: str | None = None):
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute(with_cli_itens_vw("""
-            SELECT z.cod_item, z.item_desc_tecnica,
-                   (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = o.tmasc_item_id) MASCARA,
-                   z.itpl_cod_func,
-                   NUM_ORDEM, O.DT_INICIAL, O.DT_FINAL, O.DT_LIBERACAO,
-                   DECODE(O.IMPRESSA, 1, 'S', 0, 'N') IMPRESSA, O.QTDE, O.QTDE_PENDENTE,
-                   z.llc, Z.itpl_tempo_rep
-              FROM FOCCO3I.TORDENS o
-              JOIN CLI_ITENS_VW z ON (o.itpl_id = z.itpl_id)
-             WHERE o.empr_id = :empresa_id
-               AND o.final = 0
-               AND o.dt_final <= TO_DATE(:data_fim, 'YYYY-MM-DD')
-               AND (:planejador IS NULL OR z.itpl_cod_func = :planejador)
-             ORDER BY o.dt_inicial
-        """), {"empresa_id": empresa_id, "data_fim": data_fim, "planejador": planejador or None})
-        col_desc = [d[0] for d in (cursor.description or [])]
-        rows = [list(row) for row in cursor.fetchall()]
-        cursor.close()
-        conn.close()
-        for row in rows:
-            for i, val in enumerate(row):
-                if val is not None and hasattr(val, "isoformat"):
-                    row[i] = str(val)
-        return {"columns": col_desc, "rows": rows, "count": len(rows)}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
-
-@app.get("/api/ppcp/ordem-demandas")
-async def ppcp_ordem_demandas(num_ordem: str, empresa_id: int = 1):
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute(with_cli_itens_vw("""
-            SELECT O.ID, O.NUM_ORDEM, z.COD_ITEM, z.ITEM_DESC_TECNICA,
-                   (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = O.TMASC_ITEM_ID) MASCARA,
-                   O.DT_INICIAL, O.DT_FINAL, O.QTDE, O.QTDE_PENDENTE
-              FROM FOCCO3I.TORDENS O
-              JOIN CLI_ITENS_VW z ON (O.ITPL_ID = z.ITPL_ID)
-             WHERE O.NUM_ORDEM = :num_ordem
-               AND O.EMPR_ID = :empresa_id
-               AND O.FINAL = 0
-        """), {"num_ordem": num_ordem, "empresa_id": empresa_id})
-        cab = cursor.fetchone()
-        if not cab:
-            raise HTTPException(status_code=404, detail="Ordem aberta nao encontrada para essa empresa/numero.")
-        ordem_id = cab[0]
-        cabecalho = {
-            "id": cab[0],
-            "num_ordem": cab[1],
-            "cod_item": cab[2],
-            "item_desc_tecnica": cab[3],
-            "mascara": cab[4],
-            "dt_inicial": str(cab[5]) if cab[5] else None,
-            "dt_final": str(cab[6]) if cab[6] else None,
-            "qtde": cab[7],
-            "qtde_pendente": cab[8],
-        }
-
-        cursor.execute("""
-            SELECT COD_ITEM, TMASC_ITEM_ID, DESC_TECNICA, TP_ITEM, QTDE, QTDE_PENDENTE,
-                   CASE WHEN OTIMIZA.MAZ_RET_SLD_ESTQ_FC(EMPR_ID, ITEM_ID, TMASC_ITEM_ID, NULL, 1) < QTDE_PENDENTE
-                        THEN 'INSUFICIENTE' ELSE 'OK' END SITUACAO_ESTOQUE,
-                   OTIMIZA.MAZ_RET_SLD_ESTQ_FC(EMPR_ID, ITEM_ID, TMASC_ITEM_ID, NULL, 1) ESTOQUE_ATUAL,
-                   (SELECT tm.COD_UNID_MED
-                      FROM FOCCO3I.TITENS_ESTOQUE te JOIN FOCCO3I.TUNID_MED tm ON (te.UNID_MED_ID = tm.ID)
-                     WHERE te.ITEMPR_ID = x.ITEMPR_ID) UM,
-                   CASE WHEN IND = -1 THEN NULL
-                        WHEN IND = 0 THEN 'Requisitada'
-                        WHEN IND = 4 THEN 'Em trânsito'
-                        WHEN IND = 1 THEN 'Em estoque'
-                        WHEN IND = 3 THEN 'Sem ordem'
-                        WHEN IND = 9 THEN 'Item comprado'
-                        ELSE 'Em produção ' ||
-                             CASE WHEN IND > 0 THEN
-                                 (SELECT 'na OF ' || NUM_ORDEM || ' (sem apontamento)' FROM FOCCO3I.TORDENS WHERE ID = IND)
-                             ELSE
-                                 (SELECT 'na OF ' || NUM_ORDEM || ' (' || OP.COD_OPERACAO || '-' || OP.DESCRICAO || ')'
-                                    FROM FOCCO3I.TORDENS O, FOCCO3I.TORDENS_ROT R, FOCCO3I.TOPERACAO OP
-                                   WHERE R.ID = -IND AND O.ID = R.ORDEM_ID AND OP.ID = R.OPERACAO_ID)
-                             END
-                   END MENSAGEM
-              FROM (
-                SELECT
-                    I.COD_ITEM, D.TMASC_ITEM_ID, I.DESC_TECNICA, D.FINAL, D.QTDE_PENDENTE, D.QTDE,
-                    ENG.TP_ITEM, IE.EMPR_ID, IE.ITEM_ID, P.ITEMPR_ID,
-                    CASE WHEN D.FINAL = 0 AND D.QTDE_PENDENTE > 0
-                         THEN OTIMIZA.MAZ_RET_SIT_DEM_ORD_FC(NULL, D.ID, ENG.TP_ITEM)
-                         ELSE -1 END IND,
-                    D.ID
-                FROM FOCCO3I.TDEMANDAS D, FOCCO3I.TITENS_PLANEJAMENTO P, FOCCO3I.TITENS_EMPR IE,
-                     FOCCO3I.TITENS I, FOCCO3I.TITENS_ENGENHARIA ENG
-               WHERE D.ORDEM_ID = :ordem_id
-                 AND P.ID = D.ITPL_ID
-                 AND IE.ID = P.ITEMPR_ID
-                 AND I.ID = IE.ITEM_ID
-                 AND ENG.ITEMPR_ID = IE.ID
-              ) x
-             ORDER BY TP_ITEM, COD_ITEM
-        """, {"ordem_id": ordem_id})
-        col_desc = [d[0] for d in (cursor.description or [])]
-        rows = [list(row) for row in cursor.fetchall()]
-        cursor.close()
-        conn.close()
-        for row in rows:
-            for i, val in enumerate(row):
-                if val is not None and hasattr(val, "isoformat"):
-                    row[i] = str(val)
-        return {"cabecalho": cabecalho, "columns": col_desc, "rows": rows, "count": len(rows)}
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
-
-@app.get("/api/ppcp/item-linhas-planejamento")
-async def ppcp_item_linhas_planejamento(cod_item: str, tipos: str, empresa_id: int = 1):
-    # Linhas detalhadas (por pedido/ordem) de um item na MAZ_PLANEJAMENTO_PRODUCAO_VW -
-    # a mesma view que alimenta os totais (Estoque/Ordens/Demandas) do MPS. Usada no
-    # drill-down (duplo clique) das colunas Ordens/Demandas: "tipos" e' uma lista
-    # separada por virgula dos tipos da view a trazer (ORD, PDC, PDV_LIB, PDV_BLQ, DEM).
-    # DETALHE1/DETALHE2 ja vem formatados pela view (numero do pedido/ordem, cliente ou
-    # fornecedor, data), entao nao precisa nenhum join manual com TORDENS/TPED_COMPRA -
-    # e garante que o drill-down sempre bate com o total mostrado na tabela.
-    tipos_lista = [t.strip() for t in tipos.split(",") if t.strip()]
-    if not tipos_lista:
-        return {"columns": [], "rows": [], "count": 0}
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        binds = {"empresa_id": empresa_id, "cod_item": cod_item}
-        placeholders = []
-        for i, tipo in enumerate(tipos_lista):
-            chave = f"tipo{i}"
-            binds[chave] = tipo
-            placeholders.append(f":{chave}")
-        cursor.execute(with_planejamento_vw(f"""
-            SELECT TIPO, QTDE, DT_ENTREGA_IPDV, DETALHE1, DETALHE2
-              FROM (
-                    SELECT x.TIPO, x.QTDE, x.DT_ENTREGA_IPDV, x.DETALHE1, x.DETALHE2
-                      FROM MAZ_PLANEJAMENTO_PRODUCAO_VW x
-                      JOIN CLI_ITENS_VW Z ON (Z.ITEMPR_ID = x.ITEMPR_ID)
-                     WHERE x.EMPR_ID = :empresa_id
-                       AND Z.COD_ITEM = :cod_item
-                       AND x.TIPO IN ({",".join(placeholders)})
-                     ORDER BY x.DT_ENTREGA_IPDV
-                   )
-             WHERE ROWNUM <= 300
-        """), binds)
-        col_desc = [d[0] for d in (cursor.description or [])]
-        rows = [list(row) for row in cursor.fetchall()]
-        cursor.close()
-        conn.close()
-        for row in rows:
-            for i, val in enumerate(row):
-                if val is not None and hasattr(val, "isoformat"):
-                    row[i] = str(val)
-        return {"columns": col_desc, "rows": rows, "count": len(rows)}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
+# ===========================================================================
+# PPCP - Planejamento e Controle de Producao
+# ===========================================================================
 
 @app.get("/api/ppcp/mps")
+@rota_api
 async def ppcp_mps(empresa_id: int = 1):
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-
+    with db_cursor() as (conn, cursor):
         cursor.execute(with_planejamento_vw("""
             SELECT COD_ITEM,
                    ITEM_DESC_TECNICA,
@@ -1144,35 +1033,18 @@ async def ppcp_mps(empresa_id: int = 1):
 
         """), {"empresa_id": empresa_id})
 
-        col_desc = [d[0] for d in (cursor.description or [])]
-        rows = [list(row) for row in cursor.fetchall()]
-
-        cursor.close()
-        conn.close()
-
-        for row in rows:
-            for i, val in enumerate(row):
-                if val is not None and hasattr(val, "isoformat"):
-                    row[i] = str(val)
+        columns, rows = _linhas_com_datas_str(cursor)
 
         return {
-            "columns": col_desc,
+            "columns": columns,
             "rows": rows,
             "count": len(rows)
         }
 
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-    finally:
-        _close_db(conn)
-
 @app.get("/api/ppcp/planejadores")
+@rota_api
 async def ppcp_planejadores(empresa_id: int = 1):
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
+    with db_cursor() as (conn, cursor):
         cursor.execute(with_cli_itens_vw("""
             SELECT DISTINCT ITPL_COD_FUNC, ITPL_NOME_FUNC
               FROM CLI_ITENS_VW
@@ -1180,93 +1052,142 @@ async def ppcp_planejadores(empresa_id: int = 1):
              ORDER BY ITPL_NOME_FUNC
         """), {"empresa_id": empresa_id})
         rows = [list(row) for row in cursor.fetchall()]
-        cursor.close()
-        conn.close()
         return {"rows": rows}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
 
-@app.get("/api/estrutura/itens-sugestao")
-async def estrutura_itens_sugestao(termo: str, empresa_id: int = 1):
-    # Autocomplete do campo de busca do relatorio "Posicao de Planejamento por
-    # Estrutura" - so sugere itens que tem estrutura cadastrada (aparecem como
-    # PAI em TCAD_EST_ITE), ja que o relatorio explode a partir do item
-    # digitado. Busca por prefixo (LIKE termo%) e case-insensitive, pra achar
-    # "ESTM24" digitando so' "estm".
-    termo = (termo or "").strip()
-    if len(termo) < 2:
-        return {"itens": []}
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute(with_cli_itens_vw("""
-            SELECT DISTINCT civ.COD_ITEM, civ.ITEM_DESC_TECNICA
-              FROM CLI_ITENS_VW civ
-              JOIN FOCCO3I.TCAD_EST_ITE t ON t.PAI_ID = civ.ITEM_ID AND t.EMPR_ID = civ.EMPR_ID
-             WHERE civ.EMPR_ID = :empresa_id
-               AND UPPER(civ.COD_ITEM) LIKE UPPER(:termo) || '%'
-             ORDER BY civ.COD_ITEM
-             FETCH FIRST 15 ROWS ONLY
-        """), {"empresa_id": empresa_id, "termo": termo})
-        itens = [{"cod_item": r[0], "descricao": r[1]} for r in cursor.fetchall()]
-        cursor.close()
-        conn.close()
-        return {"itens": itens}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
+@app.get("/api/ppcp/item-linhas-planejamento")
+@rota_api
+async def ppcp_item_linhas_planejamento(cod_item: str, tipos: str, empresa_id: int = 1):
+    # Linhas detalhadas (por pedido/ordem) de um item na MAZ_PLANEJAMENTO_PRODUCAO_VW -
+    # a mesma view que alimenta os totais (Estoque/Ordens/Demandas) do MPS. Usada no
+    # drill-down (duplo clique) das colunas Ordens/Demandas: "tipos" e' uma lista
+    # separada por virgula dos tipos da view a trazer (ORD, PDC, PDV_LIB, PDV_BLQ, DEM).
+    # DETALHE1/DETALHE2 ja vem formatados pela view (numero do pedido/ordem, cliente ou
+    # fornecedor, data), entao nao precisa nenhum join manual com TORDENS/TPED_COMPRA -
+    # e garante que o drill-down sempre bate com o total mostrado na tabela.
+    tipos_lista = [t.strip() for t in tipos.split(",") if t.strip()]
+    if not tipos_lista:
+        return {"columns": [], "rows": [], "count": 0}
+    with db_cursor() as (conn, cursor):
+        binds = {"empresa_id": empresa_id, "cod_item": cod_item}
+        placeholders = []
+        for i, tipo in enumerate(tipos_lista):
+            chave = f"tipo{i}"
+            binds[chave] = tipo
+            placeholders.append(f":{chave}")
+        cursor.execute(with_planejamento_vw(f"""
+            SELECT TIPO, QTDE, DT_ENTREGA_IPDV, DETALHE1, DETALHE2
+              FROM (
+                    SELECT x.TIPO, x.QTDE, x.DT_ENTREGA_IPDV, x.DETALHE1, x.DETALHE2
+                      FROM MAZ_PLANEJAMENTO_PRODUCAO_VW x
+                      JOIN CLI_ITENS_VW Z ON (Z.ITEMPR_ID = x.ITEMPR_ID)
+                     WHERE x.EMPR_ID = :empresa_id
+                       AND Z.COD_ITEM = :cod_item
+                       AND x.TIPO IN ({",".join(placeholders)})
+                     ORDER BY x.DT_ENTREGA_IPDV
+                   )
+             WHERE ROWNUM <= 300
+        """), binds)
+        columns, rows = _linhas_com_datas_str(cursor)
+        return {"columns": columns, "rows": rows, "count": len(rows)}
 
-@app.get("/api/estrutura/mascaras-item")
-async def estrutura_mascaras_item(cod_item: str, empresa_id: int = 1):
-    # Usado pelo relatorio "Posicao de Planejamento por Estrutura" para saber,
-    # antes de explodir a estrutura, se o item raiz e configuravel (tem
-    # variacoes de mascara) - se tiver, o front obriga o usuario a escolher
-    # uma mascara antes de buscar (o estoque/OF/OC do item variam por config).
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
+@app.get("/api/ppcp/ordens-analise-planejador")
+@rota_api
+async def ppcp_ordens_analise_planejador(data_fim: str, empresa_id: int = 1, planejador: str | None = None):
+    with db_cursor() as (conn, cursor):
         cursor.execute(with_cli_itens_vw("""
-            SELECT ITEMPR_ID, ITEM_CONFIGURADO
-              FROM CLI_ITENS_VW
-             WHERE EMPR_ID = :empresa_id AND UPPER(COD_ITEM) = UPPER(:cod_item)
-             FETCH FIRST 1 ROW ONLY
-        """), {"empresa_id": empresa_id, "cod_item": cod_item})
-        row = cursor.fetchone()
-        if not row:
-            # Chamado a cada pausa de digitacao (ver relatorios.js
-            # verificarMascaraIM) - enquanto o usuario ainda esta digitando o
-            # codigo, "nao encontrado" e' estado normal (nao um erro), entao
-            # responde 200 com lista vazia em vez de 404 pra nao poluir o
-            # console/log a cada letra digitada.
-            cursor.close()
-            conn.close()
-            return {"mascaras": []}
-        itempr_id, configurado = row
-        mascaras = []
-        if configurado:
-            cursor.execute("""
-                SELECT ID, MASCARA
-                  FROM FOCCO3I.TMASC_ITEM
-                 WHERE ITEMPR_ID = :itempr_id
-                 ORDER BY MASCARA
-            """, {"itempr_id": itempr_id})
-            mascaras = [{"id": r[0], "mascara": r[1]} for r in cursor.fetchall()]
-        cursor.close()
-        conn.close()
-        return {"mascaras": mascaras}
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
+            SELECT z.cod_item, z.item_desc_tecnica,
+                   (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = o.tmasc_item_id) MASCARA,
+                   z.itpl_cod_func,
+                   NUM_ORDEM, O.DT_INICIAL, O.DT_FINAL, O.DT_LIBERACAO,
+                   DECODE(O.IMPRESSA, 1, 'S', 0, 'N') IMPRESSA, O.QTDE, O.QTDE_PENDENTE,
+                   z.llc, Z.itpl_tempo_rep
+              FROM FOCCO3I.TORDENS o
+              JOIN CLI_ITENS_VW z ON (o.itpl_id = z.itpl_id)
+             WHERE o.empr_id = :empresa_id
+               AND o.final = 0
+               AND o.dt_final <= TO_DATE(:data_fim, 'YYYY-MM-DD')
+               AND (:planejador IS NULL OR z.itpl_cod_func = :planejador)
+             ORDER BY o.dt_inicial
+        """), {"empresa_id": empresa_id, "data_fim": data_fim, "planejador": planejador or None})
+        columns, rows = _linhas_com_datas_str(cursor)
+        return {"columns": columns, "rows": rows, "count": len(rows)}
+
+@app.get("/api/ppcp/ordem-demandas")
+@rota_api
+async def ppcp_ordem_demandas(num_ordem: str, empresa_id: int = 1):
+    with db_cursor() as (conn, cursor):
+        cursor.execute(with_cli_itens_vw("""
+            SELECT O.ID, O.NUM_ORDEM, z.COD_ITEM, z.ITEM_DESC_TECNICA,
+                   (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = O.TMASC_ITEM_ID) MASCARA,
+                   O.DT_INICIAL, O.DT_FINAL, O.QTDE, O.QTDE_PENDENTE
+              FROM FOCCO3I.TORDENS O
+              JOIN CLI_ITENS_VW z ON (O.ITPL_ID = z.ITPL_ID)
+             WHERE O.NUM_ORDEM = :num_ordem
+               AND O.EMPR_ID = :empresa_id
+               AND O.FINAL = 0
+        """), {"num_ordem": num_ordem, "empresa_id": empresa_id})
+        cab = cursor.fetchone()
+        if not cab:
+            raise HTTPException(status_code=404, detail="Ordem aberta nao encontrada para essa empresa/numero.")
+        ordem_id = cab[0]
+        cabecalho = {
+            "id": cab[0],
+            "num_ordem": cab[1],
+            "cod_item": cab[2],
+            "item_desc_tecnica": cab[3],
+            "mascara": cab[4],
+            "dt_inicial": str(cab[5]) if cab[5] else None,
+            "dt_final": str(cab[6]) if cab[6] else None,
+            "qtde": cab[7],
+            "qtde_pendente": cab[8],
+        }
+
+        cursor.execute("""
+            SELECT COD_ITEM, TMASC_ITEM_ID, DESC_TECNICA, TP_ITEM, QTDE, QTDE_PENDENTE,
+                   CASE WHEN OTIMIZA.MAZ_RET_SLD_ESTQ_FC(EMPR_ID, ITEM_ID, TMASC_ITEM_ID, NULL, 1) < QTDE_PENDENTE
+                        THEN 'INSUFICIENTE' ELSE 'OK' END SITUACAO_ESTOQUE,
+                   OTIMIZA.MAZ_RET_SLD_ESTQ_FC(EMPR_ID, ITEM_ID, TMASC_ITEM_ID, NULL, 1) ESTOQUE_ATUAL,
+                   (SELECT tm.COD_UNID_MED
+                      FROM FOCCO3I.TITENS_ESTOQUE te JOIN FOCCO3I.TUNID_MED tm ON (te.UNID_MED_ID = tm.ID)
+                     WHERE te.ITEMPR_ID = x.ITEMPR_ID) UM,
+                   CASE WHEN IND = -1 THEN NULL
+                        WHEN IND = 0 THEN 'Requisitada'
+                        WHEN IND = 4 THEN 'Em trânsito'
+                        WHEN IND = 1 THEN 'Em estoque'
+                        WHEN IND = 3 THEN 'Sem ordem'
+                        WHEN IND = 9 THEN 'Item comprado'
+                        ELSE 'Em produção ' ||
+                             CASE WHEN IND > 0 THEN
+                                 (SELECT 'na OF ' || NUM_ORDEM || ' (sem apontamento)' FROM FOCCO3I.TORDENS WHERE ID = IND)
+                             ELSE
+                                 (SELECT 'na OF ' || NUM_ORDEM || ' (' || OP.COD_OPERACAO || '-' || OP.DESCRICAO || ')'
+                                    FROM FOCCO3I.TORDENS O, FOCCO3I.TORDENS_ROT R, FOCCO3I.TOPERACAO OP
+                                   WHERE R.ID = -IND AND O.ID = R.ORDEM_ID AND OP.ID = R.OPERACAO_ID)
+                             END
+                   END MENSAGEM
+              FROM (
+                SELECT
+                    I.COD_ITEM, D.TMASC_ITEM_ID, I.DESC_TECNICA, D.FINAL, D.QTDE_PENDENTE, D.QTDE,
+                    ENG.TP_ITEM, IE.EMPR_ID, IE.ITEM_ID, P.ITEMPR_ID,
+                    CASE WHEN D.FINAL = 0 AND D.QTDE_PENDENTE > 0
+                         THEN OTIMIZA.MAZ_RET_SIT_DEM_ORD_FC(NULL, D.ID, ENG.TP_ITEM)
+                         ELSE -1 END IND,
+                    D.ID
+                FROM FOCCO3I.TDEMANDAS D, FOCCO3I.TITENS_PLANEJAMENTO P, FOCCO3I.TITENS_EMPR IE,
+                     FOCCO3I.TITENS I, FOCCO3I.TITENS_ENGENHARIA ENG
+               WHERE D.ORDEM_ID = :ordem_id
+                 AND P.ID = D.ITPL_ID
+                 AND IE.ID = P.ITEMPR_ID
+                 AND I.ID = IE.ITEM_ID
+                 AND ENG.ITEMPR_ID = IE.ID
+              ) x
+             ORDER BY TP_ITEM, COD_ITEM
+        """, {"ordem_id": ordem_id})
+        columns, rows = _linhas_com_datas_str(cursor)
+        return {"cabecalho": cabecalho, "columns": columns, "rows": rows, "count": len(rows)}
 
 @app.get("/api/ppcp/posicao-estrutura")
+@rota_api
 async def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_item_id: int | None = None, empresa_id: int = 1):
     # Explosao de estrutura (BOM) a partir de um item raiz e uma quantidade
     # desejada dele - responde "pra fazer X unidades deste item, o que falta:
@@ -1304,11 +1225,7 @@ async def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_ite
     # profundidade), mas a NECESSIDADE/SALDO mostrados sao os do item como um
     # todo (resultado do netting acima), entao toda ocorrencia do mesmo
     # codigo mostra o mesmo numero.
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-
+    with db_cursor() as (conn, cursor):
         cursor.execute(with_cli_itens_vw("""
             SELECT ITEM_ID, ITEMPR_ID, COD_ITEM
               FROM CLI_ITENS_VW
@@ -1317,8 +1234,6 @@ async def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_ite
         """), {"empresa_id": empresa_id, "cod_item": cod_item})
         root = cursor.fetchone()
         if not root:
-            cursor.close()
-            conn.close()
             raise HTTPException(status_code=404, detail="Item não encontrado.")
         root_item_id, root_itempr_id, cod_item = root  # normaliza pro codigo com a grafia exata do banco (busca acima e' case-insensitive)
         root_no = (root_item_id, tmasc_item_id)
@@ -1394,14 +1309,9 @@ async def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_ite
             "rows": rows,
             "count": len(rows),
         }
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
 
 @app.get("/api/ppcp/posicao-itens")
+@rota_api
 async def ppcp_posicao_itens(itens: str, empresa_id: int = 1):
     # Explode e netta VARIOS itens de uma vez (mesmo algoritmo nivel-a-nivel
     # de /api/ppcp/posicao-estrutura, ver o comentario la), mas CONSOLIDADO
@@ -1442,11 +1352,7 @@ async def ppcp_posicao_itens(itens: str, empresa_id: int = 1):
     if not entradas:
         raise HTTPException(status_code=400, detail="Informe ao menos um item com quantidade válida.")
 
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-
+    with db_cursor() as (conn, cursor):
         # Resolve cada item digitado (case-insensitive) pra ITEM_ID/ITEMPR_ID +
         # grafia exata - so' segue adiante com os que existirem.
         codigos_digitados = sorted({e["cod_item"] for e in entradas})
@@ -1618,67 +1524,11 @@ async def ppcp_posicao_itens(itens: str, empresa_id: int = 1):
         if nao_encontrados:
             resposta["avisos"] = ["Item(ns) não encontrado(s), ignorado(s): " + ", ".join(nao_encontrados)]
         return resposta
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
-
-@app.get("/api/fiscal/notas-entrada")
-async def fiscal_notas_entrada(empresa_id: int = 1, cod_item: str | None = None, descricao:  str | None = None, dt_ini:  str | None = None, dt_fim:  str | None = None, num_nf: str | None = None, fornecedor: str | None = None):
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute("""
-            SELECT it.COD_ITEM, it.DESC_TECNICA ITEM_DESC,
-                   te.DT_ENT, te.NUM_NF, f.DESCRICAO FORNECEDOR,
-                   tn.NUM_ITE, tn.QTDE, te.DT_EMIS, tn.VLR_TOTAL
-              FROM FOCCO3I.TNFS_ENTRADA te
-              JOIN FOCCO3I.TITENS_NFE tn ON tn.NFE_ID = te.ID
-              JOIN FOCCO3I.TFORNECEDORES f ON te.TFOR_ID = f.ID
-              JOIN FOCCO3I.TITENS_SUPRIMENTOS its ON tn.ITES_ID = its.ID
-              JOIN FOCCO3I.TITENS_EMPR ite2 ON its.ITEMPR_ID = ite2.ID
-              JOIN FOCCO3I.TITENS it ON ite2.ITEM_ID = it.ID
-              JOIN FOCCO3I.TTIPOS_NF_ENT tne ON tn.TTP_NF_ENT_ID = tne.ID
-             WHERE te.EMPR_ID = :empresa_id
-               AND (:dt_ini IS NULL OR te.DT_ENT >= TO_DATE(:dt_ini, 'YYYY-MM-DD'))
-               AND (:dt_fim IS NULL OR te.DT_ENT <= TO_DATE(:dt_fim, 'YYYY-MM-DD'))
-               AND (:cod_item IS NULL OR UPPER(it.COD_ITEM) LIKE UPPER('%' || :cod_item || '%'))
-               AND (:descricao IS NULL OR UPPER(it.DESC_TECNICA) LIKE UPPER('%' || :descricao || '%'))
-               AND (:num_nf IS NULL OR UPPER(TO_CHAR(te.NUM_NF)) LIKE UPPER('%' || :num_nf || '%'))
-               AND (:fornecedor IS NULL OR UPPER(f.DESCRICAO) LIKE UPPER('%' || :fornecedor || '%'))
-             ORDER BY te.DT_ENT, te.NUM_NF, tn.NUM_ITE
-        """, {
-            "dt_ini": dt_ini or None,
-            "dt_fim": dt_fim or None,
-            "empresa_id": empresa_id,
-            "cod_item": cod_item or None,
-            "descricao": descricao or None,
-            "num_nf": num_nf or None,
-            "fornecedor": fornecedor or None,
-        })
-        col_desc = [d[0] for d in (cursor.description or [])]
-        rows = [list(row) for row in cursor.fetchall()]
-        cursor.close()
-        conn.close()
-        for row in rows:
-            for i, val in enumerate(row):
-                if val is not None and hasattr(val, "isoformat"):
-                    row[i] = str(val)
-        return {"columns": col_desc, "rows": rows, "count": len(rows)}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
 
 @app.get("/api/ppcp/dados-planejamento")
+@rota_api
 async def ppcp_dados_planejamento(empresa_id: int = 1, cod_item:  str | None = None, descricao:  str | None = None):
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
+    with db_cursor() as (conn, cursor):
         cursor.execute("""
             SELECT COD_ITEM, DESC_TECNICA, COD_UNID_MED, TIPO, CONF, SIT,
                    COD_GRP_ITE, DESCRICAO, TEMPO_REP, COB_SEG, CONS_MEDIO,
@@ -1710,26 +1560,301 @@ async def ppcp_dados_planejamento(empresa_id: int = 1, cod_item:  str | None = N
             "cod_item": cod_item or None,
             "descricao": descricao or None,
         })
-        col_desc = [d[0] for d in (cursor.description or [])]
-        rows = [list(row) for row in cursor.fetchall()]
+        columns, rows = _linhas_com_datas_str(cursor)
+        return {"columns": columns, "rows": rows, "count": len(rows)}
+
+# ===========================================================================
+# Estrutura (BOM)
+# ===========================================================================
+
+@app.get("/api/estrutura/itens-sugestao")
+@rota_api
+async def estrutura_itens_sugestao(termo: str, empresa_id: int = 1):
+    # Autocomplete do campo de busca do relatorio "Posicao de Planejamento por
+    # Estrutura" - so sugere itens que tem estrutura cadastrada (aparecem como
+    # PAI em TCAD_EST_ITE), ja que o relatorio explode a partir do item
+    # digitado. Busca por prefixo (LIKE termo%) e case-insensitive, pra achar
+    # "ESTM24" digitando so' "estm".
+    termo = (termo or "").strip()
+    if len(termo) < 2:
+        return {"itens": []}
+    with db_cursor() as (conn, cursor):
+        cursor.execute(with_cli_itens_vw("""
+            SELECT DISTINCT civ.COD_ITEM, civ.ITEM_DESC_TECNICA
+              FROM CLI_ITENS_VW civ
+              JOIN FOCCO3I.TCAD_EST_ITE t ON t.PAI_ID = civ.ITEM_ID AND t.EMPR_ID = civ.EMPR_ID
+             WHERE civ.EMPR_ID = :empresa_id
+               AND UPPER(civ.COD_ITEM) LIKE UPPER(:termo) || '%'
+             ORDER BY civ.COD_ITEM
+             FETCH FIRST 15 ROWS ONLY
+        """), {"empresa_id": empresa_id, "termo": termo})
+        itens = [{"cod_item": r[0], "descricao": r[1]} for r in cursor.fetchall()]
+        return {"itens": itens}
+
+@app.get("/api/estrutura/mascaras-item")
+@rota_api
+async def estrutura_mascaras_item(cod_item: str, empresa_id: int = 1):
+    # Usado pelo relatorio "Posicao de Planejamento por Estrutura" para saber,
+    # antes de explodir a estrutura, se o item raiz e configuravel (tem
+    # variacoes de mascara) - se tiver, o front obriga o usuario a escolher
+    # uma mascara antes de buscar (o estoque/OF/OC do item variam por config).
+    with db_cursor() as (conn, cursor):
+        cursor.execute(with_cli_itens_vw("""
+            SELECT ITEMPR_ID, ITEM_CONFIGURADO
+              FROM CLI_ITENS_VW
+             WHERE EMPR_ID = :empresa_id AND UPPER(COD_ITEM) = UPPER(:cod_item)
+             FETCH FIRST 1 ROW ONLY
+        """), {"empresa_id": empresa_id, "cod_item": cod_item})
+        row = cursor.fetchone()
+        if not row:
+            # Chamado a cada pausa de digitacao (ver relatorios.js
+            # verificarMascaraIM) - enquanto o usuario ainda esta digitando o
+            # codigo, "nao encontrado" e' estado normal (nao um erro), entao
+            # responde 200 com lista vazia em vez de 404 pra nao poluir o
+            # console/log a cada letra digitada.
+            return {"mascaras": []}
+        itempr_id, configurado = row
+        mascaras = []
+        if configurado:
+            cursor.execute("""
+                SELECT ID, MASCARA
+                  FROM FOCCO3I.TMASC_ITEM
+                 WHERE ITEMPR_ID = :itempr_id
+                 ORDER BY MASCARA
+            """, {"itempr_id": itempr_id})
+            mascaras = [{"id": r[0], "mascara": r[1]} for r in cursor.fetchall()]
+        return {"mascaras": mascaras}
+
+@app.get("/api/estrutura/listar")
+@rota_api
+async def estrutura_listar(empresa_id: int = 1):
+    # Substitui o antigo fluxo de upload manual do XML de estrutura de produto
+    # (BOM). Tabela fonte: FOCCO3I.TCAD_EST_ITE (PAI_ID/FILHO_ID referenciam
+    # TITENS.ID, nao ITEMPR/mascara - a estrutura e definida no nivel do item
+    # base, sem coluna de mascara). Confirmado pelo relatorio nativo OTM
+    # (consulta_ep.mkq), que usa a mesma tabela como fonte da explosao.
+    #
+    # Mascara/configuracao: como TCAD_EST_ITE nao guarda mascara, a lista de
+    # componentes NAO varia por mascara (validado: so 9 das 11145 linhas da
+    # empresa 1 tem DES_FORMULA preenchida - a formula condicional que
+    # poderia mudar isso por configuracao e residual, ~0,08%). Por isso, para
+    # cada produto configuravel (TITENS.CONFIGURADO=1) esse endpoint replica
+    # a MESMA lista de componentes uma vez por mascara cadastrada (TMASC_ITEM),
+    # so pra manter a aba "Ordens" do modal filtrando certo por mascara (que
+    # dependia disso no XML antigo). Os ~9 casos com formula aparecem com a
+    # quantidade "crua" da linha, sem resolver a formula.
+    #
+    # So' considera vinculo VIGENTE (DT_FIM nulo ou >= hoje) - mesma correcao
+    # aplicada em claude/correcao-estrutura-ignora-vinculo-vencido.md - pra
+    # essa janela ficar consistente com a Posicao de Planejamento por
+    # Estrutura. Essa janela continua lendo TCAD_EST_ITE direto (nao usa
+    # CLI_AUX_EP_PR como o calculo de posicao passou a usar - ver
+    # claude/plano-migracao-cli-aux-ep-pr.md) de proposito: aqui o objetivo e'
+    # so' listar/conferir a estrutura cadastrada (inclusive itens Fantasma,
+    # mostrados como referencia), nao nettar necessidade.
+    with db_cursor() as (conn, cursor):
+        cursor.execute(with_cli_itens_vw("""
+            SELECT pai.ITEMPR_ID, pai.COD_ITEM, pai.ITEM_DESC_TECNICA, pai.COD_UNID_MED, pai.ITEM_CONFIGURADO,
+                   t.SEQ_ORD, t.QTDE, t.TP_ESTRUTURA,
+                   filho.COD_ITEM, filho.ITEM_DESC_TECNICA, filho.COD_UNID_MED, filho.ITEG_TP_ITEM
+              FROM FOCCO3I.TCAD_EST_ITE t
+              JOIN CLI_ITENS_VW pai ON pai.ITEM_ID = t.PAI_ID AND pai.EMPR_ID = t.EMPR_ID
+              JOIN CLI_ITENS_VW filho ON filho.ITEM_ID = t.FILHO_ID AND filho.EMPR_ID = t.EMPR_ID
+             WHERE t.EMPR_ID = :empresa_id
+               AND (t.DT_FIM IS NULL OR t.DT_FIM >= TRUNC(SYSDATE))
+             ORDER BY pai.COD_ITEM, t.SEQ_ORD
+        """), {"empresa_id": empresa_id})
+        estrutura_rows = cursor.fetchall()
+
+        cursor.execute("""
+            SELECT m.ITEMPR_ID, m.ID, m.MASCARA
+              FROM FOCCO3I.TMASC_ITEM m
+             WHERE EXISTS (
+                     SELECT 1 FROM FOCCO3I.TCAD_EST_ITE t
+                       JOIN FOCCO3I.TITENS_EMPR ie ON ie.ITEM_ID = t.PAI_ID AND ie.EMPR_ID = t.EMPR_ID
+                      WHERE t.EMPR_ID = :empresa_id AND ie.ID = m.ITEMPR_ID
+                        AND (t.DT_FIM IS NULL OR t.DT_FIM >= TRUNC(SYSDATE))
+                   )
+             ORDER BY m.ITEMPR_ID, m.MASCARA
+        """, {"empresa_id": empresa_id})
+        mascara_rows = cursor.fetchall()
         cursor.close()
-        conn.close()
+
+        bases = {}
+        ordem_bases = []
+        for row in estrutura_rows:
+            (pai_itempr_id, pai_cod, pai_desc, pai_um, pai_configurado,
+             seq_ord, qtde, tp_estrutura, filho_cod, filho_desc, filho_um, filho_tp_item) = row
+            base = bases.get(pai_itempr_id)
+            if base is None:
+                base = {
+                    "itemprId": pai_itempr_id,
+                    "codigo": pai_cod,
+                    "descricao": pai_desc,
+                    "unidade": pai_um or "",
+                    "configurado": bool(pai_configurado),
+                    "componentes": [],
+                }
+                bases[pai_itempr_id] = base
+                ordem_bases.append(base)
+            base["componentes"].append({
+                "codigo": filho_cod,
+                "descricao": filho_desc,
+                "unidade": filho_um or "",
+                "quantidade": float(qtde or 0),
+                "tipoItem": filho_tp_item,
+                "tipoEstrutura": tp_estrutura,
+                "mascaraIdFilho": "",
+                "seqOrd": seq_ord,
+            })
+
+        mascaras_por_itempr = {}
+        for row in mascara_rows:
+            itempr_id, masc_id, mascara = row
+            mascaras_por_itempr.setdefault(itempr_id, []).append((masc_id, mascara))
+
+        produtos = []
+        for base in ordem_bases:
+            comps = base["componentes"]
+            total_fab = sum(1 for c in comps if c["tipoItem"] == "F")
+            total_comp = sum(1 for c in comps if c["tipoItem"] == "C")
+            total_fant = sum(1 for c in comps if c["tipoEstrutura"] == "Fant")
+            busca = (base["codigo"] + " " + (base["descricao"] or "")).lower()
+            variantes = mascaras_por_itempr.get(base["itemprId"]) if base["configurado"] else None
+            if not variantes:
+                variantes = [(None, "")]
+            for masc_id, mascara in variantes:
+                produtos.append({
+                    "id": str(base["itemprId"]) + ("-" + str(masc_id) if masc_id else ""),
+                    "mascaraItemIdP": str(masc_id) if masc_id else "",
+                    "codigo": base["codigo"],
+                    "descricao": base["descricao"],
+                    "unidade": base["unidade"],
+                    "mascara": mascara or "",
+                    "componentes": comps,
+                    "totalFabricados": total_fab,
+                    "totalComprados": total_comp,
+                    "totalFant": total_fant,
+                    "busca": busca,
+                })
+        return {"produtos": produtos, "count": len(produtos)}
+
+# ===========================================================================
+# Roteiros
+# ===========================================================================
+
+@app.get("/api/roteiros/listar")
+@rota_api
+async def roteiros_listar(empresa_id: int = 1):
+    # Substitui o antigo fluxo de upload manual do Roteiros.XML (roteiro de
+    # engenharia, usado na aba "Roteiro" do modal de Estrutura). Tabela fonte:
+    # FOCCO3I.TROTEIRO - ao contrario do nome, cada LINHA da tabela ja e uma
+    # operacao do roteiro (ITEMPR_ID + SEQ + OPERACAO_ID), nao um cabecalho.
+    #
+    # Confirmada pela mesma familia MAN_PLA_SEL_OPERACOES_ITEM usada no
+    # consulta_ep.mkq (retorna colunas identicas: SEQ, OPERACAO_ID,
+    # CENTR_TRAB_ID, TEMPO_CORRIGIDO, DT_INICIO/DT_FIM).
+    #
+    # Filtros pra pegar so o roteiro "oficial" vigente hoje (equivalente ao
+    # que o Roteiros.XML continha per item, sem variantes):
+    #   ALTERNATIVO = 0  -> roteiro padrao (existem 1/2/3/99 como alternativos,
+    #                       ~9% das linhas da empresa 1 - nao incluidos aqui,
+    #                       igual o app ja fazia so guardando 1 roteiro/codigo)
+    #   INATIVA = 0      -> desconsidera operacao desativada
+    #   hoje entre DT_INICIO e DT_FIM -> desconsidera revisoes historicas/futuras
+    #
+    # Assim como no XML antigo, a chave e so o codigo do item (sem mascara) -
+    # TROTEIRO nao guarda mascara na linha; a tela ja assumia 1 roteiro por
+    # codigo (roteirosPorCodigo), entao mantive o mesmo comportamento.
+    with db_cursor() as (conn, cursor):
+        cursor.execute("""
+            SELECT i.COD_ITEM, i.DESC_TECNICA,
+                   r.SEQ, op.COD_OPERACAO, op.DESCRICAO,
+                   ct.COD_CENTRO, ct.DESCRICAO,
+                   r.TEMPO_CORRIGIDO, um.COD_UNID_MED
+              FROM FOCCO3I.TROTEIRO r
+              JOIN FOCCO3I.TITENS_EMPR ie ON ie.ID = r.ITEMPR_ID
+              JOIN FOCCO3I.TITENS i ON i.ID = ie.ITEM_ID
+              JOIN FOCCO3I.TOPERACAO op ON op.ID = r.OPERACAO_ID
+              LEFT JOIN FOCCO3I.TCENTROS_TRAB ct ON ct.ID = r.CENTR_TRAB_ID
+              LEFT JOIN FOCCO3I.TUNID_MED um ON um.ID = r.UNID_MED_ID
+             WHERE ie.EMPR_ID = :empresa_id
+               AND r.ALTERNATIVO = 0
+               AND r.INATIVA = 0
+               AND TRUNC(SYSDATE) BETWEEN r.DT_INICIO AND NVL(r.DT_FIM, DATE '9999-12-31')
+             ORDER BY i.COD_ITEM, r.SEQ
+        """, {"empresa_id": empresa_id})
+        rows = cursor.fetchall()
+        cursor.close()
+
+        roteiros = {}
+        ordem = []
         for row in rows:
-            for i, val in enumerate(row):
-                if val is not None and hasattr(val, "isoformat"):
-                    row[i] = str(val)
-        return {"columns": col_desc, "rows": rows, "count": len(rows)}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
+            (cod_item, desc_tecnica, seq, cod_operacao, desc_operacao,
+             cod_centro, desc_centro, tempo, cod_unid_med) = row
+            item = roteiros.get(cod_item)
+            if item is None:
+                item = {
+                    "codigo": cod_item,
+                    "descricao": desc_tecnica,
+                    "operacoes": [],
+                    "busca": (cod_item + " " + (desc_tecnica or "")).lower(),
+                }
+                roteiros[cod_item] = item
+                ordem.append(item)
+            item["operacoes"].append({
+                "seq": seq,
+                "operacao": (str(cod_operacao) + " - " + desc_operacao) if desc_operacao else str(cod_operacao),
+                "centroTrabalho": (cod_centro + " - " + desc_centro) if (cod_centro and desc_centro) else (cod_centro or ""),
+                "tempo": float(tempo or 0),
+                "unidMed": cod_unid_med or "",
+                "origem": "",
+            })
+        return {"roteiros": ordem, "count": len(ordem)}
+
+# ===========================================================================
+# Fiscal
+# ===========================================================================
+
+@app.get("/api/fiscal/notas-entrada")
+@rota_api
+async def fiscal_notas_entrada(empresa_id: int = 1, cod_item: str | None = None, descricao:  str | None = None, dt_ini:  str | None = None, dt_fim:  str | None = None, num_nf: str | None = None, fornecedor: str | None = None):
+    with db_cursor() as (conn, cursor):
+        cursor.execute("""
+            SELECT it.COD_ITEM, it.DESC_TECNICA ITEM_DESC,
+                   te.DT_ENT, te.NUM_NF, f.DESCRICAO FORNECEDOR,
+                   tn.NUM_ITE, tn.QTDE, te.DT_EMIS, tn.VLR_TOTAL
+              FROM FOCCO3I.TNFS_ENTRADA te
+              JOIN FOCCO3I.TITENS_NFE tn ON tn.NFE_ID = te.ID
+              JOIN FOCCO3I.TFORNECEDORES f ON te.TFOR_ID = f.ID
+              JOIN FOCCO3I.TITENS_SUPRIMENTOS its ON tn.ITES_ID = its.ID
+              JOIN FOCCO3I.TITENS_EMPR ite2 ON its.ITEMPR_ID = ite2.ID
+              JOIN FOCCO3I.TITENS it ON ite2.ITEM_ID = it.ID
+              JOIN FOCCO3I.TTIPOS_NF_ENT tne ON tn.TTP_NF_ENT_ID = tne.ID
+             WHERE te.EMPR_ID = :empresa_id
+               AND (:dt_ini IS NULL OR te.DT_ENT >= TO_DATE(:dt_ini, 'YYYY-MM-DD'))
+               AND (:dt_fim IS NULL OR te.DT_ENT <= TO_DATE(:dt_fim, 'YYYY-MM-DD'))
+               AND (:cod_item IS NULL OR UPPER(it.COD_ITEM) LIKE UPPER('%' || :cod_item || '%'))
+               AND (:descricao IS NULL OR UPPER(it.DESC_TECNICA) LIKE UPPER('%' || :descricao || '%'))
+               AND (:num_nf IS NULL OR UPPER(TO_CHAR(te.NUM_NF)) LIKE UPPER('%' || :num_nf || '%'))
+               AND (:fornecedor IS NULL OR UPPER(f.DESCRICAO) LIKE UPPER('%' || :fornecedor || '%'))
+             ORDER BY te.DT_ENT, te.NUM_NF, tn.NUM_ITE
+        """, {
+            "dt_ini": dt_ini or None,
+            "dt_fim": dt_fim or None,
+            "empresa_id": empresa_id,
+            "cod_item": cod_item or None,
+            "descricao": descricao or None,
+            "num_nf": num_nf or None,
+            "fornecedor": fornecedor or None,
+        })
+        columns, rows = _linhas_com_datas_str(cursor)
+        return {"columns": columns, "rows": rows, "count": len(rows)}
 
 @app.get("/api/fiscal/notas-saida")
+@rota_api
 async def fiscal_notas_saida(empresa_id: int = 1, cod_item:  str | None = None, descricao:  str | None = None, dt_ini:  str | None = None, dt_fim:  str | None = None, num_nf: str | None = None, cliente: str | None = None):
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
+    with db_cursor() as (conn, cursor):
         cursor.execute("""
             SELECT t4.COD_ITEM, t4.DESC_TECNICA ITEM_DESC,
                    ts.DT_EMIS, ts.NUM_NF, cli.DESCRICAO CLIENTE,
@@ -1761,23 +1886,13 @@ async def fiscal_notas_saida(empresa_id: int = 1, cod_item:  str | None = None, 
             "num_nf": num_nf or None,
             "cliente": cliente or None,
         })
-        col_desc = [d[0] for d in (cursor.description or [])]
-        rows = [list(row) for row in cursor.fetchall()]
-        cursor.close()
-        conn.close()
-        for row in rows:
-            for i, val in enumerate(row):
-                if val is not None and hasattr(val, "isoformat"):
-                    row[i] = str(val)
-        return {"columns": col_desc, "rows": rows, "count": len(rows)}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
+        columns, rows = _linhas_com_datas_str(cursor)
+        return {"columns": columns, "rows": rows, "count": len(rows)}
 
 # Codigo de item sempre fora dos rankings do dashboard de Faturamento (nao
 # representa venda de produto de verdade - distorce tanto o total por valor
 # quanto, principalmente, o total por quantidade).
+
 COD_ITEM_EXCLUIDO_FATURAMENTO = "30.010.0737"
 
 # Valor liquido de produto (preco x qtde, liquido de desconto e das reducoes
@@ -1818,11 +1933,9 @@ def primeiro_dia_meses_atras(quantidade):
     return datetime(ano, mes, 1).strftime("%Y-%m-%d")
 
 @app.get("/api/fiscal/faturamento-mensal")
+@rota_api
 async def fiscal_faturamento_mensal(empresa_id: int = 1):
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
+    with db_cursor() as (conn, cursor):
         cursor.execute(f"""
             SELECT TO_CHAR(ts.DT_EMIS, 'YYYY-MM') MES, SUM({FATURAMENTO_TOTAL_SQL}) VLR_TOTAL
               FROM FOCCO3I.TNFS_SAIDA ts
@@ -1835,15 +1948,10 @@ async def fiscal_faturamento_mensal(empresa_id: int = 1):
              ORDER BY MES
         """, {"empresa_id": empresa_id})
         rows = [list(row) for row in cursor.fetchall()]
-        cursor.close()
-        conn.close()
         return {"rows": rows}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
 
 @app.get("/api/fiscal/faturamento-resumo-mes")
+@rota_api
 async def fiscal_faturamento_resumo_mes(empresa_id: int = 1, dt_ini: str | None = None, dt_fim: str | None = None):
     """
     Quebra do faturamento do periodo (cards acima do grafico mensal) em
@@ -1853,10 +1961,7 @@ async def fiscal_faturamento_resumo_mes(empresa_id: int = 1, dt_ini: str | None 
     """
     dt_ini_efetivo = dt_ini or datetime.now().strftime("%Y-%m-01")
     dt_fim_efetivo = dt_fim or datetime.now().strftime("%Y-%m-%d")
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
+    with db_cursor() as (conn, cursor):
         cursor.execute(f"""
             SELECT SUM({FATURAMENTO_VALOR_SQL}) PRODUTOS,
                    SUM(NVL(tn.VLR_IPI, 0)) IPI,
@@ -1877,8 +1982,6 @@ async def fiscal_faturamento_resumo_mes(empresa_id: int = 1, dt_ini: str | None 
             "dt_fim": dt_fim_efetivo,
         })
         row = cursor.fetchone() or (0, 0, 0, 0, 0, 0)
-        cursor.close()
-        conn.close()
         produtos, ipi, icms, frete, outras_despesas, total = [float(v or 0) for v in row]
         return {
             "dt_ini": dt_ini_efetivo,
@@ -1891,22 +1994,16 @@ async def fiscal_faturamento_resumo_mes(empresa_id: int = 1, dt_ini: str | None 
             "outras_despesas": outras_despesas,
             "total": total,
         }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
 
 @app.get("/api/fiscal/faturamento-por-produto")
+@rota_api
 async def fiscal_faturamento_por_produto(empresa_id: int = 1, dt_ini:  str | None = None, dt_fim:  str | None = None, order_by: str = "valor", limit: int = 15):
     if order_by not in ("valor", "qtde"):
         raise HTTPException(status_code=400, detail="order_by_invalido")
     dt_ini_efetivo = dt_ini or primeiro_dia_meses_atras(11)
     dt_fim_efetivo = dt_fim or datetime.now().strftime("%Y-%m-%d")
     order_col = "VLR_TOTAL" if order_by == "valor" else "QTDE_TOTAL"
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
+    with db_cursor() as (conn, cursor):
         cursor.execute(f"""
             SELECT COD_ITEM, ITEM_DESC, VLR_TOTAL, QTDE_TOTAL FROM (
               SELECT t4.COD_ITEM, t4.DESC_TECNICA ITEM_DESC,
@@ -1933,27 +2030,18 @@ async def fiscal_faturamento_por_produto(empresa_id: int = 1, dt_ini:  str | Non
             "limit": limit,
             "cod_item_excluido": COD_ITEM_EXCLUIDO_FATURAMENTO,
         })
-        col_desc = [d[0] for d in (cursor.description or [])]
-        rows = [list(row) for row in cursor.fetchall()]
-        cursor.close()
-        conn.close()
-        return {"columns": col_desc, "rows": rows}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
+        columns, rows = _linhas_com_datas_str(cursor)
+        return {"columns": columns, "rows": rows}
 
 @app.get("/api/fiscal/faturamento-por-mascara")
+@rota_api
 async def fiscal_faturamento_por_mascara(empresa_id: int = 1, dt_ini:  str | None = None, dt_fim:  str | None = None, order_by: str = "valor", limit: int = 15):
     if order_by not in ("valor", "qtde"):
         raise HTTPException(status_code=400, detail="order_by_invalido")
     dt_ini_efetivo = dt_ini or primeiro_dia_meses_atras(11)
     dt_fim_efetivo = dt_fim or datetime.now().strftime("%Y-%m-%d")
     order_col = "VLR_TOTAL" if order_by == "valor" else "QTDE_TOTAL"
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
+    with db_cursor() as (conn, cursor):
         cursor.execute(f"""
             SELECT LABEL, VLR_TOTAL, QTDE_TOTAL FROM (
               SELECT t4.COD_ITEM || ' - ' || NVL(mt.MASCARA, '(Sem máscara)') LABEL,
@@ -1981,24 +2069,15 @@ async def fiscal_faturamento_por_mascara(empresa_id: int = 1, dt_ini:  str | Non
             "limit": limit,
             "cod_item_excluido": COD_ITEM_EXCLUIDO_FATURAMENTO,
         })
-        col_desc = [d[0] for d in (cursor.description or [])]
-        rows = [list(row) for row in cursor.fetchall()]
-        cursor.close()
-        conn.close()
-        return {"columns": col_desc, "rows": rows}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
+        columns, rows = _linhas_com_datas_str(cursor)
+        return {"columns": columns, "rows": rows}
 
 @app.get("/api/fiscal/faturamento-detalhado")
+@rota_api
 async def fiscal_faturamento_detalhado(empresa_id: int = 1, dt_ini:  str | None = None, dt_fim:  str | None = None):
     dt_ini_efetivo = dt_ini or primeiro_dia_meses_atras(11)
     dt_fim_efetivo = dt_fim or datetime.now().strftime("%Y-%m-%d")
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
+    with db_cursor() as (conn, cursor):
         cursor.execute(f"""
             SELECT ts.NUM_NF, ts.DT_EMIS,
                    cli.COD_CLI, cli.DESCRICAO CLIENTE,
@@ -2027,21 +2106,15 @@ async def fiscal_faturamento_detalhado(empresa_id: int = 1, dt_ini:  str | None 
             "dt_fim": dt_fim_efetivo,
             "cod_item_excluido": COD_ITEM_EXCLUIDO_FATURAMENTO,
         })
-        col_desc = [d[0] for d in (cursor.description or [])]
-        rows = [list(row) for row in cursor.fetchall()]
-        cursor.close()
-        conn.close()
-        for row in rows:
-            for i, val in enumerate(row):
-                if val is not None and hasattr(val, "isoformat"):
-                    row[i] = str(val)
-        return {"columns": col_desc, "rows": rows}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
+        columns, rows = _linhas_com_datas_str(cursor)
+        return {"columns": columns, "rows": rows}
+
+# ===========================================================================
+# Perfil do Item
+# ===========================================================================
 
 @app.get("/api/perfil-item/planos")
+@rota_api
 async def perfil_item_planos(empresa_id: int = 1):
     """
     Portado de perfilItem.js:listarPlanos. Lista os planos de MRP
@@ -2050,27 +2123,18 @@ async def perfil_item_planos(empresa_id: int = 1):
 
     Entrada: empresa_id (query, default 1).
     """
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
+    with db_cursor() as (conn, cursor):
         cursor.execute("""
             SELECT ID, COD_PLANO, DESCRICAO
               FROM FOCCO3I.TPLANOS
              WHERE EMPR_ID = :empresa_id
              ORDER BY COD_PLANO
         """, {"empresa_id": empresa_id})
-        col_desc = [d[0] for d in (cursor.description or [])]
-        rows = [list(row) for row in cursor.fetchall()]
-        cursor.close()
-        conn.close()
-        return {"columns": col_desc, "rows": rows, "count": len(rows)}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
+        columns, rows = _linhas_com_datas_str(cursor)
+        return {"columns": columns, "rows": rows, "count": len(rows)}
 
 @app.get("/api/perfil-item/listar")
+@rota_api
 async def perfil_item_listar(
     plano: int,
     empresa_id: int = 1,
@@ -2080,10 +2144,7 @@ async def perfil_item_listar(
     posicao: int = 0,
     estoq: int = 1,
 ):
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
+    with db_cursor() as (conn, cursor):
         sessao = cursor.execute("SELECT SYS_CONTEXT('USERENV','SESSIONID') S FROM DUAL").fetchone()[0]
         cursor.execute(
             "begin CLI_PERFIL_PR(:sessao, :empresa_id, :plano, :tipo_item, '0', '0', 'MRP', :llc, :descricao, :posicao, :estoq, null, :horizonte); end;",
@@ -2108,8 +2169,7 @@ async def perfil_item_listar(
                    X.ITEMPR_ID, X.TMASC_ITEM_ID
               FROM CLI_PERFIL_WK X WHERE X.ID > 0 ORDER BY X.LLC, X.DESC_ITEM
         """)
-        col_desc = [d[0] for d in (cursor.description or [])]
-        rows = [list(row) for row in cursor.fetchall()]
+        columns, rows = _linhas_com_datas_str(cursor)
         # Commit so depois de ja termos lido as linhas da GTT pra memoria (Python):
         # se CLI_PERFIL_PR gravar algo em tabela permanente (log/auditoria), sem
         # este commit isso seria descartado por rollback implicito no conn.close()
@@ -2117,19 +2177,10 @@ async def perfil_item_listar(
         # declarada ON COMMIT DELETE ROWS) apagaria os dados antes de le-los -
         # por isso o commit vem depois, nao antes.
         conn.commit()
-        cursor.close()
-        conn.close()
-        for row in rows:
-            for i, val in enumerate(row):
-                if val is not None and hasattr(val, "isoformat"):
-                    row[i] = str(val)
-        return {"columns": col_desc, "rows": rows, "count": len(rows)}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
+        return {"columns": columns, "rows": rows, "count": len(rows)}
 
 @app.get("/api/perfil-item/detalhe")
+@rota_api
 async def perfil_item_detalhe(
     itempr_id: int,
     plano: int,
@@ -2160,10 +2211,7 @@ async def perfil_item_detalhe(
     de sugestao tipo "Antecipar"/"Cancelar" (só existe pra ordens ja reais,
     nunca pra planejadas).
     """
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
+    with db_cursor() as (conn, cursor):
         sessao = cursor.execute("SELECT SYS_CONTEXT('USERENV','SESSIONID') S FROM DUAL").fetchone()[0]
         item_param = f"{itempr_id}#{tmasc_item_id or 0}"
         cursor.execute(
@@ -2263,8 +2311,6 @@ async def perfil_item_detalhe(
         rows_estoque = [list(r) for r in cursor.fetchall() if r[2] not in (None, 0)]
 
         conn.commit()
-        cursor.close()
-        conn.close()
 
         def _fmt(rows):
             for row in rows:
@@ -2279,12 +2325,13 @@ async def perfil_item_detalhe(
             "resumo": {"columns": col_resumo, "rows": _fmt(rows_resumo)},
             "estoque": {"columns": col_estoque, "rows": _fmt(rows_estoque)},
         }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
+
+# ===========================================================================
+# Estoque
+# ===========================================================================
 
 @app.get("/api/estoque/saldo")
+@rota_api
 async def estoque_saldo(empresa_id: int = 1):
     # Substitui o antigo fluxo de upload manual do XML do relatorio FEST0330
     # (posicao de estoque): mesmo resultado (saldo atual por item/almoxarifado/
@@ -2299,10 +2346,7 @@ async def estoque_saldo(empresa_id: int = 1):
     # TESTQ.CUSTO_MED nesses casos). Por isso o custo usa o ultimo fechamento
     # de TCUSTO_MEDIO, caindo para TESTQ.CUSTO_MED só se nao houver nenhum.
     # Almoxarifado 900 e ignorado a pedido do usuario (nao e estoque real).
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
+    with db_cursor() as (conn, cursor):
         cursor.execute("""
             SELECT ie.COD_ITEM, it.DESC_TECNICA, um.COD_UNID_MED,
                    NVL(tc.CUSTO_MED, estq.CUSTO_MED) CUSTO_MED, estq.SLD_ATUAL,
@@ -2337,26 +2381,15 @@ async def estoque_saldo(empresa_id: int = 1):
                    )
              ORDER BY ie.COD_ITEM, ax.COD_ALMOX
         """, {"empresa_id": empresa_id})
-        col_desc = [d[0] for d in (cursor.description or [])]
-        rows = [list(row) for row in cursor.fetchall()]
-        cursor.close()
-        conn.close()
-        for row in rows:
-            for i, val in enumerate(row):
-                if val is not None and hasattr(val, "isoformat"):
-                    row[i] = str(val)
-        return {"columns": col_desc, "rows": rows, "count": len(rows)}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
+        columns, rows = _linhas_com_datas_str(cursor)
+        return {"columns": columns, "rows": rows, "count": len(rows)}
 
-def _fmt_data_br(dt):
-    # Formata DATE do Oracle como "DD/MM/AAAA" para casar com o parser de data
-    # BR usado no front (window.Mazi.wDataBRparaTs em main-logic.js).
-    return dt.strftime("%d/%m/%Y") if dt is not None else ""
+# ===========================================================================
+# Pedidos de Venda
+# ===========================================================================
 
 @app.get("/api/pedidos-venda/listar")
+@rota_api
 async def pedidos_venda_listar(empresa_id: int = 1):
     # Substitui o antigo fluxo de upload manual do XML do relatorio de pedidos
     # de venda. Escopo: somente pedidos com saldo em aberto (QTDE_SLDO > 0) -
@@ -2381,10 +2414,7 @@ async def pedidos_venda_listar(empresa_id: int = 1):
     # view oficial CLI_IPDV_VW usa EST_ID_FAT (estabelecimento de faturamento)
     # -> TESTABELECIMENTOS -> TCIDADES -> TUFS. Confirmado com dados reais
     # (CID_ID dava NULL nos pedidos testados; esse caminho retorna cidade/UF).
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
+    with db_cursor() as (conn, cursor):
         cursor.execute("""
             SELECT pv.ID, pv.NUM_PEDIDO, pv.DT_EMIS,
                    cli.DESCRICAO CLIENTE, pv.OBS, cli.OBS OBS_CLI,
@@ -2416,8 +2446,6 @@ async def pedidos_venda_listar(empresa_id: int = 1):
              ORDER BY pv.ID, it.NUM_ITEM
         """, {"empresa_id": empresa_id})
         rows = cursor.fetchall()
-        cursor.close()
-        conn.close()
 
         pedidos = {}
         ordem = []
@@ -2470,179 +2498,15 @@ async def pedidos_venda_listar(empresa_id: int = 1):
         for ped in ordem:
             ped["totalItens"] = len(ped["itens"])
         return {"pedidos": ordem, "count": len(ordem)}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
 
-def _ts_ms(dt):
-    # Epoch em milissegundos (meia-noite local), equivalente ao que o front
-    # calculava lendo o texto DD/MM/AAAA do XML (window.Mazi.wDataBRparaTs).
-    # Usado so para ordenacao/comparacao (dtEntregaTs), nao para exibicao.
-    if dt is None:
-        return None
-    return int(datetime(dt.year, dt.month, dt.day).timestamp() * 1000)
-
-def _faltas_data_iso(data_str):
-    # Datas da Lista de Faltas (sistema externo) vem como texto DD/MM/AA -
-    # o frontend generico de relatorios so' reconhece ("valorNumericoBruto"/
-    # ordenacao) datas em ISO (YYYY-MM-DD), senao ordena a coluna como texto
-    # puro (errado: "01/12/26" viria antes de "25/01/26"). Convertida aqui
-    # ela ordena certo e ainda e' reformatada pro padrao BR na exibicao
-    # (ver formatarValor no relatorios.js).
-    if not data_str:
-        return None
-    texto = str(data_str).strip()
-    for fmt in ("%d/%m/%y", "%d/%m/%Y"):
-        try:
-            return datetime.strptime(texto, fmt).strftime("%Y-%m-%d")
-        except ValueError:
-            continue
-    return texto  # formato inesperado - devolve como veio, sem quebrar
-
-@app.get("/api/suprimentos/faltas-listar")
-async def suprimentos_faltas_listar(empresa_id: int = 1):
-    # Lista de Faltas: dados vem de um sistema externo (portal corporativo,
-    # fora do Oracle - ver FALTAS_API_URL), nao de uma tabela do FOCCO3I. O
-    # campo "ordem" que vem de la e' o NUM_ORDEM da ordem de fabricacao onde a
-    # falta foi apontada - mas esse sistema externo nao sabe se essa ordem
-    # ainda esta aberta no ERP (pode ja ter sido encerrada/cancelada desde
-    # que a falta foi registrada). Por isso fazemos aqui um "PROCV" contra
-    # FOCCO3I.TORDENS: se o numero de ordem ainda corresponde a uma ordem
-    # aberta (FINAL = 0) dessa empresa, ORDEM_DESCRICAO vem preenchida com o
-    # item da ordem; senao fica "-" (sinaliza ordem encerrada/inexistente -
-    # vale conferir se a falta ainda faz sentido).
-    try:
-        url = FALTAS_API_URL + "?company=" + urllib.parse.quote(FALTAS_API_COMPANY)
-        with urllib.request.urlopen(url, timeout=15) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Falha ao consultar a Lista de Faltas: {e}")
-
-    # A API externa ora responde com um array JSON puro, ora com um objeto
-    # {"rows": [...]} (ou variantes tipo {"data": [...]}) - aceita as duas
-    # formas em vez de assumir uma so.
-    if isinstance(payload, list):
-        linhas_raw = payload
-    elif isinstance(payload, dict):
-        linhas_raw = payload.get("rows") or payload.get("data") or []
-    else:
-        linhas_raw = []
-
-    numeros_ordem = sorted({
-        str(r.get("ordem")).strip()
-        for r in linhas_raw
-        if r.get("ordem") not in (None, "", "0", 0)
-    })
-
-    descricao_por_ordem = {}
-    if numeros_ordem:
-        conn = None
-        try:
-            conn = get_connection()
-            cursor = conn.cursor()
-            binds = {f"o{i}": num for i, num in enumerate(numeros_ordem)}
-            binds["empresa_id"] = str(empresa_id)
-            placeholders = ", ".join(f":o{i}" for i in range(len(numeros_ordem)))
-            cursor.execute(with_cli_itens_vw(f"""
-                SELECT TO_CHAR(o.NUM_ORDEM), z.COD_ITEM, z.ITEM_DESC_TECNICA
-                  FROM FOCCO3I.TORDENS o
-                  JOIN CLI_ITENS_VW z ON (o.ITPL_ID = z.ITPL_ID)
-                 WHERE o.EMPR_ID = :empresa_id
-                   AND o.FINAL = 0
-                   AND TO_CHAR(o.NUM_ORDEM) IN ({placeholders})
-            """), binds)
-            for num_ordem, cod_item, desc_item in cursor.fetchall():
-                descricao_por_ordem[str(num_ordem)] = (
-                    f"{cod_item} - {desc_item}" if cod_item else (desc_item or "-")
-                )
-            cursor.close()
-        except Exception:
-            # Nao derruba o relatorio inteiro por causa do "procv" - sem o
-            # cruzamento, toda linha simplesmente cai no "-" (mesmo efeito de
-            # "ordem nao encontrada").
-            descricao_por_ordem = {}
-        finally:
-            _close_db(conn)
-
-    colunas = [
-        "ID", "DATA_SOLICITACAO", "COD_ITEM", "DESC_ITEM", "QTD_FALTA",
-        "NUM_ORDEM", "ORDEM_DESCRICAO", "QTD_ESTOQUE", "SOLICITACAO",
-        "PREVISAO_CHEGADA", "CHEGOU", "DATA_CHEGADA", "STATUS",
-    ]
-    linhas = []
-    for r in linhas_raw:
-        num_ordem = str(r.get("ordem") or "").strip()
-        ordem_desc = (
-            descricao_por_ordem.get(num_ordem, "-")
-            if num_ordem not in ("", "0")
-            else "-"
-        )
-        linhas.append([
-            r.get("id"),
-            _faltas_data_iso(r.get("data_solicitacao")),
-            r.get("cod_item"),
-            r.get("descricao"),
-            r.get("qtd_falta"),
-            r.get("ordem"),
-            ordem_desc,
-            r.get("qtd_estoque"),
-            r.get("solicitacao"),
-            _faltas_data_iso(r.get("previsao_chegada")),
-            "Sim" if r.get("chegou") else "Não",
-            _faltas_data_iso(r.get("data_chegada")),
-            r.get("status"),
-        ])
-    return {"columns": colunas, "rows": linhas, "count": len(linhas)}
-
-@app.post("/api/suprimentos/faltas-atualizar")
-async def suprimentos_faltas_atualizar(
-    id: str,
-    previsao_chegada: str | None = None,
-    solicitacao: str | None = None,
-    chegou: bool | None = None,
-):
-    # Atualiza uma falta existente no sistema externo (mesmo endpoint
-    # atualizar.asp que o app original da Lista de Faltas usa - ver
-    # server.py, do_POST). So' cobre "atualizar" (definir previsao, editar
-    # observacao, marcar como chegou); NUNCA cria, exclui, ou desmarca
-    # "chegou" - o app original exige usuario/senha protegidos pra desmarcar
-    # (ver toggleChegou em js/app.js) e essa credencial nao foi replicada
-    # aqui de proposito.
-    if chegou is False:
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "Desmarcar \"chegou\" exige usuário/senha protegidos - "
-                "use o app original da Lista de Faltas para isso."
-            ),
-        )
-
-    form = {"id": id}
-    if previsao_chegada is not None:
-        form["previsao_chegada"] = previsao_chegada
-    if solicitacao is not None:
-        form["solicitacao"] = solicitacao
-    if chegou is True:
-        form["chegou"] = "true"
-        form["data_chegada"] = datetime.now().strftime("%d/%m/%y")
-
-    url = FALTAS_API_URL.rsplit("/", 1)[0] + "/atualizar.asp"
-    body = urllib.parse.urlencode(form).encode("utf-8")
-    try:
-        req = urllib.request.Request(url, data=body, method="POST")
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Falha ao atualizar na Lista de Faltas: {e}")
-
-    if isinstance(payload, dict) and payload.get("ok") is False:
-        raise HTTPException(status_code=400, detail=payload.get("error") or "Falha ao atualizar.")
-    return {"ok": True}
+# ===========================================================================
+# Pedidos de Compra
+# ===========================================================================
 
 TP_UTILIZACAO_MAP = {"C": "Consumo", "M": "Imobilizado", "I": "Industrialização"}
 
 @app.get("/api/pedidos-compra/listar")
+@rota_api
 async def pedidos_compra_listar(empresa_id: int = 1):
     # Substitui o antigo fluxo de upload manual do XML do relatorio de pedidos
     # de compra. Tabelas: FOCCO3I.TPED_COMPRA (cabecalho) e TPEDC_ITEM (itens),
@@ -2666,10 +2530,7 @@ async def pedidos_compra_listar(empresa_id: int = 1):
     # TP_UTILIZACAO na tabela e codigo de 1 letra (C/I/M) - o filtro da tela
     # (dropdown "Consumo"/"Imobilizado"/"Industrializacao") compara com o
     # texto por extenso, entao o decode abaixo e obrigatorio (nao so estetico).
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
+    with db_cursor() as (conn, cursor):
         cursor.execute("""
             SELECT pc.ID, pc.COD_PEDC, pc.DT_EMIS, pc.OBSERVACAO,
                    f.DESCRICAO, f.ENDERECO, f.BAIRRO, cid.CIDADE, ufs.UF,
@@ -2693,8 +2554,6 @@ async def pedidos_compra_listar(empresa_id: int = 1):
              ORDER BY pc.ID, ip.SEQ_IT
         """, {"empresa_id": empresa_id})
         rows = cursor.fetchall()
-        cursor.close()
-        conn.close()
 
         pedidos = {}
         ordem = []
@@ -2752,14 +2611,171 @@ async def pedidos_compra_listar(empresa_id: int = 1):
         for ped in ordem:
             ped["totalItens"] = len(ped["itens"])
         return {"pedidos": ordem, "count": len(ordem)}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
 
-SITUACAO_ORDEM_MAP = {"L": "Liberada", "F": "Firme", "P": "Planejada"}
+# ===========================================================================
+# Suprimentos - Lista de Faltas
+# ===========================================================================
+
+def _faltas_data_iso(data_str):
+    # Datas da Lista de Faltas (sistema externo) vem como texto DD/MM/AA -
+    # o frontend generico de relatorios so' reconhece ("valorNumericoBruto"/
+    # ordenacao) datas em ISO (YYYY-MM-DD), senao ordena a coluna como texto
+    # puro (errado: "01/12/26" viria antes de "25/01/26"). Convertida aqui
+    # ela ordena certo e ainda e' reformatada pro padrao BR na exibicao
+    # (ver formatarValor no relatorios.js).
+    if not data_str:
+        return None
+    texto = str(data_str).strip()
+    for fmt in ("%d/%m/%y", "%d/%m/%Y"):
+        try:
+            return datetime.strptime(texto, fmt).strftime("%Y-%m-%d")
+        except ValueError:
+            continue
+    return texto  # formato inesperado - devolve como veio, sem quebrar
+
+@app.get("/api/suprimentos/faltas-listar")
+@rota_api
+async def suprimentos_faltas_listar(empresa_id: int = 1):
+    # Lista de Faltas: dados vem de um sistema externo (portal corporativo,
+    # fora do Oracle - ver FALTAS_API_URL), nao de uma tabela do FOCCO3I. O
+    # campo "ordem" que vem de la e' o NUM_ORDEM da ordem de fabricacao onde a
+    # falta foi apontada - mas esse sistema externo nao sabe se essa ordem
+    # ainda esta aberta no ERP (pode ja ter sido encerrada/cancelada desde
+    # que a falta foi registrada). Por isso fazemos aqui um "PROCV" contra
+    # FOCCO3I.TORDENS: se o numero de ordem ainda corresponde a uma ordem
+    # aberta (FINAL = 0) dessa empresa, ORDEM_DESCRICAO vem preenchida com o
+    # item da ordem; senao fica "-" (sinaliza ordem encerrada/inexistente -
+    # vale conferir se a falta ainda faz sentido).
+    try:
+        url = FALTAS_API_URL + "?company=" + urllib.parse.quote(FALTAS_API_COMPANY)
+        with urllib.request.urlopen(url, timeout=15) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Falha ao consultar a Lista de Faltas: {e}")
+
+    # A API externa ora responde com um array JSON puro, ora com um objeto
+    # {"rows": [...]} (ou variantes tipo {"data": [...]}) - aceita as duas
+    # formas em vez de assumir uma so.
+    if isinstance(payload, list):
+        linhas_raw = payload
+    elif isinstance(payload, dict):
+        linhas_raw = payload.get("rows") or payload.get("data") or []
+    else:
+        linhas_raw = []
+
+    numeros_ordem = sorted({
+        str(r.get("ordem")).strip()
+        for r in linhas_raw
+        if r.get("ordem") not in (None, "", "0", 0)
+    })
+
+    descricao_por_ordem = {}
+    if numeros_ordem:
+        try:
+            with db_cursor() as (conn, cursor):
+                binds = {f"o{i}": num for i, num in enumerate(numeros_ordem)}
+                binds["empresa_id"] = str(empresa_id)
+                placeholders = ", ".join(f":o{i}" for i in range(len(numeros_ordem)))
+                cursor.execute(with_cli_itens_vw(f"""
+                    SELECT TO_CHAR(o.NUM_ORDEM), z.COD_ITEM, z.ITEM_DESC_TECNICA
+                      FROM FOCCO3I.TORDENS o
+                      JOIN CLI_ITENS_VW z ON (o.ITPL_ID = z.ITPL_ID)
+                     WHERE o.EMPR_ID = :empresa_id
+                       AND o.FINAL = 0
+                       AND TO_CHAR(o.NUM_ORDEM) IN ({placeholders})
+                """), binds)
+                for num_ordem, cod_item, desc_item in cursor.fetchall():
+                    descricao_por_ordem[str(num_ordem)] = (
+                        f"{cod_item} - {desc_item}" if cod_item else (desc_item or "-")
+                    )
+        except Exception:
+            # Nao derruba o relatorio inteiro por causa do "procv" - sem o
+            # cruzamento, toda linha simplesmente cai no "-" (mesmo efeito de
+            # "ordem nao encontrada").
+            descricao_por_ordem = {}
+
+    colunas = [
+        "ID", "DATA_SOLICITACAO", "COD_ITEM", "DESC_ITEM", "QTD_FALTA",
+        "NUM_ORDEM", "ORDEM_DESCRICAO", "QTD_ESTOQUE", "SOLICITACAO",
+        "PREVISAO_CHEGADA", "CHEGOU", "DATA_CHEGADA", "STATUS",
+    ]
+    linhas = []
+    for r in linhas_raw:
+        num_ordem = str(r.get("ordem") or "").strip()
+        ordem_desc = (
+            descricao_por_ordem.get(num_ordem, "-")
+            if num_ordem not in ("", "0")
+            else "-"
+        )
+        linhas.append([
+            r.get("id"),
+            _faltas_data_iso(r.get("data_solicitacao")),
+            r.get("cod_item"),
+            r.get("descricao"),
+            r.get("qtd_falta"),
+            r.get("ordem"),
+            ordem_desc,
+            r.get("qtd_estoque"),
+            r.get("solicitacao"),
+            _faltas_data_iso(r.get("previsao_chegada")),
+            "Sim" if r.get("chegou") else "Não",
+            _faltas_data_iso(r.get("data_chegada")),
+            r.get("status"),
+        ])
+    return {"columns": colunas, "rows": linhas, "count": len(linhas)}
+
+@app.post("/api/suprimentos/faltas-atualizar")
+@rota_api
+async def suprimentos_faltas_atualizar(
+    id: str,
+    previsao_chegada: str | None = None,
+    solicitacao: str | None = None,
+    chegou: bool | None = None,
+):
+    # Atualiza uma falta existente no sistema externo (mesmo endpoint
+    # atualizar.asp que o app original da Lista de Faltas usa - ver
+    # server.py, do_POST). So' cobre "atualizar" (definir previsao, editar
+    # observacao, marcar como chegou); NUNCA cria, exclui, ou desmarca
+    # "chegou" - o app original exige usuario/senha protegidos pra desmarcar
+    # (ver toggleChegou em js/app.js) e essa credencial nao foi replicada
+    # aqui de proposito.
+    if chegou is False:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Desmarcar \"chegou\" exige usuário/senha protegidos - "
+                "use o app original da Lista de Faltas para isso."
+            ),
+        )
+
+    form = {"id": id}
+    if previsao_chegada is not None:
+        form["previsao_chegada"] = previsao_chegada
+    if solicitacao is not None:
+        form["solicitacao"] = solicitacao
+    if chegou is True:
+        form["chegou"] = "true"
+        form["data_chegada"] = datetime.now().strftime("%d/%m/%y")
+
+    url = FALTAS_API_URL.rsplit("/", 1)[0] + "/atualizar.asp"
+    body = urllib.parse.urlencode(form).encode("utf-8")
+    try:
+        req = urllib.request.Request(url, data=body, method="POST")
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Falha ao atualizar na Lista de Faltas: {e}")
+
+    if isinstance(payload, dict) and payload.get("ok") is False:
+        raise HTTPException(status_code=400, detail=payload.get("error") or "Falha ao atualizar.")
+    return {"ok": True}
+
+# ===========================================================================
+# Ordens de Producao
+# ===========================================================================
 
 @app.get("/api/ordens-producao/listar")
+@rota_api
 async def ordens_producao_listar(empresa_id: int = 1):
     # Substitui o antigo fluxo de upload manual do XML de ordens de producao.
     # Escopo: ordens abertas (FINAL=0), excluindo TIPO_ORDEM='OFE' (ordem de
@@ -2771,10 +2787,7 @@ async def ordens_producao_listar(empresa_id: int = 1):
     # apontamentos, componentes) e buscado sob demanda ao abrir o modal, em
     # /api/ordens-producao/detalhe, pra nao carregar centenas de ordens com
     # historico de apontamento inteiro de uma vez so.
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
+    with db_cursor() as (conn, cursor):
         cursor.execute(with_cli_itens_vw("""
             SELECT o.ID, o.NUM_ORDEM, o.TIPO_ORDEM, o.SITUACAO,
                    z.COD_ITEM, z.ITEM_DESC_TECNICA, z.COD_UNID_MED,
@@ -2805,8 +2818,6 @@ async def ordens_producao_listar(empresa_id: int = 1):
              ORDER BY r.ORDEM_ID, r.SEQ
         """, {"empresa_id": empresa_id})
         rot_rows = cursor.fetchall()
-        cursor.close()
-        conn.close()
 
         centros_por_ordem = {}
         for (rot_ordem_id, _seq, cod_centro, desc_centro) in rot_rows:
@@ -2841,12 +2852,9 @@ async def ordens_producao_listar(empresa_id: int = 1):
                 "centrosTrabalho": [{"cod": cod, "desc": desc} for cod, desc in centros.items()],
             })
         return {"ordens": ordens, "count": len(ordens)}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
 
 @app.get("/api/ordens-producao/detalhe")
+@rota_api
 async def ordens_producao_detalhe(num_ordem: str, empresa_id: int = 1):
     # Detalhe completo de UMA ordem (roteiro + apontamentos + motivos de
     # refugo + componentes/demandas), buscado sob demanda quando o modal da
@@ -2859,10 +2867,7 @@ async def ordens_producao_detalhe(num_ordem: str, empresa_id: int = 1):
     # /api/ppcp/ordem-demandas ja usa) - aqui como lista simples (nao
     # agrupada por operacao via TORDENS_CON) porque a tela so exibe uma aba
     # "Componentes" com tudo achatado mesmo, sem quebra por operacao.
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
+    with db_cursor() as (conn, cursor):
         cursor.execute(with_cli_itens_vw("""
             SELECT o.ID, o.NUM_ORDEM, o.TIPO_ORDEM, o.SITUACAO,
                    z.COD_ITEM, z.ITEM_DESC_TECNICA, z.COD_UNID_MED,
@@ -3015,16 +3020,15 @@ async def ordens_producao_detalhe(num_ordem: str, empresa_id: int = 1):
             "roteiro": roteiro,
         }
         return {"ordem": ordem}
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
+
+# ===========================================================================
+# Carga Maquina
+# ===========================================================================
 
 ORIGEM_OPERACAO_MAP = {"I": "Interno", "T": "Terceiro"}
 
 @app.get("/api/carga-maquina/ordens")
+@rota_api
 async def carga_maquina_ordens(empresa_id: int = 1):
     # Fonte de dados do modulo Carga Maquina (agendamento fill-forward por
     # centro de trabalho): todas as ordens de producao abertas da empresa,
@@ -3039,10 +3043,7 @@ async def carga_maquina_ordens(empresa_id: int = 1):
     # TORDENS_CON.TORDEN_ROT_ID e a FK que amarra um componente a operacao
     # especifica que o consome (join com TORDENS_ROT.ID) - ao contrario do
     # endpoint de detalhe, que usa TDEMANDAS "achatado" sem essa quebra.
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
+    with db_cursor() as (conn, cursor):
         cursor.execute(with_cli_itens_vw("""
             SELECT o.ID, o.NUM_ORDEM, o.TIPO_ORDEM, o.SITUACAO,
                    z.COD_ITEM, z.ITEM_DESC_TECNICA, z.COD_UNID_MED,
@@ -3088,8 +3089,6 @@ async def carga_maquina_ordens(empresa_id: int = 1):
             ordem_ids.append(oid)
 
         if not ordem_ids:
-            cursor.close()
-            conn.close()
             return {"ordens": [], "count": 0}
 
         cursor.execute("""
@@ -3147,8 +3146,6 @@ async def carga_maquina_ordens(empresa_id: int = 1):
                AND o.TIPO_ORDEM <> 'OFE'
         """, {"empresa_id": empresa_id})
         comp_rows = cursor.fetchall()
-        cursor.close()
-        conn.close()
 
         for row in comp_rows:
             (tordem_rot_id, cod_item, desc_tecnica, tmasc_item_id, mascara,
@@ -3169,205 +3166,6 @@ async def carga_maquina_ordens(empresa_id: int = 1):
 
         ordens = [ordens_por_id[oid] for oid in ordem_ids]
         return {"ordens": ordens, "count": len(ordens)}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
-
-@app.get("/api/estrutura/listar")
-async def estrutura_listar(empresa_id: int = 1):
-    # Substitui o antigo fluxo de upload manual do XML de estrutura de produto
-    # (BOM). Tabela fonte: FOCCO3I.TCAD_EST_ITE (PAI_ID/FILHO_ID referenciam
-    # TITENS.ID, nao ITEMPR/mascara - a estrutura e definida no nivel do item
-    # base, sem coluna de mascara). Confirmado pelo relatorio nativo OTM
-    # (consulta_ep.mkq), que usa a mesma tabela como fonte da explosao.
-    #
-    # Mascara/configuracao: como TCAD_EST_ITE nao guarda mascara, a lista de
-    # componentes NAO varia por mascara (validado: so 9 das 11145 linhas da
-    # empresa 1 tem DES_FORMULA preenchida - a formula condicional que
-    # poderia mudar isso por configuracao e residual, ~0,08%). Por isso, para
-    # cada produto configuravel (TITENS.CONFIGURADO=1) esse endpoint replica
-    # a MESMA lista de componentes uma vez por mascara cadastrada (TMASC_ITEM),
-    # so pra manter a aba "Ordens" do modal filtrando certo por mascara (que
-    # dependia disso no XML antigo). Os ~9 casos com formula aparecem com a
-    # quantidade "crua" da linha, sem resolver a formula.
-    #
-    # So' considera vinculo VIGENTE (DT_FIM nulo ou >= hoje) - mesma correcao
-    # aplicada em claude/correcao-estrutura-ignora-vinculo-vencido.md - pra
-    # essa janela ficar consistente com a Posicao de Planejamento por
-    # Estrutura. Essa janela continua lendo TCAD_EST_ITE direto (nao usa
-    # CLI_AUX_EP_PR como o calculo de posicao passou a usar - ver
-    # claude/plano-migracao-cli-aux-ep-pr.md) de proposito: aqui o objetivo e'
-    # so' listar/conferir a estrutura cadastrada (inclusive itens Fantasma,
-    # mostrados como referencia), nao nettar necessidade.
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute(with_cli_itens_vw("""
-            SELECT pai.ITEMPR_ID, pai.COD_ITEM, pai.ITEM_DESC_TECNICA, pai.COD_UNID_MED, pai.ITEM_CONFIGURADO,
-                   t.SEQ_ORD, t.QTDE, t.TP_ESTRUTURA,
-                   filho.COD_ITEM, filho.ITEM_DESC_TECNICA, filho.COD_UNID_MED, filho.ITEG_TP_ITEM
-              FROM FOCCO3I.TCAD_EST_ITE t
-              JOIN CLI_ITENS_VW pai ON pai.ITEM_ID = t.PAI_ID AND pai.EMPR_ID = t.EMPR_ID
-              JOIN CLI_ITENS_VW filho ON filho.ITEM_ID = t.FILHO_ID AND filho.EMPR_ID = t.EMPR_ID
-             WHERE t.EMPR_ID = :empresa_id
-               AND (t.DT_FIM IS NULL OR t.DT_FIM >= TRUNC(SYSDATE))
-             ORDER BY pai.COD_ITEM, t.SEQ_ORD
-        """), {"empresa_id": empresa_id})
-        estrutura_rows = cursor.fetchall()
-
-        cursor.execute("""
-            SELECT m.ITEMPR_ID, m.ID, m.MASCARA
-              FROM FOCCO3I.TMASC_ITEM m
-             WHERE EXISTS (
-                     SELECT 1 FROM FOCCO3I.TCAD_EST_ITE t
-                       JOIN FOCCO3I.TITENS_EMPR ie ON ie.ITEM_ID = t.PAI_ID AND ie.EMPR_ID = t.EMPR_ID
-                      WHERE t.EMPR_ID = :empresa_id AND ie.ID = m.ITEMPR_ID
-                        AND (t.DT_FIM IS NULL OR t.DT_FIM >= TRUNC(SYSDATE))
-                   )
-             ORDER BY m.ITEMPR_ID, m.MASCARA
-        """, {"empresa_id": empresa_id})
-        mascara_rows = cursor.fetchall()
-        cursor.close()
-
-        bases = {}
-        ordem_bases = []
-        for row in estrutura_rows:
-            (pai_itempr_id, pai_cod, pai_desc, pai_um, pai_configurado,
-             seq_ord, qtde, tp_estrutura, filho_cod, filho_desc, filho_um, filho_tp_item) = row
-            base = bases.get(pai_itempr_id)
-            if base is None:
-                base = {
-                    "itemprId": pai_itempr_id,
-                    "codigo": pai_cod,
-                    "descricao": pai_desc,
-                    "unidade": pai_um or "",
-                    "configurado": bool(pai_configurado),
-                    "componentes": [],
-                }
-                bases[pai_itempr_id] = base
-                ordem_bases.append(base)
-            base["componentes"].append({
-                "codigo": filho_cod,
-                "descricao": filho_desc,
-                "unidade": filho_um or "",
-                "quantidade": float(qtde or 0),
-                "tipoItem": filho_tp_item,
-                "tipoEstrutura": tp_estrutura,
-                "mascaraIdFilho": "",
-                "seqOrd": seq_ord,
-            })
-
-        mascaras_por_itempr = {}
-        for row in mascara_rows:
-            itempr_id, masc_id, mascara = row
-            mascaras_por_itempr.setdefault(itempr_id, []).append((masc_id, mascara))
-
-        produtos = []
-        for base in ordem_bases:
-            comps = base["componentes"]
-            total_fab = sum(1 for c in comps if c["tipoItem"] == "F")
-            total_comp = sum(1 for c in comps if c["tipoItem"] == "C")
-            total_fant = sum(1 for c in comps if c["tipoEstrutura"] == "Fant")
-            busca = (base["codigo"] + " " + (base["descricao"] or "")).lower()
-            variantes = mascaras_por_itempr.get(base["itemprId"]) if base["configurado"] else None
-            if not variantes:
-                variantes = [(None, "")]
-            for masc_id, mascara in variantes:
-                produtos.append({
-                    "id": str(base["itemprId"]) + ("-" + str(masc_id) if masc_id else ""),
-                    "mascaraItemIdP": str(masc_id) if masc_id else "",
-                    "codigo": base["codigo"],
-                    "descricao": base["descricao"],
-                    "unidade": base["unidade"],
-                    "mascara": mascara or "",
-                    "componentes": comps,
-                    "totalFabricados": total_fab,
-                    "totalComprados": total_comp,
-                    "totalFant": total_fant,
-                    "busca": busca,
-                })
-        return {"produtos": produtos, "count": len(produtos)}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
-
-@app.get("/api/roteiros/listar")
-async def roteiros_listar(empresa_id: int = 1):
-    # Substitui o antigo fluxo de upload manual do Roteiros.XML (roteiro de
-    # engenharia, usado na aba "Roteiro" do modal de Estrutura). Tabela fonte:
-    # FOCCO3I.TROTEIRO - ao contrario do nome, cada LINHA da tabela ja e uma
-    # operacao do roteiro (ITEMPR_ID + SEQ + OPERACAO_ID), nao um cabecalho.
-    #
-    # Confirmada pela mesma familia MAN_PLA_SEL_OPERACOES_ITEM usada no
-    # consulta_ep.mkq (retorna colunas identicas: SEQ, OPERACAO_ID,
-    # CENTR_TRAB_ID, TEMPO_CORRIGIDO, DT_INICIO/DT_FIM).
-    #
-    # Filtros pra pegar so o roteiro "oficial" vigente hoje (equivalente ao
-    # que o Roteiros.XML continha per item, sem variantes):
-    #   ALTERNATIVO = 0  -> roteiro padrao (existem 1/2/3/99 como alternativos,
-    #                       ~9% das linhas da empresa 1 - nao incluidos aqui,
-    #                       igual o app ja fazia so guardando 1 roteiro/codigo)
-    #   INATIVA = 0      -> desconsidera operacao desativada
-    #   hoje entre DT_INICIO e DT_FIM -> desconsidera revisoes historicas/futuras
-    #
-    # Assim como no XML antigo, a chave e so o codigo do item (sem mascara) -
-    # TROTEIRO nao guarda mascara na linha; a tela ja assumia 1 roteiro por
-    # codigo (roteirosPorCodigo), entao mantive o mesmo comportamento.
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute("""
-            SELECT i.COD_ITEM, i.DESC_TECNICA,
-                   r.SEQ, op.COD_OPERACAO, op.DESCRICAO,
-                   ct.COD_CENTRO, ct.DESCRICAO,
-                   r.TEMPO_CORRIGIDO, um.COD_UNID_MED
-              FROM FOCCO3I.TROTEIRO r
-              JOIN FOCCO3I.TITENS_EMPR ie ON ie.ID = r.ITEMPR_ID
-              JOIN FOCCO3I.TITENS i ON i.ID = ie.ITEM_ID
-              JOIN FOCCO3I.TOPERACAO op ON op.ID = r.OPERACAO_ID
-              LEFT JOIN FOCCO3I.TCENTROS_TRAB ct ON ct.ID = r.CENTR_TRAB_ID
-              LEFT JOIN FOCCO3I.TUNID_MED um ON um.ID = r.UNID_MED_ID
-             WHERE ie.EMPR_ID = :empresa_id
-               AND r.ALTERNATIVO = 0
-               AND r.INATIVA = 0
-               AND TRUNC(SYSDATE) BETWEEN r.DT_INICIO AND NVL(r.DT_FIM, DATE '9999-12-31')
-             ORDER BY i.COD_ITEM, r.SEQ
-        """, {"empresa_id": empresa_id})
-        rows = cursor.fetchall()
-        cursor.close()
-
-        roteiros = {}
-        ordem = []
-        for row in rows:
-            (cod_item, desc_tecnica, seq, cod_operacao, desc_operacao,
-             cod_centro, desc_centro, tempo, cod_unid_med) = row
-            item = roteiros.get(cod_item)
-            if item is None:
-                item = {
-                    "codigo": cod_item,
-                    "descricao": desc_tecnica,
-                    "operacoes": [],
-                    "busca": (cod_item + " " + (desc_tecnica or "")).lower(),
-                }
-                roteiros[cod_item] = item
-                ordem.append(item)
-            item["operacoes"].append({
-                "seq": seq,
-                "operacao": (str(cod_operacao) + " - " + desc_operacao) if desc_operacao else str(cod_operacao),
-                "centroTrabalho": (cod_centro + " - " + desc_centro) if (cod_centro and desc_centro) else (cod_centro or ""),
-                "tempo": float(tempo or 0),
-                "unidMed": cod_unid_med or "",
-                "origem": "",
-            })
-        return {"roteiros": ordem, "count": len(ordem)}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        _close_db(conn)
 
 if __name__ == "__main__":
     print("Iniciando Gerenciador...")
