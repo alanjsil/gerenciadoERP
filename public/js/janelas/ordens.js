@@ -15,7 +15,7 @@ window.Janelas.ordens = (function () {
     itensPorPagina: 20,
     ordenacao: "recente",
     filtroStatus: "todos",
-    filtroRisco: "todos",
+    filtroCentro: "todos",
     processando: false,
     grupoExpandido: null,
     gruposPagina: [],
@@ -76,6 +76,29 @@ window.Janelas.ordens = (function () {
     await M.dbPut("ordensVistas", { numOrdem: numOrdem, vistoEm: valor });
   }
 
+  function popularSelectCentros(registros) {
+    var mapa = {};
+    registros.forEach(function (o) {
+      (o.centrosTrabalho || []).forEach(function (c) {
+        mapa[c.cod] = c.desc || c.cod;
+      });
+    });
+    var codigos = Object.keys(mapa).sort();
+    var select = $("ordens-selectCentro");
+    var valorAtual = select.value;
+    var html = '<option value="todos">Centro: Todos</option>';
+    codigos.forEach(function (cod) {
+      html += '<option value="' + esc(cod) + '">' + esc(cod + " - " + mapa[cod]) + "</option>";
+    });
+    select.innerHTML = html;
+    if (valorAtual === "todos" || codigos.indexOf(valorAtual) !== -1) {
+      select.value = valorAtual;
+    } else {
+      select.value = "todos";
+      state.filtroCentro = "todos";
+    }
+  }
+
   async function carregarDoBanco() {
     if (carregando) return;
     carregando = true;
@@ -85,13 +108,12 @@ window.Janelas.ordens = (function () {
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
       var registros = data.ordens || [];
-      var vistos = await obterVistosMap();
       registros.forEach(function (o) {
-        o.visto = vistos[o.numOrdem] || null;
         o.percentualConcluido = o.qtde > 0 ? Math.round((o.qtdeEntregue / o.qtde) * 100) : 0;
         o._busca = (o.codItem + " " + o.descricao + " " + o.numOrdem).toLowerCase();
       });
       state.ordens = registros;
+      popularSelectCentros(registros);
       state.linhas = ["Empresa: " + EMPRESA_ID, "Ordens carregadas: " + registros.length, "Escopo: ordens abertas (exceto OFE)"];
       if (window.Mazi) {
         try {
@@ -99,6 +121,13 @@ window.Janelas.ordens = (function () {
         } catch (e) {}
         window.Mazi.construirIndices("ordens", registros);
       }
+      // "visto" e' preferencia do usuario (store ordensVistas), nao dado do
+      // ERP - mesclada so em memoria, depois de persistir/indexar, pra nao
+      // duplicar (e desatualizar) esse campo dentro da store "ordens".
+      var vistos = await obterVistosMap();
+      registros.forEach(function (o) {
+        o.visto = vistos[o.numOrdem] || null;
+      });
       var agora = Date.now();
       $("ordens-uploadScreen").style.display = "none";
       $("ordens-dashboard").style.display = "block";
@@ -160,7 +189,7 @@ window.Janelas.ordens = (function () {
     }
     if (state.filtroStatus === "iniciadas" && o.qtdeEntregue === 0) return false;
     if (state.filtroStatus === "pendentes" && o.qtdeEntregue > 0) return false;
-    if (state.filtroRisco !== "todos" && (!o._risco || o._risco.tipo !== state.filtroRisco)) return false;
+    if (state.filtroCentro !== "todos" && !(o.centrosTrabalho || []).some(function (c) { return c.cod === state.filtroCentro; })) return false;
     return true;
   }
 
@@ -487,11 +516,11 @@ window.Janelas.ordens = (function () {
       $("ordens-toggleSoCodigo").classList.remove("ativo");
       state.ordenacao = "recente";
       state.filtroStatus = "todos";
-      state.filtroRisco = "todos";
+      state.filtroCentro = "todos";
       state.filtroVisto = false;
       $("ordens-chkSoVistas").classList.remove("ativo");
       $("ordens-selectStatus").value = "todos";
-      $("ordens-selectRisco").value = "todos";
+      $("ordens-selectCentro").value = "todos";
       state.paginaAtual = 1;
       filtrar();
       M.hideLoading();
@@ -916,8 +945,8 @@ window.Janelas.ordens = (function () {
       state.paginaAtual = 1;
       filtrar();
     });
-    $("ordens-selectRisco").addEventListener("change", function () {
-      state.filtroRisco = this.value;
+    $("ordens-selectCentro").addEventListener("change", function () {
+      state.filtroCentro = this.value;
       state.paginaAtual = 1;
       filtrar();
     });

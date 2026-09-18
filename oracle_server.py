@@ -1,13 +1,19 @@
 # Servidor HTTP (FastAPI) que expoe consultas Oracle do schema FOCCO3I (ERP)
 # via API REST e serve o front-end estatico em public/.
-import json
 import os
 import re
+import json
+import uvicorn
+import oracledb
 import urllib.parse
 import urllib.request
+from pathlib import Path
 from collections import deque
 from datetime import datetime
-from pathlib import Path
+from fastapi import FastAPI, HTTPException
+from fastapi.staticfiles import StaticFiles
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse, FileResponse
 
 def load_env(filename=".env"):
     # Parser minimo de .env (evita depender do pacote python-dotenv).
@@ -25,8 +31,6 @@ def load_env(filename=".env"):
 
 load_env()
 
-import oracledb
-
 ORACLE_LIB_DIR = os.environ.get("ORACLE_LIB_DIR")
 if ORACLE_LIB_DIR:
 # Modo "thick" do driver oracledb: necessario para versoes antigas do Oracle
@@ -35,12 +39,6 @@ if ORACLE_LIB_DIR:
         lib_dir=ORACLE_LIB_DIR,
         config_dir=os.environ.get("ORACLE_CONFIG_DIR") or None,
     )
-
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import HTMLResponse, FileResponse
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
-import uvicorn
 
 app = FastAPI(title="Gerenciador")
 
@@ -75,6 +73,13 @@ FALTAS_API_URL = os.environ.get(
     "http://portalcorporativo.mazi.com.br:8090/ListaFaltas/api/listar.asp",
 )
 FALTAS_API_COMPANY = os.environ.get("FALTAS_API_COMPANY", "maquinas")
+
+@app.get("/favicon.png")
+async def favicon():
+    return FileResponse("public/favicon.png")
+
+app.mount("/css", StaticFiles(directory="public/css"), name="css")
+app.mount("/js", StaticFiles(directory="public/js"), name="js")
 
 def get_connection():
     if DB_SID:
@@ -666,8 +671,6 @@ async def root():
     # Front-end (HTML/CSS/JS) servido de forma estatica a partir de public/.
     return FileResponse("public/index.html")
 
-app.mount("/css", StaticFiles(directory="public/css"), name="css")
-app.mount("/js", StaticFiles(directory="public/js"), name="js")
 
 @app.get("/api/ppcp/ordens-analise-planejador")
 async def ppcp_ordens_analise_planejador(data_fim: str, empresa_id: int = 1, planejador: str | None = None):
@@ -2539,7 +2542,7 @@ async def suprimentos_faltas_listar(empresa_id: int = 1):
             conn = get_connection()
             cursor = conn.cursor()
             binds = {f"o{i}": num for i, num in enumerate(numeros_ordem)}
-            binds["empresa_id"] = empresa_id
+            binds["empresa_id"] = str(empresa_id)
             placeholders = ", ".join(f":o{i}" for i in range(len(numeros_ordem)))
             cursor.execute(with_cli_itens_vw(f"""
                 SELECT TO_CHAR(o.NUM_ORDEM), z.COD_ITEM, z.ITEM_DESC_TECNICA
@@ -2787,14 +2790,37 @@ async def ordens_producao_listar(empresa_id: int = 1):
              ORDER BY o.DT_INICIAL
         """), {"empresa_id": empresa_id})
         rows = cursor.fetchall()
+
+        # Centros de trabalho de cada ordem: todos os centros distintos que
+        # aparecem no roteiro dela (qualquer operacao, ja finalizada ou nao)
+        # - uma ordem pode passar por varios centros ao longo do roteiro.
+        cursor.execute("""
+            SELECT r.ORDEM_ID, r.SEQ, ct.COD_CENTRO, ct.DESCRICAO
+              FROM FOCCO3I.TORDENS_ROT r
+              JOIN FOCCO3I.TORDENS o ON o.ID = r.ORDEM_ID
+              LEFT JOIN FOCCO3I.TCENTROS_TRAB ct ON ct.ID = r.CENTR_TRAB_ID
+             WHERE o.EMPR_ID = :empresa_id
+               AND o.FINAL = 0
+               AND o.TIPO_ORDEM <> 'OFE'
+             ORDER BY r.ORDEM_ID, r.SEQ
+        """, {"empresa_id": empresa_id})
+        rot_rows = cursor.fetchall()
         cursor.close()
         conn.close()
+
+        centros_por_ordem = {}
+        for (rot_ordem_id, _seq, cod_centro, desc_centro) in rot_rows:
+            if not cod_centro:
+                continue
+            vistos = centros_por_ordem.setdefault(rot_ordem_id, {})
+            vistos.setdefault(cod_centro, desc_centro or "")
 
         ordens = []
         for row in rows:
             (oid, num_ordem, tipo_ordem, situacao, cod_item, desc_tecnica, cod_unid_med,
              tmasc_item_id, mascara, qtde, qtde_entregue, qtde_pendente, qtde_refugo,
              dt_inicial, dt_final) = row
+            centros = centros_por_ordem.get(oid, {})
             ordens.append({
                 "id": str(oid),
                 "numOrdem": num_ordem,
@@ -2812,6 +2838,7 @@ async def ordens_producao_listar(empresa_id: int = 1):
                 "dtFinal": _fmt_data_br(dt_final),
                 "dtInicialTs": _ts_ms(dt_inicial),
                 "dtFinalTs": _ts_ms(dt_final),
+                "centrosTrabalho": [{"cod": cod, "desc": desc} for cod, desc in centros.items()],
             })
         return {"ordens": ordens, "count": len(ordens)}
     except Exception as e:
