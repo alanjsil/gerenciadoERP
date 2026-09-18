@@ -213,6 +213,141 @@ def with_cli_itens_vw(sql):
         return sql
     return f"WITH {CLI_ITENS_VW_CTE}\n{sql}"
 
+# MAZ_PLANEJAMENTO_PRODUCAO_VW ficou INVALID no Oracle: a ultima uniao dela
+# (TIPO='ORD_ENT') referencia FOCCO3I.TMOV_ESTQ, tabela que nao existe mais
+# no schema FOCCO3I do ERP (renomeada/removida - confirmado via
+# all_objects/DBMS_METADATA.GET_DDL, nao e' um estado transitorio como o do
+# CLI_ITENS_VW). Nenhum endpoint deste arquivo usa TIPO='ORD_ENT' ou
+# 'NFS_MES', entao a saida e' resolver a view via CTE igual ao CLI_ITENS_VW,
+# mas com essa uniao removida - as outras 7 (PDV_LIB/PDV_BLQ/ORD/DEM/PDC/
+# NFS_MED3M/PV/NFS_MES) continuam validas. Precisa ficar no MESMO WITH que
+# CLI_ITENS_VW (usado dentro dela), ver with_planejamento_vw.
+MAZ_PLANEJAMENTO_PRODUCAO_VW_CTE = """MAZ_PLANEJAMENTO_PRODUCAO_VW (TIPO, EMPR_ID, ITEMPR_ID, TMASC_ITEM_ID, QTDE, DT_ENTREGA_IPDV, DETALHE1, DETALHE2) AS (
+  select 'PDV_LIB' TIPO
+       , ipdv.EMPR_ID
+       , ipdv.ITEMPR_ID
+       , ipdv.TMASC_ITEM_ID
+       , ipdv.QTDE_SLDO QTDE
+       , ipdv.DT_ENTREGA_IPDV
+       , 'Num PDV: '||ipdv.NUM_PEDIDO ||'.'||ipdv.NUM_ITEM || ' | Dt Entrega: ' || to_char(ipdv.DT_ENTREGA_IPDV,'DD/MM/YYYY')  DETALHE1
+       , ipdv.COD_CLI || ' - ' ||ipdv.DESC_CLI DETALHE2
+  from CLI_IPDV_VW ipdv
+  where ipdv.QTDE_SLDO > 0
+  and not (ipdv.PDV_SIT_PDV = 'BLQ')
+  union all
+  select 'PDV_BLQ' TIPO
+       , ipdv.EMPR_ID
+       , ipdv.ITEMPR_ID
+       , ipdv.TMASC_ITEM_ID
+       , ipdv.QTDE_SLDO
+       , ipdv.DT_ENTREGA_IPDV
+       , 'Num PDV: '||ipdv.NUM_PEDIDO ||'.'||ipdv.NUM_ITEM ||' | Dt Entrega: ' || to_char(ipdv.DT_ENTREGA_IPDV,'DD/MM/YYYY')  DETALHE1
+       , ipdv.COD_CLI || ' - ' ||ipdv.DESC_CLI DETALHE2
+  from CLI_IPDV_VW ipdv
+  where ipdv.QTDE_SLDO > 0
+  and (ipdv.PDV_SIT_PDV = 'BLQ')
+  union all
+  select
+    'ORD' TIPO
+    , o.EMPR_ID
+    , civ.ITEMPR_ID
+    , o.TMASC_ITEM_ID
+    , o.QTDE_PENDENTE
+    , o.DT_FINAL
+    , 'Ordem: '||o.NUM_ORDEM DETALHE1
+    , null DETALHE2
+  from tordens o join CLI_ITENS_VW civ on (o.ITPL_ID = civ.ITPL_ID)
+  where final = 0
+  union all
+  select
+    'DEM' TIPO
+    , o.EMPR_ID
+    , civ.ITEMPR_ID
+    , d.TMASC_ITEM_ID
+    , d.QTDE_PENDENTE
+    , o.DT_FINAL
+    , 'Ordem: '||o.NUM_ORDEM || ' | Dt Fim:' || to_char(o.DT_FINAL ,'DD/MM/YYYY')     DETALHE1
+    , 'Item Ordem: '||(select civ2.COD_ITEM ||' - '||civ2.ITEM_DESC_TECNICA from CLI_ITENS_VW civ2 where civ2.ITPL_ID = o.ITPL_ID) || ' Masc: ' ||o.TMASC_ITEM_ID DETALHE2
+  from
+    TDEMANDAS d
+  join tordens o on (o.id = d.ordem_id)
+  join CLI_ITENS_VW civ on (d.ITPL_ID = civ.ITPL_ID)
+  where o.final = 0 and d.QTDE_PENDENTE > 0
+  union all
+  select
+    'PDC'
+    , ipdc.EMPR_ID
+    , ipdc.ITEMPR_ID
+    , ipdc.MASC_ITEM_ID
+    , ipdc.QTDE_SALDO
+    , ipdc.DT_PROMETIDA
+    , 'Pedido: '||ipdc.COD_PEDC|| '.' ||ipdc.LINHA || ' | Dt Promessa:' || to_char(ipdc.DT_PROMETIDA,'DD/MM/YYYY') DETALHE1
+    , ipdc.COD_FOR || ' - ' || ipdc.DESC_FOR DETALHE2
+  from CLI_IPDC_VW ipdc
+  where ipdc.QTDE_SALDO > 0
+  union all
+  select
+    'NFS_MED3M'
+    , inf.EMPR_ID
+    , inf.ITEMPR_ID
+    , inf.TMASC_ITEM_ID
+    , inf.QTDE_CORRIGIDA / 3
+    , inf.DT_EMIS
+    , 'Num Nf: '||inf.NUM_NF||'.'||inf.NUM_ITEM || ' | Qtde:' ||inf.QTDE_CORRIGIDA  || ' | Dt Emis:' || to_char(inf.DT_EMIS,'DD/MM/YYYY')
+    , inf.COD_CLI ||' - '||inf.DESC_CLI
+  from
+    OTIMIZA.CLI_INFS_VW inf
+  where RECEITA = 1
+    and DT_EMIS >= ADD_MONTHS(trunc(SYSDATE), -3)
+    and SIT_NF != 'C'
+  union all
+  select
+    'NFS_MES'
+    , inf.EMPR_ID
+    , inf.ITEMPR_ID
+    , inf.TMASC_ITEM_ID
+    , inf.QTDE_CORRIGIDA
+    , inf.DT_EMIS
+    , 'Num Nf: '||inf.NUM_NF||'.'||inf.NUM_ITEM || ' | Dt Emis:' || to_char(inf.DT_EMIS,'DD/MM/YYYY')
+    , inf.COD_CLI ||' - '||inf.DESC_CLI
+  from
+    OTIMIZA.CLI_INFS_VW inf
+  where RECEITA = 1
+    and DT_EMIS >= trunc(SYSDATE,'mm')
+    and SIT_NF != 'C'
+  union all
+  select
+    'PV'
+    , i.EMPR_ID
+    , i.ITEMPR_ID
+    , pv.TMASC_ITEM_ID
+    , pv.QTDE_TOTAL
+    , pv.ANO_MES
+    , null
+    , null
+  from
+    TPREV_VENDAS pv
+    join CLI_ITENS_VW i on (pv.ITEMPR_ID = i.ITEMPR_ID)
+  where trunc(pv.ANO_MES,'mm') = trunc(sysdate, 'mm')
+)"""
+
+MAZ_PLANEJAMENTO_PRODUCAO_VW_RE = re.compile(r"\bMAZ_PLANEJAMENTO_PRODUCAO_VW\b", re.IGNORECASE)
+
+def with_planejamento_vw(sql):
+    # Analogo a with_cli_itens_vw, para MAZ_PLANEJAMENTO_PRODUCAO_VW (ver
+    # comentario acima de MAZ_PLANEJAMENTO_PRODUCAO_VW_CTE). A CTE de
+    # planejamento referencia CLI_ITENS_VW, entao as duas tem que entrar no
+    # mesmo WITH (Oracle nao aceita dois WITH de nivel superior na mesma
+    # query - ver nota em CLAUDE.md sobre with_cli_itens_vw).
+    precisa_planejamento = bool(MAZ_PLANEJAMENTO_PRODUCAO_VW_RE.search(sql))
+    precisa_cli_itens = precisa_planejamento or bool(CLI_ITENS_VW_RE.search(sql))
+    if not precisa_cli_itens:
+        return sql
+    ctes = [CLI_ITENS_VW_CTE]
+    if precisa_planejamento:
+        ctes.append(MAZ_PLANEJAMENTO_PRODUCAO_VW_CTE)
+    return f"WITH {', '.join(ctes)}\n{sql}"
+
 # ---------------------------------------------------------------------------
 # Helpers de explosao de estrutura (BOM) com netting nivel-a-nivel, usados
 # tanto por /api/ppcp/posicao-estrutura (uma raiz, mostra cada ocorrencia)
@@ -387,7 +522,7 @@ def _buscar_posicao_agregada(cursor, empresa_id, codigos):
     """), params)
     estoque_por_codigo = {cod: float(estoque or 0) for cod, estoque in cursor.fetchall()}
 
-    cursor.execute(with_cli_itens_vw(f"""
+    cursor.execute(with_planejamento_vw(f"""
         SELECT COD_ITEM, SUM(OF_QTD), SUM(OC_QTD)
           FROM (
                 SELECT civ.COD_ITEM,
@@ -431,7 +566,7 @@ def _buscar_posicao_mascara(cursor, empresa_id, cod_item, tmasc_item_id):
     r_estoque = cursor.fetchone()
     estoque = float(r_estoque[0] or 0) if r_estoque else 0.0
 
-    cursor.execute(with_cli_itens_vw("""
+    cursor.execute(with_planejamento_vw("""
         SELECT SUM(OF_QTD), SUM(OC_QTD)
           FROM (
                 SELECT SUM(CASE WHEN x.tipo = 'ORD' THEN x.qtde ELSE 0 END) OF_QTD,
@@ -602,7 +737,7 @@ async def ppcp_item_linhas_planejamento(cod_item: str, tipos: str, empresa_id: i
             chave = f"tipo{i}"
             binds[chave] = tipo
             placeholders.append(f":{chave}")
-        cursor.execute(with_cli_itens_vw(f"""
+        cursor.execute(with_planejamento_vw(f"""
             SELECT TIPO, QTDE, DT_ENTREGA_IPDV, DETALHE1, DETALHE2
               FROM (
                     SELECT x.TIPO, x.QTDE, x.DT_ENTREGA_IPDV, x.DETALHE1, x.DETALHE2
@@ -636,7 +771,7 @@ async def ppcp_mps(empresa_id: int = 1):
         conn = get_connection()
         cursor = conn.cursor()
 
-        cursor.execute(with_cli_itens_vw("""
+        cursor.execute(with_planejamento_vw("""
             SELECT COD_ITEM,
                    ITEM_DESC_TECNICA,
                    MASCARA,

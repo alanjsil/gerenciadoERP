@@ -103,17 +103,6 @@ window.Janelas.relatorios = (function () {
           },
         },
         {
-          nome: "coberturaDias",
-          tipo: "number",
-          label: "Cobertura até (dias)",
-          placeholder: "ex: 15",
-          aplicar: function (linha, colunas, valor) {
-            if (!valor) return true;
-            var cobertura = valorNumericoBruto(linha[colunas.indexOf("COBERTURA_MES")]);
-            return cobertura !== null && cobertura * 30 <= Number(valor);
-          },
-        },
-        {
           nome: "procedencia",
           tipo: "select",
           label: "Procedência",

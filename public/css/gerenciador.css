@@ -937,6 +937,14 @@ footer {
   color: var(--text);
   transition: border-color 0.2s;
 }
+.dataline select {
+  /* Mesmo fundo dos selects de .atalhos-grupo/.toolbar (var(--surface-1)),
+     em vez do var(--bg) usado pelos inputs — sem isso os selects dos
+     Relatórios (que ficam dentro de .dataline) saíam mais escuros que os
+     das outras janelas. */
+  background: var(--surface-1);
+  cursor: pointer;
+}
 .dataline input[type="number"] {
   width: 90px;
 }
