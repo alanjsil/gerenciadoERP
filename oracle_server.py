@@ -10,8 +10,8 @@ import urllib.request
 from pathlib import Path
 from functools import wraps
 from collections import deque
-from contextlib import contextmanager
 from datetime import datetime
+from contextlib import contextmanager
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
@@ -41,6 +41,7 @@ DB_SERVICE_NAME = os.environ.get("DB_SERVICE_NAME")
 DB_USER = os.environ["DB_USER"]
 DB_PASS = os.environ["DB_PASS"]
 SERVER_PORT = int(os.environ.get("SERVER_PORT", "8000"))
+SITUACAO_ORDEM_MAP = {"L": "Liberada", "F": "Firme", "P": "Planejada"} # Rotulo de exibicao da situacao de uma ordem de fabricacao (TORDENS.SITUACAO)
 
 if ORACLE_LIB_DIR:
 # Modo "thick" do driver oracledb: necessario para versoes antigas do Oracle
@@ -119,12 +120,7 @@ def _close_db(conn):
 
 @contextmanager
 def db_cursor():
-    # Substitui o padrao repetido "conn = None; try: conn = get_connection();
-    # cursor = conn.cursor() ... finally: _close_db(conn)" que aparecia em
-    # quase todo endpoint. get_connection() nao usa pool (conexao nova por
-    # requisicao), entao fechar aqui no __exit__ (via _close_db, que ja
-    # tolera excecao/double-close) e' seguro mesmo quando o corpo do "with"
-    # lanca (inclusive HTTPException de proposito, ex.: 404).
+    # Helper para gerenciar conexão e cursor, garantindo o fechamento da conexão.
     conn = get_connection()
     try:
         yield conn, conn.cursor()
@@ -132,11 +128,7 @@ def db_cursor():
         _close_db(conn)
 
 def rota_api(func):
-    # Traduz qualquer excecao nao tratada em HTTPException 500 (preservando
-    # um HTTPException ja lancado de proposito dentro do endpoint, ex.:
-    # 400/404) - igual o "except Exception as e: raise HTTPException(500,
-    # str(e))" repetido no fim de cada endpoint. Aplicado via @rota_api logo
-    # abaixo de cada @app.get/@app.post.
+    # Helper para tratamento padronizado de exceções das rotas.
     @wraps(func)
     async def wrapper(*args, **kwargs):
         try:
@@ -148,37 +140,37 @@ def rota_api(func):
     return wrapper
 
 def _linhas_com_datas_str(cursor):
-    # columns/rows a partir de um cursor.execute() ja rodado, com qualquer
-    # valor tipo data (DATE/TIMESTAMP do Oracle) convertido pra string - o
-    # front nao espera o objeto datetime cru que o driver oracledb devolve.
-    # Repetido no fim de quase todo endpoint que devolve
-    # {"columns", "rows", "count"}.
+    # Converte valores de data retornados pelo Oracle para string.
     columns = [d[0] for d in (cursor.description or [])]
     rows = [list(row) for row in cursor.fetchall()]
+
     for row in rows:
         for i, val in enumerate(row):
             if val is not None and hasattr(val, "isoformat"):
                 row[i] = str(val)
+
     return columns, rows
 
 def _fmt_data_br(dt):
-    # Formata DATE do Oracle como "DD/MM/AAAA" para casar com o parser de data
-    # BR usado no front (window.Mazi.wDataBRparaTs em main-logic.js). Usado por
-    # Pedidos de Venda/Compra e Ordens de Producao/Carga Maquina.
+    # Formata uma data no padrão brasileiro.
     return dt.strftime("%d/%m/%Y") if dt is not None else ""
 
 def _ts_ms(dt):
-    # Epoch em milissegundos (meia-noite local), equivalente ao que o front
-    # calculava lendo o texto DD/MM/AAAA do XML (window.Mazi.wDataBRparaTs).
-    # Usado so para ordenacao/comparacao (dtEntregaTs), nao para exibicao.
+    # Converte uma data para timestamp Unix em milissegundos.
     if dt is None:
         return None
+
     return int(datetime(dt.year, dt.month, dt.day).timestamp() * 1000)
 
-# Rotulo de exibicao da situacao de uma ordem de fabricacao (TORDENS.SITUACAO) -
-# usado por Ordens de Producao (listar/detalhe) e por Carga Maquina.
-SITUACAO_ORDEM_MAP = {"L": "Liberada", "F": "Firme", "P": "Planejada"}
-
+# CLI_ITENS_VW e MAZ_PLANEJAMENTO_PRODUCAO_VW sao views reais do Oracle (schema
+# OTIMIZA) que de vez em quando ficam com status INVALID (algum objeto do qual
+# elas dependem quebrou - coluna renomeada, procedure recompilada, etc.). Pra
+# nao depender do estado desses objetos no banco, este arquivo NUNCA consulta
+# a view pelo nome direto: guarda aqui embaixo uma copia da definicao dela
+# como CTE (o SQL entre aspas triplas) e, na hora de montar a query, prefixa
+# "WITH <nome_da_view> AS (...)" antes de rodar - ver with_cli_itens_vw logo
+# abaixo do CTE de CLI_ITENS_VW, e with_planejamento_vw logo abaixo do CTE de
+# MAZ_PLANEJAMENTO_PRODUCAO_VW.
 CLI_ITENS_VW_CTE = """CLI_ITENS_VW (EMPR_ID, ITEM_ID, COD_ITEM, ITEM_DESC_TECNICA, ITEM_DT_CAD, ITEM_SIT, ITEM_PROTOTIPO, ITEM_CONFIGURADO, ITEMPR_ID, ITESTQ_ID, ITES_ID, ITPL_ID, ITPL_FUNC_ID, ITPL_COD_FUNC, ITPL_NOME_FUNC, ITCM_ID, ITEG_ID, ITCT_ID, ITCN_ID, ITEG_DESENHO, ITEG_TP_ITEM, ITEG_TP_ESTRUTURA, ITEG_REFERENCIA, IPLA_CLAS_COD_GRP, IPLA_CLAS_DESCRICAO, ALMOX_ID, COD_ALMOX, ALMOX_DESCRICAO, COD_UNID_MED, ICON_GRP_INVENT_ID, ICON_COD_GRP_INVENT, ICON_DESCRICAO_GRP_INVENT, LLC, IPLA_TANQUE_ID, UEP, ITPL_TP_PLANEJAM, ITPL_ESTQ_SEG, ITPL_CONS_MEDIO, ITPL_TEMPO_REP, ITPL_TEMPO_SEG, ITPL_COB_SEG, FANTASMA, LOTE_MULT, LOTE_MAX, LOTE_MIN, AGRUPA_DEM, ECOMMERCE, ITCM_SIT, ISUP_GRP_CLAS_ID, TIPO_PRODUTO, PERIODO_FIRME, TP_MRP, AGRUPAMENTO, VLR_CST_MO_TERC, VLR_CST_MAT_DIR, VLR_CST_MO_DIR, VLR_CST_GGF, ICOM_COD_GRP_ITE, ICOM_CLAS_DESCRICAO, IENG_COD_GRP_ITE, IENG_CLAS_DESCRICAO, ISUP_SIT, IENG_SIT, REQUIS_CONSUMOS, PESO_LIQ, PESO_BRT, ITEMPR_ID_SIT, CAMINHO_DESENHO, ATU_ESTQ, UNID_MED_ID, NBM, ALIQ_IPI, AC_QTDE_FRAC) AS (
   SELECT
     ie.EMPR_ID,
@@ -274,21 +266,19 @@ CLI_ITENS_VW_CTE = """CLI_ITENS_VW (EMPR_ID, ITEM_ID, COD_ITEM, ITEM_DESC_TECNIC
 CLI_ITENS_VW_RE = re.compile(r"\bCLI_ITENS_VW\b", re.IGNORECASE)
 
 def with_cli_itens_vw(sql):
-    # Prefixa "WITH CLI_ITENS_VW AS (...)" quando o SQL referencia a view,
-    # para que ela resolva via CTE em vez do objeto real (que pode estar INVALID).
+    # Se a query menciona CLI_ITENS_VW, prefixa "WITH CLI_ITENS_VW AS (...)"
+    # pra ela resolver via CTE em vez do objeto real (que pode estar INVALID).
+    # Se nao menciona, devolve a query sem mexer.
     if not CLI_ITENS_VW_RE.search(sql):
         return sql
     return f"WITH {CLI_ITENS_VW_CTE}\n{sql}"
 
-# MAZ_PLANEJAMENTO_PRODUCAO_VW ficou INVALID no Oracle: a ultima uniao dela
-# (TIPO='ORD_ENT') referencia FOCCO3I.TMOV_ESTQ, tabela que nao existe mais
-# no schema FOCCO3I do ERP (renomeada/removida - confirmado via
-# all_objects/DBMS_METADATA.GET_DDL, nao e' um estado transitorio como o do
-# CLI_ITENS_VW). Nenhum endpoint deste arquivo usa TIPO='ORD_ENT' ou
-# 'NFS_MES', entao a saida e' resolver a view via CTE igual ao CLI_ITENS_VW,
-# mas com essa uniao removida - as outras 7 (PDV_LIB/PDV_BLQ/ORD/DEM/PDC/
-# NFS_MED3M/PV/NFS_MES) continuam validas. Precisa ficar no MESMO WITH que
-# CLI_ITENS_VW (usado dentro dela), ver with_planejamento_vw.
+# Igual a CLI_ITENS_VW_CTE acima, mas com uma diferenca importante: a ultima
+# uniao da view real (TIPO='ORD_ENT') referencia FOCCO3I.TMOV_ESTQ, tabela que
+# nao existe mais nesse schema - ou seja, aqui o INVALID nao e' transitorio,
+# e' definitivo. A saida foi copiar a view sem essa uniao (as outras 7 -
+# PDV_LIB/PDV_BLQ/ORD/DEM/PDC/NFS_MED3M/PV/NFS_MES - continuam validas).
+# Nenhum endpoint deste arquivo usa TIPO='ORD_ENT', entao ninguem sente falta.
 MAZ_PLANEJAMENTO_PRODUCAO_VW_CTE = """MAZ_PLANEJAMENTO_PRODUCAO_VW (TIPO, EMPR_ID, ITEMPR_ID, TMASC_ITEM_ID, QTDE, DT_ENTREGA_IPDV, DETALHE1, DETALHE2) AS (
   select 'PDV_LIB' TIPO
        , ipdv.EMPR_ID
@@ -401,11 +391,13 @@ MAZ_PLANEJAMENTO_PRODUCAO_VW_CTE = """MAZ_PLANEJAMENTO_PRODUCAO_VW (TIPO, EMPR_I
 MAZ_PLANEJAMENTO_PRODUCAO_VW_RE = re.compile(r"\bMAZ_PLANEJAMENTO_PRODUCAO_VW\b", re.IGNORECASE)
 
 def with_planejamento_vw(sql):
-    # Analogo a with_cli_itens_vw, para MAZ_PLANEJAMENTO_PRODUCAO_VW (ver
-    # comentario acima de MAZ_PLANEJAMENTO_PRODUCAO_VW_CTE). A CTE de
-    # planejamento referencia CLI_ITENS_VW, entao as duas tem que entrar no
-    # mesmo WITH (Oracle nao aceita dois WITH de nivel superior na mesma
-    # query - ver nota em CLAUDE.md sobre with_cli_itens_vw).
+    # Igual a with_cli_itens_vw, mas para MAZ_PLANEJAMENTO_PRODUCAO_VW. A CTE
+    # dela faz JOIN com CLI_ITENS_VW por dentro, entao as duas CTEs tem que
+    # entrar no MESMO "WITH" (Oracle nao aceita dois WITH de nivel superior
+    # numa unica query) - por isso esta funcao, diferente da outra, sempre
+    # inclui o CTE de CLI_ITENS_VW tambem quando precisa incluir o de
+    # planejamento (chamador que so precisa de CLI_ITENS_VW deve usar
+    # with_cli_itens_vw em vez desta).
     precisa_planejamento = bool(MAZ_PLANEJAMENTO_PRODUCAO_VW_RE.search(sql))
     precisa_cli_itens = precisa_planejamento or bool(CLI_ITENS_VW_RE.search(sql))
     if not precisa_cli_itens:
@@ -422,49 +414,7 @@ def with_planejamento_vw(sql):
 # ver o comentario de ppcp_posicao_estrutura pra explicacao do algoritmo.
 # ---------------------------------------------------------------------------
 
-def _montar_estrutura_via_ep(cursor, empresa_id, itempr_id_raiz, tmasc_item_id_raiz):
-    # Substitui a antiga _montar_adjacencia_estrutura (que fazia BFS na mao
-    # em cima de FOCCO3I.TCAD_EST_ITE, 1 consulta por nivel de profundidade).
-    # Em vez disso, usa a MESMA procedure que o proprio ERP usa no relatorio
-    # nativo "Consulta Estrutura de Produtos" (cli/eng/consulta_ep.mkq):
-    # OTIMIZA.CLI_AUX_EP_PR, que povoa a Global Temporary Table
-    # OTIMIZA.CLI_AUX_EP_WK com a estrutura ja explodida a partir da raiz e
-    # mascara escolhidas - ver claude/plano-migracao-cli-aux-ep-pr.md.
-    #
-    # Isso resolve de uma vez, na fonte, os 3 problemas que a explosao na mao
-    # tinha que corrigir um a um:
-    #   - vinculo pai/filho vencido (DT_FIM no passado) - a procedure ja
-    #     filtra sozinha, confirmado ao vivo (30.010.2518 nao aparece mais);
-    #   - vinculo "Fantasma" - vem pronto em IND_FANTASMA, por VINCULO (nao
-    #     por item - confirmado que o mesmo item pode ter um vinculo
-    #     Fantasma sob um pai e normal sob outro, exatamente a regra pedida
-    #     pelo usuario);
-    #   - mascara (TMASC_ITEM_ID) de QUALQUER componente configuravel na
-    #     arvore, nao so' da raiz - TCAD_EST_ITE sozinho nao tem como saber
-    #     isso (o vinculo referencia o item base, nao a mascara), mas a
-    #     procedure resolve em cascata (confirmado com 30.010.3264 dentro de
-    #     DEHM32T: mascara 5053 quando a raiz e' 500MM, 5050 quando e' 600MM).
-    #
-    # CLI_AUX_EP_WK e' uma GTT (Global Temporary Table, DURATION=SYS$SESSION)
-    # - so' visivel na propria sessao Oracle que a povoou. Seguro de usar
-    # aqui porque get_connection() abre uma conexao NOVA por requisicao (sem
-    # pool) e ela e' fechada no finally de cada endpoint - nunca ha' dado de
-    # uma requisicao vazando pra outra. IMPORTANTE: a procedure faz
-    # "truncate table CLI_AUX_EP_WK" no INICIO de toda chamada - ou seja,
-    # cada chamada AQUI SUBSTITUI o conteudo da anterior na mesma conexao.
-    # Pra multiplas raizes (posicao-itens), tem que ler o resultado de uma
-    # antes de chamar a proxima, nunca em paralelo/lote.
-    #
-    # Cada NO da arvore e' identificado por (item_id, tmasc_item_id) - nao
-    # so' item_id - porque o MESMO item base pode ser alcancado com mascaras
-    # DIFERENTES em ramos diferentes da mesma arvore (o caso do
-    # 30.010.3264). tmasc_item_id e' None quando o item nao e' configuravel
-    # (CLI_AUX_EP_WK usa 0 nesse caso, normalizado aqui pra None via NULLIF).
-    #
-    # Retorna adjacencia {no_pai: [(no_filho, filho_cod, qtde/pai)]} e
-    # no_para_cod {no: cod} de tudo que foi alcancado (inclusive nos so'
-    # alcancaveis via vinculo fantasma, que ficam fora de `adjacencia` mas
-    # presentes em `no_para_cod` sem uso pratico).
+def _montar_estrutura_via_ep(cursor, itempr_id_raiz, tmasc_item_id_raiz):
     cursor.execute(
         "BEGIN CLI_AUX_EP_PR(:v_itempr_id, :v_masc_id, SYSDATE, 'ITENS_ESTR', 1); END;",
         {"v_itempr_id": itempr_id_raiz, "v_masc_id": tmasc_item_id_raiz},
@@ -548,33 +498,6 @@ def _nettar_estrutura(adjacencia, ordem_topologica, necessidade_inicial_por_no, 
     # uma chave opaca (desde a migracao pra CLI_AUX_EP_PR, e' a tupla
     # (item_id, tmasc_item_id) - ver _montar_estrutura_via_ep); esta funcao
     # nao presume nada sobre o formato da chave.
-    #
-    # IMPORTANTE (corrigido em 15/09/2026, ver
-    # claude/correcao-netting-of-nao-gera-demanda-componentes.md): o SALDO
-    # exibido pro proprio no (usado pra decidir se ELE precisa de uma nova
-    # ordem) considera Estoque+OF+OC como disponibilidade, igual antes. Mas a
-    # quantidade REPASSADA PROS FILHOS nao pode usar essa mesma soma - OF
-    # (ordem de fabricacao) e' producao que AINDA VAI ACONTECER, entao ainda
-    # depende dos componentes dela; so' Estoque (unidade pronta) e OC (compra
-    # que chega pronta) abatem a necessidade sem exigir componente. Por isso
-    # aqui subtraimos so' estoque+oc (NUNCA of_qtd) pra saber quanto ainda
-    # depende de fabricacao - e essa quantidade, nao a "sobra" do saldo geral,
-    # e' que desce pra arvore. Sem isso, uma OF aberta do pai "escondia" a
-    # falta real dos componentes dela (ela nunca vai sair do papel se faltar
-    # material, mas o relatorio dizia que estava tudo bem).
-    #
-    # pos_por_no: {no: (estoque, of, oc)} - ja' resolvido pelo chamador pra
-    # mascara certa de cada no (ou posicao agregada/generica quando o no nao
-    # e' configuravel) - ver _buscar_posicoes_e_mascaras_por_par. Antes da
-    # migracao pra CLI_AUX_EP_PR essa funcao recebia posicao por CODIGO
-    # (pos_por_codigo) + item_id_para_cod pra resolver o codigo de cada
-    # item_id; como agora cada no ja' carrega sua propria mascara resolvida,
-    # a posicao e' indexada direto pelo no - dispensa esse indireto (e o
-    # parametro necessidade_producao_ja_calculada usado antes so' pra
-    # raiz com mascara em /api/ppcp/posicao-itens deixou de ser necessario
-    # ali, ja que agora QUALQUER no com mascara diferente e' uma chave
-    # diferente por construcao - mas o parametro continua aceito aqui por
-    # generalidade/compatibilidade, caso algum chamador futuro precise).
     necessidade_producao_ja_calculada = necessidade_producao_ja_calculada or {}
     necessidade_por_no = dict(necessidade_inicial_por_no)
     saldo_por_no = {}
@@ -627,23 +550,6 @@ def _buscar_posicao_agregada(cursor, empresa_id, codigos):
     # a estrutura (TCAD_EST_ITE) nao guarda mascara do componente, entao pra
     # quem esta descendo a arvore isso e' o melhor que da pra mostrar. Retorna
     # {cod: (estoque, of, oc)}.
-    #
-    # IMPORTANTE (corrigido em 15/09/2026, ver
-    # claude/correcao-estoque-zerado-sem-planejamento-em-aberto.md): Estoque e
-    # OF/OC vem de fontes DIFERENTES e nao podem ser buscados na mesma query
-    # dirigida por MAZ_PLANEJAMENTO_PRODUCAO_VW. A versao anterior fazia um
-    # JOIN dessa view com CLI_ITENS_VW e so' calculava ESTOQUE pra quem
-    # aparecia nesse JOIN - ou seja, um item parado (sem nenhuma ORD/PDC/
-    # PDV_LIB/PDV_BLQ/DEM/PV/NFS_MED3M em aberto no momento) simplesmente
-    # sumia do resultado e virava Estoque=0 em _nettar_estrutura, mesmo tendo
-    # saldo real (ex.: 40.010.1270/40.010.1271, 58 unidades cada, sem nenhuma
-    # ordem aberta no momento). Estoque agora e' calculado numa query
-    # separada, dirigida pela LISTA DE ITENS (CLI_ITENS_VW), somando
-    # MAZ_RET_SLD_ESTQ_FC de TODAS as mascaras cadastradas do item
-    # (FOCCO3I.TMASC_ITEM) quando ele e' configuravel - nao so' as mascaras
-    # que por acaso tem alguma linha na view de planejamento. OF/OC continuam
-    # vindo so' de quem tem ordem de fabricacao/compra REALMENTE aberta (aqui
-    # faz sentido ser 0 quando nao ha nenhuma).
     if not codigos:
         return {}
     placeholders = ", ".join(f":c{i}" for i in range(len(codigos)))
@@ -692,12 +598,6 @@ def _buscar_posicao_mascara(cursor, empresa_id, cod_item, tmasc_item_id):
     # Posicao (Estoque/OF/OC) e nome da mascara de UM item numa configuracao
     # especifica - usado quando o item e' configuravel (ver
     # /api/estrutura/mascaras-item) e o usuario escolheu uma mascara.
-    #
-    # Estoque calculado a parte (mesma correcao de _buscar_posicao_agregada,
-    # ver claude/correcao-estoque-zerado-sem-planejamento-em-aberto.md) -
-    # nao pode depender do item/mascara ter alguma linha em
-    # MAZ_PLANEJAMENTO_PRODUCAO_VW, senao um item parado aparece com
-    # Estoque=0 mesmo tendo saldo real.
     cursor.execute("SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = :id", {"id": tmasc_item_id})
     r = cursor.fetchone()
     mascara = r[0] if r and r[0] else "-"
@@ -1238,7 +1138,7 @@ async def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_ite
         root_item_id, root_itempr_id, cod_item = root  # normaliza pro codigo com a grafia exata do banco (busca acima e' case-insensitive)
         root_no = (root_item_id, tmasc_item_id)
 
-        adjacencia, no_para_cod = _montar_estrutura_via_ep(cursor, empresa_id, root_itempr_id, tmasc_item_id)
+        adjacencia, no_para_cod = _montar_estrutura_via_ep(cursor, root_itempr_id, tmasc_item_id)
         no_para_cod.setdefault(root_no, cod_item)
         ordem_topologica, profundidade = _ordem_topologica_estrutura(adjacencia, [root_no])
 
@@ -1408,7 +1308,7 @@ async def ppcp_posicao_itens(itens: str, empresa_id: int = 1):
         no_para_cod = {}
         for no_raiz, itempr_id in itempr_por_no_raiz.items():
             _item_id_raiz, tmasc_item_id_raiz = no_raiz
-            adj_raiz, cod_raiz = _montar_estrutura_via_ep(cursor, empresa_id, itempr_id, tmasc_item_id_raiz)
+            adj_raiz, cod_raiz = _montar_estrutura_via_ep(cursor, itempr_id, tmasc_item_id_raiz)
             no_para_cod.update(cod_raiz)
             for pai_no, filhos in adj_raiz.items():
                 destino = adjacencia_bruta.setdefault(pai_no, {})
