@@ -2149,7 +2149,7 @@ window.Janelas.cargamaquina = (function () {
   async function calcularCargaMaquina() {
     M.showLoading("Consultando ordens de produção...");
     try {
-      var res = await fetch(API_BASE + "/api/carga-maquina/ordens?empresa_id=" + EMPRESA_ID);
+      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/carga-maquina/ordens?empresa_id=" + EMPRESA_ID);
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
       if (!data.ordens || !data.ordens.length) {

@@ -39,7 +39,7 @@ window.Janelas.config = (function () {
   // e chamam M.exportarCSV. Retornam false quando não há dados (aí o botão avisa
   // "nenhum dado carregado" em vez de gerar um arquivo vazio).
   async function exportarEstoque() {
-    var res = await fetch(API_BASE + "/api/estoque/saldo?empresa_id=" + EMPRESA_ID);
+    var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/estoque/saldo?empresa_id=" + EMPRESA_ID);
     var data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
     var idx = {};
@@ -83,7 +83,7 @@ window.Janelas.config = (function () {
   }
 
   async function exportarOrdens() {
-    var res = await fetch(API_BASE + "/api/ordens-producao/listar?empresa_id=" + EMPRESA_ID);
+    var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/ordens-producao/listar?empresa_id=" + EMPRESA_ID);
     var data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
     var registros = data.ordens || [];
@@ -111,7 +111,7 @@ window.Janelas.config = (function () {
   }
 
   async function exportarEstrutura() {
-    var res = await fetch(API_BASE + "/api/estrutura/listar?empresa_id=" + EMPRESA_ID);
+    var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/estrutura/listar?empresa_id=" + EMPRESA_ID);
     var data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
     var produtos = data.produtos || [];
@@ -158,7 +158,7 @@ window.Janelas.config = (function () {
   }
 
   async function exportarPdvenda() {
-    var res = await fetch(API_BASE + "/api/pedidos-venda/listar?empresa_id=" + EMPRESA_ID);
+    var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/pedidos-venda/listar?empresa_id=" + EMPRESA_ID);
     var data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
     var pedidos = data.pedidos || [];
@@ -214,7 +214,7 @@ window.Janelas.config = (function () {
   }
 
   async function exportarPdcompra() {
-    var res = await fetch(API_BASE + "/api/pedidos-compra/listar?empresa_id=" + EMPRESA_ID);
+    var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/pedidos-compra/listar?empresa_id=" + EMPRESA_ID);
     var data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
     var pedidos = data.pedidos || [];
@@ -281,7 +281,7 @@ window.Janelas.config = (function () {
       var qs = new URLSearchParams({ empresa_id: String(EMPRESA_ID) });
       if (dtIni) qs.set("dt_ini", dtIni);
       if (dtFim) qs.set("dt_fim", dtFim);
-      var res = await fetch(API_BASE + "/api/fiscal/faturamento-detalhado?" + qs.toString());
+      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/fiscal/faturamento-detalhado?" + qs.toString());
       var data = await res.json();
       var linhas = data.rows || [];
       if (!linhas.length) return false;
@@ -315,7 +315,7 @@ window.Janelas.config = (function () {
   async function exportarNfEntrada() {
     M.showLoading("Consultando notas de entrada...");
     try {
-      var res = await fetch(API_BASE + "/api/fiscal/notas-entrada?empresa_id=" + EMPRESA_ID);
+      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/fiscal/notas-entrada?empresa_id=" + EMPRESA_ID);
       var data = await res.json();
       var linhas = data.rows || [];
       if (!linhas.length) return false;
@@ -340,7 +340,7 @@ window.Janelas.config = (function () {
   async function exportarNfSaida() {
     M.showLoading("Consultando notas de saída...");
     try {
-      var res = await fetch(API_BASE + "/api/fiscal/notas-saida?empresa_id=" + EMPRESA_ID);
+      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/fiscal/notas-saida?empresa_id=" + EMPRESA_ID);
       var data = await res.json();
       var linhas = data.rows || [];
       if (!linhas.length) return false;
@@ -366,7 +366,7 @@ window.Janelas.config = (function () {
   async function exportarMps() {
     M.showLoading("Consultando MPS...");
     try {
-      var res = await fetch(API_BASE + "/api/ppcp/mps?empresa_id=" + EMPRESA_ID);
+      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/ppcp/mps?empresa_id=" + EMPRESA_ID);
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
       var idx = {};

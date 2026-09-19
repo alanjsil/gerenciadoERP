@@ -68,7 +68,7 @@ window.Janelas.estrutura = (function () {
 
   async function carregarRoteirosDoBanco() {
     try {
-      var res = await fetch(API_BASE + "/api/roteiros/listar?empresa_id=" + EMPRESA_ID);
+      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/roteiros/listar?empresa_id=" + EMPRESA_ID);
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Erro ao consultar roteiros no banco.");
       var roteiros = data.roteiros || [];
@@ -88,7 +88,7 @@ window.Janelas.estrutura = (function () {
     carregando = true;
     mostrarStatus("Consultando estrutura de produtos no banco...", false);
     try {
-      var res = await fetch(API_BASE + "/api/estrutura/listar?empresa_id=" + EMPRESA_ID);
+      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/estrutura/listar?empresa_id=" + EMPRESA_ID);
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
       var produtos = data.produtos || [];

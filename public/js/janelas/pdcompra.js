@@ -107,7 +107,7 @@ window.Janelas.pdcompra = (function () {
     carregando = true;
     mostrarStatus("Consultando pedidos de compra no banco...", false);
     try {
-      var res = await fetch(API_BASE + "/api/pedidos-compra/listar?empresa_id=" + EMPRESA_ID);
+      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/pedidos-compra/listar?empresa_id=" + EMPRESA_ID);
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
       var registros = data.pedidos || [];

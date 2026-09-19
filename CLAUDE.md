@@ -1,147 +1,225 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Este arquivo orienta o Claude Code (claude.ai/code) ao trabalhar com o código deste repositório.
 
-## What this is
+## O que é isto
 
-"Gerenciador MAZI" — an internal PPCP/MRP dashboard that reads live data out of a Focco3i/Otimiza
-ERP running on Oracle (schema `FOCCO3I`). It's a single Python backend plus a static vanilla-JS
-frontend; no build step, no framework, no test suite.
+"Gerenciador MAZI" — um dashboard interno de PPCP/MRP que lê dados ao vivo de um ERP Focco3i/Otimiza
+rodando em Oracle (schema `FOCCO3I`). É um backend Python único mais um frontend estático em
+JS puro; sem etapa de build, sem framework.
 
-## Commands
+## Comandos
 
-Backend (serves the API and the static frontend together):
+Backend (serve a API e o frontend estático juntos):
+
 ```bash
 python oracle_server.py
 ```
-No `requirements.txt` — dependencies are `fastapi`, `uvicorn`, `oracledb` (install manually if
-missing). Reads Oracle connection settings and `SERVER_PORT` from `.env` (see `load_env()` at the
-top of `oracle_server.py`). Runs with no `--reload`; **restart the process after editing
-`oracle_server.py`** for changes to take effect.
 
-Frontend: plain static files under `public/`, served by the backend at `/` — no separate dev
-server, no bundler, no `npm run build`. Edit and refresh the browser.
+Sem `requirements.txt` — as dependências são `fastapi`, `uvicorn`, `oracledb` (instalar manualmente
+se faltar). Lê as configurações de conexão do Oracle e `SERVER_PORT` do `.env` (ver `load_env()` no
+topo de `oracle_server.py`). Roda sem `--reload`; **reinicie o processo depois de editar
+`oracle_server.py`** para as mudanças fazerem efeito.
 
-`oracle-mcp-server/` is a separate Node/TypeScript project (its own `package.json`) — a read-only
-MCP server exposing Oracle schema-inspection tools (`ping`, `list_tables`, `describe_table`,
-`list_indexes`, `run_query` — SELECT/WITH only, writes rejected):
+Frontend: arquivos estáticos simples em `public/`, servidos pelo backend em `/` — sem dev server
+separado, sem bundler, sem `npm run build`. Edite e recarregue o navegador.
+
+`oracle-mcp-server/` é um projeto Node/TypeScript separado (com `package.json` próprio) — um
+servidor MCP somente-leitura que expõe ferramentas de inspeção do schema Oracle (`ping`,
+`list_tables`, `describe_table`, `list_indexes`, `run_query` — só SELECT/WITH, escrita é rejeitada):
+
 ```bash
 cd oracle-mcp-server
 npm install
 npm run build
-node dist/index.js   # or registered as the "oracle-local" MCP server, see .mcp.json
+node dist/index.js   # ou registrado como servidor MCP "oracle-local", ver .mcp.json
 ```
-When it's registered as an MCP tool in the session, prefer using it directly (`ping`,
-`describe_table`, `run_query`) to check real table/column names or test a query against
-production data instead of guessing from other queries in `oracle_server.py`.
 
-There is no automated test suite. Validate backend changes by hitting the endpoint with curl/the
-browser and, where possible, checking assumptions about table shape against the real DB via the
-`oracle-local` MCP server before writing a query.
+Quando estiver registrado como ferramenta MCP na sessão, prefira usá-lo direto (`ping`,
+`describe_table`, `run_query`) para checar nome real de tabela/coluna ou testar uma consulta contra
+dado de produção, em vez de adivinhar a partir de outras queries em `oracle_server.py`.
 
-## Architecture
+### Testes
 
-### Backend: one file, `oracle_server.py`
+Existe uma suíte automatizada em `tests/` (pytest), do tipo smoke/regressão de contrato — ela **bate
+no Oracle ao vivo** (só endpoints de leitura são testados) e confere a forma da resposta de cada
+rota, não o valor exato de cada linha (o ERP está sempre mudando estoque/ordens/etc., então
+comparar valor a valor acusaria "diferença" o tempo todo por motivo nenhum).
 
-A single FastAPI app. Almost every route follows the same shape: open an Oracle connection
-(`get_connection()`), run one or more read-only queries, convert dates to strings, return
-`{"columns": [...], "rows": [...], "count": n}`, close the connection in a `finally` block via
-`_close_db(conn)`.
+```bash
+pytest tests -q
+```
 
-Key things that aren't obvious from reading one endpoint in isolation:
+- **`tests/conftest.py`**: fixture `client` (um `starlette.testclient.TestClient` em cima do próprio
+  `app` do FastAPI) e fixture `amostra`, que descobre valores REAIS (código de item, número de
+  ordem, id de plano de MRP...) chamando os próprios endpoints de listagem — nunca fixa um ID à
+  mão, porque qualquer ID fixado ficaria obsoleto sozinho conforme ordens fecham/estoque muda. Cada
+  chave de `amostra` é preenchida de forma best-effort; um teste que depende de uma chave ausente
+  faz `pytest.skip` em vez de falhar.
+- **`tests/_helpers.py`**: `assert_ok` (confere status 200 e devolve o JSON), `assert_columns_rows_count`
+  (confere o "contrato" comum `{"columns", "rows", "count"}` descrito na seção de Arquitetura
+  abaixo) e `salvar_snapshot`, que grava a resposta de cada teste em `tests/__snapshots__/<fase>/`.
+- **Uso pretendido (`SNAPSHOT_PHASE`)**: rodar a suíte com `SNAPSHOT_PHASE=before` **antes** de
+  fazer uma mudança/refactor em `oracle_server.py`, e de novo com `SNAPSHOT_PHASE=after`
+  **depois** — daí dá pra comparar as duas pastas de snapshot e ver se o _formato_ de alguma
+  resposta mudou (colunas, chaves do dict). Não é comparação de dado, é comparação de forma.
+- **`tests/test_endpoints.py`**: um `test_*` por endpoint GET relevante. `POST
+/api/suprimentos/faltas-atualizar` fica de fora de propósito — grava num sistema externo, não é
+  seguro disparar automaticamente. Dois testes (`test_ppcp_posicao_estrutura`,
+  `test_ppcp_posicao_itens`) estão marcados `xfail` por uma falha pré-existente do próprio banco:
+  ~296 objetos `INVALID` no schema Oracle (`FOCCO3I.BR_MAN_ENG_ESTRUTURA`, `FOCCO3I.FOCCO3I_UTIL` e
+  outros na cadeia chamada por `CLI_AUX_EP_PR`) — precisa de `DBMS_UTILITY.COMPILE_SCHEMA` no
+  banco, fora do escopo/acesso deste repositório.
 
-- **`CLI_ITENS_VW`** is a large pre-existing Oracle view with item master/planning data (stock
-  policy, lead time, lot size, `PROCEDENCIA`, etc.) joined from several `FOCCO3I.TITENS_*` tables.
-  It can be in an `INVALID` state as a real DB object, so **any query that references it by name
-  must be passed through `with_cli_itens_vw(sql)`**, which detects the reference via regex and
-  prefixes the query with `WITH CLI_ITENS_VW AS (...)` so it resolves as a CTE instead. Because of
-  this, a query that needs both `CLI_ITENS_VW` and its own `WITH`/CTE can't just prepend a second
-  `WITH` (Oracle doesn't allow two top-level `WITH` clauses) — either fold your CTE into the same
-  list, or do the recursive/multi-step part in Python instead (see `ppcp_posicao_estrutura` for an
-  example: it walks `TCAD_EST_ITE` level-by-level in Python rather than using a recursive CTE,
-  specifically to avoid this collision).
-- **`MAZ_PLANEJAMENTO_PRODUCAO_VW`** is the other central view: one row per `(item, tipo)`, where
-  `tipo` is `ORD` (open production order), `PDC` (open purchase order), `PDV_LIB`/`PDV_BLQ`
-  (released/blocked sales order), `DEM` (component demand from another item's open order), `PV`
-  (sales forecast), `NFS_MED3M` (3-month average invoiced qty). Most "position" style reports sum
-  this view grouped by item, `EMPR_ID`, `TMASC_ITEM_ID`. See `MPS_calculos.md` for the full
-  breakdown of how `/api/ppcp/mps` derives Estoque/Ordens/Necessidade/etc. from it — reuse those
-  semantics rather than re-deriving them when adding a new planning report.
-- **Stock balance** always comes from `OTIMIZA.MAZ_RET_SLD_ESTQ_FC(empr_id, item_id,
-  tmasc_item_id, almox_id, flag)`, not a plain table read.
-- **Multi-company (`empresa_id`)**: the ERP hosts multiple companies (1, 3, 5). Every endpoint
-  takes `empresa_id: int = 1` as a query param with a default — the default is never actually
-  relied on, since the frontend always sends the real value explicitly (see below). Filter every
-  new query by it.
-- **BOM/structure** lives in `FOCCO3I.TCAD_EST_ITE` (`PAI_ID`/`FILHO_ID` reference `TITENS.ID`, the
-  base item — not the itempr/mask level, and it is *not* mask-specific: see the comment on
-  `estrutura_listar`). Configurable items (`TITENS.CONFIGURADO=1`) have variants in
-  `FOCCO3I.TMASC_ITEM` (`ITEMPR_ID` → `ID`/`MASCARA`); a configurable item's own stock/open-order
-  numbers vary per mask (`TMASC_ITEM_ID`), but the structure under it does not.
-- **`FOCCO3I.TITENS_PLANEJAMENTO.LLC`** holds the ERP's own official MRP low-level code per
-  `ITEMPR_ID` (1:1, unique constraint) — prefer it over recomputing a local BOM-depth number when
-  a report needs "LLC".
-- **`TCAD_EST_ITE`** rows carry `DT_INI`/`DT_FIM` validity dates but none of the existing structure
-  queries filter by them — that's a pre-existing gap, not something introduced recently.
-- **`/api/carga-maquina/ordens`** (bulk: header + full routing + per-operation components for every
-  open order) is the only endpoint that reads `FOCCO3I.TORDENS_CON` (the FK from a routing line to
-  the `TDEMANDAS` rows it consumes — every other endpoint only reads `TDEMANDAS` flattened at the
-  order level) and `TOPERACAO.ORIGEM` (`'I'`/`'T'`, Interno/Terceiro — other endpoints hardcode this
-  field empty). See `CARGA_MAQUINA_calculos.md` before touching it.
+Fora dessa suíte, continue validando mudanças pontuais batendo no endpoint com curl/navegador e,
+quando possível, conferindo suposições sobre a forma de uma tabela contra o banco real via o MCP
+`oracle-local` antes de escrever uma query nova. Para mudança em `public/js/`, `node --check
+<arquivo>.js` pega erro de sintaxe antes de recarregar o navegador. Para investigar vazamento de
+conexão/sessão Oracle, o teste real (não só leitura de código) é contar sessões abertas direto no
+banco: `SELECT COUNT(*) FROM v$session WHERE UPPER(username) = UPPER('Otimiza')` antes e depois de
+forçar erros de propósito.
 
-### Frontend: no framework, "janela" (window) modules
+## Arquitetura
 
-`public/index.html` loads `main-logic.js`, `window-manager.js`, then one script per
-`public/js/janelas/*.js`. Each janela is a self-contained IIFE assigned to
-`window.Janelas.<nome>`, exposing `{ montar, ativar, desativar }`:
-- `montar()` runs once, the first time the tab is opened (wires up DOM listeners, kicks off the
-  initial data load).
-- `ativar()`/`desativar()` run every time the tab is switched to/away from.
+### Backend: um arquivo só, `oracle_server.py`
 
-`window-manager.js` owns tab switching (`WindowManager.ativarJanela(nome)`), toggles `.janela`
-visibility, and persists the last-open tab in `localStorage`. Windows: `estoque`, `ordens`,
-`estrutura`, `cargamaquina`, `pdvenda`, `pdcompra`, `relatorios`, `config`.
+Um único app FastAPI. Todo acesso ao banco passa por `db_cursor()` (context manager que abre uma
+conexão via `get_connection()` e garante o fechamento num `finally` via `_close_db(conn)`, mesmo se
+`cursor.execute()` lançar exceção no meio) — cada rota usa `with db_cursor() as (conn, cursor):`.
+A única rotina que fecha a conexão manualmente mais cedo (antes do fim do `with`) é
+`ppcp_posicao_estrutura`, de propósito, pra liberar a sessão Oracle antes do cálculo de netting em
+Python puro; o double-close que acontece no `finally` do `with` logo depois é inofensivo
+(`_close_db` engole a exceção). Quase toda rota segue a mesma forma: uma ou mais queries
+somente-leitura, datas convertidas pra string, retorno `{"columns": [...], "rows": [...], "count":
+n}`.
 
-`main-logic.js` exposes shared state as `window.Mazi`:
-- `empresaId()` / `setEmpresaId()` — the selected company, backed by `localStorage`
-  (`mazi_empresa_id`). **Always read the current company through this** (`window.Mazi.empresaId()`,
-  usually cached once per module load into a local `EMPRESA_ID` var) rather than assuming a
-  default — every fetch call must pass it as `empresa_id`. Switching company clears every
-  IndexedDB store and reloads the page.
-- An IndexedDB wrapper (`dbGet`/`dbPut`/`dbGetAll`/`dbSubstituirStore`/`dbCount`) over a database
-  named `MaziMRP`, with one object store per data domain (`estoque`, `estrutura`, `ordens`,
-  `pedidosCompra`, `pedidosVenda`, `roteiros`, `ordensVistas`, plus `cargaMaquinaConfig`/
-  `cargaMaquinaSnapshot`/`cargaMaquinaCenarios` — see `CARGA_MAQUINA_calculos.md`) — this is a local
-  cache of whatever the corresponding janela last loaded from the backend, not a source of truth.
-- `window.MaziIndex` — in-memory `Map`s built from those stores (`construirIndices`) so one janela
-  can cross-reference another's data without re-fetching (e.g. Estrutura's modal looks up open
-  orders for a component via `MaziIndex.ordensPorItem`).
+Coisas importantes que não ficam óbvias lendo um endpoint isolado:
+
+- **`CLI_ITENS_VW`** é uma view Oracle grande, pré-existente, com dado cadastral/de planejamento do
+  item (política de estoque, tempo de reposição, tamanho de lote, `PROCEDENCIA` etc.), montada a
+  partir de várias tabelas `FOCCO3I.TITENS_*`. Ela pode estar em estado `INVALID` como objeto real
+  do banco, então **toda query que referencia ela pelo nome precisa passar por
+  `with_cli_itens_vw(sql)`**, que detecta a referência via regex e prefixa a query com `WITH
+CLI_ITENS_VW AS (...)` pra ela resolver como CTE em vez disso. Existe o mesmo problema (e a mesma
+  solução) para `MAZ_PLANEJAMENTO_PRODUCAO_VW`, via `with_planejamento_vw(sql)` — só que essa
+  função sempre inclui o CTE de `CLI_ITENS_VW` também quando precisa incluir o de planejamento,
+  porque a CTE de planejamento faz `JOIN` com a de `CLI_ITENS_VW` por dentro, e o Oracle não aceita
+  dois `WITH` de nível superior na mesma query (por isso as duas CTEs têm que entrar no mesmo
+  `WITH`). Um chamador que só precisa de `CLI_ITENS_VW` deve usar `with_cli_itens_vw`, não
+  `with_planejamento_vw`.
+- **`MAZ_PLANEJAMENTO_PRODUCAO_VW`** é a outra view central: uma linha por `(item, tipo)`, onde
+  `tipo` é `ORD` (ordem de fabricação aberta), `PDC` (pedido de compra aberto), `PDV_LIB`/`PDV_BLQ`
+  (pedido de venda liberado/bloqueado), `DEM` (demanda de componente de ordem aberta de outro
+  item), `PV` (previsão de venda), `NFS_MED3M` (média de 3 meses faturados). A maioria dos
+  relatórios de "posição" soma essa view agrupada por item, `EMPR_ID`, `TMASC_ITEM_ID`. Ver
+  `função_MPS_calculos.md` para o detalhamento completo de como `/api/ppcp/mps` deriva
+  Estoque/Ordens/Necessidade/etc. dela — reaproveite essa semântica em vez de rederivar do zero ao
+  adicionar um novo relatório de planejamento.
+- **Saldo de estoque** sempre vem de `OTIMIZA.MAZ_RET_SLD_ESTQ_FC(empr_id, item_id, tmasc_item_id,
+almox_id, flag)`, nunca de leitura direta de tabela.
+- **Multi-empresa (`empresa_id`)**: o ERP hospeda várias empresas (1, 3, 5). Toda rota recebe
+  `empresa_id: int = 1` como query param com default — o default nunca é de fato usado, porque o
+  frontend sempre envia o valor real explicitamente (ver abaixo). Filtre toda query nova por ele.
+- **BOM/estrutura** — a explosão de estrutura usada pelos relatórios de posição
+  (`/api/ppcp/posicao-estrutura`, `/api/ppcp/posicao-itens`) chama a procedure
+  `OTIMIZA.CLI_AUX_EP_PR` (a mesma que o relatório nativo "Consulta Estrutura de Produtos" do ERP
+  usa), que povoa a Global Temporary Table `OTIMIZA.CLI_AUX_EP_WK` com a árvore já explodida —
+  `_montar_estrutura_via_ep`, ver `migracao-cli-aux-ep-pr-concluida.md` para o histórico completo
+  da migração (substituiu uma BFS manual em Python sobre `FOCCO3I.TCAD_EST_ITE`). A procedure já
+  filtra sozinha vínculo pai/filho vencido (`DT_FIM` no passado) e expõe `IND_FANTASMA` por
+  vínculo — cada nó da árvore é identificado pela dupla `(item_id, tmasc_item_id)`, o que resolve
+  automaticamente a máscara de qualquer componente configurável, não só da raiz.
+  A janela "Estrutura" (`estrutura_listar`, `/api/estrutura/listar`) **não** usa essa procedure —
+  continua lendo `FOCCO3I.TCAD_EST_ITE` direto, de propósito (o objetivo dela é listar/conferir a
+  estrutura cadastrada, inclusive vínculo Fantasma, como referência, não nettar necessidade); aliD
+  o filtro de vínculo vencido (`t.DT_FIM IS NULL OR t.DT_FIM >= TRUNC(SYSDATE)`) é aplicado
+  manualmente na query, mas vínculo Fantasma não é filtrado (é mostrado, rotulado). Em nenhum dos
+  dois caminhos o `DT_INI` do vínculo é filtrado — um vínculo com `DT_INI` no futuro (ainda não
+  vigente) continua aparecendo; se isso precisar ser filtrado também, é um ajuste ainda não feito.
+  `PAI_ID`/`FILHO_ID` em `TCAD_EST_ITE` referenciam `TITENS.ID` (o item base) — não o nível
+  itempr/máscara, e o vínculo em si não é específico de máscara (ver o comentário de
+  `estrutura_listar`). Itens configuráveis (`TITENS.CONFIGURADO=1`) têm variantes em
+  `FOCCO3I.TMASC_ITEM` (`ITEMPR_ID` → `ID`/`MASCARA`); o próprio estoque/ordens em aberto de um item
+  configurável varia por máscara (`TMASC_ITEM_ID`), mas a estrutura embaixo dele não.
+- **`FOCCO3I.TITENS_PLANEJAMENTO.LLC`** guarda o low-level code oficial do MRP do próprio ERP, por
+  `ITEMPR_ID` (1:1, unique constraint) — prefira usar esse valor em vez de recalcular localmente
+  uma profundidade de BOM quando um relatório precisar de "LLC".
+- **`/api/carga-maquina/ordens`** (bulk: cabeçalho + roteiro completo + componentes por operação de
+  toda ordem aberta) é o único endpoint que lê `FOCCO3I.TORDENS_CON` (a FK de uma linha de roteiro
+  pras linhas de `TDEMANDAS` que ela consome — todo outro endpoint só lê `TDEMANDAS` achatado no
+  nível da ordem) e `TOPERACAO.ORIGEM` (`'I'`/`'T'`, Interno/Terceiro — outros endpoints deixam esse
+  campo vazio, hardcoded). Ver `função_carga_máquina.md` antes de tocar nele.
+
+### Frontend: sem framework, módulos "janela"
+
+`public/index.html` carrega `main-logic.js`, `window-manager.js`, depois um script por
+`public/js/janelas/*.js`. Cada janela é uma IIFE autocontida atribuída a `window.Janelas.<nome>`,
+expondo `{ montar, ativar, desativar }`:
+
+- `montar()` roda uma única vez, na primeira vez que a aba é aberta (liga os listeners do DOM,
+  dispara a carga inicial de dado).
+- `ativar()`/`desativar()` rodam toda vez que a aba é trocada/deixada.
+
+`window-manager.js` controla a troca de aba (`WindowManager.ativarJanela(nome)`), alterna a
+visibilidade de `.janela`, e persiste a última aba aberta em `localStorage`. Janelas: `estoque`,
+`ordens`, `estrutura`, `cargamaquina`, `pdvenda`, `pdcompra`, `relatorios`, `config`.
+
+`main-logic.js` expõe estado compartilhado como `window.Mazi`:
+
+- `empresaId()` / `setEmpresaId()` — a empresa selecionada, persistida em `localStorage`
+  (`mazi_empresa_id`). **Sempre leia a empresa atual por aqui** (`window.Mazi.empresaId()`,
+  normalmente cacheado uma vez por carregamento de módulo numa variável local `EMPRESA_ID`) em vez
+  de assumir um default — toda chamada de fetch precisa passar isso como `empresa_id`. Trocar de
+  empresa limpa todo o IndexedDB e recarrega a página.
+- `fetchComTimeout(url, opcoes)` — wrapper central sobre o `fetch()` nativo, usado por toda chamada
+  às APIs locais nos módulos de janela. Cancela a requisição via `AbortController` depois de
+  `opcoes.timeoutMs` (default `FETCH_TIMEOUT_MS = 60000`, 60s) e lança um erro claro
+  (`erro.isTimeout = true`) em vez de deixar a Promise pendurada indefinidamente se o backend
+  travar numa query Oracle longa. Aceita as mesmas opções do `fetch()` nativo.
+- Um wrapper de IndexedDB (`dbGet`/`dbPut`/`dbGetAll`/`dbSubstituirStore`/`dbCount`) sobre um banco
+  chamado `MaziMRP`, com uma object store por domínio de dado (`estoque`, `estrutura`, `ordens`,
+  `pedidosCompra`, `pedidosVenda`, `roteiros`, `ordensVistas`, mais `cargaMaquinaConfig`/
+  `cargaMaquinaSnapshot`/`cargaMaquinaCenarios` — ver `função_carga_máquina.md`) — é um cache local
+  do que a janela correspondente carregou por último do backend, não é fonte de verdade.
+- `window.MaziIndex` — `Map`s em memória montados a partir dessas stores (`construirIndices`) pra
+  uma janela conseguir referenciar dado de outra sem buscar de novo (ex.: o modal da Estrutura
+  busca ordens abertas de um componente via `MaziIndex.ordensPorItem`).
 - `esc()`, `exportarCSV()`, `showLoading()`/`hideLoading()`.
 
-`relatorios.js` is the largest frontend file and implements a small generic reporting framework:
-each entry in its `RELATORIOS` array declares an endpoint, param definitions (`busca`, `select`,
-`checkbox`, `number`, plus the bespoke `itemMascara` type used for item+mask pickers), and column
-labels/grouping/status-highlighting rules; a shared renderer (`renderTabela`, `buscar`,
-`montarParametros`) drives the table, sorting, and filtering for all of them. Adding a new simple
-report usually means adding one object to `RELATORIOS`, not writing new rendering code.
+`relatorios.js` é o maior arquivo do frontend e implementa um pequeno framework genérico de
+relatório: cada entrada do array `RELATORIOS` declara um endpoint, definições de parâmetro
+(`busca`, `select`, `checkbox`, `number`, mais o tipo `itemMascara` sob medida usado pelos seletores
+de item+máscara) e regras de rótulo de coluna/agrupamento/destaque de status; um renderizador
+compartilhado (`renderTabela`, `buscar`, `montarParametros`) conduz a tabela, ordenação e filtro
+para todos eles. Adicionar um relatório simples novo normalmente é só acrescentar um objeto em
+`RELATORIOS`, sem escrever renderização nova.
 
-### Data flow
+### Fluxo de dado
 
-Oracle (`FOCCO3I` schema) → `oracle_server.py` REST endpoint → frontend `fetch()` → for the
-"bulk load" janelas (Estoque/Ordens/Estrutura/Pedidos), the result also gets written into
-IndexedDB and indexed into `window.MaziIndex` for cross-janela lookups; for on-demand reports
-(most of `relatorios.js`) it's rendered directly without caching.
+Oracle (schema `FOCCO3I`) → endpoint REST de `oracle_server.py` → `fetch()` do frontend (via
+`fetchComTimeout`) → nas janelas de "carga em massa" (Estoque/Ordens/Estrutura/Pedidos), o
+resultado também é gravado no IndexedDB e indexado em `window.MaziIndex` pra consulta entre
+janelas; nos relatórios sob demanda (a maioria de `relatorios.js`) é renderizado direto, sem cache.
 
-## Other repo context
+## Outro contexto do repositório
 
-- `MPS_calculos.md` documents the `/api/ppcp/mps` formulas and the `MAZ_PLANEJAMENTO_PRODUCAO_VW`
-  column semantics in detail — read it before touching MPS-adjacent planning logic.
-- `CARGA_MAQUINA_calculos.md` documents the Carga Máquina module in full: the
-  `/api/carga-maquina/ordens` data source, the fill-forward scheduling engine (calendar math,
-  resource-lane slot search, EDD priority by `DT_FINAL`), the material-availability fixed-point
-  loop, the Gantt (vis-timeline quirks, precedence/dependency arrows), and deliberate scope
-  decisions (no `CLI_PERFIL_PR`, no drag-and-drop reschedule). Read it before touching
-  `public/js/janelas/cargamaquina.js` or `/api/carga-maquina/ordens`.
-- `AUDITORIA-*.md` are point-in-time audit snapshots from past sessions, not living docs — useful
-  for history, but don't treat them as current state without checking the code.
-- `.mcp.json` registers the local MCP servers for this project (`oracle-local`, `playwright`).
+- `função_MPS_calculos.md` documenta as fórmulas de `/api/ppcp/mps` e a semântica de coluna de
+  `MAZ_PLANEJAMENTO_PRODUCAO_VW` em detalhe — leia antes de tocar em lógica de planejamento
+  adjacente ao MPS.
+- `função_carga_máquina.md` documenta o módulo Carga Máquina por completo: a fonte de dado de
+  `/api/carga-maquina/ordens`, o motor de agendamento fill-forward (cálculo de calendário, busca de
+  vaga por pista de recurso, prioridade EDD por `DT_FINAL`), o loop de ponto-fixo de disponibilidade
+  de material, o Gantt (peculiaridades do vis-timeline, setas de precedência/dependência) e
+  decisões deliberadas de escopo (sem `CLI_PERFIL_PR`, sem drag-and-drop de reagendamento). Leia
+  antes de tocar em `public/js/janelas/cargamaquina.js` ou `/api/carga-maquina/ordens`.
+- `migracao-cli-aux-ep-pr-concluida.md` documenta a migração do motor de explosão de estrutura para
+  `CLI_AUX_EP_PR`/`CLI_AUX_EP_WK` (ver seção de BOM/estrutura acima) e junta o que antes era
+  descrito por três correções pontuais separadas.
+- `correcao-estrutura-vinculo-vencido-e-fantasma.md`, `correcao-estoque-zerado-sem-planejamento-em-aberto.md`,
+  `correcao-netting-of-nao-gera-demanda-componentes.md` e
+  `correcao-posicao-itens-mascaras-raiz-mescladas.md` são os registros das correções pontuais que
+  antecederam (e, no caso do primeiro, foram absorvidas por) a migração acima — ver o cabeçalho de
+  cada um pra saber o que ainda vale hoje e o que só é histórico.
+- `AUDITORIA-*.md` são retratos de auditoria de sessões passadas, não documentos vivos — úteis para
+  histórico, mas não trate como estado atual sem conferir no código.
+- `.mcp.json` registra os servidores MCP locais deste projeto (`oracle-local`, `playwright`).

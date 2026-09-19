@@ -203,7 +203,7 @@ window.Janelas.estoque = (function () {
     carregando = true;
     mostrarStatus("Consultando saldo de estoque no banco...", false);
     try {
-      var res = await fetch(API_BASE + "/api/estoque/saldo?empresa_id=" + EMPRESA_ID);
+      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/estoque/saldo?empresa_id=" + EMPRESA_ID);
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
       var items = itemsFromApi(data.columns, data.rows);

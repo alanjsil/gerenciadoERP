@@ -138,7 +138,7 @@ window.Janelas.relatorios = (function () {
           tipo: "select",
           padrao: "",
           carregarOpcoes: async function () {
-            var res = await fetch(API_BASE + "/api/ppcp/planejadores?empresa_id=" + EMPRESA_ID);
+            var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/ppcp/planejadores?empresa_id=" + EMPRESA_ID);
             var data = await res.json();
             var opcoes = [{ value: "", label: "Todos" }];
             (data.rows || []).forEach(function (r) {
@@ -358,7 +358,7 @@ window.Janelas.relatorios = (function () {
           tipo: "select",
           obrigatorio: true,
           carregarOpcoes: async function () {
-            var res = await fetch(API_BASE + "/api/perfil-item/planos?empresa_id=" + EMPRESA_ID);
+            var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/perfil-item/planos?empresa_id=" + EMPRESA_ID);
             var data = await res.json();
             return (data.rows || []).map(function (r) {
               return { value: r[0], label: r[1] + " - " + r[2] };
@@ -792,7 +792,7 @@ window.Janelas.relatorios = (function () {
     $("relatorios-modalDemandasBody").innerHTML = "<p>Carregando...</p>";
     $("relatorios-modalDemandas").classList.add("aberto");
     try {
-      var res = await fetch(API_BASE + "/api/ppcp/ordem-demandas?num_ordem=" + encodeURIComponent(numOrdem) + "&empresa_id=" + EMPRESA_ID);
+      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/ppcp/ordem-demandas?num_ordem=" + encodeURIComponent(numOrdem) + "&empresa_id=" + EMPRESA_ID);
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Falha ao consultar.");
       renderModalDemandas(data);
@@ -900,7 +900,7 @@ window.Janelas.relatorios = (function () {
         encodeURIComponent(plano) +
         "&empresa_id=" +
         EMPRESA_ID;
-      var res = await fetch(url);
+      var res = await window.Mazi.fetchComTimeout(url);
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Falha ao consultar.");
       if (minhaChamada !== perfilItemToken) return; // outro clique ja trocou o modal - descarta resposta atrasada
@@ -1070,7 +1070,7 @@ window.Janelas.relatorios = (function () {
     $(bodyId).innerHTML = "<p>Carregando...</p>";
     $(modalId).classList.add("aberto");
     try {
-      var res = await fetch(API_BASE + "/api/ppcp/item-linhas-planejamento?cod_item=" + encodeURIComponent(codItem) + "&tipos=" + tipos.join(",") + "&empresa_id=" + EMPRESA_ID);
+      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/ppcp/item-linhas-planejamento?cod_item=" + encodeURIComponent(codItem) + "&tipos=" + tipos.join(",") + "&empresa_id=" + EMPRESA_ID);
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Falha ao consultar.");
       if (minhaChamada !== itemOrigemToken) return; // outro duplo-clique ja abriu/trocou o modal - descarta esta resposta atrasada
@@ -1139,7 +1139,7 @@ window.Janelas.relatorios = (function () {
       params.set("chegou", "true");
     }
     try {
-      var res = await fetch(API_BASE + "/api/suprimentos/faltas-atualizar?" + params.toString(), { method: "POST" });
+      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/suprimentos/faltas-atualizar?" + params.toString(), { method: "POST" });
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Falha ao atualizar.");
       fecharModalFalta();
@@ -1415,7 +1415,7 @@ window.Janelas.relatorios = (function () {
           avisoMascaraIM.style.display = "";
           selectMascaraIM.style.display = "none";
           try {
-            var res = await fetch(API_BASE + "/api/estrutura/mascaras-item?cod_item=" + encodeURIComponent(codigo) + "&empresa_id=" + EMPRESA_ID);
+            var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/estrutura/mascaras-item?cod_item=" + encodeURIComponent(codigo) + "&empresa_id=" + EMPRESA_ID);
             var data = await res.json();
             if (minhaChamada !== mascaraEstado.token) return; // digitou outro codigo antes desta resposta chegar
             if (!res.ok) {
@@ -1461,7 +1461,7 @@ window.Janelas.relatorios = (function () {
             return;
           }
           try {
-            var res = await fetch(API_BASE + "/api/estrutura/itens-sugestao?termo=" + encodeURIComponent(termo) + "&empresa_id=" + EMPRESA_ID);
+            var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/estrutura/itens-sugestao?termo=" + encodeURIComponent(termo) + "&empresa_id=" + EMPRESA_ID);
             var data = await res.json();
             if (campoItemIM.value.trim() !== termo) return; // usuario ja mudou o texto - descarta resposta atrasada
             var itens = (res.ok && data.itens) || [];
@@ -1668,7 +1668,7 @@ window.Janelas.relatorios = (function () {
         empresa_id: String(EMPRESA_ID),
         itens: JSON.stringify(itensAcumulados),
       });
-      var res = await fetch(API_BASE + rel.endpointMultiplosItens + "?" + qs.toString());
+      var res = await window.Mazi.fetchComTimeout(API_BASE + rel.endpointMultiplosItens + "?" + qs.toString());
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Falha ao consultar.");
       if (minhaBusca !== buscaToken) return;
@@ -1709,7 +1709,7 @@ window.Janelas.relatorios = (function () {
       var qsParams = new URLSearchParams(valores);
       qsParams.set("empresa_id", EMPRESA_ID);
       var qs = qsParams.toString();
-      var res = await fetch(API_BASE + rel.endpoint + (qs ? "?" + qs : ""));
+      var res = await window.Mazi.fetchComTimeout(API_BASE + rel.endpoint + (qs ? "?" + qs : ""));
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Falha ao consultar.");
       if (minhaBusca !== buscaToken) return; // uma busca mais nova ja comecou - descarta esta resposta atrasada
@@ -1783,7 +1783,7 @@ window.Janelas.relatorios = (function () {
     return partes.length === 3 ? partes[2] + "/" + partes[1] + "/" + partes[0] : iso;
   }
   async function carregarFaturamentoResumoMes() {
-    var res = await fetch(API_BASE + "/api/fiscal/faturamento-resumo-mes?empresa_id=" + EMPRESA_ID);
+    var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/fiscal/faturamento-resumo-mes?empresa_id=" + EMPRESA_ID);
     return res.json();
   }
   function renderizarCardsFaturamento(dados) {
@@ -1795,7 +1795,7 @@ window.Janelas.relatorios = (function () {
     $("faturamento-resumoPeriodo").textContent = "Período: " + formatarDataBR(dados.dt_ini) + " a " + formatarDataBR(dados.dt_fim);
   }
   async function carregarFaturamentoMensal() {
-    var res = await fetch(API_BASE + "/api/fiscal/faturamento-mensal?empresa_id=" + EMPRESA_ID);
+    var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/fiscal/faturamento-mensal?empresa_id=" + EMPRESA_ID);
     var data = await res.json();
     var porMes = {};
     (data.rows || []).forEach(function (r) {
@@ -1820,7 +1820,7 @@ window.Janelas.relatorios = (function () {
     });
     if (dtIni) qs.set("dt_ini", dtIni);
     if (dtFim) qs.set("dt_fim", dtFim);
-    var res = await fetch(API_BASE + endpoint + "?" + qs.toString());
+    var res = await window.Mazi.fetchComTimeout(API_BASE + endpoint + "?" + qs.toString());
     var data = await res.json();
     return data.rows || [];
   }

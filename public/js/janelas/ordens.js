@@ -104,7 +104,7 @@ window.Janelas.ordens = (function () {
     carregando = true;
     mostrarStatus("Consultando ordens de produção no banco...", false);
     try {
-      var res = await fetch(API_BASE + "/api/ordens-producao/listar?empresa_id=" + EMPRESA_ID);
+      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/ordens-producao/listar?empresa_id=" + EMPRESA_ID);
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
       var registros = data.ordens || [];
@@ -576,7 +576,7 @@ window.Janelas.ordens = (function () {
     var ordem = M.MaziIndex.ordensPorId.get(id);
     if (!ordem) return null;
     if (ordem.roteiro) return ordem;
-    var res = await fetch(API_BASE + "/api/ordens-producao/detalhe?num_ordem=" + encodeURIComponent(ordem.numOrdem) + "&empresa_id=" + EMPRESA_ID);
+    var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/ordens-producao/detalhe?num_ordem=" + encodeURIComponent(ordem.numOrdem) + "&empresa_id=" + EMPRESA_ID);
     var data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Erro ao buscar detalhe da ordem.");
     var detalhe = data.ordem;

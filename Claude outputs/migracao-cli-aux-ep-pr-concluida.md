@@ -5,14 +5,15 @@
 **Arquivo afetado:** `oracle_server.py` (`_montar_estrutura_via_ep`, `_nettar_estrutura`,
 `/api/ppcp/posicao-estrutura`, `/api/ppcp/posicao-itens`), repo "Gerenciador MAZI"
 
-Este documento substitui, na prática, a causa raiz comum descrita em três correções anteriores:
+Este documento substitui, na prática, a causa raiz comum descrita em duas correções anteriores:
 
-- `claude/correcao-estrutura-ignora-vinculo-vencido.md`
-- `claude/correcao-estrutura-exclui-vinculo-fantasma.md`
+- `claude/correcao-estrutura-vinculo-vencido-e-fantasma.md` (une o que antes eram
+  `correcao-estrutura-ignora-vinculo-vencido.md` e `correcao-estrutura-exclui-vinculo-fantasma.md`)
 - `claude/correcao-posicao-itens-mascaras-raiz-mescladas.md` (a separação de máscara na raiz,
   descrita ali, continua valendo e foi generalizada — ver abaixo)
 
-e conclui o plano descrito em `claude/plano-migracao-cli-aux-ep-pr.md`.
+e conclui o plano que havia sido proposto (o documento de plano foi removido depois de
+implementado — este documento é o registro final).
 
 ## O que mudou
 
@@ -49,7 +50,7 @@ todo o motor (adjacência, netting, posição, consolidação) agora trata cada 
 máscara que antes só existia pra raiz (`correcao-posicao-itens-mascaras-raiz-mescladas.md`):
 
 - **Explosão/adjacência:** `_montar_estrutura_via_ep` monta `adjacencia[(item_id_pai, masc_pai)] =
-  [((item_id_filho, masc_filho), cod, qtde), ...]` lendo `NULLIF(TMASC_ITEM_ID, 0)` de cada linha de
+[((item_id_filho, masc_filho), cod, qtde), ...]` lendo `NULLIF(TMASC_ITEM_ID, 0)` de cada linha de
   `CLI_AUX_EP_WK` (normalizado pra `None` quando o item não é configurável).
 - **Netting:** `_nettar_estrutura` recebe e devolve dicionários chaveados por nó, não por
   `item_id`/código — a posição (estoque/OF/OC) é buscada diretamente pelo nó certo, sem a

@@ -22,6 +22,39 @@
     return EMPRESAS_DISPONIVEIS.slice();
   }
 
+  // Timeout padrao pra chamadas fetch() a API local (/api/...) - sem isso,
+  // se o backend travar numa query Oracle longa, o fetch fica pendurado
+  // indefinidamente sem feedback nenhum pro usuario (loading preso na tela
+  // pra sempre). 60s cobre relatorios pesados (ex.: carga-maquina/ordens,
+  // ppcp/posicao-estrutura) sem soar como travado demais pro usuario.
+  var FETCH_TIMEOUT_MS = 60000;
+
+  async function fetchComTimeout(url, opcoes) {
+    opcoes = opcoes || {};
+    var timeoutMs = opcoes.timeoutMs || FETCH_TIMEOUT_MS;
+    var controller = new AbortController();
+    var timer = setTimeout(function () {
+      controller.abort();
+    }, timeoutMs);
+    var opcoesFinais = {};
+    for (var k in opcoes) {
+      if (k !== "timeoutMs") opcoesFinais[k] = opcoes[k];
+    }
+    opcoesFinais.signal = controller.signal;
+    try {
+      return await fetch(url, opcoesFinais);
+    } catch (e) {
+      if (e && e.name === "AbortError") {
+        var erroTimeout = new Error("Tempo limite excedido ao consultar o servidor (" + Math.round(timeoutMs / 1000) + "s).");
+        erroTimeout.isTimeout = true;
+        throw erroTimeout;
+      }
+      throw e;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   function wDataBRparaTs(dataBr) {
     if (!dataBr) return null;
     var partes = dataBr.split("/");
@@ -267,6 +300,7 @@
   })();
 
   window.Mazi = {
+    fetchComTimeout: fetchComTimeout,
     dbGet: dbGet,
     dbPut: dbPut,
     dbSubstituirStore: dbSubstituirStore,
