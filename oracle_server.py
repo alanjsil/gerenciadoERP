@@ -3275,6 +3275,16 @@ async def plano_alvo_dados(itens: str, empresa_id: int = 1):
 
         return {"raizes": raizes_out, "naoEncontrados": nao_encontrados, "count": len(raizes_out)}
 
+# Catch-all: qualquer caminho GET nao reconhecido pelas rotas acima. Precisa
+# ser a ULTIMA rota registrada pra so pegar o que sobrou. Erros de /api/*
+# continuam JSON (contrato da API); qualquer outro caminho recebe a pagina
+# 404 personalizada de public/404.html, com status 404 de verdade.
+@app.get("/{full_path:path}")
+async def rota_nao_encontrada(full_path: str):
+    if full_path.startswith("api/"):
+        raise HTTPException(status_code=404, detail="Not Found")
+    return FileResponse("public/404.html", status_code=404)
+
 if __name__ == "__main__":
     print("Iniciando Gerenciador...")
     print(f"Conectando em {DB_USER}@{DB_HOST}:{DB_PORT}/{DB_SID or DB_SERVICE_NAME}")

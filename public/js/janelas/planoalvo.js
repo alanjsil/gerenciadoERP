@@ -18,7 +18,6 @@ window.Janelas.planoalvo = (function () {
   var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
   var EMPRESA_ID = window.Mazi.empresaId();
 
-  var STORE_CONFIG_CARGAMAQUINA = "cargaMaquinaConfig"; // reaproveita turnos/feriados/recursos do Carga Maquina, sem duplicar cadastro
   var STORE_LINHAS = "planoAlvoLinhas";
   var STORE_RESULTADO = "planoAlvoResultado";
   var CHAVE_TURNOS = "turnos";
@@ -70,7 +69,7 @@ window.Janelas.planoalvo = (function () {
   }
 
   // =====================================================================
-  // Config compartilhada com o Carga Maquina (mesma store "cargaMaquinaConfig")
+  // Config compartilhada com o Carga Maquina (mesmo /api/carga-maquina/config)
   // =====================================================================
   function invalidarTurnosConfigCache() {
     turnosConfigCacheRef.value = null;
@@ -83,9 +82,9 @@ window.Janelas.planoalvo = (function () {
   function garantirConfigCarregada() {
     if (estado._configPromise) return estado._configPromise;
     estado._configPromise = (async function () {
-      estado.turnos = await CC.configGet(M, STORE_CONFIG_CARGAMAQUINA, CHAVE_TURNOS, CC.turnosPadrao());
-      estado.feriados = await CC.configGet(M, STORE_CONFIG_CARGAMAQUINA, CHAVE_FERIADOS, []);
-      estado.recursosCentros = await CC.configGet(M, STORE_CONFIG_CARGAMAQUINA, CHAVE_RECURSOS_CENTROS, {});
+      estado.turnos = await CC.configGet(M, CHAVE_TURNOS, CC.turnosPadrao());
+      estado.feriados = await CC.configGet(M, CHAVE_FERIADOS, []);
+      estado.recursosCentros = await CC.configGet(M, CHAVE_RECURSOS_CENTROS, {});
       invalidarTurnosConfigCache();
     })();
     return estado._configPromise;

@@ -10,7 +10,6 @@ window.Janelas.cargamaquina = (function () {
   var CC = window.CargaComum;
   var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
   var EMPRESA_ID = window.Mazi.empresaId();
-  var STORE_CONFIG = "cargaMaquinaConfig";
   var STORE_SNAPSHOT = "cargaMaquinaSnapshot";
   var STORE_CENARIOS = "cargaMaquinaCenarios";
   var CHAVE_TURNOS = "turnos";
@@ -215,16 +214,14 @@ window.Janelas.cargamaquina = (function () {
   // =====================================================================
   // Persistencia de configuracao - CC.configGet/configSet falam com
   // /api/carga-maquina/config no servidor (compartilhado entre todos os
-  // navegadores/usuarios; ver comentario em carga-comum.js). STORE_CONFIG
-  // so' segue existindo como fallback de migracao de quem tinha config
-  // salva no IndexedDB de antes dessa mudanca.
+  // navegadores/usuarios; ver comentario em carga-comum.js).
   // =====================================================================
   async function configGet(chave, padrao) {
-    return CC.configGet(M, STORE_CONFIG, chave, padrao);
+    return CC.configGet(M, chave, padrao);
   }
 
   async function configSet(chave, valor) {
-    await CC.configSet(M, STORE_CONFIG, chave, valor);
+    await CC.configSet(M, chave, valor);
   }
 
   function garantirConfigCarregada() {

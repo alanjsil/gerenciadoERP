@@ -225,11 +225,9 @@ window.CargaComum = (function () {
 
   // Persistencia de configuracao (turnos/feriados/temposPadrao/recursosCentros)
   // no /api/carga-maquina/config do servidor - GET carrega o dict inteiro UMA
-  // vez (cacheado em _configPromise; qualquer modulo, incluindo Plano-Alvo,
+  // vez (cacheado em _configApiPromise; qualquer modulo, incluindo Plano-Alvo,
   // reaproveita a MESMA config, sem duplicar cadastro), PUT grava uma chave
-  // por vez e atualiza o cache com o retorno do servidor. Antes vivia no
-  // IndexedDB por navegador (store key-value {chave, valor}) - o parametro
-  // `store` fica so' por compatibilidade de assinatura com os chamadores.
+  // por vez e atualiza o cache com o retorno do servidor.
   var _configApiPromise = null;
 
   function _configApiCarregar(M) {
@@ -242,22 +240,12 @@ window.CargaComum = (function () {
     return _configApiPromise;
   }
 
-  async function configGet(M, store, chave, padrao) {
+  async function configGet(M, chave, padrao) {
     var config = await _configApiCarregar(M);
-    if (config && config[chave] !== undefined) return config[chave];
-    // Migracao one-shot: navegador que ja tinha essa chave salva no IndexedDB
-    // de antes dessa config existir no servidor - reaproveita o valor local
-    // (sem repetir esse fallback depois que a subida abaixo tiver sucesso) em
-    // vez de descartar silenciosamente o que o usuario configurou.
-    var legado = await M.dbGet(store, chave);
-    if (legado && legado.valor !== undefined) {
-      configSet(M, store, chave, legado.valor).catch(function () {});
-      return legado.valor;
-    }
-    return padrao;
+    return config && config[chave] !== undefined ? config[chave] : padrao;
   }
 
-  async function configSet(M, store, chave, valor) {
+  async function configSet(M, chave, valor) {
     var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
     var res = await M.fetchComTimeout(API_BASE + "/api/carga-maquina/config", {
       method: "PUT",

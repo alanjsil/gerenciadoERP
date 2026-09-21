@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Página não encontrada — Gerenciador MAZI</title>
+
+    <script>
+      (function () {
+        try {
+          var tema = localStorage.getItem("mazi_tema");
+          if (tema === "light" || tema === "dark") {
+            document.documentElement.setAttribute("data-theme", tema);
+          }
+        } catch (e) {}
+      })();
+    </script>
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+    <link rel="stylesheet" href="css/gerenciador.css" />
+    <link rel="icon" type="image/png" href="favicon.png" />
+
+    <style>
+      body {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 100vh;
+        padding: 20px;
+        overflow: hidden;
+      }
+
+      .nf-wrap {
+        text-align: center;
+        max-width: 520px;
+        width: 100%;
+        position: relative;
+      }
+
+      .nf-cubes {
+        position: relative;
+        height: 120px;
+        margin-bottom: 8px;
+      }
+      .nf-cube {
+        position: absolute;
+        font-size: 2.2rem;
+        color: var(--accent);
+        opacity: 0.85;
+        animation: nf-float 3.6s ease-in-out infinite;
+      }
+      .nf-cube.c1 {
+        left: 50%;
+        top: 10px;
+        transform: translateX(-50%);
+        font-size: 3.4rem;
+        color: var(--red);
+        animation-delay: 0s;
+      }
+      .nf-cube.c2 {
+        left: 22%;
+        top: 40px;
+        animation-delay: 0.4s;
+        color: var(--purple);
+      }
+      .nf-cube.c3 {
+        right: 20%;
+        top: 50px;
+        animation-delay: 0.9s;
+        color: var(--teal);
+      }
+      .nf-cube.c4 {
+        left: 32%;
+        top: 85px;
+        font-size: 1.4rem;
+        animation-delay: 1.4s;
+        color: var(--yellow);
+      }
+      .nf-cube.c5 {
+        right: 30%;
+        top: 90px;
+        font-size: 1.4rem;
+        animation-delay: 1.9s;
+        color: var(--green);
+      }
+
+      @keyframes nf-float {
+        0%,
+        100% {
+          transform: translateY(0) rotate(0deg);
+        }
+        50% {
+          transform: translateY(-10px) rotate(8deg);
+        }
+      }
+      .nf-cube.c1 {
+        animation-name: nf-float-c1;
+      }
+      @keyframes nf-float-c1 {
+        0%,
+        100% {
+          transform: translate(-50%, 0) rotate(0deg);
+        }
+        50% {
+          transform: translate(-50%, -12px) rotate(-6deg);
+        }
+      }
+
+      .nf-codigo {
+        font-size: 6rem;
+        font-weight: 800;
+        line-height: 1;
+        letter-spacing: -2px;
+        background: linear-gradient(135deg, var(--accent), var(--purple));
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        margin-bottom: 4px;
+      }
+
+      .nf-titulo {
+        font-size: 1.4rem;
+        color: var(--heading);
+        margin-bottom: 10px;
+        font-weight: 600;
+      }
+
+      .nf-texto {
+        color: var(--text2);
+        font-size: 0.95rem;
+        margin-bottom: 28px;
+        line-height: 1.6;
+      }
+      .nf-texto code {
+        background: var(--overlay);
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        padding: 1px 6px;
+        font-size: 0.85rem;
+        color: var(--blue-soft-text);
+      }
+
+      .nf-acoes {
+        display: flex;
+        gap: 12px;
+        justify-content: center;
+        flex-wrap: wrap;
+      }
+      .nf-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 11px 22px;
+        border-radius: 8px;
+        font-size: 0.95rem;
+        font-weight: 500;
+        text-decoration: none;
+        cursor: pointer;
+        border: 1px solid var(--border);
+        transition:
+          transform 0.15s ease,
+          background 0.15s ease,
+          border-color 0.15s ease;
+      }
+      .nf-btn:hover {
+        transform: translateY(-1px);
+      }
+      .nf-btn-principal {
+        background: var(--accent);
+        color: #fff;
+        border-color: var(--accent);
+      }
+      .nf-btn-principal:hover {
+        filter: brightness(1.08);
+      }
+      .nf-btn-secundario {
+        background: var(--card);
+        color: var(--text);
+      }
+      .nf-btn-secundario:hover {
+        background: var(--overlay);
+        border-color: var(--accent);
+      }
+
+      .nf-rodape {
+        margin-top: 36px;
+        font-size: 0.8rem;
+        color: var(--text2);
+        opacity: 0.7;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="nf-wrap">
+      <div class="nf-cubes" aria-hidden="true">
+        <i class="fa-solid fa-cube nf-cube c1"></i>
+        <i class="fa-solid fa-cube nf-cube c2"></i>
+        <i class="fa-solid fa-cube nf-cube c3"></i>
+        <i class="fa-solid fa-cube nf-cube c4"></i>
+        <i class="fa-solid fa-cube nf-cube c5"></i>
+      </div>
+
+      <div class="nf-codigo">404</div>
+      <div class="nf-titulo">Página não encontrada</div>
+      <p class="nf-texto">
+        O endereço <code id="nf-caminho">solicitado</code> não existe ou foi movido.<br />
+        Confira o link ou volte para o painel principal.
+      </p>
+
+      <div class="nf-acoes">
+        <a href="/" class="nf-btn nf-btn-principal"><i class="fa-solid fa-house"></i> Voltar ao início</a>
+        <a href="javascript:history.back()" class="nf-btn nf-btn-secundario"><i class="fa-solid fa-arrow-left"></i> Página anterior</a>
+      </div>
+
+      <div class="nf-rodape">Gerenciador MAZI &middot; GETSU Automações</div>
+    </div>
+
+    <script>
+      try {
+        var el = document.getElementById("nf-caminho");
+        if (el) el.textContent = window.location.pathname;
+      } catch (e) {}
+    </script>
+  </body>
+</html>
