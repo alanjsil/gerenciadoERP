@@ -296,6 +296,15 @@ def test_carga_maquina_ordens(client):
     salvar_snapshot("carga_maquina_ordens", dados)
 
 
+def test_carga_maquina_config(client):
+    # So' o GET: e' leitura pura (nao bate no Oracle, le config.json em disco).
+    # O PUT fica de fora de proposito, como o POST de faltas-atualizar - rodar
+    # a suite gravaria dado de teste por cima da config real compartilhada
+    # que o time usa na Carga Maquina/Plano-Alvo.
+    dados = assert_ok(client.get("/api/carga-maquina/config"))
+    assert isinstance(dados, dict)
+
+
 def test_estrutura_listar(client):
     dados = assert_ok(client.get("/api/estrutura/listar", params={"empresa_id": EMPRESA_ID}))
     assert "produtos" in dados and isinstance(dados["produtos"], list)

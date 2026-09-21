@@ -223,17 +223,50 @@ window.CargaComum = (function () {
     return { inicio: recuarHorasUteis(candidato, horas, cfgTurnos, feriados), fim: candidato };
   }
 
-  // Persistencia de configuracao generica sobre um store key-value (registro
-  // {chave, valor}) - qualquer modulo pode reaproveitar a MESMA store de
-  // outro (ex.: Plano-Alvo le "turnos"/"feriados"/"recursosCentros" da store
-  // "cargaMaquinaConfig" do Carga Maquina, sem duplicar cadastro).
+  // Persistencia de configuracao (turnos/feriados/temposPadrao/recursosCentros)
+  // no /api/carga-maquina/config do servidor - GET carrega o dict inteiro UMA
+  // vez (cacheado em _configPromise; qualquer modulo, incluindo Plano-Alvo,
+  // reaproveita a MESMA config, sem duplicar cadastro), PUT grava uma chave
+  // por vez e atualiza o cache com o retorno do servidor. Antes vivia no
+  // IndexedDB por navegador (store key-value {chave, valor}) - o parametro
+  // `store` fica so' por compatibilidade de assinatura com os chamadores.
+  var _configApiPromise = null;
+
+  function _configApiCarregar(M) {
+    var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
+    if (!_configApiPromise) {
+      _configApiPromise = M.fetchComTimeout(API_BASE + "/api/carga-maquina/config")
+        .then(function (res) { return res.json(); })
+        .catch(function () { return {}; });
+    }
+    return _configApiPromise;
+  }
+
   async function configGet(M, store, chave, padrao) {
-    var r = await M.dbGet(store, chave);
-    return r && r.valor !== undefined ? r.valor : padrao;
+    var config = await _configApiCarregar(M);
+    if (config && config[chave] !== undefined) return config[chave];
+    // Migracao one-shot: navegador que ja tinha essa chave salva no IndexedDB
+    // de antes dessa config existir no servidor - reaproveita o valor local
+    // (sem repetir esse fallback depois que a subida abaixo tiver sucesso) em
+    // vez de descartar silenciosamente o que o usuario configurou.
+    var legado = await M.dbGet(store, chave);
+    if (legado && legado.valor !== undefined) {
+      configSet(M, store, chave, legado.valor).catch(function () {});
+      return legado.valor;
+    }
+    return padrao;
   }
 
   async function configSet(M, store, chave, valor) {
-    await M.dbPut(store, { chave: chave, valor: valor });
+    var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
+    var res = await M.fetchComTimeout(API_BASE + "/api/carga-maquina/config", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chave: chave, valor: valor }),
+    });
+    var config = await res.json();
+    if (!res.ok) throw new Error((config && config.detail) || "Erro ao salvar configuração.");
+    _configApiPromise = Promise.resolve(config);
   }
 
   // =====================================================================

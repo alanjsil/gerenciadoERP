@@ -213,10 +213,11 @@ window.Janelas.cargamaquina = (function () {
   }
 
   // =====================================================================
-  // Persistencia de configuracao (store "cargaMaquinaConfig", chave/valor -
-  // nao existe um M.getConfig generico no projeto, entao o modulo guarda a
-  // propria persistencia aqui, seguindo o mesmo padrao dbGet/dbPut usado
-  // pelas outras janelas).
+  // Persistencia de configuracao - CC.configGet/configSet falam com
+  // /api/carga-maquina/config no servidor (compartilhado entre todos os
+  // navegadores/usuarios; ver comentario em carga-comum.js). STORE_CONFIG
+  // so' segue existindo como fallback de migracao de quem tinha config
+  // salva no IndexedDB de antes dessa mudanca.
   // =====================================================================
   async function configGet(chave, padrao) {
     return CC.configGet(M, STORE_CONFIG, chave, padrao);

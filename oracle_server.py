@@ -3,6 +3,7 @@
 import os
 import re
 import json
+import threading
 import uvicorn
 import oracledb
 import urllib.parse
@@ -42,6 +43,33 @@ DB_USER = os.environ["DB_USER"]
 DB_PASS = os.environ["DB_PASS"]
 SERVER_PORT = int(os.environ.get("SERVER_PORT", "8000"))
 SITUACAO_ORDEM_MAP = {"L": "Liberada", "F": "Firme", "P": "Planejada"} # Rotulo de exibicao da situacao de uma ordem de fabricacao (TORDENS.SITUACAO)
+
+# Persistencia de configuracao operacional (hoje so' Carga Maquina: turnos,
+# feriados, temposPadrao, recursosCentros) em disco, compartilhada por todos
+# os usuarios/navegadores - substitui o que antes vivia so' no IndexedDB de
+# cada navegador (perdido ao trocar de maquina/limpar dados). Nao versionado
+# (ver .gitignore, mesmo tratamento do .env): se o arquivo nao existir, o
+# servidor sobe com config vazia e o frontend aplica seus proprios defaults
+# (turnosPadrao() etc. em cargamaquina.js) ate a primeira gravacao.
+CONFIG_PATH = Path(__file__).resolve().parent / "config.json"
+_config_lock = threading.Lock()
+
+def _load_config():
+    if not CONFIG_PATH.exists():
+        return {}
+    try:
+        return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return {}
+
+def _save_config(config):
+    # Escrita atomica (arquivo temporario + replace) para nao corromper o
+    # config.json se o processo morrer no meio de uma gravacao.
+    tmp_path = CONFIG_PATH.with_suffix(".json.tmp")
+    tmp_path.write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp_path.replace(CONFIG_PATH)
+
+_config_cache = _load_config()
 
 if ORACLE_LIB_DIR:
 # Modo "thick" do driver oracledb: necessario para versoes antigas do Oracle
@@ -3066,6 +3094,30 @@ async def carga_maquina_ordens(empresa_id: int = 1):
 
         ordens = [ordens_por_id[oid] for oid in ordem_ids]
         return {"ordens": ordens, "count": len(ordens)}
+
+@app.get("/api/carga-maquina/config")
+@rota_api
+async def carga_maquina_config_obter():
+    # Config compartilhada (turnos/feriados/temposPadrao/recursosCentros),
+    # tambem consumida pelo Plano-Alvo - ver CONFIG_PATH/_config_cache no
+    # topo do arquivo. Devolve o dict inteiro; chave ausente = frontend usa
+    # seu proprio default (mesmo padrao de antes, quando vinha do IndexedDB).
+    with _config_lock:
+        return dict(_config_cache)
+
+@app.put("/api/carga-maquina/config")
+@rota_api
+async def carga_maquina_config_salvar(body: dict):
+    # Grava UMA chave por vez (corpo {"chave": ..., "valor": ...}), espelhando
+    # a assinatura de CC.configSet no frontend - evita que uma aba sobrescreva
+    # com um payload parcial/desatualizado as outras chaves salvas por outra aba.
+    chave = body.get("chave")
+    if not chave:
+        raise HTTPException(status_code=400, detail="Campo 'chave' é obrigatório.")
+    with _config_lock:
+        _config_cache[chave] = body.get("valor")
+        _save_config(_config_cache)
+        return dict(_config_cache)
 
 # ===========================================================================
 # Plano-Alvo (agendamento reverso / backward, simulacao)
