@@ -184,16 +184,8 @@ window.Janelas.cargamaquina = (function () {
     return CC.obterTurnosConfig(estado.turnos || turnosPadrao(), turnosConfigCacheRef);
   }
 
-  function ehDiaUtil(date) {
-    return CC.ehDiaUtil(date, estado.feriados || []);
-  }
-
   function proximoInstanteUtil(date) {
     return CC.proximoInstanteUtil(date, obterTurnosConfig(), estado.feriados || []);
-  }
-
-  function avancarHorasUteis(inicio, horas) {
-    return CC.avancarHorasUteis(inicio, horas, obterTurnosConfig(), estado.feriados || []);
   }
 
   function clampFuturo(date, agora) {

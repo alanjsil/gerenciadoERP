@@ -11,6 +11,10 @@ build/
 **/__pycache__/
 tests/__snapshots__/
 
+# Lint (raiz - so' devDependencies do ESLint pro public/js, ver package.json)
+node_modules/
+.ruff_cache/
+
 # Pastas
 src/
 OTM/

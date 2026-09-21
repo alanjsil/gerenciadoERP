@@ -13,10 +13,12 @@ from functools import wraps
 from collections import deque
 from datetime import datetime
 from contextlib import contextmanager
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, FileResponse
+from fastapi.exception_handlers import http_exception_handler
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 def load_env(filename=".env"):
     # Parser minimo de .env (evita depender do pacote python-dotenv).
@@ -1548,6 +1550,7 @@ async def estrutura_mascaras_item(cod_item: str, empresa_id: int = 1):
                 SELECT ID, MASCARA
                   FROM FOCCO3I.TMASC_ITEM
                  WHERE ITEMPR_ID = :itempr_id
+                   AND SIT = 1
                  ORDER BY MASCARA
             """, {"itempr_id": itempr_id})
             mascaras = [{"id": r[0], "mascara": r[1]} for r in cursor.fetchall()]
@@ -1597,7 +1600,8 @@ async def estrutura_listar(empresa_id: int = 1):
         cursor.execute("""
             SELECT m.ITEMPR_ID, m.ID, m.MASCARA
               FROM FOCCO3I.TMASC_ITEM m
-             WHERE EXISTS (
+             WHERE m.SIT = 1
+               AND EXISTS (
                      SELECT 1 FROM FOCCO3I.TCAD_EST_ITE t
                        JOIN FOCCO3I.TITENS_EMPR ie ON ie.ITEM_ID = t.PAI_ID AND ie.EMPR_ID = t.EMPR_ID
                       WHERE t.EMPR_ID = :empresa_id AND ie.ID = m.ITEMPR_ID
@@ -3275,15 +3279,16 @@ async def plano_alvo_dados(itens: str, empresa_id: int = 1):
 
         return {"raizes": raizes_out, "naoEncontrados": nao_encontrados, "count": len(raizes_out)}
 
-# Catch-all: qualquer caminho GET nao reconhecido pelas rotas acima. Precisa
-# ser a ULTIMA rota registrada pra so pegar o que sobrou. Erros de /api/*
-# continuam JSON (contrato da API); qualquer outro caminho recebe a pagina
-# 404 personalizada de public/404.html, com status 404 de verdade.
-@app.get("/{full_path:path}")
-async def rota_nao_encontrada(full_path: str):
-    if full_path.startswith("api/"):
-        raise HTTPException(status_code=404, detail="Not Found")
-    return FileResponse("public/404.html", status_code=404)
+# Handler de excecao (nao rota) para 404: qualquer HTTPException 404 fora de
+# /api/* (path nao reconhecido, ou /index.html direto) recebe a pagina
+# personalizada de public/404.html. /api/* continua JSON (contrato da API),
+# e por so tratar status_code==404 isso nao interfere em 405 Method Not
+# Allowed (ex.: GET num endpoint POST-only) nem em outros HTTPException.
+@app.exception_handler(StarletteHTTPException)
+async def pagina_404_personalizada(request: Request, exc: StarletteHTTPException):
+    if exc.status_code == 404 and not request.url.path.startswith("/api/"):
+        return FileResponse("public/404.html", status_code=404)
+    return await http_exception_handler(request, exc)
 
 if __name__ == "__main__":
     print("Iniciando Gerenciador...")

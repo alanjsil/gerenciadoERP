@@ -129,7 +129,6 @@ window.CargaComum = (function () {
       var minutosDisponiveis = fimTurno - minutoAtual;
       if (restante <= minutosDisponiveis) {
         atual = new Date(atual.getTime() + restante * 60000);
-        restante = 0;
         break;
       }
       restante -= minutosDisponiveis;
@@ -152,7 +151,6 @@ window.CargaComum = (function () {
       var minutosDisponiveis = minutoAtual - inicioTurno;
       if (restante <= minutosDisponiveis) {
         atual = new Date(atual.getTime() - restante * 60000);
-        restante = 0;
         break;
       }
       restante -= minutosDisponiveis;
