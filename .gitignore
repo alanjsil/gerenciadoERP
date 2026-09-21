@@ -23,3 +23,8 @@ Injection.zip
 oracle-mcp-server/
 instantclient-basic-windows.x64-21.22.0.0.0dbru/
 
+# Claude Code: worktrees isolados de subagentes e resultados de eval do skill-creator
+# (o SKILL.md e evals/evals.json de cada skill continuam versionados normalmente)
+.claude/worktrees/
+.claude/skills/*-workspace/
+

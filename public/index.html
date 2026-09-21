@@ -58,6 +58,9 @@
           <button class="sidebar-item" data-janela="cargamaquina">
             <i class="fa-solid fa-chart-gantt icone"></i><span class="rotulo">Carga Máquina</span><span class="sidebar-dot" id="dot-cargamaquina"></span>
           </button>
+          <button class="sidebar-item" data-janela="planoalvo">
+            <i class="fa-solid fa-calendar-week icone"></i><span class="rotulo">Plano-Alvo</span><span class="sidebar-dot" id="dot-planoalvo"></span>
+          </button>
           <button class="sidebar-item" data-janela="config">
             <i class="fa-solid fa-gear icone"></i><span class="rotulo">Configurações</span><span class="sidebar-dot" id="dot-config"></span>
           </button>
@@ -556,6 +559,45 @@
             </div>
           </div>
         </div>
+        <!-- ===================== JANELA: PLANO-ALVO ===================== -->
+        <div id="janela-planoalvo" class="janela" style="display: none">
+          <div class="container">
+            <header>
+              <h1>Plano-Alvo <span>Simulação</span></h1>
+              <div class="header-meta">
+                <span id="planoalvo-statusSnapshot">Nenhum cálculo realizado ainda.</span>
+              </div>
+            </header>
+            <p style="font-size: 0.85rem; color: var(--text2); margin: -6px 0 14px">
+              <i class="fa-solid fa-circle-info"></i> Digite o que você QUER produzir em cada dia (item + máscara + quantidade + data-alvo) e o motor calcula de trás pra frente quando cada
+              operação precisaria começar, usando a mesma capacidade configurada no Carga Máquina. Não grava nada no ERP — é só simulação. As linhas abaixo disputam capacidade entre si, mas
+              não consideram a carga real das ordens já abertas (v1).
+            </p>
+
+            <div class="tabela-grupos-wrap">
+              <table class="tabela-grupos">
+                <thead>
+                  <tr>
+                    <th style="width: 30px">#</th>
+                    <th>Item</th>
+                    <th style="width: 160px">Máscara</th>
+                    <th style="width: 110px" class="text-right">Quantidade</th>
+                    <th style="width: 150px">Data-alvo</th>
+                    <th style="width: 40px"></th>
+                  </tr>
+                </thead>
+                <tbody id="planoalvo-tbodyLinhas"></tbody>
+              </table>
+            </div>
+            <div class="dataline" style="margin-top: 10px">
+              <button class="btn-limpar" id="planoalvo-btnAddLinha" type="button"><i class="fa-solid fa-plus"></i> Adicionar linha</button>
+              <button class="btn-salvar" id="planoalvo-btnCalcular" type="button"><i class="fa-solid fa-calculator"></i> Calcular</button>
+              <span class="config-feedback" id="planoalvo-feedback"></span>
+            </div>
+
+            <div id="planoalvo-resultado" style="margin-top: 24px"></div>
+          </div>
+        </div>
         <!-- ===================== JANELA: PEDIDOS DE VENDA ============= -->
         <div id="janela-pdvenda" class="janela" style="display: none">
           <div id="pdvenda-uploadScreen" class="tela-upload">
@@ -1041,10 +1083,16 @@
     <!-- ===================== JANELA: ESTRUTURA ================== -->
     <script src="js/janelas/estrutura.js"></script>
 
+    <!-- ===================== CARGA MAQUINA / PLANO-ALVO: COMUM ==== -->
+    <script src="js/carga-comum.js"></script>
+
     <!-- ===================== JANELA: CARGA MAQUINA =============== -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/vis-timeline@7.7.3/styles/vis-timeline-graph2d.min.css" />
     <script src="https://cdn.jsdelivr.net/npm/vis-timeline@7.7.3/standalone/umd/vis-timeline-graph2d.min.js"></script>
     <script src="js/janelas/cargamaquina.js"></script>
+
+    <!-- ===================== JANELA: PLANO-ALVO =================== -->
+    <script src="js/janelas/planoalvo.js"></script>
 
     <!-- ===================== JANELA: PEDIDOS DE VENDA =========== -->
     <script src="js/janelas/pdvenda.js"></script>

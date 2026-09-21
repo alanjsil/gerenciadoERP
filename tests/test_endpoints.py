@@ -308,3 +308,36 @@ def test_roteiros_listar(client):
     assert "roteiros" in dados and isinstance(dados["roteiros"], list)
     assert dados["count"] == len(dados["roteiros"])
     salvar_snapshot("roteiros_listar", dados)
+
+
+@pytest.mark.xfail(
+    reason=(
+        "Pre-existente: mesma cadeia de objetos INVALID de test_ppcp_posicao_estrutura "
+        "(_montar_estrutura_via_ep -> CLI_AUX_EP_PR -> FOCCO3I.BR_MAN_ENG_ESTRUTURA -> "
+        "FOCCO3I.FOCCO3I_UTIL) - ver acima."
+    ),
+    strict=False,
+)
+def test_plano_alvo_dados(client, amostra):
+    if "cod_item_com_estrutura" not in amostra:
+        pytest.skip("nenhum item com estrutura cadastrada encontrado")
+    itens = json.dumps([{"cod_item": amostra["cod_item_com_estrutura"]}])
+    dados = assert_ok(client.get(
+        "/api/plano-alvo/dados",
+        params={"empresa_id": EMPRESA_ID, "itens": itens},
+    ))
+    assert "raizes" in dados and isinstance(dados["raizes"], list)
+    assert dados["count"] == len(dados["raizes"])
+    assert "naoEncontrados" in dados
+    if dados["raizes"]:
+        raiz = dados["raizes"][0]
+        assert set(["chave", "codItem", "itemId", "itemprId", "tmascItemId", "descricao", "roteiro", "arvore"]) <= set(raiz.keys())
+        assert isinstance(raiz["roteiro"], list)
+        assert set(["nos", "arestas"]) <= set(raiz["arvore"].keys())
+    salvar_snapshot("plano_alvo_dados", dados)
+
+
+def test_plano_alvo_dados_item_invalido(client):
+    itens = json.dumps([{"cod_item": "XPTO-INEXISTENTE-9999"}])
+    resp = client.get("/api/plano-alvo/dados", params={"empresa_id": EMPRESA_ID, "itens": itens})
+    assert resp.status_code == 404

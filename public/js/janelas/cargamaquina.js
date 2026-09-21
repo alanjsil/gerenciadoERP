@@ -7,6 +7,7 @@ window.Janelas.cargamaquina = (function () {
   // aberta sem o usuario nunca ter visitado a janela Carga Maquina (logo
   // sem montar() ter rodado ainda).
   var M = window.Mazi;
+  var CC = window.CargaComum;
   var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
   var EMPRESA_ID = window.Mazi.empresaId();
   var STORE_CONFIG = "cargaMaquinaConfig";
@@ -23,7 +24,7 @@ window.Janelas.cargamaquina = (function () {
   var chartInstance = null;
   var zoomPercent = 100;
   var _corItemCache = new Map();
-  var turnosConfigCache = null;
+  var turnosConfigCacheRef = { value: null };
 
   // Feriados nacionais fixos + moveis (Carnaval/Sexta Santa/Corpus Christi)
   // para 2026/2027 - valor inicial editavel na aba "Carga Maquina" de
@@ -123,7 +124,7 @@ window.Janelas.cargamaquina = (function () {
   }
 
   function fmtDataIso(date) {
-    return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
+    return CC.fmtDataIso(date);
   }
 
   function toast(msg, tipo, duracao) {
@@ -169,10 +170,7 @@ window.Janelas.cargamaquina = (function () {
   }
 
   function paraSegundos(valor, unidMed) {
-    var v = Number(valor || 0);
-    if (unidMed === "H") return v * 3600;
-    if (unidMed === "MIN") return v * 60;
-    return v;
+    return CC.paraSegundos(valor, unidMed);
   }
 
   function chaveTempoPadrao(codCentro, codOperacao) {
@@ -180,113 +178,38 @@ window.Janelas.cargamaquina = (function () {
   }
 
   function invalidarTurnosConfigCache() {
-    turnosConfigCache = null;
+    turnosConfigCacheRef.value = null;
   }
 
   function obterTurnosConfig() {
-    if (turnosConfigCache) return turnosConfigCache;
-    var t = estado.turnos || turnosPadrao();
-    function paraMin(hhmm) {
-      var partes = (hhmm || "00:00").split(":");
-      return Number(partes[0]) * 60 + Number(partes[1] || 0);
-    }
-    var t1ini = paraMin(t.turno1Inicio),
-      t1fim = paraMin(t.turno1Fim);
-    var t2ini = paraMin(t.turno2Inicio),
-      t2fim = paraMin(t.turno2Fim);
-    var turno1 = { iniMin: t1ini, fimMin: t1fim, duracao: Math.max(0, (t1fim - t1ini) / 60) };
-    var turno2 = { iniMin: t2ini, fimMin: t2fim, duracao: Math.max(0, (t2fim - t2ini) / 60) };
-    turnosConfigCache = { turno1: turno1, turno2: turno2, totalTurnos: turno1.duracao + turno2.duracao };
-    return turnosConfigCache;
+    return CC.obterTurnosConfig(estado.turnos || turnosPadrao(), turnosConfigCacheRef);
   }
 
   function ehDiaUtil(date) {
-    var dia = date.getDay();
-    if (dia === 0 || dia === 6) return false;
-    var iso = fmtDataIso(date);
-    return !(estado.feriados || []).some(function (f) {
-      return f.data === iso;
-    });
+    return CC.ehDiaUtil(date, estado.feriados || []);
   }
 
   function proximoInstanteUtil(date) {
-    var cfg = obterTurnosConfig();
-    var atual = new Date(date.getTime());
-    var guarda = 0;
-    while (guarda++ < 3650) {
-      if (!ehDiaUtil(atual)) {
-        atual = new Date(atual.getFullYear(), atual.getMonth(), atual.getDate() + 1, 0, 0, 0, 0);
-        continue;
-      }
-      var minutoAtual = atual.getHours() * 60 + atual.getMinutes();
-      if (minutoAtual < cfg.turno1.iniMin) {
-        atual.setHours(0, cfg.turno1.iniMin, 0, 0);
-        return atual;
-      }
-      if (minutoAtual >= cfg.turno1.iniMin && minutoAtual < cfg.turno1.fimMin) {
-        return atual;
-      }
-      if (cfg.turno2.duracao > 0 && minutoAtual >= cfg.turno1.fimMin && minutoAtual < cfg.turno2.iniMin) {
-        atual.setHours(0, cfg.turno2.iniMin, 0, 0);
-        return atual;
-      }
-      if (cfg.turno2.duracao > 0 && minutoAtual >= cfg.turno2.iniMin && minutoAtual < cfg.turno2.fimMin) {
-        return atual;
-      }
-      atual = new Date(atual.getFullYear(), atual.getMonth(), atual.getDate() + 1, 0, 0, 0, 0);
-    }
-    return atual;
+    return CC.proximoInstanteUtil(date, obterTurnosConfig(), estado.feriados || []);
   }
 
   function avancarHorasUteis(inicio, horas) {
-    var cfg = obterTurnosConfig();
-    var atual = proximoInstanteUtil(inicio);
-    var restante = horas * 60;
-    var guarda = 0;
-    while (restante > 0.0001 && guarda++ < 20000) {
-      var minutoAtual = atual.getHours() * 60 + atual.getMinutes();
-      var fimTurno = minutoAtual < cfg.turno1.fimMin ? cfg.turno1.fimMin : cfg.turno2.fimMin;
-      var minutosDisponiveis = fimTurno - minutoAtual;
-      if (restante <= minutosDisponiveis) {
-        atual = new Date(atual.getTime() + restante * 60000);
-        restante = 0;
-        break;
-      }
-      restante -= minutosDisponiveis;
-      atual = new Date(atual.getFullYear(), atual.getMonth(), atual.getDate(), 0, fimTurno, 0, 0);
-      atual = proximoInstanteUtil(atual);
-    }
-    return atual;
+    return CC.avancarHorasUteis(inicio, horas, obterTurnosConfig(), estado.feriados || []);
   }
 
   function clampFuturo(date, agora) {
-    if (!date) return agora;
-    return date.getTime() >= agora.getTime() ? date : agora;
+    return CC.clampFuturo(date, agora);
   }
 
   function contarDiasUteis(inicio, fim) {
-    if (!inicio || !fim) return 0;
-    var count = 0;
-    var atual = new Date(inicio.getFullYear(), inicio.getMonth(), inicio.getDate());
-    var limite = new Date(fim.getFullYear(), fim.getMonth(), fim.getDate());
-    var guarda = 0;
-    while (atual.getTime() <= limite.getTime() && guarda++ < 3650) {
-      if (ehDiaUtil(atual)) count++;
-      atual.setDate(atual.getDate() + 1);
-    }
-    return count;
+    return CC.contarDiasUteis(inicio, fim, estado.feriados || []);
   }
 
   function recursoCentro(codCentro) {
-    var r = (estado.recursosCentros || {})[codCentro] || {};
-    var quantidade = Number(r.quantidade) > 0 ? Math.round(Number(r.quantidade)) : 1;
-    var eficiencia = r.eficiencia != null && Number(r.eficiencia) > 0 ? Number(r.eficiencia) : 100;
-    return { quantidade: quantidade, eficiencia: eficiencia, fatorEficiencia: eficiencia / 100 };
+    return CC.recursoCentro(codCentro, estado.recursosCentros);
   }
   function capacidadeCentroHoraria(codCentro) {
-    var cfg = obterTurnosConfig();
-    var recurso = recursoCentro(codCentro);
-    return cfg.totalTurnos * recurso.quantidade * recurso.fatorEficiencia;
+    return CC.capacidadeCentroHoraria(codCentro, obterTurnosConfig(), estado.recursosCentros);
   }
 
   // =====================================================================
@@ -296,12 +219,11 @@ window.Janelas.cargamaquina = (function () {
   // pelas outras janelas).
   // =====================================================================
   async function configGet(chave, padrao) {
-    var r = await M.dbGet(STORE_CONFIG, chave);
-    return r && r.valor !== undefined ? r.valor : padrao;
+    return CC.configGet(M, STORE_CONFIG, chave, padrao);
   }
 
   async function configSet(chave, valor) {
-    await M.dbPut(STORE_CONFIG, { chave: chave, valor: valor });
+    await CC.configSet(M, STORE_CONFIG, chave, valor);
   }
 
   function garantirConfigCarregada() {
@@ -389,30 +311,11 @@ window.Janelas.cargamaquina = (function () {
   // populados pelas janelas Estoque/Pedidos de Compra).
   // =====================================================================
   function construirSaldoEstoquePorItem() {
-    var mapa = new Map();
-    if (M.MaziIndex && M.MaziIndex.estoquePorChave) {
-      M.MaziIndex.estoquePorChave.forEach(function (item) {
-        var chave = item.cod + "|" + (item.mascaraId || "");
-        mapa.set(chave, (mapa.get(chave) || 0) + Number(item.sld || 0));
-      });
-    }
-    return mapa;
+    return CC.construirSaldoEstoquePorItem(M);
   }
 
   function construirComprasPendentesPorCodigo() {
-    var mapa = new Map();
-    if (M.MaziIndex && M.MaziIndex.pedidosCompraPorId) {
-      M.MaziIndex.pedidosCompraPorId.forEach(function (pedido) {
-        (pedido.itens || []).forEach(function (it) {
-          if (!it.dtEntregaTs) return;
-          var pendente = Number(it.qtde || 0) - Number(it.qtdAtendida || 0) - Number(it.qtdCancelada || 0);
-          if (pendente <= 0) return;
-          if (!mapa.has(it.codigo)) mapa.set(it.codigo, []);
-          mapa.get(it.codigo).push({ data: new Date(it.dtEntregaTs), qtde: pendente });
-        });
-      });
-    }
-    return mapa;
+    return CC.construirComprasPendentesPorCodigo(M);
   }
 
   function construirProducaoPendentePorItem(opsAgendadas) {
@@ -445,23 +348,8 @@ window.Janelas.cargamaquina = (function () {
   }
 
   function resolverProducao(producaoPendente, codItem, mascaraId) {
-    var chaveExata = codItem + "|" + (mascaraId || "");
-    if (producaoPendente.porExato.has(chaveExata)) return producaoPendente.porExato.get(chaveExata);
-    var candidatos = producaoPendente.porCodigo.get(codItem) || [];
-    var mascaras = new Set(
-      candidatos.map(function (c) {
-        return c.mascaraId;
-      }),
-    );
-    if (mascaras.size === 1) return candidatos;
-    if (mascaras.size > 1 && candidatos.length) {
-      estado._alertasMascaraMaterial = estado._alertasMascaraMaterial || new Set();
-      if (!estado._alertasMascaraMaterial.has(codItem)) {
-        estado._alertasMascaraMaterial.add(codItem);
-        console.warn('Carga Maquina: multiplas mascaras produzidas para "' + codItem + '" - ignorando producao propria na checagem de material (ambiguo).');
-      }
-    }
-    return [];
+    estado._alertasMascaraMaterial = estado._alertasMascaraMaterial || new Set();
+    return CC.resolverProducao(producaoPendente, codItem, mascaraId, estado._alertasMascaraMaterial);
   }
 
   function construirEventosConsumo(opsAgendadas, excluirOpId) {
@@ -479,34 +367,12 @@ window.Janelas.cargamaquina = (function () {
   }
 
   function construirTimelineItem(codItem, mascaraId, saldoInicial, compras, producaoPendente, eventosConsumo) {
-    var pontos = [{ data: new Date(0), delta: Number(saldoInicial || 0) }];
-    (compras.get(codItem) || []).forEach(function (c) {
-      pontos.push({ data: c.data, delta: c.qtde });
-    });
-    resolverProducao(producaoPendente, codItem, mascaraId).forEach(function (p) {
-      pontos.push({ data: p.data, delta: p.qtde });
-    });
-    eventosConsumo.forEach(function (e) {
-      if (e.codItem === codItem && (e.mascaraId || "") === (mascaraId || "")) pontos.push(e);
-    });
-    pontos.sort(function (a, b) {
-      return a.data.getTime() - b.data.getTime();
-    });
-    var acumulado = 0;
-    pontos.forEach(function (p) {
-      acumulado += p.delta;
-      p.saldoAcumulado = acumulado;
-    });
-    return pontos;
+    estado._alertasMascaraMaterial = estado._alertasMascaraMaterial || new Set();
+    return CC.construirTimelineItem(codItem, mascaraId, saldoInicial, compras, producaoPendente, eventosConsumo, estado._alertasMascaraMaterial);
   }
 
   function saldoNoInstante(timelineArr, instante) {
-    var saldo = 0;
-    for (var i = 0; i < timelineArr.length; i++) {
-      if (timelineArr[i].data.getTime() <= instante.getTime()) saldo = timelineArr[i].saldoAcumulado;
-      else break;
-    }
-    return saldo;
+    return CC.saldoNoInstante(timelineArr, instante);
   }
 
   function avaliarMaterialOperacoes(opsAgendadas) {
@@ -598,15 +464,7 @@ window.Janelas.cargamaquina = (function () {
   // loop de ponto-fixo pra respeitar disponibilidade de material.
   // =====================================================================
   function primeiroSlotLivre(intervalos, inicioMinimo, horas) {
-    var candidato = inicioMinimo;
-    for (var i = 0; i < intervalos.length; i++) {
-      var iv = intervalos[i];
-      if (iv.fim.getTime() <= candidato.getTime()) continue;
-      var fimCandidato = avancarHorasUteis(candidato, horas);
-      if (fimCandidato.getTime() <= iv.inicio.getTime()) return { inicio: candidato, fim: fimCandidato };
-      candidato = iv.fim;
-    }
-    return { inicio: candidato, fim: avancarHorasUteis(candidato, horas) };
+    return CC.primeiroSlotLivre(intervalos, inicioMinimo, horas, obterTurnosConfig(), estado.feriados || []);
   }
 
   function executarPasseAgendamento(ops, agora, respeitarPisoErp, pisosMateriais) {

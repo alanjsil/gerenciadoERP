@@ -1,5 +1,5 @@
 !(function () {
-  var STORES = ["estoque", "estrutura", "ordens", "pedidosCompra", "pedidosVenda", "roteiros", "cargaMaquinaSnapshot", "cargaMaquinaCenarios"];
+  var STORES = ["estoque", "estrutura", "ordens", "pedidosCompra", "pedidosVenda", "roteiros", "cargaMaquinaSnapshot", "cargaMaquinaCenarios", "planoAlvoLinhas", "planoAlvoResultado"];
   var EMPRESA_KEY = "mazi_empresa_id";
   var EMPRESA_PADRAO = 1;
   var EMPRESAS_DISPONIVEIS = [
@@ -125,7 +125,7 @@
       dbPromise ||
       (dbPromise = new Promise(function (resolve, reject) {
         if (!("indexedDB" in window)) return reject(new Error("IndexedDB indisponivel."));
-        var req = indexedDB.open("MaziMRP", 5);
+        var req = indexedDB.open("MaziMRP", 6);
         req.onupgradeneeded = function (e) {
           var dbc = e.target.result;
           var tx = req.transaction;
@@ -145,6 +145,12 @@
           if (!dbc.objectStoreNames.contains("cargaMaquinaConfig")) dbc.createObjectStore("cargaMaquinaConfig", { keyPath: "chave" });
           if (!dbc.objectStoreNames.contains("cargaMaquinaSnapshot")) dbc.createObjectStore("cargaMaquinaSnapshot", { keyPath: "id" });
           if (!dbc.objectStoreNames.contains("cargaMaquinaCenarios")) dbc.createObjectStore("cargaMaquinaCenarios", { keyPath: "id" });
+          // Plano-Alvo (agendamento reverso, simulacao): plano digitado
+          // (linhas item+mascara+quantidade+data-alvo) e o ultimo resultado
+          // calculado - mesmo padrao snapshot do Carga Maquina, esvaziados ao
+          // trocar de empresa (ver STORES acima).
+          if (!dbc.objectStoreNames.contains("planoAlvoLinhas")) dbc.createObjectStore("planoAlvoLinhas", { keyPath: "id" });
+          if (!dbc.objectStoreNames.contains("planoAlvoResultado")) dbc.createObjectStore("planoAlvoResultado", { keyPath: "id" });
           // "configuracoes" so guardava a chave "ordensVistas" (nunca foi uma
           // config de verdade) - migra o mapa numOrdem->timestamp pra store
           // dedicada e remove a store antiga.

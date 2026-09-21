@@ -11,20 +11,20 @@
     // =========================================================
     "files.exclude": {
       // Arquivos
-      ".env": true,
+      ".env": false,
       ".claude": true,
       ".vscode": true,
-      "Versão*": true,
-      ".mcp.json": true,
-      "CLAUDE.md": true,
-      ".gitignore": true,
-      "sqlnet.log": true,
-      "__pycache__": true,
-      ".pytest_cache": true,
-      "opencode.json": true,
-      ".gitattributes": true,
-      "oracle-mcp-server": true,
-      "instantclient-basic-windows.x64-21.22.0.0.0dbru/": true,
+      "Versão*": false,
+      ".mcp.json": false,
+      "CLAUDE.md": false,
+      ".gitignore": false,
+      "sqlnet.log": false,
+      "__pycache__": false,
+      ".pytest_cache": false,
+      "opencode.json": false,
+      ".gitattributes": false,
+      "oracle-mcp-server": false,
+      "instantclient-basic-windows.x64-21.22.0.0.0dbru/": false,
     },
 
     // =========================================================
