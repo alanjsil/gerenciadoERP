@@ -1,0 +1,162 @@
+-- ============================================================
+-- setup_ambiente.sql
+-- Prepara o ambiente Oracle (diretorio, tablespaces, usuarios)
+-- para a restauracao do backup F3I Pro via impdp.
+--
+-- Executar com:
+--   sqlplus -S sys/OracleDev2026!@localhost:1521/XEPDB1 as sysdba @setup_ambiente.sql
+--
+-- E idempotente: se FOCCO3I/OTIMIZA e as tablespaces ja existirem,
+-- elas sao removidas (CASCADE / INCLUDING CONTENTS AND DATAFILES)
+-- antes de recriar do zero.
+-- ============================================================
+
+SET SERVEROUTPUT ON
+WHENEVER SQLERROR EXIT SQL.SQLCODE
+
+PROMPT === 1. Diretorio de backup ===
+CREATE OR REPLACE DIRECTORY BACKUP_DIR AS 'C:\oracle-backup';
+GRANT READ, WRITE ON DIRECTORY BACKUP_DIR TO SYSTEM;
+
+PROMPT === 2. Limpeza - usuarios antigos (se existirem) ===
+BEGIN
+  EXECUTE IMMEDIATE 'DROP USER FOCCO3I CASCADE';
+  DBMS_OUTPUT.PUT_LINE('FOCCO3I removido.');
+EXCEPTION
+  WHEN OTHERS THEN
+    IF SQLCODE = -1918 THEN
+      DBMS_OUTPUT.PUT_LINE('FOCCO3I nao existia.');
+    ELSE
+      RAISE;
+    END IF;
+END;
+/
+
+BEGIN
+  EXECUTE IMMEDIATE 'DROP USER OTIMIZA CASCADE';
+  DBMS_OUTPUT.PUT_LINE('OTIMIZA removido.');
+EXCEPTION
+  WHEN OTHERS THEN
+    IF SQLCODE = -1918 THEN
+      DBMS_OUTPUT.PUT_LINE('OTIMIZA nao existia.');
+    ELSE
+      RAISE;
+    END IF;
+END;
+/
+
+PROMPT === 3. Limpeza - tablespaces antigas (se existirem) ===
+BEGIN
+  FOR ts IN (
+    SELECT column_value AS name
+    FROM TABLE(SYS.ODCIVARCHAR2LIST(
+      'F3I_DATA','F3I_INDEX','F3I_LOG','F3I_USER_DATA',
+      'F3I_USER_INDEX','F3I_BACKUP','OTIMIZA'))
+  )
+  LOOP
+    BEGIN
+      EXECUTE IMMEDIATE 'DROP TABLESPACE ' || ts.name || ' INCLUDING CONTENTS AND DATAFILES';
+      DBMS_OUTPUT.PUT_LINE('Tablespace ' || ts.name || ' removida.');
+    EXCEPTION
+      WHEN OTHERS THEN
+        IF SQLCODE = -959 THEN
+          DBMS_OUTPUT.PUT_LINE('Tablespace ' || ts.name || ' nao existia.');
+        ELSE
+          RAISE;
+        END IF;
+    END;
+  END LOOP;
+END;
+/
+
+PROMPT === 4. Criacao das tablespaces ===
+CREATE TABLESPACE F3I_DATA
+DATAFILE 'C:\APP\ALAN_\PRODUCT\21C\ORADATA\XE\XEPDB1\f3i_data01.dbf'
+SIZE 500M AUTOEXTEND ON NEXT 100M MAXSIZE 10G
+EXTENT MANAGEMENT LOCAL SEGMENT SPACE MANAGEMENT AUTO;
+
+CREATE TABLESPACE F3I_INDEX
+DATAFILE 'C:\APP\ALAN_\PRODUCT\21C\ORADATA\XE\XEPDB1\f3i_index01.dbf'
+SIZE 300M AUTOEXTEND ON NEXT 100M MAXSIZE 3G
+EXTENT MANAGEMENT LOCAL SEGMENT SPACE MANAGEMENT AUTO;
+
+CREATE TABLESPACE F3I_LOG
+DATAFILE 'C:\APP\ALAN_\PRODUCT\21C\ORADATA\XE\XEPDB1\f3i_log01.dbf'
+SIZE 200M AUTOEXTEND ON NEXT 100M MAXSIZE 2G
+EXTENT MANAGEMENT LOCAL SEGMENT SPACE MANAGEMENT AUTO;
+
+CREATE TABLESPACE F3I_USER_DATA
+DATAFILE 'C:\APP\ALAN_\PRODUCT\21C\ORADATA\XE\XEPDB1\f3i_user_data01.dbf'
+SIZE 200M AUTOEXTEND ON NEXT 100M MAXSIZE 2G
+EXTENT MANAGEMENT LOCAL SEGMENT SPACE MANAGEMENT AUTO;
+
+CREATE TABLESPACE F3I_USER_INDEX
+DATAFILE 'C:\APP\ALAN_\PRODUCT\21C\ORADATA\XE\XEPDB1\f3i_user_index01.dbf'
+SIZE 100M AUTOEXTEND ON NEXT 50M MAXSIZE 1G
+EXTENT MANAGEMENT LOCAL SEGMENT SPACE MANAGEMENT AUTO;
+
+CREATE TABLESPACE F3I_BACKUP
+DATAFILE 'C:\APP\ALAN_\PRODUCT\21C\ORADATA\XE\XEPDB1\f3i_backup01.dbf'
+SIZE 100M AUTOEXTEND ON NEXT 50M MAXSIZE 1G
+EXTENT MANAGEMENT LOCAL SEGMENT SPACE MANAGEMENT AUTO;
+
+CREATE TABLESPACE OTIMIZA
+DATAFILE 'C:\APP\ALAN_\PRODUCT\21C\ORADATA\XE\XEPDB1\otimiza01.dbf'
+SIZE 100M AUTOEXTEND ON NEXT 50M MAXSIZE 1G
+EXTENT MANAGEMENT LOCAL SEGMENT SPACE MANAGEMENT AUTO;
+
+PROMPT === 5. Criacao dos usuarios ===
+CREATE USER FOCCO3I IDENTIFIED BY Focco3i2026;
+GRANT CONNECT, RESOURCE TO FOCCO3I;
+
+CREATE USER OTIMIZA IDENTIFIED BY Otimiza2026;
+GRANT CONNECT, RESOURCE TO OTIMIZA;
+
+PROMPT === 6. Quotas ===
+ALTER USER FOCCO3I
+DEFAULT TABLESPACE F3I_DATA
+QUOTA UNLIMITED ON F3I_DATA
+QUOTA UNLIMITED ON F3I_INDEX
+QUOTA UNLIMITED ON F3I_LOG
+QUOTA UNLIMITED ON F3I_USER_DATA
+QUOTA UNLIMITED ON F3I_USER_INDEX
+QUOTA UNLIMITED ON F3I_BACKUP;
+
+ALTER USER OTIMIZA
+DEFAULT TABLESPACE OTIMIZA
+QUOTA UNLIMITED ON OTIMIZA;
+
+-- ============================================================
+-- 7. Privilegios entre schemas (FOCCO3I <-> OTIMIZA)
+--
+-- O import.par usa EXCLUDE=GRANT (evita erro de impdp se o dump
+-- trouxer grants para usuarios/roles que nao existem neste
+-- ambiente). Isso tem o efeito colateral de deixar procedures,
+-- functions, views e types que uma schema chama da outra sem
+-- privilegio nenhum -> ficam INVALID logo apos o import
+-- (ORA-00904 / PLS-00201 "identificador deve ser declarado").
+--
+-- Concedendo aqui, ANTES do impdp: sao privilegios de sistema
+-- (ANY), entao nao dependem dos objetos ja existirem. Ambiente
+-- de teste/dev -> ok ser amplo em vez de listar objeto por objeto.
+-- ============================================================
+PROMPT === 7. Privilegios entre schemas (evita objetos INVALID apos o import) ===
+
+GRANT EXECUTE ANY PROCEDURE TO FOCCO3I;
+GRANT EXECUTE ANY TYPE      TO FOCCO3I;
+GRANT SELECT ANY TABLE      TO FOCCO3I;
+GRANT INSERT ANY TABLE      TO FOCCO3I;
+GRANT UPDATE ANY TABLE      TO FOCCO3I;
+GRANT DELETE ANY TABLE      TO FOCCO3I;
+GRANT SELECT ANY DICTIONARY TO FOCCO3I;
+
+GRANT EXECUTE ANY PROCEDURE TO OTIMIZA;
+GRANT EXECUTE ANY TYPE      TO OTIMIZA;
+GRANT SELECT ANY TABLE      TO OTIMIZA;
+GRANT INSERT ANY TABLE      TO OTIMIZA;
+GRANT UPDATE ANY TABLE      TO OTIMIZA;
+GRANT DELETE ANY TABLE      TO OTIMIZA;
+GRANT SELECT ANY DICTIONARY TO OTIMIZA;
+
+PROMPT === Ambiente pronto para o impdp ===
+EXIT SUCCESS;

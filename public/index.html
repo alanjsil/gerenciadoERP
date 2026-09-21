@@ -61,9 +61,7 @@
           <button class="sidebar-item" data-janela="planoalvo">
             <i class="fa-solid fa-calendar-week icone"></i><span class="rotulo">Plano-Alvo</span><span class="sidebar-dot" id="dot-planoalvo"></span>
           </button>
-          <button class="sidebar-item" data-janela="config">
-            <i class="fa-solid fa-gear icone"></i><span class="rotulo">Configurações</span><span class="sidebar-dot" id="dot-config"></span>
-          </button>
+          <button class="sidebar-item" data-janela="config"><i class="fa-solid fa-gear icone"></i><span class="rotulo">Configurações</span><span class="sidebar-dot" id="dot-config"></span></button>
         </div>
         <div class="sidebar-bottom">
           <span>GETSU &middot; Automações</span>
@@ -569,9 +567,9 @@
               </div>
             </header>
             <p style="font-size: 0.85rem; color: var(--text2); margin: -6px 0 14px">
-              <i class="fa-solid fa-circle-info"></i> Digite o que você QUER produzir em cada dia (item + máscara + quantidade + data-alvo) e o motor calcula de trás pra frente quando cada
-              operação precisaria começar, usando a mesma capacidade configurada no Carga Máquina. Não grava nada no ERP — é só simulação. As linhas abaixo disputam capacidade entre si, mas
-              não consideram a carga real das ordens já abertas (v1).
+              <i class="fa-solid fa-circle-info"></i> Digite o que você QUER produzir em cada dia (item + máscara + quantidade + data-alvo) e o motor calcula de trás pra frente quando cada operação
+              precisaria começar, usando a mesma capacidade configurada no Carga Máquina. Não grava nada no ERP — é só simulação. As linhas abaixo disputam capacidade entre si, mas não consideram a
+              carga real das ordens já abertas (v1).
             </p>
 
             <div class="tabela-grupos-wrap">
@@ -736,7 +734,9 @@
                       <option value="Industrialização">Industrialização</option>
                     </select>
                     <div class="dataline">
-                      <button type="button" id="pdcompra-toggleAtrasado" class="atalho" title="Mostrar somente itens com entrega atrasada"><i class="fa-solid fa-triangle-exclamation"></i> Atrasado</button>
+                      <button type="button" id="pdcompra-toggleAtrasado" class="atalho" title="Mostrar somente itens com entrega atrasada">
+                        <i class="fa-solid fa-triangle-exclamation"></i> Atrasado
+                      </button>
                       <button class="btn-limpar" id="pdcompra-btnLimpar" type="button"><i class="fa-solid fa-xmark"></i> Limpar</button>
                     </div>
                   </div>
@@ -959,31 +959,31 @@
                   <label>Fim</label>
                   <input type="time" id="cargamaquina-turno2Fim" />
                 </div>
-                <div class="config-campo" style="margin-top: 14px">
+                <div class="config-campo" style="margin-top: 14px; margin-bottom: 6px">
                   <label class="config-radio"><input type="checkbox" id="cargamaquina-schedToggleInput" /> Ativar Agendamento</label>
                 </div>
-                <p class="config-secao-desc" style="margin-bottom: 0">
+                <p class="config-secao-desc" style="margin-bottom: 20px">
                   Quando ativo, calcula datas reais de início/fim de cada operação respeitando dias úteis, feriados e turnos. Centros com múltiplas operações são sequenciados automaticamente. Quando
                   desativado, o Gantt e as Violações de Prazo usam as datas de início/fim reais da própria ordem, vindas do ERP.
                 </p>
-                <div class="config-campo">
+                <div class="config-campo" style="margin-bottom: 6px">
                   <label class="config-radio">
                     <input type="checkbox" id="cargamaquina-pisoDtInicialInput" />
                     Não adiantar antes da data inicial do ERP
                   </label>
                 </div>
-                <p class="config-secao-desc" style="margin-bottom: 0">
+                <p class="config-secao-desc" style="margin-bottom: 20px">
                   Desmarcado (padrão): uma ordem pode ser puxada pra antes da própria data inicial do ERP, se a máquina/centro de trabalho estiver disponível — limitado só por "agora", pela
                   disponibilidade real do centro e pela sequência das operações dentro da própria ordem. Marcado: preserva o comportamento anterior, em que a ordem nunca começa antes da data inicial
                   cadastrada no ERP.
                 </p>
-                <div class="config-campo">
+                <div class="config-campo" style="margin-bottom: 6px">
                   <label class="config-radio">
                     <input type="checkbox" id="cargamaquina-verificarMaterialInput" checked />
                     Verificar disponibilidade de material (saldo projetado)
                   </label>
                 </div>
-                <p class="config-secao-desc" style="margin-bottom: 0">
+                <p class="config-secao-desc">
                   Quando ativo, depois de agendar por capacidade o motor confere, pra cada operação, se o saldo projetado (estoque atual + recebimentos de pedidos de compra pendentes − consumo de
                   outras operações já agendadas) cobre o material necessário na data agendada. Se não cobrir, empurra a ordem inteira pra depois da data em que o material fica disponível e reagenda —
                   repete até não haver mais ordens pra empurrar. Ordens sem nenhuma previsão de recebimento que resolva a falta ficam marcadas em "Violações de Material" sem ter a data movida
