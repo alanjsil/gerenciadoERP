@@ -3,6 +3,9 @@
 .env
 config.json
 
+# Log de sessao por IP (oracle_server.py, gerado em runtime)
+logs/
+
 # PyInstaller
 dist/
 build/

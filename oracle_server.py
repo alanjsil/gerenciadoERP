@@ -3,9 +3,11 @@
 import os
 import re
 import json
+import time
 import threading
 import uvicorn
 import oracledb
+import contextvars
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -73,6 +75,61 @@ def _save_config(config):
 
 _config_cache = _load_config()
 
+# Log de sessao: uma linha por evento (requisicao HTTP recebida, conexao Oracle
+# aberta/fechada), agrupado num arquivo por IP de origem em logs/. Log
+# operacional local, nao versionado (ver .gitignore). Cada arquivo gira ao
+# atingir MAX_LOG_LINHAS linhas: o arquivo cheio vira "<ip>.log.<n>" (n =
+# proximo indice livre) e um novo "<ip>.log" comeca do zero, sem perder
+# historico. _ip_atual guarda o IP da requisicao em curso via contextvars (em
+# vez de passar IP por parametro por toda rota/db_cursor) - cada request do
+# FastAPI roda na sua propria task asyncio, entao o valor setado pelo
+# middleware fica isolado por requisicao mesmo com chamadas concorrentes.
+LOG_DIR = Path(__file__).resolve().parent / "logs"
+LOG_DIR.mkdir(parents=True, exist_ok=True)
+MAX_LOG_LINHAS = 1000
+
+_ip_atual = contextvars.ContextVar("_ip_atual", default="desconhecido")
+_log_locks_lock = threading.Lock()
+_log_locks = {}
+_log_contagens = {}
+
+def _lock_do_log(ip_seguro):
+    with _log_locks_lock:
+        lock = _log_locks.get(ip_seguro)
+        if lock is None:
+            lock = threading.Lock()
+            _log_locks[ip_seguro] = lock
+        return lock
+
+def _sanitizar_ip(ip):
+    # Nomes de arquivo no Windows nao aceitam ":" (presente em IPv6 tipo
+    # "::1") - troca qualquer caractere fora de [A-Za-z0-9._-] por "_".
+    return re.sub(r"[^A-Za-z0-9._-]", "_", ip or "desconhecido")
+
+def _contar_linhas(caminho):
+    if not caminho.exists():
+        return 0
+    with caminho.open("r", encoding="utf-8") as f:
+        return sum(1 for _ in f)
+
+def log_evento(mensagem, ip=None):
+    ip = ip or _ip_atual.get()
+    ip_seguro = _sanitizar_ip(ip)
+    caminho = LOG_DIR / f"{ip_seguro}.log"
+    with _lock_do_log(ip_seguro):
+        contagem = _log_contagens.get(ip_seguro)
+        if contagem is None:
+            contagem = _contar_linhas(caminho)
+        if contagem >= MAX_LOG_LINHAS:
+            indice = 1
+            while caminho.with_name(f"{caminho.name}.{indice}").exists():
+                indice += 1
+            caminho.rename(caminho.with_name(f"{caminho.name}.{indice}"))
+            contagem = 0
+        with caminho.open("a", encoding="utf-8") as f:
+            f.write(f"{datetime.now().isoformat(timespec='seconds')} {mensagem}\n")
+        _log_contagens[ip_seguro] = contagem + 1
+
 if ORACLE_LIB_DIR:
 # Modo "thick" do driver oracledb: necessario para versoes antigas do Oracle
 # ou quando se precisa de recursos nao suportados pelo modo "thin" padrao.
@@ -93,6 +150,25 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+@app.middleware("http")
+async def _log_requisicoes(request: Request, call_next):
+    # Registra cada requisicao HTTP no log da sessao (ver log_evento acima) e
+    # deixa o IP disponivel via _ip_atual para o restante da requisicao (ex.:
+    # db_cursor loga abertura/fechamento de conexao Oracle usando esse mesmo IP).
+    ip = request.client.host if request.client else "desconhecido"
+    token = _ip_atual.set(ip)
+    inicio = time.monotonic()
+    try:
+        response = await call_next(request)
+        duracao_ms = (time.monotonic() - inicio) * 1000
+        log_evento(
+            f"HTTP {request.method} {request.url.path} -> {response.status_code} ({duracao_ms:.0f}ms)",
+            ip=ip,
+        )
+        return response
+    finally:
+        _ip_atual.reset(token)
 
 # Lista de Faltas: sistema externo (fora do Oracle, portal corporativo) que
 # registra falta de material apontada na producao e o acompanhamento da
@@ -152,10 +228,12 @@ def _close_db(conn):
 def db_cursor():
     # Helper para gerenciar conexão e cursor, garantindo o fechamento da conexão.
     conn = get_connection()
+    log_evento("Conexao Oracle aberta")
     try:
         yield conn, conn.cursor()
     finally:
         _close_db(conn)
+        log_evento("Conexao Oracle fechada")
 
 def rota_api(func):
     # Helper para tratamento padronizado de exceções das rotas.
