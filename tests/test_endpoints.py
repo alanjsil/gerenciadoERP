@@ -103,16 +103,6 @@ def test_estrutura_mascaras_item(client, amostra):
     salvar_snapshot("estrutura_mascaras_item", dados)
 
 
-@pytest.mark.xfail(
-    reason=(
-        "Pre-existente ao refactor: o schema Oracle tem ~296 objetos INVALID "
-        "(FOCCO3I.BR_MAN_ENG_ESTRUTURA, FOCCO3I.FOCCO3I_UTIL e outros na cadeia "
-        "chamada por CLI_AUX_EP_PR) - precisa de DBMS_UTILITY.COMPILE_SCHEMA no "
-        "banco, fora do escopo/acesso deste arquivo. Ver conversa de reorganizacao "
-        "de 2026-09-17."
-    ),
-    strict=False,
-)
 def test_ppcp_posicao_estrutura(client, amostra):
     if "cod_item_com_estrutura" not in amostra:
         pytest.skip("nenhum item com estrutura cadastrada encontrado")
@@ -132,13 +122,6 @@ def test_ppcp_posicao_estrutura(client, amostra):
     salvar_snapshot("ppcp_posicao_estrutura", dados)
 
 
-@pytest.mark.xfail(
-    reason=(
-        "Pre-existente ao refactor: mesma cadeia de objetos INVALID de "
-        "test_ppcp_posicao_estrutura (ver acima)."
-    ),
-    strict=False,
-)
 def test_ppcp_posicao_itens(client, amostra):
     if "cod_item_com_estrutura" not in amostra:
         pytest.skip("nenhum item com estrutura cadastrada encontrado")
@@ -319,14 +302,6 @@ def test_roteiros_listar(client):
     salvar_snapshot("roteiros_listar", dados)
 
 
-@pytest.mark.xfail(
-    reason=(
-        "Pre-existente: mesma cadeia de objetos INVALID de test_ppcp_posicao_estrutura "
-        "(_montar_estrutura_via_ep -> CLI_AUX_EP_PR -> FOCCO3I.BR_MAN_ENG_ESTRUTURA -> "
-        "FOCCO3I.FOCCO3I_UTIL) - ver acima."
-    ),
-    strict=False,
-)
 def test_plano_alvo_dados(client, amostra):
     if "cod_item_com_estrutura" not in amostra:
         pytest.skip("nenhum item com estrutura cadastrada encontrado")

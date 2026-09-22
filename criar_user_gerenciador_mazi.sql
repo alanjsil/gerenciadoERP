@@ -168,3 +168,35 @@ CREATE SYNONYM MAZI_APP.CLI_IPDC_VW   FOR OTIMIZA.CLI_IPDC_VW;
 -- SELECT OTIMIZA.MAZ_RET_SLD_ESTQ_FC(1, <item_id_valido>, NULL, NULL, 1) FROM DUAL;
 -- BEGIN CLI_AUX_EP_PR(<itempr_id_valido>, <masc_id>, SYSDATE, 'ITENS_ESTR', 1); END;
 -- SELECT * FROM CLI_AUX_EP_WK WHERE ROWNUM <= 5;
+
+
+-- ============================================================================
+-- 6) CORREÇÃO: objetos que o levantamento original (seção 3/4) deixou de fora
+-- ============================================================================
+-- Descoberto rodando o app de verdade com MAZI_APP como user do .env:
+-- /api/ppcp/mps, /api/ppcp/posicao-itens e /api/perfil-item/listar davam 500.
+-- Causa: MAZ_PLANEJAMENTO_PRODUCAO_VW_CTE (dentro de with_planejamento_vw, em
+-- oracle_server.py) referencia CLI_IPDV_VW e TPREV_VENDAS sem prefixo de
+-- schema; /api/ppcp/mps também referencia CLI_CONF_ITENS_VW (parâmetros de
+-- MRP por máscara de item configurável) sem prefixo; e /api/perfil-item/*
+-- chama a procedure CLI_PERFIL_PR e lê a GTT que ela povoa, CLI_PERFIL_WK,
+-- também sem prefixo. Nenhum desses 5 objetos tinha grant nem sinônimo pro
+-- MAZI_APP. Rode isto conectado como OTIMIZA, igual ao resto do script.
+
+GRANT SELECT  ON OTIMIZA.CLI_IPDV_VW        TO MAZI_APP;
+GRANT SELECT  ON FOCCO3I.TPREV_VENDAS       TO MAZI_APP;
+GRANT SELECT  ON OTIMIZA.CLI_CONF_ITENS_VW  TO MAZI_APP;
+GRANT EXECUTE ON OTIMIZA.CLI_PERFIL_PR      TO MAZI_APP;
+GRANT SELECT  ON OTIMIZA.CLI_PERFIL_WK      TO MAZI_APP;  -- Global Temporary
+                                                            -- Table; cada
+                                                            -- sessão só
+                                                            -- enxerga suas
+                                                            -- próprias linhas
+
+CREATE SYNONYM MAZI_APP.CLI_IPDV_VW       FOR OTIMIZA.CLI_IPDV_VW;
+CREATE SYNONYM MAZI_APP.TPREV_VENDAS      FOR FOCCO3I.TPREV_VENDAS;
+CREATE SYNONYM MAZI_APP.CLI_CONF_ITENS_VW FOR OTIMIZA.CLI_CONF_ITENS_VW;
+CREATE SYNONYM MAZI_APP.CLI_PERFIL_PR     FOR OTIMIZA.CLI_PERFIL_PR;
+CREATE SYNONYM MAZI_APP.CLI_PERFIL_WK     FOR OTIMIZA.CLI_PERFIL_WK;
+CREATE SYNONYM MAZI_APP.TORDENS   FOR FOCCO3I.TORDENS;
+CREATE SYNONYM MAZI_APP.TDEMANDAS FOR FOCCO3I.TDEMANDAS;

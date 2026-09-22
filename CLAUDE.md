@@ -65,11 +65,13 @@ pytest tests -q
   resposta mudou (colunas, chaves do dict). Não é comparação de dado, é comparação de forma.
 - **`tests/test_endpoints.py`**: um `test_*` por endpoint GET relevante. `POST
 /api/suprimentos/faltas-atualizar` fica de fora de propósito — grava num sistema externo, não é
-  seguro disparar automaticamente. Dois testes (`test_ppcp_posicao_estrutura`,
-  `test_ppcp_posicao_itens`) estão marcados `xfail` por uma falha pré-existente do próprio banco:
-  ~296 objetos `INVALID` no schema Oracle (`FOCCO3I.BR_MAN_ENG_ESTRUTURA`, `FOCCO3I.FOCCO3I_UTIL` e
-  outros na cadeia chamada por `CLI_AUX_EP_PR`) — precisa de `DBMS_UTILITY.COMPILE_SCHEMA` no
-  banco, fora do escopo/acesso deste repositório.
+  seguro disparar automaticamente. Até 2026-09-21, `test_ppcp_posicao_estrutura`,
+  `test_ppcp_posicao_itens` e `test_plano_alvo_dados` ficaram marcados `xfail` por uma falha
+  pré-existente do próprio banco (centenas de objetos `INVALID` no schema Oracle, na cadeia
+  `CLI_AUX_EP_PR` → `FOCCO3I.BR_MAN_ENG_ESTRUTURA` → `FOCCO3I.FOCCO3I_UTIL`); rodar
+  `DBMS_UTILITY.COMPILE_SCHEMA` nos schemas `FOCCO3I` e `OTIMIZA` resolveu a cadeia e os três
+  voltaram a ser testes normais (sem `xfail`). Se algum desses três voltar a falhar depois de um
+  restore/clone de banco, suspeite de objetos `INVALID` de novo antes de investigar o código.
 
 Fora dessa suíte, continue validando mudanças pontuais batendo no endpoint com curl/navegador e,
 quando possível, conferindo suposições sobre a forma de uma tabela contra o banco real via o MCP
