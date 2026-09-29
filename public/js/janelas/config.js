@@ -325,7 +325,6 @@ window.Janelas.config = (function () {
         { titulo: "Data Entrada", tipo: "cru" },
         { titulo: "N. NF", tipo: "cru" },
         { titulo: "Fornecedor", tipo: "texto" },
-        { titulo: "Item NF", tipo: "cru" },
         { titulo: "Qtde", tipo: "numero" },
         { titulo: "Emissão", tipo: "cru" },
         { titulo: "Valor Total", tipo: "numero" },
@@ -347,14 +346,12 @@ window.Janelas.config = (function () {
       var colunas = [
         { titulo: "Código", tipo: "cru" },
         { titulo: "Descrição", tipo: "texto" },
+        { titulo: "Máscara", tipo: "texto" },
         { titulo: "Emissão", tipo: "cru" },
         { titulo: "N. NF", tipo: "cru" },
+        { titulo: "Cliente", tipo: "texto" },
+        { titulo: "Qtde", tipo: "numero" },
         { titulo: "Vlr. Contábil", tipo: "numero" },
-        { titulo: "Base ICMS", tipo: "numero" },
-        { titulo: "Vlr. ICMS", tipo: "numero" },
-        { titulo: "Base PIS", tipo: "numero" },
-        { titulo: "Vlr. PIS", tipo: "numero" },
-        { titulo: "Vlr. COFINS", tipo: "numero" },
       ];
       M.exportarCSV("nfSaida", colunas, linhas);
       return true;

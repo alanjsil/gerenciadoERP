@@ -156,8 +156,13 @@ async def _log_requisicoes(request: Request, call_next):
     # Registra cada requisicao HTTP no log da sessao (ver log_evento acima) e
     # deixa o IP disponivel via _ip_atual para o restante da requisicao (ex.:
     # db_cursor loga abertura/fechamento de conexao Oracle usando esse mesmo IP).
+    # Loga tambem no INICIO da requisicao (nao so no fim): se o processo cair
+    # ou travar no meio de uma query, a linha "recebida" fica no log mesmo sem
+    # a linha de conclusao - sem ela, uma requisicao que nunca termina so
+    # deixava "Conexao Oracle aberta" no log, sem indicar qual rota travou.
     ip = request.client.host if request.client else "desconhecido"
     token = _ip_atual.set(ip)
+    log_evento(f"HTTP {request.method} {request.url.path} (recebida)", ip=ip)
     inicio = time.monotonic()
     try:
         response = await call_next(request)
@@ -1833,7 +1838,7 @@ async def fiscal_notas_entrada(empresa_id: int = 1, cod_item: str | None = None,
         cursor.execute("""
             SELECT it.COD_ITEM, it.DESC_TECNICA ITEM_DESC,
                    te.DT_ENT, te.NUM_NF, f.DESCRICAO FORNECEDOR,
-                   tn.NUM_ITE, tn.QTDE, te.DT_EMIS, tn.VLR_TOTAL
+                   tn.QTDE, te.DT_EMIS, tn.VLR_TOTAL
               FROM FOCCO3I.TNFS_ENTRADA te
               JOIN FOCCO3I.TITENS_NFE tn ON tn.NFE_ID = te.ID
               JOIN FOCCO3I.TFORNECEDORES f ON te.TFOR_ID = f.ID
@@ -1866,10 +1871,9 @@ async def fiscal_notas_entrada(empresa_id: int = 1, cod_item: str | None = None,
 async def fiscal_notas_saida(empresa_id: int = 1, cod_item:  str | None = None, descricao:  str | None = None, dt_ini:  str | None = None, dt_fim:  str | None = None, num_nf: str | None = None, cliente: str | None = None):
     with db_cursor() as (conn, cursor):
         cursor.execute("""
-            SELECT t4.COD_ITEM, t4.DESC_TECNICA ITEM_DESC,
+            SELECT t4.COD_ITEM, t4.DESC_TECNICA ITEM_DESC, mt.MASCARA,
                    ts.DT_EMIS, ts.NUM_NF, cli.DESCRICAO CLIENTE,
-                   tn.VLR_CONTABIL, tn.BASE_ICMS, tn.VLR_ICMS,
-                   tn.BASE_PIS, tn.VLR_PIS, tn.VLR_COFINS
+                   tn.QTDE, tn.VLR_CONTABIL
               FROM FOCCO3I.TNFS_SAIDA ts
               JOIN FOCCO3I.TITENS_NFS tn ON ts.ID = tn.NFS_ID
               JOIN FOCCO3I.TITENS_COMERCIAL tc ON tn.ITCM_ID = tc.ID
@@ -1878,6 +1882,7 @@ async def fiscal_notas_saida(empresa_id: int = 1, cod_item:  str | None = None, 
               JOIN FOCCO3I.TITENS_EMPR te ON tc.ITEMPR_ID = te.ID
               JOIN FOCCO3I.TITENS t4 ON te.ITEM_ID = t4.ID
               JOIN FOCCO3I.TCLIENTES cli ON cli.ID = ts.CLI_ID
+              LEFT JOIN FOCCO3I.TMASC_ITEM mt ON mt.ID = tn.TMASC_ITEM_ID
              WHERE ts.DT_CANC IS NULL
                AND ts.EMPR_ID = :empresa_id
                AND (:dt_ini IS NULL OR ts.DT_EMIS >= TO_DATE(:dt_ini, 'YYYY-MM-DD'))

@@ -336,8 +336,10 @@ window.Janelas.relatorios = (function () {
       colunasLabels: {
         COD_ITEM: "Código",
         ITEM_DESC: "Descrição",
+        MASCARA: "Máscara",
         NUM_NF: "Nº NF",
         CLIENTE: "Cliente",
+        QTDE: "Qtde",
       },
     },
     {
@@ -925,9 +927,7 @@ window.Janelas.relatorios = (function () {
     var html = '<div class="linha"><b>Item:</b> ' + esc(codItem) + " — " + esc(descItem) + "</div>";
 
     html += '<div class="perfil-item-secao">';
-    html +=
-      '<button type="button" class="perfil-item-toggle" id="perfilItemToggleParamResumo">' +
-      '<i class="fa-solid fa-chevron-down"></i> Parâmetros e Resumo</button>';
+    html += '<button type="button" class="perfil-item-toggle" id="perfilItemToggleParamResumo">' + '<i class="fa-solid fa-chevron-down"></i> Parâmetros e Resumo</button>';
     html += '<div class="perfil-item-conteudo" id="perfilItemConteudoParamResumo">';
     html += '<div style="display:flex;gap:20px;flex-wrap:wrap;margin-top:10px">';
 
