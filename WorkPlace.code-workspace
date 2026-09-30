@@ -23,7 +23,7 @@
       "__pycache__": true,
       "config.json": true,
       "node_modules": true,
-      "package.json": true,
+      //"package.json": true,
       ".pytest_cache": true,
       "opencode.json": true,
       ".gitattributes": true,

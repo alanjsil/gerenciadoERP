@@ -1,5 +1,7 @@
 # Correção: `/api/ppcp/posicao-itens` mesclava a posição de raízes pedidas em mais de uma máscara
 
+> **Verificado em 2026-09-30:** histórico — o COMPORTAMENTO (uma linha por máscara pedida na raiz) continua valendo, mas o MECANISMO descrito aqui foi substituído pela migração para `CLI_AUX_EP_PR` ([`migracao-cli-aux-ep-pr-concluida.md`](migracao-cli-aux-ep-pr-concluida.md)); duas afirmações do documento divergiram do código — ver nota no final.
+
 **Data:** 17/09/2026
 **Arquivo:** `oracle_server.py` (`_nettar_estrutura` e `ppcp_posicao_itens`, endpoint
 `/api/ppcp/posicao-itens`), repo "Gerenciador MAZI" (`C:\Users\pcp2\Downloads\OC`)
@@ -82,3 +84,32 @@ componente "parafuso A":
   anterior.
 - Posição de qualquer componente abaixo do nível de raiz: continua agregada por código,
   independente de ele próprio ser configurável ou não.
+
+## Nota da verificação (2026-09-30)
+
+Conferido em [`../oracle_server.py`](../oracle_server.py):
+
+**O que continua valendo.** `ppcp_posicao_itens` (~linha 1460) monta `instancias_raiz` chaveado por
+`(item_id, tmasc_item_id)` (~linhas 1537-1542) e emite **uma linha por instância de raiz**
+(~linhas 1643-1651), cada uma com estoque/OF/OC da sua própria máscara. O sintoma original (duas
+máscaras da mesma raiz colapsando numa linha) continua corrigido.
+
+**Divergência 1 — o parâmetro `necessidade_producao_ja_calculada` virou código morto.** Ele continua
+na assinatura de `_nettar_estrutura` (~linha 741) e é consultado no corpo (~linhas 747 e 752-753), mas
+**nenhum chamador o passa** hoje (nem `/api/ppcp/posicao-itens`, nem `/api/ppcp/posicao-estrutura`,
+nem `/api/plano-alvo/dados`). A separação por máscara na raiz deixou de precisar dele: como cada nó
+é a dupla `(item_id, tmasc_item_id)`, as duas instâncias da mesma raiz já são nós distintos e o
+netting normal as trata separadamente numa única passada. O mecanismo de "pré-calcular a produção da
+raiz e injetar no netting" descrito acima, portanto, **não é mais o caminho do código**.
+
+**Divergência 2 — componentes NÃO estão mais consolidados só por código.** A seção "Por que os
+componentes (LLC1+) continuam consolidados por código, sem separar por máscara" e a segunda bala de
+"O que NÃO foi alterado" ficaram desatualizadas: desde a migração, a consolidação de componente é por
+`(COD_ITEM, TMASC_ITEM_ID)` (~linhas 1617-1626), e a posição exibida é a **soma** de `pos_por_no` de
+todos os nós daquele par (~linhas 1628-1635). O argumento de que `FOCCO3I.TCAD_EST_ITE` não guarda a
+máscara do vínculo continua **correto**, mas deixou de ser a fonte: `OTIMIZA.CLI_AUX_EP_PR` devolve o
+`TMASC_ITEM_ID` certo para cada nó em cascata. Continua verdade apenas para componente **não
+configurável**: todo nó dele tem `tmasc_item_id = None`, então cai num grupo por código puro.
+
+**Sem mudança.** `/api/ppcp/posicao-estrutura` (item único) continua emitindo uma linha por
+ocorrência na árvore, sem consolidar por código.

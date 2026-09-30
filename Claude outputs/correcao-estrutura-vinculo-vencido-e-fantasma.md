@@ -1,5 +1,7 @@
 # Correção: explosão de estrutura trazia vínculo vencido e vínculo "Fantasma"
 
+> **Verificado em 2026-09-30:** parcialmente histórico — o filtro que estava em `_montar_adjacencia_estrutura` foi absorvido pela migração para `CLI_AUX_EP_PR` (essa função não existe mais); o filtro de `DT_FIM` em `estrutura_listar` e o vínculo Fantasma exibido (não filtrado) nessa janela continuam valendo. Pendência de `ITEM_SIT` segue aberta — ver nota no final.
+
 **Data:** 16/09/2026
 **Arquivo (na época):** `oracle_server.py` (`_montar_adjacencia_estrutura`, usada por
 `/api/ppcp/posicao-estrutura` e `/api/ppcp/posicao-itens`; e `estrutura_listar`, usada por
@@ -12,7 +14,7 @@
 > problemas — o BOM cru (`FOCCO3I.TCAD_EST_ITE`) sendo explodido "na mão" em Python
 > (`_montar_adjacencia_estrutura`) — foi substituída no dia seguinte (17/09/2026) pela migração
 > para a procedure `OTIMIZA.CLI_AUX_EP_PR`, documentada em
-> `claude/migracao-cli-aux-ep-pr-concluida.md`. Ver "O que vale hoje" no final deste documento.
+> `migracao-cli-aux-ep-pr-concluida.md`. Ver "O que vale hoje" no final deste documento.
 
 Ainda na explosão de `MAP55/21 DUPLA`, dois problemas foram relatados e corrigidos no mesmo dia.
 
@@ -115,7 +117,7 @@ No dia seguinte a estas duas correções, o motor de explosão usado por `/api/p
 e `/api/ppcp/posicao-itens` foi trocado: `_montar_adjacencia_estrutura` (que continha as duas
 condições `WHERE` acima) foi **removida** e substituída por `_montar_estrutura_via_ep`, que chama a
 procedure `OTIMIZA.CLI_AUX_EP_PR` — a mesma que o relatório nativo do ERP usa. Ver
-`claude/migracao-cli-aux-ep-pr-concluida.md` para o detalhe completo. Na prática:
+`migracao-cli-aux-ep-pr-concluida.md` para o detalhe completo. Na prática:
 
 - **Vínculo vencido:** a procedure já filtra sozinha (não aparece em `CLI_AUX_EP_WK`) — a condição
   de `DT_FIM` não precisou ser repetida nessa consulta.
@@ -127,3 +129,37 @@ procedure `OTIMIZA.CLI_AUX_EP_PR` — a mesma que o relatório nativo do ERP usa
 `TCAD_EST_ITE` direto, de propósito, e continua com o filtro de `DT_FIM` desta seção 1 (a condição
 de `TP_ESTRUTURA <> 'Fant'` da seção 2 nunca foi aplicada ali, propositalmente — essa janela mostra
 o vínculo fantasma como referência).
+
+## Nota da verificação (2026-09-30)
+
+Conferido em [`../oracle_server.py`](../oracle_server.py) e em
+[`migracao-cli-aux-ep-pr-concluida.md`](migracao-cli-aux-ep-pr-concluida.md):
+
+- `_montar_adjacencia_estrutura` **não existe mais** no arquivo (zero ocorrências) — confirma a
+  seção "O que vale hoje". A explosão é feita por `_montar_estrutura_via_ep` (~linha 663).
+- **Fantasma:** `_montar_estrutura_via_ep` seleciona `w.IND_FANTASMA` de `CLI_AUX_EP_WK` (~linha
+  670) e, quando o flag está ligado, faz `continue` **antes** de criar a aresta (~linhas 684-692) —
+  nem o item fantasma nem o ramo abaixo dele (por aquele vínculo) entram na adjacência, logo ficam
+  fora do netting. Comportamento da seção 2 preservado, só a fonte do flag mudou.
+- **`estrutura_listar` / `/api/estrutura/listar`** (~linhas 1989-2102): continua lendo
+  `FOCCO3I.TCAD_EST_ITE` direto, com `AND (t.DT_FIM IS NULL OR t.DT_FIM >= TRUNC(SYSDATE))` nas
+  **duas** consultas — a principal (~linha 2025) e o `EXISTS` que decide quais máscaras replicar
+  (~linha 2038). `t.TP_ESTRUTURA` continua só selecionado e contado (`totalFant`, ~linha 2083),
+  nunca filtrado; o rótulo "Fantasma" continua em `public/js/janelas/estrutura.js`. Confere.
+- **`DT_INI` continua sem filtro** em qualquer caminho de estrutura (nenhuma consulta de
+  `TCAD_EST_ITE` referencia `DT_INI`). Um vínculo com `DT_INI` no futuro segue aparecendo, como esta
+  página já registrava e como o `CLAUDE.md` afirma.
+- **Pendência da época ainda aberta (`ITEM_SIT`):** a CTE `CLI_ITENS_VW` (~linhas 345-435, condição final `ie.EMPR_ID in (1,3,5)` na linha 434) **não**
+  filtra `i.SIT`, e nenhuma consulta de estrutura/posição filtra `ITEM_SIT` ou `ITEMPR_ID_SIT`. Ou
+  seja, item Inativo continua podendo aparecer tanto na janela "Estrutura" quanto na explosão — a
+  suspeita registrada aqui ("itens Inativos não apareciam mais") não se confirma no código; se eles
+  não aparecem, é por efeito de `DT_FIM`/da procedure, não por filtro de status.
+- **Lacuna adicional encontrada (não corrigida, só registrada):** `estrutura_itens_sugestao`
+  (`/api/estrutura/itens-sugestao`, ~linhas 1930-1952) também lê `FOCCO3I.TCAD_EST_ITE` e **não
+  tem** o filtro de `DT_FIM` desta seção 1 — é a terceira consulta a essa tabela hoje. Efeito é só
+  de autocomplete (sugere item cuja única estrutura cadastrada já venceu).
+- **Referências obsoletas ainda dentro do código** (não alteradas nesta auditoria):
+  `oracle_server.py` ~linha 2009 cita `claude/correcao-estrutura-ignora-vinculo-vencido.md` (arquivo
+  removido, absorvido por este documento) e ~linhas 1418/2013 citam
+  `claude/plano-migracao-cli-aux-ep-pr.md` (removido, substituído por
+  `Claude outputs/migracao-cli-aux-ep-pr-concluida.md`).

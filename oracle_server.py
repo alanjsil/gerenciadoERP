@@ -1415,7 +1415,7 @@ async def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_ite
         # Posicao por NO: qualquer no configuravel (mascara resolvida pela
         # procedure, não só a raiz) usa a posicao da SUA propria mascara;
         # os demais usam a posicao agregada/generica de cima. Ver
-        # claude/plano-migracao-cli-aux-ep-pr.md.
+        # "Claude outputs/migracao-cli-aux-ep-pr-concluida.md".
         pares_com_mascara = {(cod, no[1]) for _nivel, no, cod in resultado if no[1] is not None}
         pos_por_par, mascara_por_par = _buscar_posicoes_e_mascaras_por_par(cursor, empresa_id, pares_com_mascara)
 
@@ -1611,7 +1611,7 @@ async def ppcp_posicao_itens(itens: str, empresa_id: int = 1):
         # vinculo/mascara reencontrado por caminhos diferentes), a posicao
         # exibida soma a de cada um desses nos - generaliza pra qualquer
         # nivel a mesma correcao que ja fizemos pra raiz em
-        # claude/correcao-posicao-itens-mascaras-raiz-mescladas.md. As
+        # "Claude outputs/correcao-posicao-itens-mascaras-raiz-mescladas.md". As
         # raizes ja tem linha(s) propria(s) montada(s) acima, uma por
         # instancia/mascara.
         raizes_nos_set = set(raizes_nos)
@@ -2006,11 +2006,11 @@ async def estrutura_listar(empresa_id: int = 1):
     # quantidade "crua" da linha, sem resolver a formula.
     #
     # só considera vinculo VIGENTE (DT_FIM nulo ou >= hoje) - mesma correcao
-    # aplicada em claude/correcao-estrutura-ignora-vinculo-vencido.md - pra
+    # aplicada em "Claude outputs/correcao-estrutura-vinculo-vencido-e-fantasma.md" - pra
     # essa janela ficar consistente com a Posicao de Planejamento por
     # Estrutura. Essa janela continua lendo TCAD_EST_ITE direto (não usa
     # CLI_AUX_EP_PR como o calculo de posicao passou a usar - ver
-    # claude/plano-migracao-cli-aux-ep-pr.md) de proposito: aqui o objetivo e'
+    # "Claude outputs/migracao-cli-aux-ep-pr-concluida.md") de proposito: aqui o objetivo e'
     # só listar/conferir a estrutura cadastrada (inclusive itens Fantasma,
     # mostrados como referencia), não nettar necessidade.
     with db_cursor() as (conn, cursor):
@@ -2258,7 +2258,7 @@ COD_ITEM_EXCLUIDO_FATURAMENTO = "30.010.0737"
 # Valor liquido de produto (preco x qtde, liquido de desconto e das reducoes
 # de zona franca) - usado nos rankings por produto/mascara. não bate com o
 # faturamento oficial do ERP porque não inclui frete/IPI (ver
-# claude/diagnostico-divergencia-faturamento-setembro.md no projeto: conferido
+# "Claude outputs/AUDITORIA-2026-09-14-faturamento-setembro-2026.md" no projeto: conferido
 # contra o export "Intermediador de fontes de dados" de set/2026, diferenca de
 # ~R$14,8k no mes veio exatamente disso).
 FATURAMENTO_VALOR_SQL = "(tn.VLR_LIQ - NVL(tn.VLR_DESC, 0) - NVL(tn.VLR_DESC_ZF, 0) - NVL(tn.VLR_PIS_ZF, 0) - NVL(tn.VLR_COFINS_ZF, 0))"

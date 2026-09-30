@@ -1,6 +1,18 @@
 # MPS - Plano Mestre de Produção — Cálculos e Origens
 
-> Documentação do relatório `/api/ppcp/mps` (função `ppcp_mps` em `oracle_server.py`).
+> **Verificado em 2026-09-30:** implementado, com divergências (ver notas).
+>
+> Auditoria de 30/09/2026: o endpoint, as colunas e a maior parte das fórmulas continuam
+> conferindo com o código. Duas coisas mudaram depois da última revisão do documento e
+> foram corrigidas aqui: (a) existe agora um **Estoque de Segurança efetivo**
+> (`ESTOQUE_SEG_EFETIVO`), o que faz **Dias de segurança entrar sim numa fórmula** — o item
+> 9 dizia o contrário; (b) a query passou a ser montada por `montar_ctes()`, então nenhuma
+> view do OTIMIZA é lida pelo nome real (ver "Fonte de dados"). Foram acrescentados também
+> os itens 17 (`ESTOQUE_SEG_EFETIVO`) e 18 (`PROCEDENCIA`), colunas que o endpoint devolve e
+> que o documento não listava.
+>
+> Documentação do relatório `/api/ppcp/mps` (função `ppcp_mps` em
+> [`../oracle_server.py`](../oracle_server.py), a partir da linha 886).
 > Relatório **novo**, criado para replicar (com os dados do FOCCO3I/OTIMIZA) uma tela
 > equivalente de outro sistema (Soprano/Nesher) que o usuário usa em paralelo. Não existe
 > um `.mkq` original do OTM para este relatório — as fórmulas de projeção/necessidade
@@ -20,6 +32,16 @@
 
 ## Fonte de dados
 
+> **Importante (conferido em 30/09/2026):** a query do endpoint é embrulhada por
+> `with_planejamento_vw(...)`, que hoje é só um apelido de **`montar_ctes()`**. Ou seja,
+> `MAZ_PLANEJAMENTO_PRODUCAO_VW`, `CLI_ITENS_VW` e `CLI_CONF_ITENS_VW` (mais as dependências
+> `CLI_IPDV_VW`, `CLI_IPDC_VW`, `CLI_INFS_VW`) **não são lidas como view real do OTIMIZA** —
+> `montar_ctes` detecta os nomes por regex e prefixa um único `WITH ... AS (...)` com a cópia
+> da definição de cada uma, mantida em `_CTES_VIEWS` no topo do `oracle_server.py`. Duas
+> consequências práticas: (1) a cópia de `MAZ_PLANEJAMENTO_PRODUCAO_VW` **omite a união
+> `TIPO='ORD_ENT'`** da view original (nenhum endpoint usa esse tipo); (2) mexer na semântica
+> de qualquer coluna dessas views é mexer na CTE deste arquivo, não no objeto do banco.
+
 Quase todas as colunas vêm de duas fontes já existentes no sistema:
 
 - **`MAZ_PLANEJAMENTO_PRODUCAO_VW`** — view que retorna uma linha por (item, tipo), onde
@@ -30,10 +52,27 @@ Quase todas as colunas vêm de duas fontes já existentes no sistema:
   últimos 3 meses), entre outros.
 - **`CLI_ITENS_VW`** — view com os dados cadastrais e de planejamento do item (tempo de
   reposição, lote mínimo/múltiplo, estoque de segurança, consumo médio etc.), vindos de
-  `FOCCO3I.TITENS_PLANEJAMENTO`.
+  `FOCCO3I.TITENS_PLANEJAMENTO`. Os nomes de coluna dela têm prefixo: o endpoint lê
+  `ITPL_CONS_MEDIO`, `ITPL_TEMPO_REP`, `ITPL_COB_SEG`, `ITPL_ESTQ_SEG`, `LOTE_MIN`,
+  `LOTE_MULT`, `ITEG_TP_ITEM` (procedência) e `ITEM_DESC_TECNICA`.
+- **`CLI_CONF_ITENS_VW`** — uma linha por `TMASC_ITEM_ID` (variação/máscara de item
+  configurado), com os mesmos parâmetros de planejamento vindos de
+  `FOCCO3I.TITENS_PLAN_CONF`: `MASCARA`, `CONS_MEDIO`, `TEMPO_REP`, `LOTE_MIN`, `LOTE_MULT`,
+  `COB_SEG`, `ESTQ_SEG`. Entra por `LEFT JOIN ... ON x.TMASC_ITEM_ID = civc.TMASC_ITEM_ID` e é
+  o lado "prioritário" de todos os `COALESCE` dos itens 5 a 10.
 
 O relatório só lista itens com alguma posição diferente de zero (Estoque, Ordens, Pedidos
 Venda, Previsão ou Nec. Produção) — itens totalmente parados não aparecem.
+
+## Colunas devolvidas pelo endpoint (na ordem do `SELECT`, conferido em 30/09/2026)
+
+`COD_ITEM`, `ITEM_DESC_TECNICA`, `MASCARA`, `ESTOQUE`, `ORDENS`, `PEDIDOS_VENDA`, `PREVISAO`,
+`MED_VENDA`, `TR`, `L_MIN`, `L_ECON`, `DIAS_POLITICA`, `ESTOQUE_POLITICA`, `PROCEDENCIA`,
+`ESTOQUE_SEG_EFETIVO`, `PROJ_QTDE`, `COBERTURA_MES`, `NEC_PRODUCAO`, `NEC_PROD_POLITICA`,
+`LP_SUGERIDO`, `NFS_MED3M` — no envelope padrão `{"columns", "rows", "count"}`.
+
+Uma linha por `(COD_ITEM, MASCARA)`; o `GROUP BY` é por `civ.COD_ITEM, civ.ITEM_DESC_TECNICA,
+civc.MASCARA, x.EMPR_ID, civ.ITEM_ID, x.TMASC_ITEM_ID` + os parâmetros de planejamento.
 
 ## Colunas, cálculo e origem
 
@@ -92,14 +131,18 @@ Venda, Previsão ou Nec. Produção) — itens totalmente parados não aparecem.
 8. **Lt. múltiplo** (antigo "L Econ") — campo cadastrado
    `TITENS_PLANEJAMENTO.LOTE_MULT` (lote múltiplo).
 
-9. **Dias de segurança** (antigo "Dias Política") — campo cadastrado `ITPL_COB_SEG`
-   (cobertura de segurança em dias, via `CLI_ITENS_VW`). Antes (até 11/09/2026) era fixo
-   em 30 para todos os itens; corrigido em 11/09/2026 para trazer o valor real cadastrado
-   por item. É só exibição — **não entra em nenhuma fórmula abaixo**.
+9. **Dias de segurança** (`DIAS_POLITICA`, antigo "Dias Política") — campo cadastrado
+   `ITPL_COB_SEG` / `CLI_CONF_ITENS_VW.COB_SEG` (cobertura de segurança em dias). Antes (até
+   11/09/2026) era fixo em 30 para todos os itens; corrigido em 11/09/2026 para trazer o valor
+   real cadastrado por item.
+   **Corrigido nesta auditoria (30/09/2026):** o documento dizia "é só exibição — não entra em
+   nenhuma fórmula". Isso **não é mais verdade**: `DIAS_POLITICA` entra no
+   `ESTOQUE_SEG_EFETIVO` (item 17), que por sua vez entra na `NEC_PROD_POLITICA` (item 14).
 
-10. **Estq. Segurança** (antigo "Estoque Política") — campo cadastrado
-    `TITENS_PLANEJAMENTO.ESTQ_SEG` (estoque de segurança, via `CLI_ITENS_VW`). Este sim
-    entra nos cálculos de necessidade (item 14).
+10. **Estq. Segurança** (`ESTOQUE_POLITICA`, antigo "Estoque Política") — campo cadastrado
+    `TITENS_PLANEJAMENTO.ESTQ_SEG` (via `CLI_ITENS_VW`) / `CLI_CONF_ITENS_VW.ESTQ_SEG`. Este sim
+    entra nos cálculos de necessidade, mas **indiretamente**: vira `ESTOQUE_SEG_EFETIVO`
+    (item 17), e é esse valor efetivo que a `NEC_PROD_POLITICA` (item 14) usa.
 
 11. **Projeção de Estoque (Quantidade)** — `Estoque + Ordens − (MAIOR(Previsão, Pedido
 Venda Liberado) + Demanda de componente [DEM])`.
@@ -128,10 +171,19 @@ componente) − (Estoque + Ordens))`.
     relatório de Análise de Planejamento — com a diferença de que aqui "Ordens" já soma
     ordem de fabricação + pedido de compra (ver item 2).
 
-14. **Nec. Prod. Política** — pega a Nec. Produção e garante cobrir também o Estoque
-    Política (não só zerar a falta bruta); depois arredonda pela política de lote: se
-    ficar abaixo do Lote Mínimo usa o Lote Mínimo, senão sobe em múltiplos do Lote
-    Múltiplo (item 8).
+14. **Nec. Prod. Política** — dois passos, exatamente como está no SQL hoje (conferido em
+    30/09/2026):
+
+    1. `NEC_COM_SEGURANCA = MAIOR(Nec. Produção, ESTOQUE_SEG_EFETIVO − PROJ_QTDE, 0)` — ou
+       seja, não basta zerar a falta bruta: a quantidade tem que também recompor o estoque de
+       segurança **efetivo** (item 17), não o `ESTQ_SEG` cru.
+    2. Arredondamento pela política de lote:
+       - `NEC_COM_SEGURANCA <= 0` → `0`;
+       - `NEC_COM_SEGURANCA <= L_MIN` → `L_MIN`;
+       - `L_ECON` (lote múltiplo) zerado/nulo → `CEIL(NEC_COM_SEGURANCA)`;
+       - senão → `L_MIN + CEIL((NEC_COM_SEGURANCA − L_MIN) / L_ECON) × L_ECON`
+         (o múltiplo é contado **acima** do lote mínimo, não desde zero).
+
     Origem: cálculo próprio (adaptado).
 
 15. **Data Sugerida (LP)** — `hoje + Tempo de Reposição` (item 6).
@@ -148,19 +200,31 @@ componente) − (Estoque + Ordens))`.
     também `NFS_MES` (faturado só no mês corrente) na mesma view, mas essa coluna não foi
     trazida para o MPS.
 
+17. **Estq. Seg. Efetivo** (`ESTOQUE_SEG_EFETIVO`) — **não estava documentado**; colocado
+    aqui na auditoria de 30/09/2026.
+    `ESTOQUE_SEG_EFETIVO = MAIOR(Estq. Segurança, Cons. Médio × Dias de segurança ÷ 30)`.
+    A ideia é não confiar só no `ESTQ_SEG` cadastrado (frequentemente zerado): se o item tem
+    cobertura de segurança em dias cadastrada, converte esses dias em quantidade usando o
+    consumo médio **mensal** (por isso o `÷ 30`). É a única coisa que usa `DIAS_POLITICA`, e
+    alimenta o passo 1 da `NEC_PROD_POLITICA` (item 14). Fórmula adaptada.
+
+18. **Procedência** (`PROCEDENCIA`) — `CLI_ITENS_VW.ITEG_TP_ITEM`
+    (`FOCCO3I.TITENS_ENGENHARIA.TP_ITEM`): `'F'` fabricado / `'C'` comprado etc. Só exibição/
+    filtro de tela, não entra em fórmula. Também não estava documentado antes de 30/09/2026.
+
 ## Resumo — o que é dado real cadastrado vs. o que é fórmula adaptada
 
 | #   | Coluna                  | Tipo                                           |
 | --- | ----------------------- | ---------------------------------------------- |
 | 1   | Estoque                 | Dado real (função de saldo)                    |
 | 2   | Ordens                  | Dado real (ordens + pedidos de compra abertos) |
-| 3   | Pedidos Venda           | Dado real                                      |
+| 3   | Demandas (`PEDIDOS_VENDA`) | Dado real                                   |
 | 4   | Previsão                | Dado real (cadastro de previsão)               |
 | 5   | Cons. Médio             | Dado real (cadastrado)                         |
 | 6   | TR                      | Dado real (cadastrado)                         |
 | 7   | L Min                   | Dado real (cadastrado)                         |
 | 8   | Lt. múltiplo            | Dado real (cadastrado, `LOTE_MULT`)            |
-| 9   | Dias de segurança       | Dado real (cadastrado, `ITPL_COB_SEG`)         |
+| 9   | Dias de segurança       | Dado real (cadastrado, `ITPL_COB_SEG`) — entra no item 17 |
 | 10  | Estq. Segurança         | Dado real (cadastrado)                         |
 | 11  | Projeção Estoque (Qtde) | **Fórmula adaptada**                           |
 | 12  | Cobertura Mês           | **Fórmula adaptada**                           |
@@ -168,7 +232,9 @@ componente) − (Estoque + Ordens))`.
 | 14  | Nec. Prod. Política     | **Fórmula adaptada**                           |
 | 15  | Data Sugerida (LP)      | **Fórmula adaptada**                           |
 | 16  | Méd. NFS 3M             | Dado real (faturamento, só exibição)           |
+| 17  | Estq. Seg. Efetivo      | **Fórmula adaptada**                           |
+| 18  | Procedência             | Dado real (cadastrado, só exibição)            |
 
-Os itens marcados como "fórmula adaptada" (11 a 15) são os pontos mais importantes para o
+Os itens marcados como "fórmula adaptada" (11 a 15 e 17) são os pontos mais importantes para o
 PCP validar — não são fórmulas oficiais do FOCCO3I/OTIMIZA, foram construídas para tentar
 reproduzir o comportamento da tela do outro sistema.

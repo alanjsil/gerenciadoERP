@@ -1,5 +1,7 @@
 # Correção: OF em aberto do item pai "escondia" falta de componente na Posição de Planejamento por Estrutura
 
+> **Verificado em 2026-09-30:** vale hoje — a regra de netting continua idêntica no código; só a seção “O que NÃO foi alterado” envelheceu em parte (ver nota no final).
+
 **Data:** 15/09/2026
 **Arquivo:** `oracle_server.py` (função `_nettar_estrutura`, usada por `/api/ppcp/posicao-estrutura`
 e `/api/ppcp/posicao-itens`), repo "Gerenciador MAZI" (`C:\Users\pcp2\Downloads\OC`)
@@ -83,3 +85,26 @@ Isso afeta as duas rotas que compartilham essa função: `/api/ppcp/posicao-estr
 - O tipo do item (`Fabricado`/`Comprado`) não muda o cálculo diretamente — ele só influencia
   indiretamente porque um item Comprado tipicamente não tem filhos em `TCAD_EST_ITE`, então a
   propagação naturalmente para nele.
+
+## Nota da verificação (2026-09-30)
+
+Conferido em [`../oracle_server.py`](../oracle_server.py):
+
+- `_nettar_estrutura` (~linha 741) continua com exatamente a distinção desta correção:
+  `disponivel = estoque + of_qtd + oc_qtd` alimenta só o `saldo_por_no[no] = disponivel -
+necessidade` (~linhas 756-757), enquanto o que desce para os filhos é
+  `necessidade_producao = max(0.0, necessidade - estoque - oc_qtd)` (~linha 758) — **sem** subtrair
+  `of_qtd`. Correção presente e íntegra.
+- O fallback para nó fora da ordem topológica (ciclo real, ~linhas 765-769) também usa
+  `estoque + of_qtd + oc_qtd - necessidade` só para o SALDO exibido, coerente com a regra.
+- O comentário explicativo continua nos dois lugares: no corpo de `_nettar_estrutura` e no cabeçalho
+  de `/api/ppcp/posicao-estrutura` (~linhas 1350-1356).
+- Mudança de chave (não de regra): desde a migração de 17/09/2026 (ver
+  [`migracao-cli-aux-ep-pr-concluida.md`](migracao-cli-aux-ep-pr-concluida.md)) a função é chaveada
+  por **nó** `(item_id, tmasc_item_id)`, não mais por `item_id`/código.
+- **Divergência (escopo, não regra)** na primeira bala de "O que NÃO foi alterado": a posição de um
+  componente **configurável** já **não** é mais a agregada de todas as máscaras. Hoje qualquer nó com
+  `TMASC_ITEM_ID` resolvido pela procedure usa a posição da própria máscara
+  (`_buscar_posicoes_e_mascaras_por_par`, ~linha 699) e `_buscar_posicao_agregada` (~linha 794)
+  atende só os nós sem máscara. O resto da bala continua correto: `DEM` **continua** não sendo
+  considerado — as consultas de posição só somam `tipo = 'ORD'` (OF) e `tipo = 'PDC'` (OC).

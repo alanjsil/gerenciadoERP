@@ -1,5 +1,18 @@
 # Auditoria do projeto — 2026-09-11
 
+> **Revisão de status — 2026-09-30:** Documento majoritariamente histórico (as correções aplicadas continuam no código), mas ainda tem 3 achados abertos — handlers `async def` bloqueantes, ausência de timeout de query/rede e export CSV sem debounce — e a receita de validação por `v$session` deste documento ficou inválida (o usuário do app e o baseline de sessões mudaram).
+>
+> - Conexão/transação Oracle sem `finally` nos 19 endpoints — **corrigido** e generalizado desde então: todo acesso passa por um único context manager `db_cursor()` (`oracle_server.py:281-294`), que fecha no `finally` via `_close_db()` (`oracle_server.py:267`).
+> - `conn.commit()` ausente em `/api/perfil-item/listar` — **corrigido**, segue no lugar certo (depois do fetch da GTT): `oracle_server.py:2539`.
+> - Handlers `async def` chamando o driver `oracledb` de forma síncrona — **ainda aberto**: as 37 rotas são todas `async def` (ex.: `oracle_server.py:3122`) e não há nenhum `run_in_threadpool`/`asyncio.to_thread` no arquivo. Agravante novo: o pool Oracle `min=2/max=20` criado em `oracle_server.py:181-188` não consegue ser explorado em paralelo, porque um único event loop (uvicorn sem `workers`, `oracle_server.py:3726`) serializa as requisições.
+> - `/api/data/{name}` sem whitelist de tabelas — **obsoleto**: o endpoint foi removido em 2026-09-12, commit `a5a5564`, junto com os outros 6 endpoints "órfãos" listados na seção 4 (`/api/tables`, `/api/views`, `/api/view/{view_name}`, `/api/table/{table_name}`, `/api/tordens-bkp`, `/api/test`) e com a troca do título do app para `FastAPI(title="Gerenciador")`.
+> - Sem timeout de query/rede em `get_connection()` — **ainda aberto**: `get_connection()` (`oracle_server.py:262-265`) só faz `_pool.acquire()`, e `create_pool` (`oracle_server.py:181-188`) passa apenas `user/password/dsn/min/max/increment` — sem `call_timeout`, `wait_timeout` ou `tcp_connect_timeout`.
+> - Race conditions `buscaToken` e `faturamentoToken` — **corrigidas** e continuam corrigidas: `public/js/janelas/relatorios.js:538` e `:1851` (checagens em `:1733-1753`, `:1776-1793`, `:1982-1984`).
+> - Upload de XML concorrente sem lock — **obsoleto**: o fluxo de upload de XML não existe mais em `public/js/` (resta só a menção histórica em `public/js/main-logic.js:178`).
+> - Botões de exportar CSV sem debounce — **ainda aberto**: `public/js/janelas/config.js:496-504` liga os 9 botões direto em `exportarComFeedback` (`config.js:25`) sem desabilitar o botão durante a execução. Hoje é um pouco pior do que descrito aqui: cada clique dispara também um fetch pesado ao backend, não só um download duplicado.
+> - Código morto removido (tabela da seção 4) — **corrigido**: nenhuma das entradas reapareceu (`WindowManager.registrar`, `parseDateInput`, `primeiroDiaMesISO`, `fmtBRL0`, `CHAVE_MRP`, `PADRAO_MRP`, `depositosDisponiveis` — zero ocorrências em `public/js/`). Os 9 arquivos `src/*.js` "mantidos por decisão do usuário" também já não existem no disco.
+> - Receita de validação `SELECT COUNT(*) FROM v$session WHERE UPPER(username) = UPPER('Otimiza')` — **obsoleta**: o app conecta hoje como `PPCP_MAZI_CONSULTA`, e com pool o baseline esperado deixou de ser 0 e passou a ser `min=2` sessões ociosas permanentes (medido em 2026-09-30: exatamente 2). Os erros forçados citados aqui (`/api/data/TABELA_INEXISTENTE`) também não são mais reproduzíveis, porque a rota não existe.
+
 Auditoria feita a pedido do usuário, focada em: código morto, race conditions, memory leaks e — prioridade máxima — risco de deixar conexões/transações penduradas no Oracle. Executada com 3 agentes em paralelo (leitura/investigação) + correção e validação manual.
 
 ## 1. Conexões e transações Oracle (crítico)

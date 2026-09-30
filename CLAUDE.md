@@ -16,9 +16,12 @@ Backend (serve a API e o frontend estático juntos):
 python oracle_server.py
 ```
 
-Sem `requirements.txt` — as dependências são `fastapi`, `uvicorn`, `oracledb` (instalar manualmente
-se faltar). Lê as configurações de conexão do Oracle e `SERVER_PORT` do `.env` (ver `load_env()` no
-topo de `oracle_server.py`). Roda sem `--reload`; **reinicie o processo depois de editar
+Dependências: `fastapi`, `uvicorn`, `oracledb` (+ `pytest`/`httpx` para a suíte). Não há
+`requirements.txt` na raiz — a lista mora em
+`Claude outputs/Outros Docs/requirements.txt`;
+instale manualmente se faltar. Lê as configurações de conexão do Oracle, `SERVER_PORT` e a URL da
+Lista de Faltas (`FALTAS_API_URL`/`FALTAS_API_COMPANY`) do `.env` (ver `load_env()` no topo de
+`oracle_server.py`). Roda sem `--reload`; **reinicie o processo depois de editar
 `oracle_server.py`** para as mudanças fazerem efeito.
 
 Frontend: arquivos estáticos simples em `public/`, servidos pelo backend em `/` — sem dev server
@@ -78,22 +81,50 @@ quando possível, conferindo suposições sobre a forma de uma tabela contra o b
 `oracle-local` antes de escrever uma query nova. Para mudança em `public/js/`, `node --check
 <arquivo>.js` pega erro de sintaxe antes de recarregar o navegador. Para investigar vazamento de
 conexão/sessão Oracle, o teste real (não só leitura de código) é contar sessões abertas direto no
-banco: `SELECT COUNT(*) FROM v$session WHERE UPPER(username) = UPPER('Otimiza')` antes e depois de
-forçar erros de propósito.
+banco antes e depois de forçar erros de propósito:
+`SELECT COUNT(*) FROM v$session WHERE UPPER(username) = UPPER('PPCP_MAZI_CONSULTA')` — o usuário da
+aplicação hoje (`DB_USER` no `.env`; era `Otimiza` até 2026-09-28, e um `MAZI_APP` chegou a ser
+cogitado e não foi adotado). Com o pool de conexões (ver Arquitetura), o esperado **não** é 0: é a
+contagem ficar estável na faixa do pool (2 a 20) e voltar ao mínimo depois da rajada.
 
 ## Arquitetura
 
 ### Backend: um arquivo só, `oracle_server.py`
 
-Um único app FastAPI. Todo acesso ao banco passa por `db_cursor()` (context manager que abre uma
-conexão via `get_connection()` e garante o fechamento num `finally` via `_close_db(conn)`, mesmo se
+Um único app FastAPI. Todo acesso ao banco passa por `db_cursor()` (context manager que pega uma
+conexão via `get_connection()` e garante a devolução num `finally` via `_close_db(conn)`, mesmo se
 `cursor.execute()` lançar exceção no meio) — cada rota usa `with db_cursor() as (conn, cursor):`.
-A única rotina que fecha a conexão manualmente mais cedo (antes do fim do `with`) é
-`ppcp_posicao_estrutura`, de propósito, pra liberar a sessão Oracle antes do cálculo de netting em
-Python puro; o double-close que acontece no `finally` do `with` logo depois é inofensivo
+
+Três rotinas fecham a conexão manualmente mais cedo (antes do fim do `with`), de
+propósito, pra devolver a conexão ao pool antes de um processamento pesado em Python puro:
+`ppcp_posicao_estrutura` e `ppcp_posicao_itens` (antes do netting) e `ordens_producao_detalhe`
+(depois da última query); o double-close que acontece no `finally` do `with` logo depois é inofensivo
 (`_close_db` engole a exceção). Quase toda rota segue a mesma forma: uma ou mais queries
 somente-leitura, datas convertidas pra string, retorno `{"columns": [...], "rows": [...], "count":
 n}`.
+
+**Pool de conexões**: desde 2026-09-29 o app não abre mais uma conexão nova por requisição. O
+`lifespan` do FastAPI cria um `oracledb.create_pool(min=2, max=20, increment=1)` no startup e fecha
+no shutdown; `get_connection()` é só `_pool.acquire()` e `conn.close()` **devolve a conexão ao pool**
+em vez de encerrar a sessão Oracle. Consequência prática ao investigar sessão pendurada: o baseline
+de `v$session` não é mais 0 — são as 2 conexões mínimas do pool (até 20 sob carga). O que ainda
+indica vazamento é a contagem **crescer e não voltar** depois de uma rajada de erros.
+
+**Tratamento de erro e log**: cada rota é decorada com `@rota_api`, que devolve ao cliente só a
+mensagem (`detail`) e manda o traceback completo para o log. O middleware `_log_requisicoes` grava
+uma linha no início e no fim de toda requisição HTTP (com query string, status e duração) em
+`logs/<ip>.log`, um arquivo por IP de origem, com rotação a cada `MAX_LOG_LINHAS` (1000) linhas; erro
+vai também para `stderr` e para `logs/erros.log`. `_ip_atual`/`_req_id` são `contextvars` — é o
+`_req_id` (6 hex por requisição) que permite casar "Conexao Oracle aberta"/"ERRO" com a rota certa
+quando várias abas disparam ao mesmo tempo. `logs/` não é versionado.
+
+**Escrita**: o app é quase todo somente-leitura, com três exceções conhecidas — `PUT
+/api/carga-maquina/config` (grava o `config.json` em disco, escrita atômica via arquivo temporário +
+`replace`, protegida por `_config_lock`; cache em memória `_config_cache`), `POST
+/api/suprimentos/faltas-atualizar` (grava no portal externo da Lista de Faltas, fora do Oracle) e os
+dois `conn.commit()` de `/api/perfil-item/listar` e `/api/perfil-item/detalhe`, que existem porque a
+procedure `CLI_PERFIL_PR` insere/apaga em `OTIMIZA.OTM_MENSAGEM` (tabela permanente). Não há outra
+gravação no Oracle.
 
 Coisas importantes que não ficam óbvias lendo um endpoint isolado:
 
@@ -124,10 +155,14 @@ almox_id, flag)`, nunca de leitura direta de tabela.
 - **Multi-empresa (`empresa_id`)**: o ERP hospeda várias empresas (1, 3, 5). Toda rota recebe
   `empresa_id: int = 1` como query param com default — o default nunca é de fato usado, porque o
   frontend sempre envia o valor real explicitamente (ver abaixo). Filtre toda query nova por ele.
+  `GET /api/empresas` devolve id + nome (`FOCCO3I.TEMPRESAS`, fixo em `COD_EMP IN (1,3,5)`) para o
+  seletor de empresa do frontend — é uma das poucas rotas que **não** segue o contrato
+  `{columns, rows, count}` (devolve lista crua), junto com `GET /api/carga-maquina/config`.
 - **BOM/estrutura** — a explosão de estrutura usada pelos relatórios de posição
   (`/api/ppcp/posicao-estrutura`, `/api/ppcp/posicao-itens`) chama a procedure
   `OTIMIZA.CLI_AUX_EP_PR` (a mesma que o relatório nativo "Consulta Estrutura de Produtos" do ERP
-  usa), que povoa a Global Temporary Table `OTIMIZA.CLI_AUX_EP_WK` com a árvore já explodida —
+  usa) — e também por `/api/plano-alvo/dados`, o terceiro consumidor do motor —, que povoa a Global
+  Temporary Table `OTIMIZA.CLI_AUX_EP_WK` com a árvore já explodida —
   `_montar_estrutura_via_ep`, ver `migracao-cli-aux-ep-pr-concluida.md` para o histórico completo
   da migração (substituiu uma BFS manual em Python sobre `FOCCO3I.TCAD_EST_ITE`). A procedure já
   filtra sozinha vínculo pai/filho vencido (`DT_FIM` no passado) e expõe `IND_FANTASMA` por
@@ -145,6 +180,16 @@ almox_id, flag)`, nunca de leitura direta de tabela.
   `estrutura_listar`). Itens configuráveis (`TITENS.CONFIGURADO=1`) têm variantes em
   `FOCCO3I.TMASC_ITEM` (`ITEMPR_ID` → `ID`/`MASCARA`); o próprio estoque/ordens em aberto de um item
   configurável varia por máscara (`TMASC_ITEM_ID`), mas a estrutura embaixo dele não.
+  Na exibição, a posição dos componentes é consolidada por `(COD_ITEM, TMASC_ITEM_ID)` — não por
+  código só; documentos antigos que dizem "consolidado por código" estão defasados.
+- **GTT + pool de conexões (armadilha)**: as Global Temporary Tables que o app usa
+  (`OTIMIZA.CLI_AUX_EP_WK`, `OTIMIZA.CLI_PERFIL_WK`) são `DURATION = SYS$SESSION`, isto é *ON COMMIT
+  PRESERVE ROWS*. Como o pool reaproveita a mesma sessão Oracle entre requisições diferentes, linha
+  de uma requisição **poderia** ser lida pela seguinte. Hoje não vaza porque as duas procedures
+  truncam a própria GTT no início (`CLI_PERFIL_PR` faz `execute immediate 'truncate table
+CLI_PERFIL_WK'`; `CLI_AUX_EP_PR` idem com `CLI_AUX_EP_WK`). **Regra para rota nova**: se usar GTT,
+  garanta que a própria requisição trunca ou filtra o conteúdo — desde o pool não existe mais "cada
+  requisição tem sessão nova".
 - **`FOCCO3I.TITENS_PLANEJAMENTO.LLC`** guarda o low-level code oficial do MRP do próprio ERP, por
   `ITEMPR_ID` (1:1, unique constraint) — prefira usar esse valor em vez de recalcular localmente
   uma profundidade de BOM quando um relatório precisar de "LLC".
@@ -157,16 +202,32 @@ almox_id, flag)`, nunca de leitura direta de tabela.
 ### Frontend: sem framework, módulos "janela"
 
 `public/index.html` carrega `main-logic.js`, `window-manager.js`, depois um script por
-`public/js/janelas/*.js`. Cada janela é uma IIFE autocontida atribuída a `window.Janelas.<nome>`,
-expondo `{ montar, ativar, desativar }`:
+`public/js/janelas/*.js` (mais `public/js/carga-comum.js`, utilitário compartilhado carregado antes
+de `cargamaquina.js`/`planoalvo.js`, e `js/init.js` por último). Cada janela é uma IIFE autocontida
+atribuída a `window.Janelas.<nome>`, expondo `{ montar, ativar, desativar }`:
 
 - `montar()` roda uma única vez, na primeira vez que a aba é aberta (liga os listeners do DOM,
   dispara a carga inicial de dado).
 - `ativar()`/`desativar()` rodam toda vez que a aba é trocada/deixada.
 
 `window-manager.js` controla a troca de aba (`WindowManager.ativarJanela(nome)`), alterna a
-visibilidade de `.janela`, e persiste a última aba aberta em `localStorage`. Janelas: `estoque`,
-`ordens`, `estrutura`, `cargamaquina`, `pdvenda`, `pdcompra`, `relatorios`, `config`.
+visibilidade de `.janela`, e persiste a última aba aberta em `localStorage`. Janelas (o array
+`JANELAS_VALIDAS` é a lista canônica): `estoque`, `ordens`, `estrutura`, `cargamaquina`, `planoalvo`,
+`pdvenda`, `pdcompra`, `relatorios`, `config`.
+
+Duas janelas compartilham motor: **`cargamaquina`** agenda *forward* (fill-forward) as ordens
+abertas reais do ERP, e **`planoalvo`** é o espelho *backward* — não existe ordem no ERP, o usuário
+digita linhas de `{item, máscara, quantidade, data-alvo}` e o motor recua no tempo a partir da
+data-alvo (`GET /api/plano-alvo/dados`, que explode a BOM via `CLI_AUX_EP_PR` e lê o **roteiro-mestre
+`FOCCO3I.TROTEIRO`** filtrando `ALTERNATIVO=0`, `INATIVA=0` e vigência, não `TORDENS_ROT`). O
+Plano-Alvo usa uma checagem de material simplificada e agenda numa pista própria, sem misturar com a
+carga real. As primitivas puras de calendário/capacidade/material que os dois usam moram em
+`public/js/carga-comum.js` (`window.CargaComum`, carregado antes das janelas): elas recebem
+`turnos`/`feriados`/`recursosCentros` por parâmetro e nunca leem estado de módulo — em
+`cargamaquina.js` os nomes antigos (`ehDiaUtil`, `avancarHorasUteis`) sobrevivem só como wrappers de
+uma linha injetando o estado. `CargaComum` também centraliza o acesso à config compartilhada
+(`configGet`/`configSet`, com um único `GET /api/carga-maquina/config` por carregamento de página,
+cacheado numa promise).
 
 `main-logic.js` expõe estado compartilhado como `window.Mazi`:
 
@@ -174,17 +235,23 @@ visibilidade de `.janela`, e persiste a última aba aberta em `localStorage`. Ja
   (`mazi_empresa_id`). **Sempre leia a empresa atual por aqui** (`window.Mazi.empresaId()`,
   normalmente cacheado uma vez por carregamento de módulo numa variável local `EMPRESA_ID`) em vez
   de assumir um default — toda chamada de fetch precisa passar isso como `empresa_id`. Trocar de
-  empresa limpa todo o IndexedDB e recarrega a página.
+  empresa esvazia as stores listadas no array `STORES` (as 10 que guardam dado de uma empresa
+  específica) e recarrega a página — `ordensVistas` e `cargaMaquinaConfig` ficam **de fora de
+  propósito** (preferência do usuário e config operacional, não dado de empresa). Ao criar uma store
+  nova, decida em qual dos dois grupos ela entra.
 - `fetchComTimeout(url, opcoes)` — wrapper central sobre o `fetch()` nativo, usado por toda chamada
   às APIs locais nos módulos de janela. Cancela a requisição via `AbortController` depois de
   `opcoes.timeoutMs` (default `FETCH_TIMEOUT_MS = 60000`, 60s) e lança um erro claro
   (`erro.isTimeout = true`) em vez de deixar a Promise pendurada indefinidamente se o backend
   travar numa query Oracle longa. Aceita as mesmas opções do `fetch()` nativo.
 - Um wrapper de IndexedDB (`dbGet`/`dbPut`/`dbGetAll`/`dbSubstituirStore`/`dbCount`) sobre um banco
-  chamado `MaziMRP`, com uma object store por domínio de dado (`estoque`, `estrutura`, `ordens`,
-  `pedidosCompra`, `pedidosVenda`, `roteiros`, `ordensVistas`, mais `cargaMaquinaConfig`/
-  `cargaMaquinaSnapshot`/`cargaMaquinaCenarios` — ver `função_carga_máquina.md`) — é um cache local
-  do que a janela correspondente carregou por último do backend, não é fonte de verdade.
+  chamado `MaziMRP` (versão 6 hoje), com uma object store por domínio de dado (`estoque`,
+  `estrutura`, `ordens`, `pedidosCompra`, `pedidosVenda`, `roteiros`, `ordensVistas`, mais
+  `cargaMaquinaConfig`/`cargaMaquinaSnapshot`/`cargaMaquinaCenarios` e
+  `planoAlvoLinhas`/`planoAlvoResultado`) — é um cache local do que a janela correspondente carregou
+  por último do backend, não é fonte de verdade. Turnos/feriados/temposPadrao/recursosCentros de
+  Carga Máquina **não** moram mais só aqui: são compartilhados entre usuários via `config.json` no
+  backend (`GET`/`PUT /api/carga-maquina/config`).
 - `window.MaziIndex` — `Map`s em memória montados a partir dessas stores (`construirIndices`) pra
   uma janela conseguir referenciar dado de outra sem buscar de novo (ex.: o modal da Estrutura
   busca ordens abertas de um componente via `MaziIndex.ordensPorItem`).
@@ -207,23 +274,47 @@ janelas; nos relatórios sob demanda (a maioria de `relatorios.js`) é renderiza
 
 ## Outro contexto do repositório
 
-- `função_MPS_calculos.md` documenta as fórmulas de `/api/ppcp/mps` e a semântica de coluna de
-  `MAZ_PLANEJAMENTO_PRODUCAO_VW` em detalhe — leia antes de tocar em lógica de planejamento
-  adjacente ao MPS.
-- `função_carga_máquina.md` documenta o módulo Carga Máquina por completo: a fonte de dado de
-  `/api/carga-maquina/ordens`, o motor de agendamento fill-forward (cálculo de calendário, busca de
-  vaga por pista de recurso, prioridade EDD por `DT_FINAL`), o loop de ponto-fixo de disponibilidade
-  de material, o Gantt (peculiaridades do vis-timeline, setas de precedência/dependência) e
-  decisões deliberadas de escopo (sem `CLI_PERFIL_PR`, sem drag-and-drop de reagendamento). Leia
-  antes de tocar em `public/js/janelas/cargamaquina.js` ou `/api/carga-maquina/ordens`.
-- `migracao-cli-aux-ep-pr-concluida.md` documenta a migração do motor de explosão de estrutura para
-  `CLI_AUX_EP_PR`/`CLI_AUX_EP_WK` (ver seção de BOM/estrutura acima) e junta o que antes era
-  descrito por três correções pontuais separadas.
-- `correcao-estrutura-vinculo-vencido-e-fantasma.md`, `correcao-estoque-zerado-sem-planejamento-em-aberto.md`,
-  `correcao-netting-of-nao-gera-demanda-componentes.md` e
-  `correcao-posicao-itens-mascaras-raiz-mescladas.md` são os registros das correções pontuais que
+**Todos os `.md` de documentação deste projeto ficam em `Claude outputs/`** (a raiz só tem o
+`CLAUDE.md`). Ao seguir um link relativo de dentro de um desses documentos para código, o caminho
+sobe um nível (`../oracle_server.py`).
+
+- `Claude outputs/função_MPS_calculos.md` documenta as fórmulas de `/api/ppcp/mps` e a semântica de
+  coluna de `MAZ_PLANEJAMENTO_PRODUCAO_VW` em detalhe — leia antes de tocar em lógica de
+  planejamento adjacente ao MPS.
+- `Claude outputs/função_carga_máquina.md` documenta o módulo Carga Máquina por completo: a fonte de
+  dado de `/api/carga-maquina/ordens`, o motor de agendamento fill-forward (cálculo de calendário,
+  busca de vaga por pista de recurso, prioridade EDD por `DT_FINAL`), o loop de ponto-fixo de
+  disponibilidade de material, o Gantt (peculiaridades do vis-timeline, setas de
+  precedência/dependência) e decisões deliberadas de escopo (sem `CLI_PERFIL_PR`, sem drag-and-drop
+  de reagendamento). Leia antes de tocar em `public/js/janelas/cargamaquina.js` ou
+  `/api/carga-maquina/ordens`.
+- `Claude outputs/plano-remover-dependencia-otimiza.md` é o plano em 6 fases para o app ler **só**
+  `FOCCO3I`, sem nenhum objeto do schema OTIMIZA e sem criar objeto novo no banco. Fase 1 (as views
+  `CLI_I*_VW`/`CLI_CONF_ITENS_VW` viradas CTE) está concluída; as fases 2 a 5 (saldo de estoque,
+  situação da demanda, perfil do item, explosão de estrutura) **não foram iniciadas** e a fase 6
+  (grants + documentação) está parcial — a documentação saiu, o `REVOKE`/`DROP SYNONYM` não. As fases
+  4 e 5 estão bloqueadas por grants que o usuário do app ainda não tem. Leia antes de mexer em qualquer coisa que toque `OTIMIZA.*` — e ver
+  `Ações pendentes.md`.
+- `Claude outputs/migracao-cli-aux-ep-pr-concluida.md` documenta a migração do motor de explosão de
+  estrutura para `CLI_AUX_EP_PR`/`CLI_AUX_EP_WK` (ver seção de BOM/estrutura acima) e junta o que
+  antes era descrito por três correções pontuais separadas.
+- `Claude outputs/correcao-*.md` (`correcao-estrutura-vinculo-vencido-e-fantasma`,
+  `correcao-estoque-zerado-sem-planejamento-em-aberto`,
+  `correcao-netting-of-nao-gera-demanda-componentes`,
+  `correcao-posicao-itens-mascaras-raiz-mescladas`) são os registros das correções pontuais que
   antecederam (e, no caso do primeiro, foram absorvidas por) a migração acima — ver o cabeçalho de
   cada um pra saber o que ainda vale hoje e o que só é histórico.
-- `AUDITORIA-*.md` são retratos de auditoria de sessões passadas, não documentos vivos — úteis para
-  histórico, mas não trate como estado atual sem conferir no código.
+- `Claude outputs/funcao-relatorio-financeiro-posicao-estrutura.md` documenta o relatório financeiro
+  de posição/estrutura (`/api/ppcp/relatorio-financeiro`).
+- `Claude outputs/sugestao_producao_capacidade_calculos.md` é **proposta**, não implementação —
+  confira o cabeçalho de status antes de assumir que algo ali existe no código.
+- `Claude outputs/AUDITORIA-*.md` são retratos de auditoria de sessões passadas, não documentos
+  vivos — úteis para histórico, mas não trate como estado atual sem conferir no código. Cada um tem
+  no topo um bloco "Revisão de status" dizendo o que já foi corrigido e o que segue aberto.
+- `Ações pendentes.md` (raiz) é o inventário consolidado do que está em aberto em todos esses
+  documentos, com severidade e esforço — é o melhor ponto de partida para "o que falta fazer".
+- `Claude outputs/Outros Docs/` guarda o que não é documentação narrativa: `requirements.txt` e
+  `criar_user_gerenciador_mazi.sql` (script de criação/grants do usuário de aplicação no Oracle).
 - `.mcp.json` registra os servidores MCP locais deste projeto (`oracle-local`, `playwright`).
+- `.claude/skills/novo-endpoint/` é a skill com o checklist de como adicionar uma rota GET nova e,
+  opcionalmente, expô-la como relatório no frontend.

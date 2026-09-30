@@ -1,6 +1,24 @@
 # Carga Máquina — arquitetura e cálculos
 
-Documenta o módulo **Carga Máquina** (`public/js/janelas/cargamaquina.js`, ~1950 linhas): um
+> **Verificado em 2026-09-30:** implementado, com divergências (ver notas).
+>
+> Auditoria de 30/09/2026 — o endpoint, o motor de agendamento, o loop de material, as setas
+> do Gantt e as duas decisões de escopo ("sem `CLI_PERFIL_PR`", "sem drag-and-drop") continuam
+> exatamente como descrito. Quatro coisas mudaram desde a última revisão e foram corrigidas
+> aqui:
+>
+> 1. **As primitivas de calendário/capacidade/material saíram deste módulo** para
+>    [`../public/js/carga-comum.js`](../public/js/carga-comum.js) (`window.CargaComum`),
+>    compartilhadas com a janela nova **Plano-Alvo** (agendamento reverso). Em
+>    `cargamaquina.js` os nomes antigos sobrevivem como wrappers de uma linha (ver §4).
+> 2. **A configuração não mora mais no IndexedDB** — foi para um JSON no servidor, via
+>    `GET`/`PUT /api/carga-maquina/config`, e é compartilhada com o Plano-Alvo (ver §3).
+> 3. **A cor do bloco no Gantt agora é por item**, não por origem; Interno/Terceiro virou uma
+>    faixa lateral (`border-left`) — ver §9.
+> 4. O arquivo cresceu para ~2258 linhas.
+
+Documenta o módulo **Carga Máquina** ([`../public/js/janelas/cargamaquina.js`](../public/js/janelas/cargamaquina.js),
+~2258 linhas): um
 mini-APS (_Advanced Planning & Scheduling_) que roda **inteiramente no browser**, calculando um
 agendamento fill-forward por centro de trabalho a partir das ordens de produção abertas lidas ao
 vivo do Oracle. Não usa nenhuma tabela/view de agendamento do ERP — a "verdade" sobre onde cada
@@ -10,11 +28,17 @@ Portado de um protótipo anterior (`_Pica/public/janela-cargamaquina.js`, projet
 upload de XML) para este projeto (dados ao vivo via Oracle, sem upload). Ler este documento antes
 de mexer em qualquer coisa relacionada a agendamento, disponibilidade de material ou no Gantt.
 
+**Módulo irmão:** [`../public/js/janelas/planoalvo.js`](../public/js/janelas/planoalvo.js) (janela
+"Plano-Alvo", endpoint `GET /api/plano-alvo/dados`) é o espelho **backward** deste motor — o
+usuário digita item + máscara + quantidade + data-alvo (sem ordem real no ERP) e o cálculo recua
+no tempo. Os dois compartilham as primitivas de `carga-comum.js` e a **mesma** configuração de
+turnos/feriados/recursos por centro. Mexer numa primitiva mexe nos dois.
+
 ## Índice
 
 1. Fonte de dados (`/api/carga-maquina/ordens`)
 2. Modelo de dados: "operação agendável"
-3. Configuração e persistência (IndexedDB)
+3. Configuração e persistência (JSON no servidor + IndexedDB)
 4. Motor de agendamento (fill-forward)
 5. Checagem de disponibilidade de material
 6. Violações de prazo
@@ -22,10 +46,11 @@ de mexer em qualquer coisa relacionada a agendamento, disponibilidade de materia
 8. Snapshot e cenários salvos
 9. Frontend: Gantt, layout, config UI
 10. Limitações conhecidas / não implementado
+11. Primitivas compartilhadas (`carga-comum.js`) e o módulo irmão Plano-Alvo
 
 ---
 
-## 1. Fonte de dados — `GET /api/carga-maquina/ordens` (`oracle_server.py`)
+## 1. Fonte de dados — `GET /api/carga-maquina/ordens` ([`../oracle_server.py`](../oracle_server.py), linha 3373)
 
 Endpoint **bulk** (3 queries, sem N+1): traz de uma vez todas as ordens de produção abertas da
 empresa, cada uma com o roteiro completo e, por operação, os componentes que ela consome.
@@ -90,8 +115,8 @@ ordem, que é o que os outros endpoints fazem.
 
 Python agrupa as 3 queries em memória: `{ordens: [{...cabeçalho, roteiro: [{...op, componentes:
 [...]}]}], count}`. Tamanho real observado (empresa 1, ordens abertas): **634 ordens, 854
-operações de roteiro, 3047 vínculos de componente** — bulk único, sem paginação, tranquilo pro
-volume atual.
+operações de roteiro, 3047 vínculos de componente** (medição de 09/2026 — o ERP muda todo dia,
+tratar como ordem de grandeza) — bulk único, sem paginação, tranquilo pro volume atual.
 
 ---
 
@@ -123,19 +148,38 @@ achou → `semTempo = true`, `horasProducao = 0` pra essa operação (só o prep
 
 ---
 
-## 3. Configuração e persistência (IndexedDB)
+## 3. Configuração e persistência
 
-Não existe um `M.getConfig` genérico no projeto (main-logic.js só expõe `dbGet/dbPut/dbGetAll/
-dbSubstituirStore/dbCount`) — Carga Máquina implementa a própria persistência de config em cima
-desses primitivos, banco `MaziMRP`, versão 5 (bump feito pra esta feature):
+> **Mudou depois da primeira versão deste documento (conferido em 30/09/2026).** A config
+> **saiu do IndexedDB** e passou para um arquivo JSON no servidor, exposto por
+> `GET /api/carga-maquina/config` (devolve o dict inteiro) e
+> `PUT /api/carga-maquina/config` (grava **uma chave por vez**, corpo `{"chave", "valor"}` —
+> justamente pra uma aba não sobrescrever com payload parcial o que outra aba salvou). No
+> backend é `_load_config`/`_save_config`/`_config_cache` + `_config_lock`, no topo do
+> `oracle_server.py`. O frontend fala com isso por `CargaComum.configGet(M, chave, padrao)` /
+> `CargaComum.configSet(M, chave, valor)`, que cacheia o GET numa promise única
+> (`_configApiPromise`) — em `cargamaquina.js` os nomes locais `configGet`/`configSet`
+> sobrevivem como wrappers de uma linha.
+>
+> Motivo da mudança: a **mesma** config é consumida pelo Plano-Alvo, e config no IndexedDB
+> ficaria presa a um navegador/máquina. Consequência: turnos, feriados e recursos por centro
+> agora são cadastro **do servidor**, compartilhado por todos os usuários e por todas as
+> empresas — trocar de empresa não zera mais nada disso.
+>
+> O object store `cargaMaquinaConfig` **continua sendo criado** pelo `onupgradeneeded` do
+> `main-logic.js` (não foi removido), mas nenhum código lê/escreve nele hoje — é resíduo.
 
-| Store                  | keyPath                  | Conteúdo                                                        | Zera ao trocar empresa?                                             |
-| ---------------------- | ------------------------ | --------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `cargaMaquinaConfig`   | `chave`                  | `{chave, valor}` — turnos/feriados/temposPadrao/recursosCentros | **Não** (mesmo padrão do módulo original: config não é por empresa) |
-| `cargaMaquinaSnapshot` | `id` (só `"atual"`)      | Último agendamento calculado (operações serializadas + meta)    | Sim                                                                 |
-| `cargaMaquinaCenarios` | `id` (`"cm_"+timestamp`) | Cenários nomeados salvos pelo usuário                           | Sim                                                                 |
+O banco IndexedDB `MaziMRP` está hoje na **versão 6** (não 5 — o bump 6 criou as stores do
+Plano-Alvo) e guarda ainda, para este módulo:
 
-Chaves em `cargaMaquinaConfig`:
+| Store                  | keyPath                  | Conteúdo                                                     | Zera ao trocar empresa? |
+| ---------------------- | ------------------------ | ------------------------------------------------------------ | ----------------------- |
+| `cargaMaquinaSnapshot` | `id` (só `"atual"`)      | Último agendamento calculado (operações serializadas + meta) | Sim                     |
+| `cargaMaquinaCenarios` | `id` (`"cm_"+timestamp`) | Cenários nomeados salvos pelo usuário                         | Sim                     |
+| `cargaMaquinaConfig`   | `chave`                  | **Resíduo** — criado, não usado mais (ver caixa acima)       | —                       |
+| `planoAlvoLinhas` / `planoAlvoResultado` | `id`   | Da janela Plano-Alvo, não deste módulo                       | Sim                     |
+
+Chaves da config (no JSON do servidor; as constantes `CHAVE_*` em `cargamaquina.js`):
 
 - **`turnos`** — `{turno1Inicio, turno1Fim, turno2Inicio, turno2Fim, agendamento, pisoDtInicial,
 verificarMaterial}`. Padrão: `07:30-11:40` / `12:40-17:30`, `agendamento: true`,
@@ -160,12 +204,28 @@ demanda** (clique explícito em "Calcular Carga Máquina"), nunca automático ao
 
 ## 4. Motor de agendamento (fill-forward)
 
-### Primitivas de calendário (`obterTurnosConfig`, `ehDiaUtil`, `proximoInstanteUtil`,
+### Primitivas de calendário
 
-`avancarHorasUteis`)
-Só dois turnos suportados (hardcoded). `avancarHorasUteis(inicio, horas)` é a primitiva "some N
-horas úteis" — consome tempo dentro do(s) turno(s), pulando fim de semana/feriado/almoço/fora de
-expediente automaticamente. `clampFuturo(date, agora)` nunca deixa uma âncora cair no passado.
+> **Mudou (30/09/2026):** essas primitivas foram **extraídas** para
+> [`../public/js/carga-comum.js`](../public/js/carga-comum.js) (`window.CargaComum`), para serem
+> compartilhadas com o Plano-Alvo. São funções **puras** — recebem `turnos`/`feriados`/
+> `recursosCentros` por parâmetro em vez de ler `estado.*`. Em `cargamaquina.js` os nomes
+> `obterTurnosConfig()`, `proximoInstanteUtil(date)`, `clampFuturo`, `contarDiasUteis`,
+> `recursoCentro`, `capacidadeCentroHoraria`, `paraSegundos`, `primeiroSlotLivre` sobrevivem como
+> wrappers de uma linha que injetam o estado do módulo. **`ehDiaUtil` e `avancarHorasUteis` não
+> existem mais como nome local** em `cargamaquina.js` — só dentro do `CargaComum`, alcançados
+> indiretamente por `proximoInstanteUtil`/`primeiroSlotLivre`.
+>
+> `carga-comum.js` também exporta os **espelhos backward** usados só pelo Plano-Alvo
+> (`instanteUtilAnterior`, `recuarHorasUteis`, `ultimoSlotLivreAntes`) e a persistência de
+> config (`configGet`/`configSet`, §3) e de material (`construirSaldoEstoquePorItem`,
+> `construirComprasPendentesPorCodigo`, `resolverProducao`, `construirTimelineItem`,
+> `saldoNoInstante`, §5).
+
+Só dois turnos suportados (hardcoded). `avancarHorasUteis(inicio, horas, cfgTurnos, feriados)` é a
+primitiva "some N horas úteis" — consome tempo dentro do(s) turno(s), pulando fim de
+semana/feriado/almoço/fora de expediente automaticamente. `clampFuturo(date, agora)` nunca deixa
+uma âncora cair no passado.
 
 ### Busca de vaga (`primeiroSlotLivre`)
 
@@ -204,8 +264,10 @@ undefined`). Ligado → entra no loop de ponto-fixo de material (§5), até 6 it
 ## 5. Checagem de disponibilidade de material
 
 Simulação de saldo corrente **independente do MPS/MRP** (não usa `MAZ_PLANEJAMENTO_PRODUCAO_VW`
-nem `CLI_PERFIL_PR`/`TPERFIL_ITENS` — ver §10 sobre essa decisão), construída em cima de dados já
-carregados no IndexedDB por outras janelas:
+nem `CLI_PERFIL_PR`/`TPERFIL_ITENS` — ver §10 sobre essa decisão, **reconfirmada em 30/09/2026**),
+construída em cima de dados já carregados no IndexedDB por outras janelas. As funções citadas
+abaixo (`construirTimelineItem`, `resolverProducao`, `saldoNoInstante`...) hoje moram em
+`carga-comum.js`; `cargamaquina.js` as chama por wrapper:
 
 - **Saldo atual**: `M.MaziIndex.estoquePorChave` (populado pela janela Estoque), somado por
   `codigo|mascaraId` — a chave do store inclui almoxarifado, então soma todos.
@@ -309,11 +371,19 @@ snapshot ativo. Carregar um cenário salvo sobrescreve o snapshot ativo e re-ren
   runtime, com `white-space:nowrap` por padrão — **colapsa qualquer `\n` numa linha só**. Overridado
   com `!important` (`white-space: pre-line`) em `gerenciador.css`, já que a regra injetada pela lib
   vem depois da nossa no cascade.
-- **Legenda** (`.legenda-gantt`, dentro da própria toolbar de zoom): Interno/Terceiro/Fora do
-  turno/Feriado/Atraso previsto/Empurrada por falta de material/Falta de material sem
-  previsão/Início do planejamento. Atraso e falta de material **não recolorem o bloco inteiro**
-  (apagaria a cor de origem) — viram borda tracejada + selo de texto (`::before` com `⚠`/`📦`
-  Unicode, não ícone Font Awesome — content HTML do vis-timeline passa por sanitização própria).
+- **Cor do bloco = item** (`corPorItem(op.codItem)`, aplicado como `style:
+"background-color: ..."` no item do vis-timeline). **Mudou desde a primeira versão deste
+  documento:** antes o fundo do bloco era a origem (Interno/Terceiro); hoje a origem é só uma
+  **faixa lateral** (`border-left`, classes `op-origem-interno` / `op-origem-terceiro`), pra
+  liberar o fundo e conseguir distinguir os itens de bate-pronto no Gantt.
+- **Legenda** (`.legenda-gantt`, dentro da própria toolbar de zoom): Cor do bloco = item /
+  Interno / Terceiro / Fora do turno / Feriado / Atraso previsto / Empurrada por falta de
+  material / Falta de material sem previsão / Início do planejamento. Atraso e falta de material
+  **não recolorem o bloco inteiro** (apagaria a cor do item) — viram borda tracejada + selo de
+  texto (`::before` com `⚠`/`📦` Unicode, não ícone Font Awesome — content HTML do vis-timeline
+  passa por sanitização própria).
+- **Texto do bloco**: só `codItem · qtdePendente`. Número da ordem e operação saíram do bloco (a
+  trilha já diz o centro) e continuam no tooltip.
 - **Layout full-height/full-width**: diferente das outras janelas (`.container` com `max-width` e
   altura natural, página inteira rola), Carga Máquina é tipo "app": `.container` vira
   `height:100vh; display:flex; flex-direction:column; overflow:hidden`, cada aba (`.cm-view`) é
@@ -341,11 +411,57 @@ snapshot ativo. Carregar um cenário salvo sobrescreve o snapshot ativo e re-ren
   calculados no próprio motor (`resolverProducao`), zero chamada extra ao Oracle — mais rápido, mas
   só enxerga fornecimento vindo de outra ordem do mesmo conjunto agendado (não pedido de compra de
   matéria-prima, nem dependência entre planos de MRP diferentes).
-- **Sem reagendamento manual (drag-and-drop) no Gantt** — qualquer replanejamento fino exige mexer
-  direto no ERP.
+- **Sem reagendamento manual (drag-and-drop) no Gantt** — reconfirmado em 30/09/2026: as opções
+  do `vis.Timeline` **não** incluem `editable`/`onMove`, então o vis nem habilita arrasto de item.
+  Qualquer replanejamento fino exige mexer direto no ERP. (Desde então existe o **Plano-Alvo**,
+  que é a válvula de escape: simula "quero X até tal data" sem tocar no ERP — mas é uma agenda
+  própria e limpa, não um arrasto dentro da carga real.)
 - **Sequenciamento único (EDD por prazo de entrega)** — sem priorização alternativa (FIFO, _critical
   ratio_, prioridade manual).
 - **`TCAD_EST_ITE`**/roteiro não filtra por `DT_INI`/`DT_FIM` de vigência (mesmo gap pré-existente
   documentado no `CLAUDE.md` pra Estrutura).
 - Todo o cálculo roda **sob demanda** (clique em "Calcular"), nunca automático — trocar de aba,
   reabrir a janela ou salvar uma config nunca recalcula sozinho.
+- **Sem tempo por operação no ERP** — `TORDENS_ROT` não tem data de início/fim por operação, só a
+  ordem tem (`DT_INICIAL`/`DT_FINAL`). Toda operação de uma ordem herda as datas da ordem quando o
+  agendamento está desligado.
+- **Um único calendário global** (2 turnos + feriados) para toda a fábrica — não há turno por
+  centro de trabalho nem por recurso.
+
+---
+
+## 11. Primitivas compartilhadas (`carga-comum.js`) e o módulo irmão Plano-Alvo
+
+Seção acrescentada na auditoria de 30/09/2026.
+
+[`../public/js/carga-comum.js`](../public/js/carga-comum.js) (`window.CargaComum`, ~371 linhas,
+carregado no `index.html` antes das janelas) concentra tudo que os dois motores de agendamento do
+projeto usam em comum. Todas as funções são puras: recebem `turnos`/`feriados`/`recursosCentros`
+por parâmetro, nunca leem `estado.*` de um módulo.
+
+| Grupo                | Funções                                                                                                                                     | Quem usa                |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| Calendário (forward) | `fmtDataIso`, `paraSegundos`, `turnosPadrao`, `obterTurnosConfig`, `ehDiaUtil`, `proximoInstanteUtil`, `avancarHorasUteis`, `clampFuturo`, `contarDiasUteis` | Carga Máquina + Plano-Alvo |
+| Calendário (backward) | `instanteUtilAnterior`, `recuarHorasUteis`, `ultimoSlotLivreAntes`                                                                          | só Plano-Alvo           |
+| Capacidade           | `recursoCentro`, `capacidadeCentroHoraria`, `primeiroSlotLivre`                                                                              | Carga Máquina (+ `recursoCentro` no Plano-Alvo) |
+| Config               | `configGet`, `configSet` (falam com `/api/carga-maquina/config`, ver §3)                                                                      | os dois                 |
+| Material             | `construirSaldoEstoquePorItem`, `construirComprasPendentesPorCodigo`, `resolverProducao`, `construirTimelineItem`, `saldoNoInstante`          | os dois                 |
+
+**Plano-Alvo** ([`../public/js/janelas/planoalvo.js`](../public/js/janelas/planoalvo.js), ~817
+linhas, janela `planoalvo`, endpoint `GET /api/plano-alvo/dados`) é o espelho **backward**: não
+existe ordem no ERP: o usuário monta linhas de `{item, máscara, quantidade, data-alvo}` e o motor
+(`executarPassoBackward`) recua no tempo a partir da data-alvo, operação a operação do **item
+raiz**, usando `ultimoSlotLivreAntes` em vez de `primeiroSlotLivre`. Diferenças de escopo
+deliberadas em relação a este módulo:
+
+- **Agenda própria e limpa** — não mistura com a carga real das ordens abertas (cada cálculo parte
+  de intervalos vazios por centro).
+- **Só o item raiz é agendado por capacidade**; a árvore BOM abaixo dele vira uma checagem de
+  material simplificada (`avaliarMaterialSimplificado`): um único evento de consumo, na data
+  calculada de início da 1ª operação do raiz, **sem** loop de ponto-fixo.
+- **Roteiro vem de `FOCCO3I.TROTEIRO`** (roteiro-mestre do item, filtrando `ALTERNATIVO = 0`,
+  `INATIVA = 0` e vigência `DT_INICIO..DT_FIM`), não de `TORDENS_ROT` — não há ordem de onde tirar
+  roteiro.
+- Compartilha com este módulo **a mesma config** de turnos/feriados/recursos por centro (§3) e
+  os mesmos `MaziIndex.estoquePorChave`/`pedidosCompraPorId` para material.
+- Persiste em IndexedDB nas stores próprias `planoAlvoLinhas` / `planoAlvoResultado`.

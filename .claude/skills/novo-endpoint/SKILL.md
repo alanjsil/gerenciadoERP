@@ -83,13 +83,19 @@ AS (...)`) que não depende do objeto compilado. Exemplo real (linha ~1482 de
        WHERE civ.EMPR_ID = :empresa_id
   """), {"empresa_id": empresa_id})
   ```
-- **Se a query referenciar `MAZ_PLANEJAMENTO_PRODUCAO_VW`**: use `with_planejamento_vw(sql)` em vez
-  de `with_cli_itens_vw` — ela já inclui a CTE de `CLI_ITENS_VW` por dentro (a CTE de planejamento
-  faz `JOIN` com ela, e o Oracle não aceita dois `WITH` de nível superior na mesma query). Nunca
-  empilhe as duas funções na mesma query; se precisar só de `CLI_ITENS_VW`, use só
-  `with_cli_itens_vw`.
+- **Na prática, prefira `montar_ctes(sql)`**: desde 2026-09-29 `with_cli_itens_vw` e
+  `with_planejamento_vw` são apenas apelidos de `montar_ctes`, que resolve **qualquer** combinação
+  das views registradas em `_CTES_VIEWS` — `CLI_ITENS_VW`, `MAZ_PLANEJAMENTO_PRODUCAO_VW`,
+  `CLI_IPDV_VW`, `CLI_IPDC_VW`, `CLI_INFS_VW` e `CLI_CONF_ITENS_VW` — puxando as dependências de cada
+  uma e emitindo **um único** `WITH` (o Oracle não aceita dois `WITH` de nível superior na mesma
+  query). Não empilhe as funções: uma chamada de `montar_ctes` cobre a query inteira. Ao criar uma
+  view nova no OTIMIZA, nunca a referencie direto — copie como CTE e registre em `_CTES_VIEWS` (o
+  usuário da aplicação não recebe `GRANT SELECT` nas views do OTIMIZA: ORA-01720).
 - **Saldo de estoque**: sempre via a function `OTIMIZA.MAZ_RET_SLD_ESTQ_FC(empr_id, item_id,
-tmasc_item_id, almox_id, flag)` — nunca leitura direta de tabela de saldo.
+tmasc_item_id, almox_id, flag)` — nunca leitura direta de tabela de saldo. (Há um plano de
+  substituir essa function por uma CTE `SLD_ESTQ` sobre `FOCCO3I.TESTQ`, para o app deixar de
+  depender do schema OTIMIZA — ver `Claude outputs/plano-remover-dependencia-otimiza.md`, Fase 2.
+  Enquanto não estiver feito, continue usando a function.)
 - **Explosão de estrutura/BOM**: se a rota nova precisa nettar necessidade a partir de uma
   árvore de componentes, reaproveite `_montar_estrutura_via_ep` (que chama a procedure
   `OTIMIZA.CLI_AUX_EP_PR` / GTT `OTIMIZA.CLI_AUX_EP_WK`) em vez de escrever uma nova BFS manual

@@ -1,5 +1,13 @@
 # Auditoria: divergência de Faturamento (nosso R$ 390,5k vs oficial R$ 405,4k) — Setembro/2026
 
+> **Revisão de status — 2026-09-30:** Documento 100% histórico — a correção segue integralmente no código, nenhum achado aberto.
+>
+> - `FATURAMENTO_TOTAL_SQL = "tn.VLR_CONTABIL"` — **corrigido e mantido**: `oracle_server.py:2270`, somado em `/api/fiscal/faturamento-mensal` (`oracle_server.py:2300`).
+> - `FATURAMENTO_VALOR_SQL` (produto líquido) preservada nos rankings — **corrigido e mantido**: definida em `oracle_server.py:2264`, usada em `-por-produto` (`:2370`), `-por-mascara` (`:2408`) e `-detalhado` (`:2448`).
+> - Constantes de decomposição `FATURAMENTO_IMPOSTO_SQL`/`FRETE`/`OUTRAS_DESPESAS` — **corrigido e mantido**: `oracle_server.py:2279-2282`.
+> - `GET /api/fiscal/faturamento-resumo-mes` — **corrigido e mantido**: `oracle_server.py:2313-2331`.
+> - 4 cards + rodapé no frontend — **corrigido e mantido**: `public/index.html:848-869`, CSS em `public/css/gerenciador.css:1905-1960`, carga em `public/js/janelas/relatorios.js:1877` (`carregarFaturamentoResumoMes`).
+
 **Data:** 14/09/2026
 **Arquivos alterados:** `oracle_server.py`, `public/index.html`, `public/css/gerenciador.css`,
 `public/js/janelas/relatorios.js`

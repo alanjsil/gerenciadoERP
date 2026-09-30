@@ -1,11 +1,41 @@
 # Sugestão de Produção e Capacidade — Cálculos e Consultas
 
-> Documentação de apoio (não é endpoint do `oracle_server.py`, foi feita direto via consulta ao
+> **Verificado em 2026-09-30:** PROPOSTA não implementada.
+>
+> **Este documento não descreve nenhum recurso existente do Gerenciador MAZI.** É o registro de
+> uma análise feita ad-hoc (consulta SQL rodada à mão + planilhas), não uma especificação de algo
+> que esteja no código. Auditoria de 30/09/2026, conferida diretamente:
+>
+> - **Não existe endpoint.** Nenhuma rota do `../oracle_server.py` implementa essa análise
+>   (não há nada tipo `/api/ppcp/sugestao-producao`, `/api/ppcp/capacidade` etc.).
+> - **Não existe tela.** Nenhuma entrada do array `RELATORIOS` em
+>   [`../public/js/janelas/relatorios.js`](../public/js/janelas/relatorios.js) e nenhuma janela de
+>   `../public/js/janelas/` expõe isso.
+> - **`TMOV_ESTQ`/`TTP_MOV_ESTQ` não são lidas por lugar nenhum do código.** O único lugar onde
+>   `TMOV_ESTQ` aparece no `oracle_server.py` é um **comentário** explicando por que a união
+>   `TIPO='ORD_ENT'` da view `MAZ_PLANEJAMENTO_PRODUCAO_VW` foi omitida da cópia-CTE.
+> - As duas tabelas **existem** em `FOCCO3I` (confirmado em 30/09/2026 via `ALL_TABLES`) e o
+>   usuário restrito da aplicação **já tem `GRANT SELECT` em `FOCCO3I.TMOV_ESTQ`** (ver
+>   `Outros Docs/criar_user_gerenciador_mazi.sql`), então a consulta da §5 é executável como está —
+>   só nunca foi transformada em endpoint.
+> - Os entregáveis da §8 (`sugestao_producao.xlsx`, `producao_x_capacidade.xlsx`, o calendário em
+>   HTML) **não estão no repositório**.
+>
+> ⚠️ **Se um dia isso virar endpoint**, a consulta da §5 **não pode** ficar como está: ela
+> referencia `OTIMIZA.CLI_ITENS_VW` e `OTIMIZA.MAZ_PLANEJAMENTO_PRODUCAO_VW` pelo nome real, e o
+> app **nunca** faz isso (essas views podem ficar `INVALID` e o usuário da app não tem grant nelas
+> — ORA-01720). O caminho certo é escrever a query citando os nomes **sem schema** e passar por
+> `montar_ctes(sql)`, que prefixa as cópias-CTE mantidas em `_CTES_VIEWS` no `../oracle_server.py`.
+> Ver a seção de Arquitetura do `CLAUDE.md`. Lembrar também de parametrizar `empresa_id` em vez de
+> fixar `1`.
+>
+> Documentação de apoio (não é endpoint do `../oracle_server.py`, foi feita direto via consulta ao
 > Oracle) para o pedido recorrente do Alan: "o que devemos produzir, dado o estoque, a venda dos
 > últimos 3 meses e a capacidade real de produção". Guardar aqui evita reconstruir o raciocínio do
 > zero a cada vez.
 >
-> Escopo: **somente EMPR_ID = 1**. Última atualização: 16/09/2026.
+> Escopo: **somente EMPR_ID = 1**. Última atualização do conteúdo técnico: 16/09/2026
+> (auditado, sem alteração de fórmula, em 30/09/2026).
 
 ## 1. Objetivo
 
@@ -202,6 +232,11 @@ Itens com Sugestão Produção = 0 no mês de referência não entram no calend�
 
 ## 9. Em aberto / possíveis próximos passos
 
+> Tudo nesta seção continuava em aberto em 30/09/2026 — nada foi feito. A própria análise
+> continua sendo ad-hoc: o primeiro passo, se o usuário quiser isso de verdade, é transformar a
+> §5 num endpoint (`{"columns","rows","count"}`, `empresa_id` parametrizado, via `montar_ctes`) e
+> numa entrada de `RELATORIOS`.
+
 - Confirmar se existe capacidade real por item (tempo de ciclo de molde/máquina) em algum
   cadastro do FOCCO3I — se existir, a distribuição do calendário fica muito mais correta do que
   "soma tudo / 22".
@@ -211,3 +246,9 @@ Itens com Sugestão Produção = 0 no mês de referência não entram no calend�
 - Ficar atento a novos itens que caiam nos grupos 4/5 da seção 3 (comprado/revenda ou fabricado
   por terceiro) — não tem como detectar isso automaticamente só com os dados de estoque/venda,
   precisa do conhecimento de negócio do Alan.
+- Se virar endpoint, decidir **onde** ficam as exclusões da §3 (os códigos `50.010.0009`,
+  `55.010.0188`, `M180K`, `M322K`, `HERCULES`, `TITAN`): hardcoded no Python envelhece mal. O
+  natural neste projeto seria uma lista editável na janela Configurações, ou um grupo de
+  classificação no próprio ERP.
+- Os "30 itens" e as contagens de lançamento citadas na §3/§4 são de 09/2026 e não foram
+  reconferidas contra o banco — tratar como ordem de grandeza, não como verdade atual.

@@ -1,6 +1,15 @@
 # Relatório Financeiro da Posição por Estrutura
 
-Implementado em 2026-09-30. Documento vivo — descreve o estado atual do recurso.
+> **Verificado em 2026-09-30:** implementado e fiel ao código.
+
+Implementado em 2026-09-30 (commit `987ad3c`, que trouxe junto a última revisão deste documento).
+Documento vivo — descreve o estado atual do recurso.
+
+Auditoria de 30/09/2026, item por item: o endpoint existe com esse path e esses parâmetros, as duas
+queries de NF usam o `ROW_NUMBER()` descrito, a conversão `VLR_TOTAL / QTDE_CORRIGIDA` está no SQL,
+a política de lote (`max(falta, LOTE_MIN)` + `ceil` no múltiplo) está no Python, e no frontend
+existem a flag `relatorioFinanceiro: true`, o botão `relatorios-btnFinanceiro` e as três funções
+citadas. Nenhuma divergência encontrada.
 
 ## O que é
 
@@ -25,7 +34,8 @@ respectivas seções.
 
 ## Backend — `GET /api/ppcp/relatorio-financeiro`
 
-Em `oracle_server.py`, logo após `ppcp_posicao_itens`.
+Em [`../oracle_server.py`](../oracle_server.py) a partir da **linha 1705**, logo após
+`ppcp_posicao_itens` e os helpers `_consultar_em_lotes` / `_agrupar_quantidades`.
 
 | Parâmetro     | Formato                                                 |
 | ------------- | ------------------------------------------------------- |
@@ -95,18 +105,20 @@ Detalhes que não são óbvios:
 - Nenhum filtro por máscara (`TMASC_ITEM_ID`): o preço vem da NF mais recente do código,
   independente da variante. Se preços divergirem muito por máscara, isso precisará de ajuste.
 
-## Frontend — `public/js/janelas/relatorios.js` + `public/index.html`
+## Frontend — [`../public/js/janelas/relatorios.js`](../public/js/janelas/relatorios.js) + [`../public/index.html`](../public/index.html)
 
 Botão `relatorios-btnFinanceiro` na `.relatorios-toolbar` do `index.html`, ao lado do
-`relatorios-btnImprimir`. Visibilidade controlada pela flag declarativa `relatorioFinanceiro: true`
-na entrada do `RELATORIOS` — mesmo padrão de `imprimivelComoEstrutura`. Só aparece quando há
-linhas carregadas.
+`relatorios-btnImprimir`. Visibilidade controlada (em `atualizarVisibilidadeFinanceiro()`) pela
+flag declarativa `relatorioFinanceiro: true` na entrada `ppcpPosicaoEstrutura` do `RELATORIOS` —
+mesmo padrão de `imprimivelComoEstrutura`. Só aparece quando há linhas carregadas
+(`dadosAtuais.linhas.length`).
 
 - `itensRaizFinanceiro()` — usa `itensAcumulados` quando o usuário montou lista pelo
   Adicionar/Calcular; senão cai no item único do formulário.
 - `itensFaltaFinanceiro()` — lê **`dadosAtuais.linhas`**, os dados completos do último fetch, e
   não `linhasFiltradas()`: a falta de matéria-prima existe independente do filtro de tela que o
-  usuário deixou ligado.
+  usuário deixou ligado. **É aqui (frontend), não no endpoint, que mora o filtro
+  `TIPO_ITEM === "C" && SALDO < 0`** — o backend só recebe a lista pronta e resolve preço.
 - `htmlRelatorioFinanceiro()` — monta a página inteira; todo texto vindo do servidor passa por
   `esc()`.
 
@@ -139,3 +151,20 @@ inteira do monitor e as colunas esticam, sem relação com o A4 que vai sair na 
   R$ 42,09/CT) totalizando R$ 66,92, contra os R$ 6.692,31 da versão com o bug de 100×.
 - Preço unitário abaixo de R$ 1 é exibido com 4 casas, senão a linha não fecha na conferência
   (159 × R$ 0,42 = R$ 66,78, mas o total real é R$ 66,92).
+
+## Pontos ainda em aberto (levantados na auditoria de 30/09/2026)
+
+Nada aqui é bug; são limites conhecidos que o documento já cita de passagem e que o usuário pode
+querer resolver um dia:
+
+- **Sem quebra por máscara no preço.** O preço vem da NF mais recente do `COD_ITEM`,
+  independentemente do `TMASC_ITEM_ID`. Se variantes do mesmo código tiverem preço muito diferente,
+  o faturamento esperado erra.
+- **"Última NF" sem janela de tempo.** Uma NF de dois anos atrás vale como preço atual. Não há
+  aviso de preço velho na tela — só a data (`dt_ultima_nf`), que o usuário tem que olhar.
+- **O bloco de margem foi removido a pedido do usuário** — se voltar a ser pedido, o cálculo é
+  trivial com os dois totais que o endpoint já devolve (`faturamento_total`, `custo_mp_total`).
+- **Só componentes comprados (`TIPO_ITEM = 'C'`) com saldo negativo entram no custo.** Falta de
+  item fabricado não gera custo nenhum no relatório (nem mão de obra, nem custo de conversão).
+- **Não há teste automatizado** para `/api/ppcp/relatorio-financeiro` em `tests/test_endpoints.py`
+  (a validação registrada acima foi manual + Playwright).

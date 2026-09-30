@@ -1,5 +1,7 @@
 # Migração concluída: motor de explosão de estrutura agora usa `CLI_AUX_EP_PR`/`CLI_AUX_EP_WK`
 
+> **Verificado em 2026-09-30:** vale hoje — a migração está no código e íntegra (procedure, GTT e identidade de nó conferidas, inclusive contra o banco). Uma imprecisão de redação na seção “Exibição” e um consumidor novo estão anotados no final.
+
 **Data:** 17/09/2026
 **Status:** implementado, validado ao vivo, endpoint de diagnóstico removido
 **Arquivo afetado:** `oracle_server.py` (`_montar_estrutura_via_ep`, `_nettar_estrutura`,
@@ -7,9 +9,9 @@
 
 Este documento substitui, na prática, a causa raiz comum descrita em duas correções anteriores:
 
-- `claude/correcao-estrutura-vinculo-vencido-e-fantasma.md` (une o que antes eram
+- `correcao-estrutura-vinculo-vencido-e-fantasma.md` (une o que antes eram
   `correcao-estrutura-ignora-vinculo-vencido.md` e `correcao-estrutura-exclui-vinculo-fantasma.md`)
-- `claude/correcao-posicao-itens-mascaras-raiz-mescladas.md` (a separação de máscara na raiz,
+- `correcao-posicao-itens-mascaras-raiz-mescladas.md` (a separação de máscara na raiz,
   descrita ali, continua valendo e foi generalizada — ver abaixo)
 
 e conclui o plano que havia sido proposto (o documento de plano foi removido depois de
@@ -112,3 +114,42 @@ Refeitos os mesmos três casos de teste dos fixes anteriores, direto contra o se
 - O comentário do relatório do ERP sobre "SEM CONSIDERAR REGRA DE VALIDAÇÃO" não foi aprofundado —
   não apareceu nenhuma discrepância nos testes feitos (vencido e fantasma continuam corretos), mas
   se surgir algum caso estranho de estrutura no futuro, vale investigar essa regra primeiro.
+
+## Nota da verificação (2026-09-30)
+
+Conferido em [`../oracle_server.py`](../oracle_server.py), em
+[`../tests/test_endpoints.py`](../tests/test_endpoints.py) e contra o banco (MCP `oracle-local`,
+somente leitura):
+
+- **`_montar_estrutura_via_ep` (~linha 663):** presente e inalterado na essência — executa
+  `BEGIN CLI_AUX_EP_PR(:v_itempr_id, :v_masc_id, SYSDATE, 'ITENS_ESTR', 1); END;` e em seguida lê
+  `CLI_AUX_EP_WK` (join em `FOCCO3I.TITENS_EMPR`/`FOCCO3I.TITENS` para resolver `ITEM_ID`/`COD_ITEM`),
+  com `NULLIF(w.TMASC_ITEM_ID, 0)` e `w.IND_FANTASMA`. Cada nó é a dupla `(item_id, tmasc_item_id)`,
+  e a adjacência é montada por par pai->filho de `ID`/`ID_PAI` da GTT.
+- **Truncagem da GTT confirmada no banco (não só no comentário):** o fonte de
+  `OTIMIZA.CLI_AUX_EP_PR` começa com `execute immediate 'truncate table CLI_AUX_EP_WK';` e
+  `execute immediate 'truncate table CLI_SEL_FILHOS_AUX_WK';`, e popula via
+  `CLI_SEL_FILHOS_FC(V_ITEMPR_ID, V_MASC_ID, TP_QTDE, 'S', V_DATA)`. `CLI_AUX_EP_WK` é Global
+  Temporary Table (`ALL_OBJECTS.TEMPORARY = 'Y'`) e a procedure está `VALID`. Logo a restrição
+  "**uma raiz por chamada, lida antes da próxima**" continua real — está documentada no código em
+  `ppcp_posicao_itens` (~linha 1544) e em `plano_alvo_dados` (~linha 3606).
+- **Consumidor novo, posterior a este documento:** `/api/plano-alvo/dados` (`plano_alvo_dados`,
+  ~linha 3545) também usa `_montar_estrutura_via_ep` + `_ordem_topologica_estrutura`, mas **sem**
+  netting (a árvore de cada raiz é devolvida intacta e o netting acontece no frontend, contra o
+  IndexedDB). Ele não mescla as árvores entre raízes, ao contrário de `ppcp_posicao_itens`.
+- **Imprecisão de redação na seção "Identidade do nó", bala "Exibição":** o texto fala em
+  "consolidar por código"; o código de `ppcp_posicao_itens` consolida por **`(COD_ITEM,
+TMASC_ITEM_ID)`** (~linhas 1617-1626) e soma `pos_por_no` dos nós daquele par (~linhas 1628-1635).
+  Consolidação por código puro só acontece de fato para componente não configurável (todo nó dele tem
+  `tmasc_item_id = None`). `/api/ppcp/posicao-estrutura` não consolida — continua uma linha por
+  ocorrência na árvore.
+- **Testes:** `tests/test_endpoints.py` não tem **nenhuma** marcação `pytest.mark`/`xfail` hoje —
+  `test_ppcp_posicao_estrutura` (linha 106), `test_ppcp_posicao_itens` (linha 125) e
+  `test_plano_alvo_dados` (linha 305) são testes normais, como o `CLAUDE.md` afirma. (Suíte não
+  executada nesta auditoria: ela bate no Oracle ao vivo.)
+- **Pontos em aberto desta página continuam em aberto:** `TP_QTDE = 1` / `P_TIPO = 'ITENS_ESTR'`
+  seguem fixos na chamada (~linha 665) e a regra "SEM CONSIDERAR REGRA DE VALIDAÇÃO" do relatório
+  nativo segue não investigada.
+- **Referências obsoletas ainda dentro do código** (não alteradas nesta auditoria):
+  `oracle_server.py` ~linhas 1418 e 2013 apontam para `claude/plano-migracao-cli-aux-ep-pr.md`, que
+  foi removido — este documento é o substituto, hoje em `Claude outputs/`.
