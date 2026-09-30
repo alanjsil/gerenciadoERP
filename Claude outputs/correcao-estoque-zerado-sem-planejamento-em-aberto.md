@@ -64,10 +64,3 @@ Esta é uma correção **diferente e complementar** à de
 **necessidade** é repassada nível a nível (OF do pai não elimina mais a demanda dos filhos); esta
 corrige a origem do **próprio dado de Estoque**, que estava incompleto independente do cálculo de
 necessidade. As duas juntas fazem o relatório refletir a posição real de cada componente da árvore.
-
-## Ação pendente do usuário
-
-Reiniciar `python oracle_server.py` (roda sem `--reload`) e conferir: `40.010.1270` e
-`40.010.1271` devem passar a aparecer com Estoque 58 (ou o saldo real no momento da consulta) em
-vez de 0, tanto na Posição de Planejamento por Estrutura quanto em qualquer outro lugar que use
-essas mesmas funções.

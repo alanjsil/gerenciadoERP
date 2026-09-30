@@ -26,8 +26,8 @@ considerado parte da estrutura atual do pai.
 
 ### Causa raiz
 
-Já era uma lacuna conhecida e documentada no próprio `CLAUDE.md` do projeto: *"`TCAD_EST_ITE` rows
-carry `DT_INI`/`DT_FIM` validity dates but none of the existing structure queries filter by them"*.
+Já era uma lacuna conhecida e documentada no próprio `CLAUDE.md` do projeto: _"`TCAD_EST_ITE` rows
+carry `DT_INI`/`DT_FIM` validity dates but none of the existing structure queries filter by them"_.
 Confirmado no código: nenhuma das consultas que liam `FOCCO3I.TCAD_EST_ITE` filtrava por essas
 colunas, então todo vínculo que já existiu era trazido, vencido ou não.
 

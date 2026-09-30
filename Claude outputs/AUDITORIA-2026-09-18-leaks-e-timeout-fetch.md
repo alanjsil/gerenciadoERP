@@ -38,8 +38,7 @@ de memória, conexão/cursor Oracle não fechado e requisição HTTP sem timeout
   `montar()` roda uma única vez por janela (guarda `mod._montado`, linhas 26-29) — listeners não se
   acumulam ao trocar de aba.
 - Instâncias "pesadas" (`vis.Timeline` do Gantt e `Chart.js` do gráfico de carga por centro, ambos
-  em `cargamaquina.js`) são destruídas explicitamente (`.destroy()`) antes de recriar (linhas 953 e
-  1415) — sem leak de canvas/DOM.
+  em `cargamaquina.js`) são destruídas explicitamente (`.destroy()`) antes de recriar (linhas 953 e 1415) — sem leak de canvas/DOM.
 - **Achado real: requisição sem timeout.** Os 30 `fetch()` espalhados por 8 arquivos de
   `janelas/*.js` (relatorios.js 13, config.js 9, estrutura.js 2, ordens.js 2, e 1 cada em
   estoque.js/pdcompra.js/pdvenda.js/cargamaquina.js) eram todos `fetch()` puro, sem
@@ -64,9 +63,3 @@ Timeout padrão de 60s pra toda chamada à API local, implementado num único lu
   (`FETCH_TIMEOUT_MS` em `main-logic.js`), ou por chamada via `opcoes.timeoutMs` se algum endpoint
   específico precisar de um valor diferente no futuro.
 - Sintaxe de todos os arquivos alterados validada com `node --check` antes de gravar.
-
-## Ação pendente do usuário
-
-Nenhuma no backend (não mexeu em `oracle_server.py`, não precisa reiniciar `python
-oracle_server.py`). No frontend, como é tudo estático servido por `/public`, só recarregar a
-página (F5) já pega a mudança.

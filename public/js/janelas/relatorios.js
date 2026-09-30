@@ -78,6 +78,7 @@ window.Janelas.relatorios = (function () {
       // PROCEDENCIA só existe nos dados para alimentar o filtro de
       // Comprado/Fabricado abaixo - não faz sentido como coluna visivel.
       // MASCARA e' mostrada como badge inline na coluna de descricao.
+      nota: "O MPS exibe apenas itens com movimentação (estoque, ordens ou demandas) registrada na view MAZ_PLANEJAMENTO_PRODUCAO_VW. Itens sem nenhuma movimentação não aparecem aqui — use 'Dados de Planejamento' para ver o cadastro completo de todos os itens.",
       colunasOcultas: ["PROCEDENCIA", "MASCARA"],
       badgeInlineDescricao: ["MASCARA"],
       // Classificacao (statusMps) e colunas que ganham fundo colorido por
@@ -180,6 +181,7 @@ window.Janelas.relatorios = (function () {
       ocultarBuscaGeral: true,
       semMoldura: true,
       imprimivelComoEstrutura: true,
+      relatorioFinanceiro: true,
       colunaIndentacao: "NUM_LLC",
       // Modo alternativo (Adicionar/Calcular): monta uma lista de varios
       // itens+quantidade digitados um a um (sem explodir a estrutura de
@@ -262,6 +264,7 @@ window.Janelas.relatorios = (function () {
       id: "ppcpDadosPlanejamento",
       grupo: "PPCP",
       label: "Dados de Planejamento",
+      nota: "Mantido pois contém colunas exclusivas não presentes no MPS: Unidade de Medida, Tipo (Comprado/Fabricado/Terceirizado), Configurável, Situação, Grupo de Classificação, Lote Máximo e Agrupamento. Use este relatório para consultar o cadastro completo de todos os itens, incluindo aqueles sem movimentação no período.",
       endpoint: "/api/ppcp/dados-planejamento",
       colunasLabels: {
         COD_ITEM: "Código",
@@ -1283,6 +1286,7 @@ window.Janelas.relatorios = (function () {
     if (!dadosAtuais.linhas.length) feedback("Nenhum registro encontrado.");
     else if (filtradas.length !== dadosAtuais.linhas.length) feedback(filtradas.length + " de " + dadosAtuais.linhas.length + " registro(s).");
     else feedback(dadosAtuais.linhas.length + " registro(s).");
+    atualizarVisibilidadeFinanceiro();
   }
 
   function alternarOrdenacao(col) {
@@ -1812,6 +1816,21 @@ window.Janelas.relatorios = (function () {
     $("relatorios-resultadoWrap").classList.toggle("sem-moldura", !!rel.semMoldura);
     $("relatorios-container").classList.toggle("largo", !!rel.semMoldura);
     $("relatorios-btnImprimir").style.display = rel.imprimivelComoEstrutura ? "" : "none";
+    var btnNota = $("relatorios-btnNota");
+    var notaPanel = $("relatorios-notaPanel");
+    notaPanel.style.display = "none";
+    if (rel.nota) {
+      btnNota.style.display = "";
+      btnNota.onclick = function () {
+        var visivel = notaPanel.style.display !== "none";
+        notaPanel.style.display = visivel ? "none" : "flex";
+        if (!visivel) notaPanel.innerHTML = '<i class="fa-solid fa-circle-info"></i><span>' + esc(rel.nota) + "</span>";
+      };
+    } else {
+      btnNota.style.display = "none";
+      btnNota.onclick = null;
+    }
+    atualizarVisibilidadeFinanceiro();
     montarFiltrosCliente(rel);
     await montarParametros(rel);
     if (rel.buscarAoAbrir === false) {
@@ -2088,6 +2107,202 @@ window.Janelas.relatorios = (function () {
     };
   }
 
+  function moedaBR(valor) {
+    return (Number(valor) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  }
+
+  function numeroBR(valor) {
+    return (Number(valor) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 4 });
+  }
+
+  function atualizarVisibilidadeFinanceiro() {
+    var btn = $("relatorios-btnFinanceiro");
+    if (!btn) return;
+    var temDados = !!(relatorioAtual && relatorioAtual.relatorioFinanceiro && dadosAtuais.linhas && dadosAtuais.linhas.length);
+    btn.style.display = temDados ? "" : "none";
+  }
+
+  // As maquinas "que o usuario mandou produzir": no modo Adicionar/Calcular
+  // sao os itens acumulados; no modo normal e' o unico item do formulario.
+  function itensRaizFinanceiro() {
+    if (itensAcumulados.length) {
+      return itensAcumulados.map(function (item) {
+        return { cod_item: item.cod_item, quantidade: item.quantidade };
+      });
+    }
+    var valores = valoresParametros(relatorioAtual);
+    var codigo = String(valores.cod_item || "").trim();
+    var quantidade = Number(valores.quantidade);
+    if (!codigo || !quantidade || quantidade <= 0) return [];
+    return [{ cod_item: codigo, quantidade: quantidade }];
+  }
+
+  // Le os dados completos do ultimo fetch (dadosAtuais.linhas), nao o que
+  // sobrou dos filtros de tela - a falta de MP existe independente do filtro
+  // que o usuario deixou ligado.
+  function itensFaltaFinanceiro() {
+    var colunas = dadosAtuais.colunas || [];
+    var idxTipo = colunas.indexOf("TIPO_ITEM");
+    var idxSaldo = colunas.indexOf("SALDO");
+    var idxCod = colunas.indexOf("COD_ITEM");
+    if (idxTipo === -1 || idxSaldo === -1 || idxCod === -1) return [];
+    return (dadosAtuais.linhas || [])
+      .filter(function (linha) {
+        return linha[idxTipo] === "C" && Number(linha[idxSaldo]) < 0;
+      })
+      .map(function (linha) {
+        return {
+          cod_item: linha[idxCod],
+          saldo_negativo: Math.abs(Number(linha[idxSaldo])),
+        };
+      });
+  }
+
+  function linhasTabelaFinanceiro(itens, campoQtde) {
+    return itens
+      .map(function (item) {
+        var temPreco = item.preco_unit !== null && item.preco_unit !== undefined;
+        return (
+          "<tr><td>" +
+          esc(item.cod_item) +
+          "</td><td>" +
+          esc(item.descricao) +
+          "</td><td class='num'>" +
+          numeroBR(item[campoQtde]) +
+          "</td><td class='num'>" +
+          (temPreco ? moedaBR(item.preco_unit) : "&mdash;") +
+          "</td><td class='num'>" +
+          moedaBR(item.valor_total) +
+          "</td></tr>"
+        );
+      })
+      .join("");
+  }
+
+  function htmlRelatorioFinanceiro(data) {
+    var maquinas = data.maquinas || [];
+    var fornecedores = data.fornecedores || [];
+    var semPreco = data.sem_preco || [];
+    var faturamento = Number(data.faturamento_total) || 0;
+    var custoMp = Number(data.custo_mp_total) || 0;
+
+    // Sem largura fixa cada tabela se auto-dimensiona pelo proprio conteudo e as
+    // colunas numericas caem em posicoes diferentes de um fornecedor pro outro.
+    var COLS =
+      "<colgroup><col style='width:15%'><col style='width:43%'><col style='width:12%'><col style='width:15%'><col style='width:15%'></colgroup>";
+
+    var htmlMaquinas =
+      "<table>" + COLS + "<thead><tr><th>Código</th><th>Descrição</th><th class='num'>Qtde</th><th class='num'>Preço unit.</th><th class='num'>Total</th></tr></thead><tbody>" +
+      linhasTabelaFinanceiro(maquinas, "quantidade") +
+      "</tbody><tfoot><tr><td colspan='4'>Faturamento total</td><td class='num'>" +
+      moedaBR(faturamento) +
+      "</td></tr></tfoot></table>";
+
+    var htmlFornecedores = fornecedores.length
+      ? fornecedores
+          .map(function (forn) {
+            return (
+              "<div class='bloco'><h3>" +
+              esc(forn.fornecedor) +
+              "</h3><table>" + COLS + "<thead><tr><th>Código</th><th>Descrição</th><th class='num'>Qtde Falta</th><th class='num'>Preço unit.</th><th class='num'>Total</th></tr></thead><tbody>" +
+              linhasTabelaFinanceiro(forn.itens || [], "qtde_falta") +
+              "</tbody><tfoot><tr><td colspan='4'>Subtotal do fornecedor</td><td class='num'>" +
+              moedaBR(forn.subtotal) +
+              "</td></tr></tfoot></table></div>"
+            );
+          })
+          .join("") +
+        "<div class='total-geral'>Custo total de matérias-primas: " +
+        moedaBR(custoMp) +
+        "</div>"
+      : "<p class='vazio'>Nenhuma matéria-prima em falta.</p>";
+
+    var htmlSemPreco = semPreco.length
+      ? "<h2>Sem preço cadastrado</h2><p class='nota'>Não há nota fiscal de entrada histórica para estes itens — o custo abaixo não entra no total.</p>" +
+        "<table>" + COLS + "<thead><tr><th>Código</th><th>Descrição</th><th class='num'>Qtde Falta</th><th></th><th></th></tr></thead><tbody>" +
+        semPreco
+          .map(function (item) {
+            return "<tr><td>" + esc(item.cod_item) + "</td><td>" + esc(item.descricao) + "</td><td class='num'>" + numeroBR(item.qtde_falta) + "</td><td></td><td></td></tr>";
+          })
+          .join("") +
+        "</tbody></table>"
+      : "";
+
+    return (
+      "<!doctype html><html lang='pt-BR'><head><meta charset='UTF-8'><title>Relatório Financeiro de Produção</title><style>" +
+      "@page{size:A4 portrait;margin:14mm}" +
+      // Na tela a aba abre na largura toda do monitor e as colunas esticam; o
+      // limite faz a visualizacao bater com a caixa do A4 da impressao.
+      "body{font-family:Arial,Helvetica,sans-serif;color:#111;font-size:11px;max-width:182mm;margin:0 auto;padding:8mm}" +
+      "@media print{body{max-width:none;margin:0;padding:0}}" +
+      "h1{font-size:16px;margin:0 0 2px 0}" +
+      "h2{font-size:13px;margin:20px 0 6px 0;border-bottom:2px solid #333;padding-bottom:3px}" +
+      "h3{font-size:12px;margin:0 0 4px 0}" +
+      ".sub{color:#555;font-size:11px;margin-bottom:12px}" +
+      ".bloco{page-break-inside:avoid;margin-bottom:12px}" +
+      "table{width:100%;table-layout:fixed;border-collapse:collapse;margin-bottom:6px}" +
+      "th,td{border-bottom:1px solid #ddd;padding:4px 6px;text-align:left;overflow-wrap:break-word}" +
+      "th{background:#f2f2f2;font-size:10px;text-transform:uppercase;letter-spacing:.03em}" +
+      "td.num,th.num{text-align:right}" +
+      "tfoot td{font-weight:bold;background:#fafafa;border-top:1px solid #999}" +
+      ".total-geral{text-align:right;font-weight:bold;font-size:12px;margin:8px 0 4px 0}" +
+      ".vazio{color:#555;font-style:italic}" +
+      ".nota{color:#555;font-size:10px;margin:0 0 6px 0}" +
+      "</style></head><body>" +
+      "<h1>GERENCIADOR MAZI — Relatório Financeiro de Produção</h1>" +
+      "<div class='sub'>Gerado em " +
+      new Date().toLocaleString("pt-BR") +
+      "</div>" +
+      "<h2>Faturamento Esperado</h2>" +
+      htmlMaquinas +
+      "<h2>Custo de Matérias-Primas a Comprar</h2>" +
+      htmlFornecedores +
+      htmlSemPreco +
+      "</body></html>"
+    );
+  }
+
+  async function gerarRelatorioFinanceiro() {
+    if (!relatorioAtual) return;
+    var raiz = itensRaizFinanceiro();
+    if (!raiz.length) {
+      feedback("Informe o item e a quantidade (ou adicione itens à lista) antes de gerar o relatório financeiro.");
+      return;
+    }
+    feedback("");
+    // A aba precisa ser aberta ainda dentro do gesto do clique: depois do await
+    // o navegador nao trata mais a chamada como acao do usuario e bloqueia o pop-up.
+    var janela = window.open("", "_blank");
+    if (!janela) {
+      feedback("O navegador bloqueou a janela do relatório. Permita pop-ups pra este site e tente novamente.");
+      return;
+    }
+    janela.document.write("<!DOCTYPE html><html><head><meta charset='utf-8'><title>Relatório Financeiro</title></head><body style='font-family:sans-serif;padding:24px'>Gerando relatório financeiro...</body></html>");
+    M.showLoading("Gerando relatório financeiro...");
+    try {
+      var qs = new URLSearchParams({
+        empresa_id: String(EMPRESA_ID),
+        itens_raiz: JSON.stringify(raiz),
+        itens_falta: JSON.stringify(itensFaltaFinanceiro()),
+      });
+      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/ppcp/relatorio-financeiro?" + qs.toString());
+      var data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Falha ao gerar o relatório financeiro.");
+      janela.document.open();
+      janela.document.write(htmlRelatorioFinanceiro(data));
+      janela.document.close();
+      janela.onload = function () {
+        janela.focus();
+        janela.print();
+      };
+    } catch (e) {
+      janela.close();
+      feedback("Erro: " + e.message);
+    } finally {
+      M.hideLoading();
+    }
+  }
+
   function montar() {
     M = window.Mazi;
     montarHub();
@@ -2104,6 +2319,7 @@ window.Janelas.relatorios = (function () {
       aplicarFiltroBusca();
     });
     $("relatorios-btnImprimir").addEventListener("click", imprimirRelatorioAtual);
+    $("relatorios-btnFinanceiro").addEventListener("click", gerarRelatorioFinanceiro);
     $("faturamento-btnVoltar").addEventListener("click", voltarFaturamento);
     $("faturamento-btnAtualizar").addEventListener("click", atualizarFaturamento);
     $("relatorios-fecharModalDemandas").addEventListener("click", function () {

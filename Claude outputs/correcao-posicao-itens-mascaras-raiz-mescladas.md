@@ -60,7 +60,7 @@ a demanda dele por máscara também?
 
 Resposta: o vínculo pai/filho em `FOCCO3I.TCAD_EST_ITE` referencia o **item base**
 (`TITENS.ID`), não uma máscara específica — isso já está documentado no `CLAUDE.md` do projeto
-("`PAI_ID`/`FILHO_ID` reference `TITENS.ID`... it is *not* mask-specific"). Ou seja, a estrutura
+("`PAI_ID`/`FILHO_ID` reference `TITENS.ID`... it is _not_ mask-specific"). Ou seja, a estrutura
 não guarda a informação de qual máscara do filho é usada por qual pai. Essa granularidade só existe
 no nível da **raiz**, porque é o próprio usuário quem informa o `tmasc_item_id` na consulta. Para
 qualquer item abaixo da raiz, a posição continua sendo a agregada de todas as máscaras existentes
@@ -82,10 +82,3 @@ componente "parafuso A":
   anterior.
 - Posição de qualquer componente abaixo do nível de raiz: continua agregada por código,
   independente de ele próprio ser configurável ou não.
-
-## Ação pendente do usuário
-
-Reiniciar `python oracle_server.py` (roda sem `--reload`) e conferir com o cenário de teste
-(`DEHM32T` 500MM qtd 10 + `DEHM32T` 600MM qtd 10 + `MGHM32T` qtd 15, ou similar): as duas máscaras
-de `DEHM32T` devem aparecer como linhas separadas, cada uma com estoque/OF/OC próprios, e nenhuma
-delas deve mais sumir do resultado.

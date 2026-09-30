@@ -83,10 +83,3 @@ Isso afeta as duas rotas que compartilham essa função: `/api/ppcp/posicao-estr
 - O tipo do item (`Fabricado`/`Comprado`) não muda o cálculo diretamente — ele só influencia
   indiretamente porque um item Comprado tipicamente não tem filhos em `TCAD_EST_ITE`, então a
   propagação naturalmente para nele.
-
-## Ação pendente do usuário
-
-Reiniciar o processo `python oracle_server.py` (roda sem `--reload`) e conferir na "Posição de
-Planejamento por Estrutura": `MAP55/21 DUPLA`, máscara `220V#INT`, quantidade 8 → `30.010.1492` e
-`40.010.1059` devem passar a mostrar Necessidade > 0 e, se não tiverem cobertura própria, o
-destaque de Atenção/Crítico correspondente.

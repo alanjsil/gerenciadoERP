@@ -122,7 +122,3 @@ No estado atual (ainda em edição, pode já ter mudado): o novo `carregarDoBanc
    - `obterVistosMap()` → `M.dbGetAll("ordensVistas")`, montando o `Map`/objeto `numOrdem → vistoEm` em memória a partir da lista.
    - `salvarVistoConfig(numOrdem, valor)` → `M.dbPut("ordensVistas", {numOrdem: numOrdem, vistoEm: valor})` quando `valor` é truthy, ou `M.dbDelete("ordensVistas", numOrdem)` quando for `null`/`false` (helper `dbDelete` já existe em `main-logic.js:872`, não precisa criar nada novo).
 6. **Resultado:** `ordensVistas` passa a ser o único dado do app que sobrevive a qualquer resincronização com o banco — porque nenhuma rotina volta a apagá-lo, e não porque uma exceção foi aberta numa lista de limpeza (que é exatamente o tipo de exceção fácil de esquecer, como o próprio bug 1.3 mostrou).
-
-### Fora de escopo desta rodada
-
-- `criarFluxoUpload` (`main-logic.js:1084`) fica sem nenhum chamador assim que a migração de `estrutura.js` (seção 3) for finalizada — hoje `roteiros` ainda faz upload manual de XML via `processarArquivoGenerico`, mas o trabalho em andamento sugere que isso também está migrando para `/api/roteiros/listar`. Vale reavaliar a remoção de `criarFluxoUpload` (e do fluxo de upload de XML como um todo) quando essa migração fechar.

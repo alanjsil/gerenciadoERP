@@ -1996,6 +1996,24 @@ tbody tr:last-child td {
   font-weight: 700;
   color: var(--heading);
 }
+#relatorios-notaPanel {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  color: var(--text2);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+#relatorios-notaPanel i {
+  color: var(--accent);
+  margin-top: 2px;
+  flex-shrink: 0;
+}
 /* #relatorios-parametros/#relatorios-filtrosCliente sao .dataline dentro do
    mesmo .atalhos-grupo da busca geral - mesmo padrao usado em qualquer outro
    grupo de filtros do sistema (ex.: o "De/Ate" do Faturamento), sem regra

@@ -113,5 +113,3 @@ A função dispara 5 fetches sequenciais (mensal, top-produto valor/qtde, top-m�
  public/js/janelas/relatorios.js | 21 ++++++++---
  public/js/window-manager.js     |  3 --
 ```
-
-Nada foi commitado — as mudanças ficaram na working tree para revisão.

@@ -1669,6 +1669,159 @@ async def ppcp_posicao_itens(itens: str, empresa_id: int = 1):
             resposta["avisos"] = ["Item(ns) não encontrado(s), ignorado(s): " + ", ".join(nao_encontrados)]
         return resposta
 
+# O Oracle não aceita mais de 1000 expressoes numa lista IN - uma explosao de
+# estrutura grande passa disso, entao as consultas por codigo vao em lotes.
+LIMITE_IN_ORACLE = 1000
+
+def _consultar_em_lotes(cursor, sql_template, codigos, params_fixos):
+    # sql_template tem um "{placeholders}" no lugar da lista do IN; os codigos
+    # viram bind variables (:cod0, :cod1, ...) - nunca interpolados no SQL.
+    resultado = []
+    for inicio in range(0, len(codigos), LIMITE_IN_ORACLE):
+        lote = codigos[inicio:inicio + LIMITE_IN_ORACLE]
+        placeholders = ", ".join(f":cod{i}" for i in range(len(lote)))
+        params = dict(params_fixos)
+        params.update({f"cod{i}": cod for i, cod in enumerate(lote)})
+        cursor.execute(sql_template.format(placeholders=placeholders), params)
+        resultado.extend(cursor.fetchall())
+    return resultado
+
+def _agrupar_quantidades(bruto, campo_qtde):
+    # Dedup por cod_item somando as quantidades - o mesmo codigo pode vir
+    # repetido na lista enviada pelo frontend.
+    agrupado = {}
+    for entrada in bruto if isinstance(bruto, list) else []:
+        cod = str((entrada or {}).get("cod_item", "")).strip()
+        if not cod:
+            continue
+        try:
+            qtde = float((entrada or {}).get(campo_qtde, 0) or 0)
+        except (TypeError, ValueError):
+            continue
+        agrupado[cod] = agrupado.get(cod, 0.0) + qtde
+    return agrupado
+
+@app.get("/api/ppcp/relatorio-financeiro")
+@rota_api
+async def ppcp_relatorio_financeiro(
+    empresa_id: int = 1,
+    itens_raiz: str = "[]",
+    itens_falta: str = "[]",
+):
+    try:
+        raiz_bruto = json.loads(itens_raiz)
+        falta_bruto = json.loads(itens_falta)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail="json_invalido")
+
+    qtde_por_raiz = _agrupar_quantidades(raiz_bruto, "quantidade")
+    qtde_por_falta = _agrupar_quantidades(falta_bruto, "saldo_negativo")
+
+    sql_saida = """
+        WITH RANKED AS (
+          SELECT t.COD_ITEM, t.DESC_TECNICA, TO_CHAR(ts.DT_EMIS,'YYYY-MM-DD') DT_NF,
+                 tn.PRECO_UNIT,
+                 ROW_NUMBER() OVER (PARTITION BY t.COD_ITEM ORDER BY ts.DT_EMIS DESC) RN
+            FROM FOCCO3I.TNFS_SAIDA ts
+            JOIN FOCCO3I.TITENS_NFS tn       ON ts.ID = tn.NFS_ID
+            JOIN FOCCO3I.TTIPOS_NF tp        ON tp.ID = tn.TPNF_ID
+            JOIN FOCCO3I.TITENS_COMERCIAL tc ON tn.ITCM_ID = tc.ID
+            JOIN FOCCO3I.TITENS_EMPR te      ON tc.ITEMPR_ID = te.ID
+            JOIN FOCCO3I.TITENS t            ON te.ITEM_ID = t.ID
+           WHERE ts.SIT_NF <> 'C' AND tp.RECEITA = 1
+             AND ts.EMPR_ID = :empresa_id
+             AND t.COD_ITEM IN ({placeholders})
+        )
+        SELECT COD_ITEM, DESC_TECNICA, DT_NF, PRECO_UNIT FROM RANKED WHERE RN = 1
+    """
+
+    sql_entrada = """
+        WITH RANKED AS (
+          SELECT it.COD_ITEM, it.DESC_TECNICA, f.DESCRICAO FORNECEDOR,
+                 tn.PRECO_UNIT, TO_CHAR(te.DT_ENT,'YYYY-MM-DD') DT_NF,
+                 ROW_NUMBER() OVER (PARTITION BY it.COD_ITEM ORDER BY te.DT_ENT DESC) RN
+            FROM FOCCO3I.TNFS_ENTRADA te
+            JOIN FOCCO3I.TITENS_NFE tn          ON tn.NFE_ID = te.ID
+            JOIN FOCCO3I.TFORNECEDORES f        ON f.ID = te.TFOR_ID
+            JOIN FOCCO3I.TITENS_SUPRIMENTOS its ON its.ID = tn.ITES_ID
+            JOIN FOCCO3I.TITENS_EMPR ite2       ON ite2.ID = its.ITEMPR_ID
+            JOIN FOCCO3I.TITENS it              ON it.ID = ite2.ITEM_ID
+           WHERE te.EMPR_ID = :empresa_id
+             AND it.COD_ITEM IN ({placeholders})
+        )
+        SELECT COD_ITEM, DESC_TECNICA, FORNECEDOR, PRECO_UNIT, DT_NF FROM RANKED WHERE RN = 1
+    """
+
+    with db_cursor() as (conn, cursor):
+        preco_saida = {}
+        if qtde_por_raiz:
+            for cod, desc, dt_nf, preco_unit in _consultar_em_lotes(
+                cursor, sql_saida, sorted(qtde_por_raiz), {"empresa_id": empresa_id}
+            ):
+                preco_saida[cod] = (desc or "", dt_nf, float(preco_unit or 0))
+
+        preco_entrada = {}
+        if qtde_por_falta:
+            for cod, desc, fornecedor, preco_unit, dt_nf in _consultar_em_lotes(
+                cursor, sql_entrada, sorted(qtde_por_falta), {"empresa_id": empresa_id}
+            ):
+                preco_entrada[cod] = (desc or "", fornecedor or "", float(preco_unit or 0), dt_nf)
+
+    maquinas = []
+    faturamento_total = 0.0
+    for cod in sorted(qtde_por_raiz):
+        quantidade = qtde_por_raiz[cod]
+        achado = preco_saida.get(cod)
+        if achado:
+            descricao, dt_nf, preco_unit = achado
+            valor_total = quantidade * preco_unit
+        else:
+            descricao, dt_nf, preco_unit, valor_total = "", None, None, 0.0
+        faturamento_total += valor_total
+        maquinas.append({
+            "cod_item": cod,
+            "descricao": descricao,
+            "quantidade": quantidade,
+            "preco_unit": preco_unit,
+            "valor_total": valor_total,
+            "dt_ultima_nf": dt_nf,
+        })
+
+    por_fornecedor = {}
+    sem_preco = []
+    custo_mp_total = 0.0
+    for cod in sorted(qtde_por_falta):
+        qtde_falta = qtde_por_falta[cod]
+        achado = preco_entrada.get(cod)
+        if not achado:
+            sem_preco.append({"cod_item": cod, "descricao": "", "qtde_falta": qtde_falta})
+            continue
+        descricao, fornecedor, preco_unit, dt_nf = achado
+        valor_total = qtde_falta * preco_unit
+        custo_mp_total += valor_total
+        por_fornecedor.setdefault(fornecedor, []).append({
+            "cod_item": cod,
+            "descricao": descricao,
+            "qtde_falta": qtde_falta,
+            "preco_unit": preco_unit,
+            "valor_total": valor_total,
+            "dt_ultima_nf": dt_nf,
+        })
+
+    fornecedores = [
+        {"fornecedor": fornecedor, "itens": itens, "subtotal": sum(i["valor_total"] for i in itens)}
+        for fornecedor, itens in por_fornecedor.items()
+    ]
+    fornecedores.sort(key=lambda f: f["subtotal"], reverse=True)
+
+    return {
+        "maquinas": maquinas,
+        "faturamento_total": faturamento_total,
+        "fornecedores": fornecedores,
+        "custo_mp_total": custo_mp_total,
+        "sem_preco": sem_preco,
+    }
+
 @app.get("/api/ppcp/dados-planejamento")
 @rota_api
 async def ppcp_dados_planejamento(empresa_id: int = 1, cod_item:  str | None = None, descricao:  str | None = None):
