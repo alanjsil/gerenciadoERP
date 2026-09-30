@@ -2,19 +2,23 @@
 # via API REST e serve o front-end estatico em public/.
 import os
 import re
+import sys
 import json
 import time
-import threading
+import uuid
 import uvicorn
 import oracledb
+import threading
+import traceback
 import contextvars
 import urllib.parse
 import urllib.request
 from pathlib import Path
 from functools import wraps
+from typing import Any, cast
 from collections import deque
 from datetime import datetime
-from contextlib import contextmanager
+from contextlib import contextmanager, asynccontextmanager
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi import FastAPI, HTTPException, Request
@@ -84,11 +88,19 @@ _config_cache = _load_config()
 # vez de passar IP por parametro por toda rota/db_cursor) - cada request do
 # FastAPI roda na sua propria task asyncio, entao o valor setado pelo
 # middleware fica isolado por requisicao mesmo com chamadas concorrentes.
+# _req_id e' um id curto por requisicao, prefixado em toda linha dela - com
+# varias abas/janelas disparando requisicoes ao mesmo tempo do mesmo IP, e' o
+# que permite saber qual "Conexao Oracle aberta"/"ERRO" pertence a qual rota.
+# Erros (excecao em rota, falha ao conectar no Oracle, resposta 5xx) vao
+# tambem pro console (stderr) e pra logs/erros.log, que junta erros de todos
+# os IPs num lugar so'.
 LOG_DIR = Path(__file__).resolve().parent / "logs"
 LOG_DIR.mkdir(parents=True, exist_ok=True)
 MAX_LOG_LINHAS = 1000
+LOG_ERROS = "erros"
 
 _ip_atual = contextvars.ContextVar("_ip_atual", default="desconhecido")
+_req_id = contextvars.ContextVar("_req_id", default=None)
 _log_locks_lock = threading.Lock()
 _log_locks = {}
 _log_contagens = {}
@@ -112,12 +124,11 @@ def _contar_linhas(caminho):
     with caminho.open("r", encoding="utf-8") as f:
         return sum(1 for _ in f)
 
-def log_evento(mensagem, ip=None):
-    ip = ip or _ip_atual.get()
-    ip_seguro = _sanitizar_ip(ip)
-    caminho = LOG_DIR / f"{ip_seguro}.log"
-    with _lock_do_log(ip_seguro):
-        contagem = _log_contagens.get(ip_seguro)
+def _gravar_log(nome_arquivo, linha):
+    nome_seguro = _sanitizar_ip(nome_arquivo)
+    caminho = LOG_DIR / f"{nome_seguro}.log"
+    with _lock_do_log(nome_seguro):
+        contagem = _log_contagens.get(nome_seguro)
         if contagem is None:
             contagem = _contar_linhas(caminho)
         if contagem >= MAX_LOG_LINHAS:
@@ -127,8 +138,28 @@ def log_evento(mensagem, ip=None):
             caminho.rename(caminho.with_name(f"{caminho.name}.{indice}"))
             contagem = 0
         with caminho.open("a", encoding="utf-8") as f:
-            f.write(f"{datetime.now().isoformat(timespec='seconds')} {mensagem}\n")
-        _log_contagens[ip_seguro] = contagem + 1
+            f.write(linha)
+        _log_contagens[nome_seguro] = contagem + linha.count("\n")
+
+def log_evento(mensagem, ip=None, erro=False):
+    # erro=True: alem do arquivo do IP, grava em logs/erros.log e imprime no
+    # console. Mensagem com varias linhas (ex.: traceback) tem as linhas de
+    # continuacao indentadas, pra nao se confundir com uma linha de evento.
+    ip = ip or _ip_atual.get()
+    req_id = _req_id.get()
+    prefixo = f"{datetime.now().isoformat(timespec='milliseconds')}"
+    if req_id:
+        prefixo += f" [{req_id}]"
+    corpo = str(mensagem).rstrip("\n").replace("\n", "\n    ")
+    _gravar_log(ip, f"{prefixo} {corpo}\n")
+    if erro:
+        _gravar_log(LOG_ERROS, f"{prefixo} ({ip}) {corpo}\n")
+        print(f"{prefixo} ({ip}) {corpo}", file=sys.stderr, flush=True)
+
+def log_excecao(contexto, exc):
+    # Registra o tipo, a mensagem e o traceback completo de uma excecao.
+    detalhe = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+    log_evento(f"ERRO {contexto}: {type(exc).__name__}: {exc}\n{detalhe}", erro=True)
 
 if ORACLE_LIB_DIR:
 # Modo "thick" do driver oracledb: necessario para versoes antigas do Oracle
@@ -138,7 +169,32 @@ if ORACLE_LIB_DIR:
         config_dir=os.environ.get("ORACLE_CONFIG_DIR") or None,
     )
 
-app = FastAPI(title="Gerenciador")
+_pool: oracledb.ConnectionPool | None = None
+
+def _build_dsn() -> str:
+    if DB_SID:
+        return oracledb.makedsn(DB_HOST, DB_PORT, sid=DB_SID)
+    if DB_SERVICE_NAME:
+        return oracledb.makedsn(DB_HOST, DB_PORT, service_name=DB_SERVICE_NAME)
+    raise ValueError("É necessário definir DB_SID ou DB_SERVICE_NAME")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global _pool
+    _pool = oracledb.create_pool(
+        user=DB_USER,
+        password=DB_PASS,
+        dsn=_build_dsn(),
+        min=2,
+        max=20,
+        increment=1,
+    )
+    log_evento("Pool Oracle criado (min=2, max=20)", ip="servidor")
+    yield
+    _pool.close()
+    log_evento("Pool Oracle encerrado", ip="servidor")
+
+app = FastAPI(title="Gerenciador", lifespan=lifespan)
 
 app.add_middleware(
     # CORS liberado para qualquer origem/metodo/header - adequado para uso
@@ -160,19 +216,32 @@ async def _log_requisicoes(request: Request, call_next):
     # ou travar no meio de uma query, a linha "recebida" fica no log mesmo sem
     # a linha de conclusao - sem ela, uma requisicao que nunca termina so
     # deixava "Conexao Oracle aberta" no log, sem indicar qual rota travou.
+    # A query string entra na linha (ex.: cod_item/tmasc_item_id) pra dar pra
+    # reproduzir a chamada exata que falhou.
     ip = request.client.host if request.client else "desconhecido"
     token = _ip_atual.set(ip)
-    log_evento(f"HTTP {request.method} {request.url.path} (recebida)", ip=ip)
+    token_req = _req_id.set(cast(Any, uuid.uuid4().hex[:6]))
+    rota = request.url.path
+    if request.url.query:
+        rota += "?" + urllib.parse.unquote_plus(request.url.query)
+    log_evento(f"HTTP {request.method} {rota} (recebida)", ip=ip)
     inicio = time.monotonic()
     try:
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except Exception as e:
+            # Excecao que escapou de rota sem @rota_api (vira 500 generico).
+            log_excecao(f"nao tratado em {request.method} {rota}", e)
+            raise
         duracao_ms = (time.monotonic() - inicio) * 1000
         log_evento(
-            f"HTTP {request.method} {request.url.path} -> {response.status_code} ({duracao_ms:.0f}ms)",
+            f"HTTP {request.method} {rota} -> {response.status_code} ({duracao_ms:.0f}ms)",
             ip=ip,
+            erro=response.status_code >= 500,
         )
         return response
     finally:
+        _req_id.reset(token_req)
         _ip_atual.reset(token)
 
 # Lista de Faltas: sistema externo (fora do Oracle, portal corporativo) que
@@ -194,26 +263,9 @@ app.mount("/css", StaticFiles(directory="public/css"), name="css")
 app.mount("/js", StaticFiles(directory="public/js"), name="js")
 
 def get_connection():
-    if DB_SID:
-        dsn = oracledb.makedsn(DB_HOST, DB_PORT, sid=DB_SID)
-
-    elif DB_SERVICE_NAME:
-        dsn = oracledb.makedsn(
-            DB_HOST,
-            DB_PORT,
-            service_name=DB_SERVICE_NAME
-        )
-
-    else:
-        raise ValueError(
-            "É necessário definir DB_SID ou DB_SERVICE_NAME"
-        )
-
-    return oracledb.connect(
-        user=DB_USER,
-        password=DB_PASS,
-        dsn=dsn
-    )
+    if _pool is None:
+        raise RuntimeError("Pool Oracle não inicializado")
+    return _pool.acquire()
 
 def _close_db(conn):
     # Fecha a conexao Oracle SEMPRE, mesmo quando cursor.execute() (ou algo
@@ -232,23 +284,32 @@ def _close_db(conn):
 @contextmanager
 def db_cursor():
     # Helper para gerenciar conexão e cursor, garantindo o fechamento da conexão.
-    conn = get_connection()
+    try:
+        conn = get_connection()
+    except Exception as e:
+        log_excecao(f"ao conectar no Oracle ({DB_USER}@{DB_HOST})", e)
+        raise
     log_evento("Conexao Oracle aberta")
+    inicio = time.monotonic()
     try:
         yield conn, conn.cursor()
     finally:
         _close_db(conn)
-        log_evento("Conexao Oracle fechada")
+        log_evento(f"Conexao Oracle fechada ({(time.monotonic() - inicio) * 1000:.0f}ms)")
 
 def rota_api(func):
-    # Helper para tratamento padronizado de exceções das rotas.
+    # Helper para tratamento padronizado de exceções das rotas: o cliente
+    # recebe so' a mensagem (detail), o traceback completo vai pro log.
     @wraps(func)
     async def wrapper(*args, **kwargs):
         try:
             return await func(*args, **kwargs)
-        except HTTPException:
+        except HTTPException as e:
+            if e.status_code >= 500:
+                log_evento(f"ERRO em {func.__name__}: HTTP {e.status_code}: {e.detail}", erro=True)
             raise
         except Exception as e:
+            log_excecao(f"em {func.__name__}", e)
             raise HTTPException(status_code=500, detail=str(e))
     return wrapper
 
@@ -376,15 +437,70 @@ CLI_ITENS_VW_CTE = """CLI_ITENS_VW (EMPR_ID, ITEM_ID, COD_ITEM, ITEM_DESC_TECNIC
     ie.EMPR_ID in (1,3,5)
 )"""
 
-CLI_ITENS_VW_RE = re.compile(r"\bCLI_ITENS_VW\b", re.IGNORECASE)
+# CLI_IPDV_VW, CLI_IPDC_VW, CLI_INFS_VW e CLI_CONF_ITENS_VW: views do OTIMIZA
+# sobre tabelas FOCCO3I, copiadas aqui como CTE pelo mesmo motivo de
+# CLI_ITENS_VW - e por mais um: o OTIMIZA le o FOCCO3I via SELECT ANY TABLE
+# (sem grant option), entao nao consegue repassar SELECT nessas views pro
+# usuario do app (ORA-01720). Cada CTE traz SO' as colunas que o app le, mas
+# mantem TODOS os INNER JOINs da view original (eles filtram linha, ex.: item
+# de pedido sem estabelecimento/cidade/UF valido some da view).
+CLI_IPDV_VW_CTE = """CLI_IPDV_VW (EMPR_ID, ITEMPR_ID, TMASC_ITEM_ID, QTDE_SLDO, DT_ENTREGA_IPDV, NUM_PEDIDO, NUM_ITEM, PDV_SIT_PDV, COD_CLI, DESC_CLI) AS (
+  SELECT pv.EMPR_ID, civ.ITEMPR_ID, ipv.TMASC_ITEM_ID, ipv.QTDE_SLDO, ipv.DT_ENTREGA,
+         pv.NUM_PEDIDO, ipv.NUM_ITEM, pv.SIT_PDV, c.COD_CLI, c.DESCRICAO
+    FROM FOCCO3I.TPEDIDOS_VENDA pv
+    JOIN FOCCO3I.TITENS_PDV ipv ON pv.ID = ipv.PDV_ID
+    JOIN FOCCO3I.TCLIENTES c ON pv.CLI_ID = c.ID
+    JOIN CLI_ITENS_VW civ ON ipv.ITCM_ID = civ.ITCM_ID
+    JOIN FOCCO3I.TDIVISOES_VENDAS dv ON dv.ID = pv.DIVD_ID
+    JOIN FOCCO3I.TTIPOS_NF tnf ON tnf.ID = ipv.TPNF_ID
+    JOIN FOCCO3I.TNATUREZAS_OPERACAO nop ON tnf.NAOP_ID = nop.ID
+    JOIN FOCCO3I.TESTABELECIMENTOS e ON pv.EST_ID_FAT = e.ID
+    JOIN FOCCO3I.TCIDADES cid ON e.CID_ID = cid.ID
+    JOIN FOCCO3I.TUFS ufs ON cid.UF_ID = ufs.ID
+   WHERE pv.TIPO = 'PDV'
+)"""
 
-def with_cli_itens_vw(sql):
-    # Se a query menciona CLI_ITENS_VW, prefixa "WITH CLI_ITENS_VW AS (...)"
-    # pra ela resolver via CTE em vez do objeto real (que pode estar INVALID).
-    # Se nao menciona, devolve a query sem mexer.
-    if not CLI_ITENS_VW_RE.search(sql):
-        return sql
-    return f"WITH {CLI_ITENS_VW_CTE}\n{sql}"
+CLI_IPDC_VW_CTE = """CLI_IPDC_VW (EMPR_ID, ITEMPR_ID, MASC_ITEM_ID, QTDE_SALDO, DT_PROMETIDA, COD_PEDC, LINHA, COD_FOR, DESC_FOR) AS (
+  SELECT pc.EMPR_ID, civ.ITEMPR_ID, ipc.MASC_ITEM_ID, ipc.QTDE_SALDO, ipc.DT_PROMETIDA,
+         pc.COD_PEDC, ipc.LINHA, f.COD_FOR, f.DESCRICAO
+    FROM FOCCO3I.TPED_COMPRA pc
+    JOIN FOCCO3I.TPEDC_ITEM ipc ON ipc.TPEDC_ID = pc.ID
+    JOIN FOCCO3I.TFORNECEDORES f ON pc.TFOR_ID = f.ID
+    JOIN CLI_ITENS_VW civ ON ipc.ITEM_ID = civ.ITES_ID
+)"""
+
+CLI_INFS_VW_CTE = """CLI_INFS_VW (EMPR_ID, ITEMPR_ID, TMASC_ITEM_ID, QTDE_CORRIGIDA, DT_EMIS, NUM_NF, NUM_ITEM, COD_CLI, DESC_CLI, RECEITA, SIT_NF) AS (
+  SELECT nfs.EMPR_ID, civ.ITEMPR_ID, infs.TMASC_ITEM_ID, infs.QTDE_CORRIGIDA, nfs.DT_EMIS,
+         nfs.NUM_NF, infs.NUM_ITEM, c.COD_CLI, c.DESCRICAO, tp.RECEITA, nfs.SIT_NF
+    FROM FOCCO3I.TNFS_SAIDA nfs
+    JOIN FOCCO3I.TCLIENTES c ON nfs.CLI_ID = c.ID
+    JOIN FOCCO3I.TITENS_NFS infs ON infs.NFS_ID = nfs.ID
+    JOIN FOCCO3I.TTIPOS_NF tp ON infs.TPNF_ID = tp.ID
+    JOIN CLI_ITENS_VW civ ON infs.ITCM_ID = civ.ITCM_ID
+)"""
+
+# A view original tambem faz INNER JOIN com TITENS_ESTQ_CONF/SUP_CONF/
+# ENG_CONF/COM_CONF/CTAB_CONF/CUSTOS_CONF (sem grant pro app). Conferido em
+# 2026-09-29 via MINUS nos dois sentidos: esta versao so' com TITENS_PLAN_CONF
+# devolve exatamente as mesmas 2345 linhas da view (toda mascara tem linha em
+# todas as tabelas *_CONF - o ERP cria todas juntas). Se um dia divergir, a
+# mascara "a mais" aqui so' faria o MPS usar a politica da propria mascara em
+# vez da do item-capa.
+CLI_CONF_ITENS_VW_CTE = """CLI_CONF_ITENS_VW (TMASC_ITEM_ID, MASCARA, CONS_MEDIO, TEMPO_REP, LOTE_MIN, LOTE_MULT, COB_SEG, ESTQ_SEG) AS (
+  SELECT m.ID, m.MASCARA,
+         COALESCE(ipla.CONS_MEDIO, ipla2.CONS_MEDIO),
+         COALESCE(ipla.TEMPO_REP, ipla2.TEMPO_REP),
+         COALESCE(ipla.LOTE_MIN, ipla2.LOTE_MIN),
+         COALESCE(ipla.LOTE_MULT, ipla2.LOTE_MULT),
+         COALESCE(ipla.COB_SEG, ipla2.COB_SEG),
+         COALESCE(ipla.ESTQ_SEG, ipla2.ESTQ_SEG)
+    FROM FOCCO3I.TMASC_ITEM m
+    JOIN FOCCO3I.TITENS_EMPR ie ON ie.ID = m.ITEMPR_ID
+    JOIN FOCCO3I.TITENS i ON i.ID = ie.ITEM_ID
+    JOIN FOCCO3I.TITENS_PLAN_CONF ipla ON ipla.TMASC_ITEM_ID = m.ID
+    LEFT JOIN FOCCO3I.TITENS_PLANEJAMENTO ipla2 ON ipla2.ID = ipla.ITPL_ID
+   WHERE ie.EMPR_ID IN (1, 3, 5)
+)"""
 
 # Igual a CLI_ITENS_VW_CTE acima, mas com uma diferenca importante: a ultima
 # uniao da view real (TIPO='ORD_ENT') referencia FOCCO3I.TMOV_ESTQ, tabela que
@@ -426,7 +542,7 @@ MAZ_PLANEJAMENTO_PRODUCAO_VW_CTE = """MAZ_PLANEJAMENTO_PRODUCAO_VW (TIPO, EMPR_I
     , o.DT_FINAL
     , 'Ordem: '||o.NUM_ORDEM DETALHE1
     , null DETALHE2
-  from tordens o join CLI_ITENS_VW civ on (o.ITPL_ID = civ.ITPL_ID)
+  from FOCCO3I.TORDENS o join CLI_ITENS_VW civ on (o.ITPL_ID = civ.ITPL_ID)
   where final = 0
   union all
   select
@@ -439,8 +555,8 @@ MAZ_PLANEJAMENTO_PRODUCAO_VW_CTE = """MAZ_PLANEJAMENTO_PRODUCAO_VW (TIPO, EMPR_I
     , 'Ordem: '||o.NUM_ORDEM || ' | Dt Fim:' || to_char(o.DT_FINAL ,'DD/MM/YYYY')     DETALHE1
     , 'Item Ordem: '||(select civ2.COD_ITEM ||' - '||civ2.ITEM_DESC_TECNICA from CLI_ITENS_VW civ2 where civ2.ITPL_ID = o.ITPL_ID) || ' Masc: ' ||o.TMASC_ITEM_ID DETALHE2
   from
-    TDEMANDAS d
-  join tordens o on (o.id = d.ordem_id)
+    FOCCO3I.TDEMANDAS d
+  join FOCCO3I.TORDENS o on (o.id = d.ordem_id)
   join CLI_ITENS_VW civ on (d.ITPL_ID = civ.ITPL_ID)
   where o.final = 0 and d.QTDE_PENDENTE > 0
   union all
@@ -466,7 +582,7 @@ MAZ_PLANEJAMENTO_PRODUCAO_VW_CTE = """MAZ_PLANEJAMENTO_PRODUCAO_VW (TIPO, EMPR_I
     , 'Num Nf: '||inf.NUM_NF||'.'||inf.NUM_ITEM || ' | Qtde:' ||inf.QTDE_CORRIGIDA  || ' | Dt Emis:' || to_char(inf.DT_EMIS,'DD/MM/YYYY')
     , inf.COD_CLI ||' - '||inf.DESC_CLI
   from
-    OTIMIZA.CLI_INFS_VW inf
+    CLI_INFS_VW inf
   where RECEITA = 1
     and DT_EMIS >= ADD_MONTHS(trunc(SYSDATE), -3)
     and SIT_NF != 'C'
@@ -481,7 +597,7 @@ MAZ_PLANEJAMENTO_PRODUCAO_VW_CTE = """MAZ_PLANEJAMENTO_PRODUCAO_VW (TIPO, EMPR_I
     , 'Num Nf: '||inf.NUM_NF||'.'||inf.NUM_ITEM || ' | Dt Emis:' || to_char(inf.DT_EMIS,'DD/MM/YYYY')
     , inf.COD_CLI ||' - '||inf.DESC_CLI
   from
-    OTIMIZA.CLI_INFS_VW inf
+    CLI_INFS_VW inf
   where RECEITA = 1
     and DT_EMIS >= trunc(SYSDATE,'mm')
     and SIT_NF != 'C'
@@ -496,29 +612,49 @@ MAZ_PLANEJAMENTO_PRODUCAO_VW_CTE = """MAZ_PLANEJAMENTO_PRODUCAO_VW (TIPO, EMPR_I
     , null
     , null
   from
-    TPREV_VENDAS pv
+    FOCCO3I.TPREV_VENDAS pv
     join CLI_ITENS_VW i on (pv.ITEMPR_ID = i.ITEMPR_ID)
   where trunc(pv.ANO_MES,'mm') = trunc(sysdate, 'mm')
 )"""
 
-MAZ_PLANEJAMENTO_PRODUCAO_VW_RE = re.compile(r"\bMAZ_PLANEJAMENTO_PRODUCAO_VW\b", re.IGNORECASE)
+# Registro das "views" resolvidas como CTE: nome -> (SQL da CTE, dependencias).
+# A ORDEM importa: cada CTE so' pode referenciar CTEs declaradas antes dela no
+# mesmo WITH, entao dependencia vem sempre antes de quem depende.
+_CTES_VIEWS = {
+    "CLI_ITENS_VW": (CLI_ITENS_VW_CTE, ()),
+    "CLI_CONF_ITENS_VW": (CLI_CONF_ITENS_VW_CTE, ()),
+    "CLI_IPDV_VW": (CLI_IPDV_VW_CTE, ("CLI_ITENS_VW",)),
+    "CLI_IPDC_VW": (CLI_IPDC_VW_CTE, ("CLI_ITENS_VW",)),
+    "CLI_INFS_VW": (CLI_INFS_VW_CTE, ("CLI_ITENS_VW",)),
+    "MAZ_PLANEJAMENTO_PRODUCAO_VW": (
+        MAZ_PLANEJAMENTO_PRODUCAO_VW_CTE,
+        ("CLI_ITENS_VW", "CLI_IPDV_VW", "CLI_IPDC_VW", "CLI_INFS_VW"),
+    ),
+}
+_CTES_VIEWS_RE = {nome: re.compile(rf"\b{nome}\b", re.IGNORECASE) for nome in _CTES_VIEWS}
 
-def with_planejamento_vw(sql):
-    # Igual a with_cli_itens_vw, mas para MAZ_PLANEJAMENTO_PRODUCAO_VW. A CTE
-    # dela faz JOIN com CLI_ITENS_VW por dentro, entao as duas CTEs tem que
-    # entrar no MESMO "WITH" (Oracle nao aceita dois WITH de nivel superior
-    # numa unica query) - por isso esta funcao, diferente da outra, sempre
-    # inclui o CTE de CLI_ITENS_VW tambem quando precisa incluir o de
-    # planejamento (chamador que so precisa de CLI_ITENS_VW deve usar
-    # with_cli_itens_vw em vez desta).
-    precisa_planejamento = bool(MAZ_PLANEJAMENTO_PRODUCAO_VW_RE.search(sql))
-    precisa_cli_itens = precisa_planejamento or bool(CLI_ITENS_VW_RE.search(sql))
-    if not precisa_cli_itens:
+def montar_ctes(sql):
+    # Detecta quais das views acima a query menciona, junta as dependencias
+    # delas e prefixa UM unico "WITH a AS (...), b AS (...)" (Oracle nao aceita
+    # dois WITH de nivel superior na mesma query). Se nao menciona nenhuma,
+    # devolve a query sem mexer. Uma CTE incluida sem uso (ex.: o nome aparece
+    # so' num comentario da query) e' inofensiva.
+    necessarias = set()
+    pendentes = [nome for nome, regex in _CTES_VIEWS_RE.items() if regex.search(sql)]
+    while pendentes:
+        nome = pendentes.pop()
+        if nome not in necessarias:
+            necessarias.add(nome)
+            pendentes.extend(_CTES_VIEWS[nome][1])
+    if not necessarias:
         return sql
-    ctes = [CLI_ITENS_VW_CTE]
-    if precisa_planejamento:
-        ctes.append(MAZ_PLANEJAMENTO_PRODUCAO_VW_CTE)
+    ctes = [cte for nome, (cte, _deps) in _CTES_VIEWS.items() if nome in necessarias]
     return f"WITH {', '.join(ctes)}\n{sql}"
+
+# Nomes antigos, mantidos pra nao mexer nos chamadores - hoje os dois fazem a
+# mesma coisa (montar_ctes resolve qualquer combinacao de views).
+with_cli_itens_vw = montar_ctes
+with_planejamento_vw = montar_ctes
 
 # ---------------------------------------------------------------------------
 # Helpers de explosao de estrutura (BOM) com netting nivel-a-nivel, usados
@@ -3376,5 +3512,9 @@ async def pagina_404_personalizada(request: Request, exc: StarletteHTTPException
 if __name__ == "__main__":
     print("Iniciando Gerenciador...")
     print(f"Conectando em {DB_USER}@{DB_HOST}:{DB_PORT}/{DB_SID or DB_SERVICE_NAME}")
+    log_evento(
+        f"Servidor iniciado - {DB_USER}@{DB_HOST}:{DB_PORT}/{DB_SID or DB_SERVICE_NAME}, porta {SERVER_PORT}",
+        ip="servidor",
+    )
     # host="0.0.0.0": escuta em todas as interfaces de rede, nao so localhost.
     uvicorn.run(app, host="0.0.0.0", port=SERVER_PORT)
