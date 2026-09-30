@@ -27,6 +27,7 @@
       ".pytest_cache": true,
       "opencode.json": true,
       ".gitattributes": true,
+      ".playwright-mcp/": true,
       "eslint.config.js": true,
       "requirements.txt": true,
       "oracle-mcp-server": true,

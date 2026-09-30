@@ -2115,6 +2115,16 @@ window.Janelas.relatorios = (function () {
     return (Number(valor) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 4 });
   }
 
+  // Item barato (parafuso a R$ 0,4209) arredondado pra 2 casas nao fecha com o
+  // total da linha; nesse caso mostra 4 casas pra conta bater na conferencia.
+  function moedaBRPrecisa(valor) {
+    var n = Number(valor) || 0;
+    if (n !== 0 && Math.abs(n) < 1) {
+      return "R$ " + n.toLocaleString("pt-BR", { minimumFractionDigits: 4, maximumFractionDigits: 4 });
+    }
+    return moedaBR(n);
+  }
+
   function atualizarVisibilidadeFinanceiro() {
     var btn = $("relatorios-btnFinanceiro");
     if (!btn) return;
@@ -2158,21 +2168,43 @@ window.Janelas.relatorios = (function () {
       });
   }
 
-  function linhasTabelaFinanceiro(itens, campoQtde) {
+  function linhasMaquinas(itens) {
     return itens
       .map(function (item) {
         var temPreco = item.preco_unit !== null && item.preco_unit !== undefined;
         return (
-          "<tr><td>" +
-          esc(item.cod_item) +
-          "</td><td>" +
-          esc(item.descricao) +
-          "</td><td class='num'>" +
-          numeroBR(item[campoQtde]) +
-          "</td><td class='num'>" +
-          (temPreco ? moedaBR(item.preco_unit) : "&mdash;") +
-          "</td><td class='num'>" +
-          moedaBR(item.valor_total) +
+          "<tr><td>" + esc(item.cod_item) +
+          "</td><td>" + esc(item.descricao) +
+          "</td><td class='num'>" + numeroBR(item.quantidade) +
+          "</td><td class='num'>" + (temPreco ? moedaBR(item.preco_unit) : "&mdash;") +
+          "</td><td class='num'>" + moedaBR(item.valor_total) +
+          "</td></tr>"
+        );
+      })
+      .join("");
+  }
+
+  function linhasMateriaPrima(itens) {
+    return itens
+      .map(function (item) {
+        var um = item.um_estoque ? " " + esc(item.um_estoque) : "";
+        // O lote minimo elevou a compra acima da necessidade - destaca, porque e'
+        // a diferenca entre o que falta e o que o comprador vai ter que pedir.
+        var subiuPorLote = Number(item.qtde_comprar) > Number(item.qtde_falta);
+        // Preco da NF vira referencia quando a unidade de compra difere da de
+        // estoque (parafuso cotado por cento, consumido por peca).
+        var refNf =
+          item.um_nf && item.um_nf !== item.um_estoque
+            ? "<div class='ref'>" + moedaBRPrecisa(item.preco_nf) + "/" + esc(item.um_nf) + "</div>"
+            : "";
+        return (
+          "<tr><td>" + esc(item.cod_item) +
+          "</td><td>" + esc(item.descricao) +
+          "</td><td class='num'>" + numeroBR(item.qtde_falta) + um +
+          "</td><td class='num'>" + (Number(item.lote_min) > 0 ? numeroBR(item.lote_min) : "&mdash;") +
+          "</td><td class='num" + (subiuPorLote ? " destaque" : "") + "'>" + numeroBR(item.qtde_comprar) + um +
+          "</td><td class='num'>" + moedaBRPrecisa(item.preco_unit) + refNf +
+          "</td><td class='num'>" + moedaBR(item.valor_total) +
           "</td></tr>"
         );
       })
@@ -2188,12 +2220,16 @@ window.Janelas.relatorios = (function () {
 
     // Sem largura fixa cada tabela se auto-dimensiona pelo proprio conteudo e as
     // colunas numericas caem em posicoes diferentes de um fornecedor pro outro.
-    var COLS =
+    var COLS_MAQ =
       "<colgroup><col style='width:15%'><col style='width:43%'><col style='width:12%'><col style='width:15%'><col style='width:15%'></colgroup>";
+    var COLS_MP =
+      "<colgroup><col style='width:13%'><col style='width:31%'><col style='width:11%'><col style='width:9%'><col style='width:12%'><col style='width:12%'><col style='width:12%'></colgroup>";
+    var CABECALHO_MP =
+      "<thead><tr><th>Código</th><th>Descrição</th><th class='num'>Falta</th><th class='num'>Lote mín.</th><th class='num'>A Comprar</th><th class='num'>Preço unit.</th><th class='num'>Total</th></tr></thead>";
 
     var htmlMaquinas =
-      "<table>" + COLS + "<thead><tr><th>Código</th><th>Descrição</th><th class='num'>Qtde</th><th class='num'>Preço unit.</th><th class='num'>Total</th></tr></thead><tbody>" +
-      linhasTabelaFinanceiro(maquinas, "quantidade") +
+      "<table>" + COLS_MAQ + "<thead><tr><th>Código</th><th>Descrição</th><th class='num'>Qtde</th><th class='num'>Preço unit.</th><th class='num'>Total</th></tr></thead><tbody>" +
+      linhasMaquinas(maquinas) +
       "</tbody><tfoot><tr><td colspan='4'>Faturamento total</td><td class='num'>" +
       moedaBR(faturamento) +
       "</td></tr></tfoot></table>";
@@ -2204,9 +2240,9 @@ window.Janelas.relatorios = (function () {
             return (
               "<div class='bloco'><h3>" +
               esc(forn.fornecedor) +
-              "</h3><table>" + COLS + "<thead><tr><th>Código</th><th>Descrição</th><th class='num'>Qtde Falta</th><th class='num'>Preço unit.</th><th class='num'>Total</th></tr></thead><tbody>" +
-              linhasTabelaFinanceiro(forn.itens || [], "qtde_falta") +
-              "</tbody><tfoot><tr><td colspan='4'>Subtotal do fornecedor</td><td class='num'>" +
+              "</h3><table>" + COLS_MP + CABECALHO_MP + "<tbody>" +
+              linhasMateriaPrima(forn.itens || []) +
+              "</tbody><tfoot><tr><td colspan='6'>Subtotal do fornecedor</td><td class='num'>" +
               moedaBR(forn.subtotal) +
               "</td></tr></tfoot></table></div>"
             );
@@ -2219,10 +2255,18 @@ window.Janelas.relatorios = (function () {
 
     var htmlSemPreco = semPreco.length
       ? "<h2>Sem preço cadastrado</h2><p class='nota'>Não há nota fiscal de entrada histórica para estes itens — o custo abaixo não entra no total.</p>" +
-        "<table>" + COLS + "<thead><tr><th>Código</th><th>Descrição</th><th class='num'>Qtde Falta</th><th></th><th></th></tr></thead><tbody>" +
+        "<table>" + COLS_MP + CABECALHO_MP + "<tbody>" +
         semPreco
           .map(function (item) {
-            return "<tr><td>" + esc(item.cod_item) + "</td><td>" + esc(item.descricao) + "</td><td class='num'>" + numeroBR(item.qtde_falta) + "</td><td></td><td></td></tr>";
+            var um = item.um_estoque ? " " + esc(item.um_estoque) : "";
+            return (
+              "<tr><td>" + esc(item.cod_item) +
+              "</td><td>" + esc(item.descricao) +
+              "</td><td class='num'>" + numeroBR(item.qtde_falta) + um +
+              "</td><td class='num'>" + (Number(item.lote_min) > 0 ? numeroBR(item.lote_min) : "&mdash;") +
+              "</td><td class='num'>" + numeroBR(item.qtde_comprar) + um +
+              "</td><td class='num'>&mdash;</td><td class='num'>&mdash;</td></tr>"
+            );
           })
           .join("") +
         "</tbody></table>"
@@ -2248,6 +2292,8 @@ window.Janelas.relatorios = (function () {
       ".total-geral{text-align:right;font-weight:bold;font-size:12px;margin:8px 0 4px 0}" +
       ".vazio{color:#555;font-style:italic}" +
       ".nota{color:#555;font-size:10px;margin:0 0 6px 0}" +
+      ".ref{color:#666;font-size:9px;font-weight:normal}" +
+      "td.destaque{font-weight:bold;background:#fff4d6}" +
       "</style></head><body>" +
       "<h1>GERENCIADOR MAZI — Relatório Financeiro de Produção</h1>" +
       "<div class='sub'>Gerado em " +

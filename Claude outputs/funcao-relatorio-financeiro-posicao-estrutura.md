@@ -12,7 +12,9 @@ resumo financeiro da produção que o usuário acabou de planejar:
    **última NF de saída** daquele item.
 2. **Custo de matérias-primas a comprar** — apenas os componentes **comprados**
    (`TIPO_ITEM = 'C'`) com **saldo negativo**, × preço unitário da **última NF de entrada**,
-   agrupados por fornecedor.
+   agrupados por fornecedor. A quantidade cobrada é a de **compra**, não a de falta: respeita
+   `LOTE_MIN` e `LOTE_MULT` (falta 2 parafusos, lote mínimo 100 → compra 100). A coluna
+   "A Comprar" fica destacada quando o lote elevou a quantidade acima da necessidade.
 
 A escolha de "última NF" (e não custo padrão nem pedido em aberto) foi decisão explícita do
 usuário: o preço praticado de fato na última movimentação, tanto na venda quanto na compra.
@@ -42,10 +44,45 @@ pegar só a NF mais recente por item:
   filtrando `SIT_NF <> 'C' AND RECEITA = 1` (as mesmas constantes `FATURAMENTO_FILTRO_RECEITA`
   usadas pelos relatórios de faturamento). Preço em `TITENS_NFS.PRECO_UNIT`.
 - **Compra**: `TNFS_ENTRADA → TITENS_NFE → TFORNECEDORES → TITENS_SUPRIMENTOS → TITENS_EMPR →
-TITENS` (mesma cadeia de `fiscal_notas_entrada`). Preço em `TITENS_NFE.PRECO_UNIT`, fornecedor em
-  `TFORNECEDORES.DESCRICAO`.
+TITENS` (mesma cadeia de `fiscal_notas_entrada`), fornecedor em `TFORNECEDORES.DESCRICAO`.
+- **Planejamento**: `TITENS → TITENS_EMPR → TITENS_ESTOQUE` (+ `TITENS_PLANEJAMENTO` e
+  `TUNID_MED`), para `LOTE_MIN`, `LOTE_MULT` e a unidade de estoque.
+
+### Unidade de medida: a armadilha do "preço por cento"
+
+`TITENS_NFE.PRECO_UNIT` é por unidade de **compra**, que muitas vezes não é a unidade de
+**estoque**. Parafuso é cotado por CT (cento) e consumido por UN: a NF traz `QTDE = 4 CT` a
+R$ 42,09, enquanto o netting devolve a falta em peças. Multiplicar a falta pelo `PRECO_UNIT` cru
+inflava o custo em 100× — foi o primeiro comportamento entregue e estava errado.
+
+A correção **não** usa `FOCCO3I.TCONVERSOES`, e sim a própria linha da nota:
+
+```
+preço por unidade de estoque = VLR_TOTAL / QTDE_CORRIGIDA
+```
+
+`QTDE_CORRIGIDA` é a `QTDE` já convertida para a unidade de estoque (4 CT → 400 UN). Duas razões
+para preferir isso à tabela de conversão:
+
+1. **Não precisa de grant novo.** O usuário da app (`PPCP_MAZI_CONSULTA`) tem `SELECT` explícito
+   em tudo que o endpoint usa, mas **não** em `TCONVERSOES` — e a decisão foi não mexer em
+   privilégio de produção.
+2. **É mais correto.** `TCONVERSOES` mapeia par-de-unidades → taxa, globalmente. Medido em 24
+   meses de notas: `CX → UN` varia de **5 a 24** (caixa tem tamanho diferente por item) e
+   `KG → UN` de **0,06 a 7,4**. Uma taxa global erraria nesses casos; a linha da nota acerta
+   sempre, porque é específica do item.
+
+Como o fator nunca é fixado em código, qualquer unidade funciona sozinha — confirmado em produção:
+`MI → UN` = 1000, `CT → MI` = 0,1, `TB → L` = 200, `FD → UN` = 72.
+
+Se `QTDE_CORRIGIDA` vier zero/nulo, o item cai no grupo "sem preço" em vez de gerar um valor
+duvidoso.
 
 Detalhes que não são óbvios:
+
+- **`LOTE_MIN`/`LOTE_MULT` estão na unidade de estoque**, a mesma do netting — por isso dá pra
+  comparar direto com a falta, sem conversão. A política aplicada é
+  `max(falta, LOTE_MIN)` e, se `LOTE_MULT > 0`, arredonda pra cima no múltiplo.
 
 - **`_consultar_em_lotes`** existe porque o Oracle não aceita mais de 1000 expressões num `IN` —
   uma explosão de estrutura grande passa disso. Os códigos vão sempre como bind variable
@@ -97,3 +134,8 @@ inteira do monitor e as colunas esticam, sem relação com o A4 que vai sair na 
 - **Testado no navegador via Playwright** (item `ESTM24`, máscara EXT, quantidade 20): botão
   aparece após a busca, aba abre, relatório renderiza com dados reais, colunas alinhadas entre as
   tabelas, zero erro ou aviso no console.
+- Lote e unidade conferidos linha a linha no mesmo cenário: `40.020.1215` com falta 2 UN e lote
+  mínimo 100 passa a comprar 100; `40.020.0008` com falta 159 UN sai a R$ 0,4209/UN (derivado de
+  R$ 42,09/CT) totalizando R$ 66,92, contra os R$ 6.692,31 da versão com o bug de 100×.
+- Preço unitário abaixo de R$ 1 é exibido com 4 casas, senão a linha não fecha na conferência
+  (159 × R$ 0,42 = R$ 66,78, mas o total real é R$ 66,92).

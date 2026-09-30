@@ -4,6 +4,7 @@ import os
 import re
 import sys
 import json
+import math
 import time
 import uuid
 import uvicorn
@@ -1739,6 +1740,12 @@ async def ppcp_relatorio_financeiro(
         WITH RANKED AS (
           SELECT it.COD_ITEM, it.DESC_TECNICA, f.DESCRICAO FORNECEDOR,
                  tn.PRECO_UNIT, TO_CHAR(te.DT_ENT,'YYYY-MM-DD') DT_NF,
+                 umn.COD_UNID_MED NF_UM,
+                 -- QTDE_CORRIGIDA e' a QTDE ja convertida pra unidade de estoque
+                 -- (parafuso vem por cento: QTDE 4 CT = QTDE_CORRIGIDA 400 UN).
+                 -- Dividir o valor da linha por ela da o preco por unidade de
+                 -- estoque, que e' a unidade em que o netting devolve a falta.
+                 tn.VLR_TOTAL / NULLIF(tn.QTDE_CORRIGIDA, 0) PRECO_UM_ESTOQUE,
                  ROW_NUMBER() OVER (PARTITION BY it.COD_ITEM ORDER BY te.DT_ENT DESC) RN
             FROM FOCCO3I.TNFS_ENTRADA te
             JOIN FOCCO3I.TITENS_NFE tn          ON tn.NFE_ID = te.ID
@@ -1746,10 +1753,26 @@ async def ppcp_relatorio_financeiro(
             JOIN FOCCO3I.TITENS_SUPRIMENTOS its ON its.ID = tn.ITES_ID
             JOIN FOCCO3I.TITENS_EMPR ite2       ON ite2.ID = its.ITEMPR_ID
             JOIN FOCCO3I.TITENS it              ON it.ID = ite2.ITEM_ID
+            LEFT JOIN FOCCO3I.TUNID_MED umn     ON umn.ID = tn.UNID_MED_ID
            WHERE te.EMPR_ID = :empresa_id
              AND it.COD_ITEM IN ({placeholders})
         )
-        SELECT COD_ITEM, DESC_TECNICA, FORNECEDOR, PRECO_UNIT, DT_NF FROM RANKED WHERE RN = 1
+        SELECT COD_ITEM, DESC_TECNICA, FORNECEDOR, PRECO_UNIT, DT_NF, NF_UM, PRECO_UM_ESTOQUE
+          FROM RANKED WHERE RN = 1
+    """
+
+    # LOTE_MIN/LOTE_MULT e a unidade de ESTOQUE do item. O netting e o lote estao
+    # ambos nessa unidade; o preco da NF nao - ver a conversao mais abaixo.
+    sql_planejamento = """
+        SELECT it.COD_ITEM, ies.UNID_MED_ID, ume.COD_UNID_MED,
+               NVL(p.LOTE_MIN, 0), NVL(p.LOTE_MULT, 0)
+          FROM FOCCO3I.TITENS it
+          JOIN FOCCO3I.TITENS_EMPR ie        ON ie.ITEM_ID = it.ID
+          JOIN FOCCO3I.TITENS_ESTOQUE ies    ON ies.ITEMPR_ID = ie.ID
+          LEFT JOIN FOCCO3I.TITENS_PLANEJAMENTO p ON p.ITEMPR_ID = ie.ID
+          LEFT JOIN FOCCO3I.TUNID_MED ume    ON ume.ID = ies.UNID_MED_ID
+         WHERE ie.EMPR_ID = :empresa_id
+           AND it.COD_ITEM IN ({placeholders})
     """
 
     with db_cursor() as (conn, cursor):
@@ -1761,11 +1784,29 @@ async def ppcp_relatorio_financeiro(
                 preco_saida[cod] = (desc or "", dt_nf, float(preco_unit or 0))
 
         preco_entrada = {}
+        planejamento = {}
         if qtde_por_falta:
-            for cod, desc, fornecedor, preco_unit, dt_nf in _consultar_em_lotes(
-                cursor, sql_entrada, sorted(qtde_por_falta), {"empresa_id": empresa_id}
+            codigos_falta = sorted(qtde_por_falta)
+            for cod, desc, fornecedor, preco_unit, dt_nf, nf_um, preco_um_estoque in _consultar_em_lotes(
+                cursor, sql_entrada, codigos_falta, {"empresa_id": empresa_id}
             ):
-                preco_entrada[cod] = (desc or "", fornecedor or "", float(preco_unit or 0), dt_nf)
+                preco_entrada[cod] = {
+                    "descricao": desc or "",
+                    "fornecedor": fornecedor or "",
+                    "preco_nf": float(preco_unit or 0),
+                    "dt_nf": dt_nf,
+                    "um_nf": nf_um or "",
+                    "preco_unit": float(preco_um_estoque) if preco_um_estoque is not None else None,
+                }
+
+            for cod, _um_id, um_cod, lote_min, lote_mult in _consultar_em_lotes(
+                cursor, sql_planejamento, codigos_falta, {"empresa_id": empresa_id}
+            ):
+                planejamento[cod] = {
+                    "um": um_cod or "",
+                    "lote_min": float(lote_min or 0),
+                    "lote_mult": float(lote_mult or 0),
+                }
 
     maquinas = []
     faturamento_total = 0.0
@@ -1793,19 +1834,41 @@ async def ppcp_relatorio_financeiro(
     for cod in sorted(qtde_por_falta):
         qtde_falta = qtde_por_falta[cod]
         achado = preco_entrada.get(cod)
-        if not achado:
-            sem_preco.append({"cod_item": cod, "descricao": "", "qtde_falta": qtde_falta})
+        plan = planejamento.get(cod, {})
+        lote_min = plan.get("lote_min", 0.0)
+        lote_mult = plan.get("lote_mult", 0.0)
+
+        # Politica de compra: nunca menos que o lote minimo e, se houver multiplo,
+        # arredonda pra cima. Tudo na unidade de estoque, igual ao netting.
+        qtde_comprar = max(qtde_falta, lote_min)
+        if lote_mult > 0:
+            qtde_comprar = math.ceil(qtde_comprar / lote_mult - 1e-9) * lote_mult
+
+        if not achado or achado["preco_unit"] is None:
+            sem_preco.append({
+                "cod_item": cod,
+                "descricao": achado["descricao"] if achado else "",
+                "qtde_falta": qtde_falta,
+                "lote_min": lote_min,
+                "qtde_comprar": qtde_comprar,
+                "um_estoque": plan.get("um", ""),
+            })
             continue
-        descricao, fornecedor, preco_unit, dt_nf = achado
-        valor_total = qtde_falta * preco_unit
+
+        valor_total = qtde_comprar * achado["preco_unit"]
         custo_mp_total += valor_total
-        por_fornecedor.setdefault(fornecedor, []).append({
+        por_fornecedor.setdefault(achado["fornecedor"], []).append({
             "cod_item": cod,
-            "descricao": descricao,
+            "descricao": achado["descricao"],
             "qtde_falta": qtde_falta,
-            "preco_unit": preco_unit,
+            "lote_min": lote_min,
+            "qtde_comprar": qtde_comprar,
+            "um_estoque": plan.get("um", ""),
+            "preco_unit": achado["preco_unit"],
+            "preco_nf": achado["preco_nf"],
+            "um_nf": achado["um_nf"],
             "valor_total": valor_total,
-            "dt_ultima_nf": dt_nf,
+            "dt_ultima_nf": achado["dt_nf"],
         })
 
     fornecedores = [
