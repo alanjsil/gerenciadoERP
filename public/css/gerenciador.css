@@ -131,6 +131,8 @@ body {
 .progress-wrap {
   margin-top: 24px;
   display: none;
+  flex-direction: column;
+  align-items: center;
 }
 .progress-bar {
   height: 4px;
@@ -850,6 +852,37 @@ footer {
   flex: 1 1 240px;
   max-width: 320px;
 }
+.dataline .filtros-busca {
+  margin-bottom: 0;
+  width: 240px;
+}
+.param-im-wrap {
+  position: relative;
+  width: 240px;
+}
+.param-im-icon {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text2);
+  font-size: 14px;
+  pointer-events: none;
+}
+.param-im-input {
+  width: 100%;
+  padding: 8px 12px 8px 32px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 14px;
+  background: var(--bg);
+  color: var(--text);
+  outline: none;
+  transition: border-color 0.2s;
+}
+.param-im-input:focus {
+  border-color: var(--accent);
+}
 .atalhos-grupo .atalhos {
   margin-bottom: 0;
 }
@@ -922,6 +955,11 @@ footer {
 }
 .dataline input[type="text"] {
   width: 160px;
+}
+.dataline .filtros-busca input,
+.dataline .param-im-wrap input[type="text"] {
+  width: 100%;
+  padding: 8px 12px 8px 32px;
 }
 .dataline input[type="date"]:focus,
 .dataline input[type="number"]:focus,

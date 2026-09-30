@@ -163,7 +163,7 @@ window.Janelas.relatorios = (function () {
       params: [
         {
           nome: "cod_item",
-          label: "Buscar item para explodir a estrutura...",
+          label: "Buscar item para explodir a estrutura.",
           tipo: "itemMascara",
           obrigatorio: true,
         },
@@ -173,6 +173,7 @@ window.Janelas.relatorios = (function () {
           tipo: "number",
           obrigatorio: true,
           padrao: 1,
+          inteiro: true,
         },
       ],
       buscarAoAbrir: false,
@@ -1413,20 +1414,18 @@ window.Janelas.relatorios = (function () {
       }
       if (p.tipo === "itemMascara") {
         var wrapperIM = document.createElement("div");
-        wrapperIM.style.position = "relative";
+        wrapperIM.className = "param-im-wrap";
 
-        var buscaWrapIM = document.createElement("div");
-        buscaWrapIM.className = "filtros-busca";
         var iconeIM = document.createElement("i");
-        iconeIM.className = "fa-solid fa-magnifying-glass";
+        iconeIM.className = "fa-solid fa-magnifying-glass param-im-icon";
         var campoItemIM = document.createElement("input");
         campoItemIM.type = "text";
         campoItemIM.placeholder = p.label;
         campoItemIM.id = "relatorios-param-" + p.nome;
         campoItemIM.autocomplete = "off";
-        buscaWrapIM.appendChild(iconeIM);
-        buscaWrapIM.appendChild(campoItemIM);
-        wrapperIM.appendChild(buscaWrapIM);
+        campoItemIM.className = "param-im-input";
+        wrapperIM.appendChild(iconeIM);
+        wrapperIM.appendChild(campoItemIM);
 
         var listaSugestoesIM = document.createElement("div");
         listaSugestoesIM.style.cssText =
@@ -1592,7 +1591,14 @@ window.Janelas.relatorios = (function () {
         campo = document.createElement("input");
         campo.type = p.tipo;
         campo.value = p.padrao || "";
-        if (p.tipo === "number") campo.min = "0.0001";
+        if (p.tipo === "number") {
+          if (p.inteiro) {
+            campo.min = "1";
+            campo.step = "1";
+          } else {
+            campo.min = "0.0001";
+          }
+        }
       }
       campo.id = "relatorios-param-" + p.nome;
       wrap.appendChild(campo);

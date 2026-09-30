@@ -50,15 +50,11 @@ DB_SERVICE_NAME = os.environ.get("DB_SERVICE_NAME")
 DB_USER = os.environ["DB_USER"]
 DB_PASS = os.environ["DB_PASS"]
 SERVER_PORT = int(os.environ.get("SERVER_PORT", "8000"))
-SITUACAO_ORDEM_MAP = {"L": "Liberada", "F": "Firme", "P": "Planejada"} # Rotulo de exibicao da situacao de uma ordem de fabricacao (TORDENS.SITUACAO)
+SITUACAO_ORDEM_MAP = {"L": "Liberada", "F": "Firme", "P": "Planejada"} # Rotulo de exibição da situacao de uma ordem de fabricacao (TORDENS.SITUACAO)
 
-# Persistencia de configuracao operacional (hoje so' Carga Maquina: turnos,
+# Persistencia de configuração operacional (hoje só Carga Maquina: turnos,
 # feriados, temposPadrao, recursosCentros) em disco, compartilhada por todos
-# os usuarios/navegadores - substitui o que antes vivia so' no IndexedDB de
-# cada navegador (perdido ao trocar de maquina/limpar dados). Nao versionado
-# (ver .gitignore, mesmo tratamento do .env): se o arquivo nao existir, o
-# servidor sobe com config vazia e o frontend aplica seus proprios defaults
-# (turnosPadrao() etc. em cargamaquina.js) ate a primeira gravacao.
+# os usuarios/navegadores.
 CONFIG_PATH = Path(__file__).resolve().parent / "config.json"
 _config_lock = threading.Lock()
 
@@ -71,7 +67,7 @@ def _load_config():
         return {}
 
 def _save_config(config):
-    # Escrita atomica (arquivo temporario + replace) para nao corromper o
+    # Escrita atomica (arquivo temporario + replace) para não corromper o
     # config.json se o processo morrer no meio de uma gravacao.
     tmp_path = CONFIG_PATH.with_suffix(".json.tmp")
     tmp_path.write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -79,21 +75,21 @@ def _save_config(config):
 
 _config_cache = _load_config()
 
-# Log de sessao: uma linha por evento (requisicao HTTP recebida, conexao Oracle
+# Log de sessão: uma linha por evento (requisição HTTP recebida, conexao Oracle
 # aberta/fechada), agrupado num arquivo por IP de origem em logs/. Log
-# operacional local, nao versionado (ver .gitignore). Cada arquivo gira ao
+# operacional local, não versionado (ver .gitignore). Cada arquivo gira ao
 # atingir MAX_LOG_LINHAS linhas: o arquivo cheio vira "<ip>.log.<n>" (n =
 # proximo indice livre) e um novo "<ip>.log" comeca do zero, sem perder
-# historico. _ip_atual guarda o IP da requisicao em curso via contextvars (em
+# historico. _ip_atual guarda o IP da requisição em curso via contextvars (em
 # vez de passar IP por parametro por toda rota/db_cursor) - cada request do
 # FastAPI roda na sua propria task asyncio, entao o valor setado pelo
-# middleware fica isolado por requisicao mesmo com chamadas concorrentes.
-# _req_id e' um id curto por requisicao, prefixado em toda linha dela - com
+# middleware fica isolado por requisição mesmo com chamadas concorrentes.
+# _req_id e' um id curto por requisição, prefixado em toda linha dela - com
 # varias abas/janelas disparando requisicoes ao mesmo tempo do mesmo IP, e' o
 # que permite saber qual "Conexao Oracle aberta"/"ERRO" pertence a qual rota.
 # Erros (excecao em rota, falha ao conectar no Oracle, resposta 5xx) vao
 # tambem pro console (stderr) e pra logs/erros.log, que junta erros de todos
-# os IPs num lugar so'.
+# os IPs num lugar só.
 LOG_DIR = Path(__file__).resolve().parent / "logs"
 LOG_DIR.mkdir(parents=True, exist_ok=True)
 MAX_LOG_LINHAS = 1000
@@ -114,7 +110,7 @@ def _lock_do_log(ip_seguro):
         return lock
 
 def _sanitizar_ip(ip):
-    # Nomes de arquivo no Windows nao aceitam ":" (presente em IPv6 tipo
+    # Nomes de arquivo no Windows não aceitam ":" (presente em IPv6 tipo
     # "::1") - troca qualquer caractere fora de [A-Za-z0-9._-] por "_".
     return re.sub(r"[^A-Za-z0-9._-]", "_", ip or "desconhecido")
 
@@ -144,7 +140,7 @@ def _gravar_log(nome_arquivo, linha):
 def log_evento(mensagem, ip=None, erro=False):
     # erro=True: alem do arquivo do IP, grava em logs/erros.log e imprime no
     # console. Mensagem com varias linhas (ex.: traceback) tem as linhas de
-    # continuacao indentadas, pra nao se confundir com uma linha de evento.
+    # continuacao indentadas, pra não se confundir com uma linha de evento.
     ip = ip or _ip_atual.get()
     req_id = _req_id.get()
     prefixo = f"{datetime.now().isoformat(timespec='milliseconds')}"
@@ -163,7 +159,7 @@ def log_excecao(contexto, exc):
 
 if ORACLE_LIB_DIR:
 # Modo "thick" do driver oracledb: necessario para versoes antigas do Oracle
-# ou quando se precisa de recursos nao suportados pelo modo "thin" padrao.
+# ou quando se precisa de recursos não suportados pelo modo "thin" padrao.
     oracledb.init_oracle_client(
         lib_dir=ORACLE_LIB_DIR,
         config_dir=os.environ.get("ORACLE_CONFIG_DIR") or None,
@@ -209,12 +205,12 @@ app.add_middleware(
 
 @app.middleware("http")
 async def _log_requisicoes(request: Request, call_next):
-    # Registra cada requisicao HTTP no log da sessao (ver log_evento acima) e
-    # deixa o IP disponivel via _ip_atual para o restante da requisicao (ex.:
+    # Registra cada requisição HTTP no log da sessão (ver log_evento acima) e
+    # deixa o IP disponivel via _ip_atual para o restante da requisição (ex.:
     # db_cursor loga abertura/fechamento de conexao Oracle usando esse mesmo IP).
-    # Loga tambem no INICIO da requisicao (nao so no fim): se o processo cair
+    # Loga tambem no INICIO da requisição (não so no fim): se o processo cair
     # ou travar no meio de uma query, a linha "recebida" fica no log mesmo sem
-    # a linha de conclusao - sem ela, uma requisicao que nunca termina so
+    # a linha de conclusao - sem ela, uma requisição que nunca termina so
     # deixava "Conexao Oracle aberta" no log, sem indicar qual rota travou.
     # A query string entra na linha (ex.: cod_item/tmasc_item_id) pra dar pra
     # reproduzir a chamada exata que falhou.
@@ -231,7 +227,7 @@ async def _log_requisicoes(request: Request, call_next):
             response = await call_next(request)
         except Exception as e:
             # Excecao que escapou de rota sem @rota_api (vira 500 generico).
-            log_excecao(f"nao tratado em {request.method} {rota}", e)
+            log_excecao(f"não tratado em {request.method} {rota}", e)
             raise
         duracao_ms = (time.monotonic() - inicio) * 1000
         log_evento(
@@ -246,7 +242,7 @@ async def _log_requisicoes(request: Request, call_next):
 
 # Lista de Faltas: sistema externo (fora do Oracle, portal corporativo) que
 # registra falta de material apontada na producao e o acompanhamento da
-# compra ate a chegada. Configuravel via .env pra nao deixar host/porta fixo
+# compra ate a chegada. Configuravel via .env pra não deixar host/porta fixo
 # no codigo (ex.: trocar de ambiente/empresa sem editar o .py).
 FALTAS_API_URL = os.environ.get(
     "FALTAS_API_URL",
@@ -270,8 +266,8 @@ def get_connection():
 def _close_db(conn):
     # Fecha a conexao Oracle SEMPRE, mesmo quando cursor.execute() (ou algo
     # depois) lanca excecao no meio do try - sem isso, cada erro de SQL/bind
-    # deixava a conexao/sessao aberta pra sempre (vazamento), ate o GC do
-    # Python agir em timing nao garantido. Chamado a partir de um "finally"
+    # deixava a conexao/sessão aberta pra sempre (vazamento), ate o GC do
+    # Python agir em timing não garantido. Chamado a partir de um "finally"
     # em todo endpoint; o try/except aqui dentro evita erro de double-close
     # quando o proprio corpo do endpoint ja fechou a conexao no caminho de
     # sucesso.
@@ -299,7 +295,7 @@ def db_cursor():
 
 def rota_api(func):
     # Helper para tratamento padronizado de exceções das rotas: o cliente
-    # recebe so' a mensagem (detail), o traceback completo vai pro log.
+    # recebe só a mensagem (detail), o traceback completo vai pro log.
     @wraps(func)
     async def wrapper(*args, **kwargs):
         try:
@@ -339,7 +335,7 @@ def _ts_ms(dt):
 # CLI_ITENS_VW e MAZ_PLANEJAMENTO_PRODUCAO_VW sao views reais do Oracle (schema
 # OTIMIZA) que de vez em quando ficam com status INVALID (algum objeto do qual
 # elas dependem quebrou - coluna renomeada, procedure recompilada, etc.). Pra
-# nao depender do estado desses objetos no banco, este arquivo NUNCA consulta
+# não depender do estado desses objetos no banco, este arquivo NUNCA consulta
 # a view pelo nome direto: guarda aqui embaixo uma copia da definicao dela
 # como CTE (o SQL entre aspas triplas) e, na hora de montar a query, prefixa
 # "WITH <nome_da_view> AS (...)" antes de rodar - ver with_cli_itens_vw logo
@@ -440,8 +436,8 @@ CLI_ITENS_VW_CTE = """CLI_ITENS_VW (EMPR_ID, ITEM_ID, COD_ITEM, ITEM_DESC_TECNIC
 # CLI_IPDV_VW, CLI_IPDC_VW, CLI_INFS_VW e CLI_CONF_ITENS_VW: views do OTIMIZA
 # sobre tabelas FOCCO3I, copiadas aqui como CTE pelo mesmo motivo de
 # CLI_ITENS_VW - e por mais um: o OTIMIZA le o FOCCO3I via SELECT ANY TABLE
-# (sem grant option), entao nao consegue repassar SELECT nessas views pro
-# usuario do app (ORA-01720). Cada CTE traz SO' as colunas que o app le, mas
+# (sem grant option), entao não consegue repassar SELECT nessas views pro
+# usuario do app (ORA-01720). Cada CTE traz só as colunas que o app le, mas
 # mantem TODOS os INNER JOINs da view original (eles filtram linha, ex.: item
 # de pedido sem estabelecimento/cidade/UF valido some da view).
 CLI_IPDV_VW_CTE = """CLI_IPDV_VW (EMPR_ID, ITEMPR_ID, TMASC_ITEM_ID, QTDE_SLDO, DT_ENTREGA_IPDV, NUM_PEDIDO, NUM_ITEM, PDV_SIT_PDV, COD_CLI, DESC_CLI) AS (
@@ -481,10 +477,10 @@ CLI_INFS_VW_CTE = """CLI_INFS_VW (EMPR_ID, ITEMPR_ID, TMASC_ITEM_ID, QTDE_CORRIG
 
 # A view original tambem faz INNER JOIN com TITENS_ESTQ_CONF/SUP_CONF/
 # ENG_CONF/COM_CONF/CTAB_CONF/CUSTOS_CONF (sem grant pro app). Conferido em
-# 2026-09-29 via MINUS nos dois sentidos: esta versao so' com TITENS_PLAN_CONF
+# 2026-09-29 via MINUS nos dois sentidos: esta versao só com TITENS_PLAN_CONF
 # devolve exatamente as mesmas 2345 linhas da view (toda mascara tem linha em
 # todas as tabelas *_CONF - o ERP cria todas juntas). Se um dia divergir, a
-# mascara "a mais" aqui so' faria o MPS usar a politica da propria mascara em
+# mascara "a mais" aqui só faria o MPS usar a politica da propria mascara em
 # vez da do item-capa.
 CLI_CONF_ITENS_VW_CTE = """CLI_CONF_ITENS_VW (TMASC_ITEM_ID, MASCARA, CONS_MEDIO, TEMPO_REP, LOTE_MIN, LOTE_MULT, COB_SEG, ESTQ_SEG) AS (
   SELECT m.ID, m.MASCARA,
@@ -504,7 +500,7 @@ CLI_CONF_ITENS_VW_CTE = """CLI_CONF_ITENS_VW (TMASC_ITEM_ID, MASCARA, CONS_MEDIO
 
 # Igual a CLI_ITENS_VW_CTE acima, mas com uma diferenca importante: a ultima
 # uniao da view real (TIPO='ORD_ENT') referencia FOCCO3I.TMOV_ESTQ, tabela que
-# nao existe mais nesse schema - ou seja, aqui o INVALID nao e' transitorio,
+# não existe mais nesse schema - ou seja, aqui o INVALID não e' transitorio,
 # e' definitivo. A saida foi copiar a view sem essa uniao (as outras 7 -
 # PDV_LIB/PDV_BLQ/ORD/DEM/PDC/NFS_MED3M/PV/NFS_MES - continuam validas).
 # Nenhum endpoint deste arquivo usa TIPO='ORD_ENT', entao ninguem sente falta.
@@ -618,7 +614,7 @@ MAZ_PLANEJAMENTO_PRODUCAO_VW_CTE = """MAZ_PLANEJAMENTO_PRODUCAO_VW (TIPO, EMPR_I
 )"""
 
 # Registro das "views" resolvidas como CTE: nome -> (SQL da CTE, dependencias).
-# A ORDEM importa: cada CTE so' pode referenciar CTEs declaradas antes dela no
+# A ORDEM importa: cada CTE só pode referenciar CTEs declaradas antes dela no
 # mesmo WITH, entao dependencia vem sempre antes de quem depende.
 _CTES_VIEWS = {
     "CLI_ITENS_VW": (CLI_ITENS_VW_CTE, ()),
@@ -635,10 +631,10 @@ _CTES_VIEWS_RE = {nome: re.compile(rf"\b{nome}\b", re.IGNORECASE) for nome in _C
 
 def montar_ctes(sql):
     # Detecta quais das views acima a query menciona, junta as dependencias
-    # delas e prefixa UM unico "WITH a AS (...), b AS (...)" (Oracle nao aceita
-    # dois WITH de nivel superior na mesma query). Se nao menciona nenhuma,
+    # delas e prefixa UM unico "WITH a AS (...), b AS (...)" (Oracle não aceita
+    # dois WITH de nivel superior na mesma query). Se não menciona nenhuma,
     # devolve a query sem mexer. Uma CTE incluida sem uso (ex.: o nome aparece
-    # so' num comentario da query) e' inofensiva.
+    # só num comentario da query) e' inofensiva.
     necessarias = set()
     pendentes = [nome for nome, regex in _CTES_VIEWS_RE.items() if regex.search(sql)]
     while pendentes:
@@ -651,7 +647,7 @@ def montar_ctes(sql):
     ctes = [cte for nome, (cte, _deps) in _CTES_VIEWS.items() if nome in necessarias]
     return f"WITH {', '.join(ctes)}\n{sql}"
 
-# Nomes antigos, mantidos pra nao mexer nos chamadores - hoje os dois fazem a
+# Nomes antigos, mantidos pra não mexer nos chamadores - hoje os dois fazem a
 # mesma coisa (montar_ctes resolve qualquer combinacao de views).
 with_cli_itens_vw = montar_ctes
 with_planejamento_vw = montar_ctes
@@ -688,7 +684,7 @@ def _montar_estrutura_via_ep(cursor, itempr_id_raiz, tmasc_item_id_raiz):
         no = (item_id, tmasc_item_id)
         no_para_cod[no] = cod
         if ind_fantasma:
-            # Vinculo fantasma - nao adiciona a aresta, entao a "BFS" (aqui,
+            # Vinculo fantasma - não adiciona a aresta, entao a "BFS" (aqui,
             # a travessia via adjacencia) nunca desce por ele: nem o item
             # fantasma nem o ramo abaixo dele (por ESSE vinculo especifico)
             # entram no calculo de necessidade.
@@ -702,7 +698,7 @@ def _montar_estrutura_via_ep(cursor, itempr_id_raiz, tmasc_item_id_raiz):
 def _buscar_posicoes_e_mascaras_por_par(cursor, empresa_id, pares_cod_mascara):
     # Posicao (Estoque/OF/OC) e rotulo de mascara pra cada par distinto
     # (cod_item, tmasc_item_id) - usado agora pra QUALQUER no configuravel da
-    # arvore (nao so' a raiz), ja que _montar_estrutura_via_ep resolve a
+    # arvore (não só a raiz), ja que _montar_estrutura_via_ep resolve a
     # mascara certa em cada nivel. Retorna dois dicts, ambos chaveados por
     # (cod, tmasc_item_id): posicoes {(cod, tmasc): (estoque, of, oc)} e
     # mascaras {(cod, tmasc): rotulo}.
@@ -717,7 +713,7 @@ def _buscar_posicoes_e_mascaras_por_par(cursor, empresa_id, pares_cod_mascara):
 def _ordem_topologica_estrutura(adjacencia, raizes_item_ids):
     # Kahn a partir de uma ou mais raizes - profundidade[item_id] = maior
     # distancia (em arestas) de QUALQUER raiz ate ele, considerando TODOS os
-    # caminhos (nao so' o primeiro encontrado). Garante que todo "pai" e'
+    # caminhos (não só o primeiro encontrado). Garante que todo "pai" e'
     # processado (e a necessidade dele repassada) antes de qualquer filho,
     # mesmo com varias raizes e/ou um item usado em mais de um lugar.
     grau_entrada = {r: 0 for r in raizes_item_ids}
@@ -746,7 +742,7 @@ def _nettar_estrutura(adjacencia, ordem_topologica, necessidade_inicial_por_no, 
     # topologica) ainda precisam depois de proprios nettados. Cada "no" e'
     # uma chave opaca (desde a migracao pra CLI_AUX_EP_PR, e' a tupla
     # (item_id, tmasc_item_id) - ver _montar_estrutura_via_ep); esta funcao
-    # nao presume nada sobre o formato da chave.
+    # não presume nada sobre o formato da chave.
     necessidade_producao_ja_calculada = necessidade_producao_ja_calculada or {}
     necessidade_por_no = dict(necessidade_inicial_por_no)
     saldo_por_no = {}
@@ -774,8 +770,8 @@ def _nettar_estrutura(adjacencia, ordem_topologica, necessidade_inicial_por_no, 
 
 def _buscar_llc_tipo_desc(cursor, empresa_id, codigos):
     # LLC oficial (do ERP), procedencia (Fabricado/Comprado/Terceirizado) e
-    # descricao de cada item - consultado a parte da posicao/estoque pra nao
-    # depender do item ter movimento em aberto (senao itens parados/sem
+    # descricao de cada item - consultado a parte da posicao/estoque pra não
+    # depender do item ter movimento em aberto (senão itens parados/sem
     # ordem ficariam sem LLC). Retorna {cod: (llc_ou_None, tipo, descricao)}.
     if not codigos:
         return {}
@@ -796,7 +792,7 @@ def _buscar_llc_tipo_desc(cursor, empresa_id, codigos):
 
 def _buscar_posicao_agregada(cursor, empresa_id, codigos):
     # Posicao (Estoque/OF/OC) agregada entre todas as mascaras de cada item -
-    # a estrutura (TCAD_EST_ITE) nao guarda mascara do componente, entao pra
+    # a estrutura (TCAD_EST_ITE) não guarda mascara do componente, entao pra
     # quem esta descendo a arvore isso e' o melhor que da pra mostrar. Retorna
     # {cod: (estoque, of, oc)}.
     if not codigos:
@@ -844,7 +840,7 @@ def _buscar_posicao_agregada(cursor, empresa_id, codigos):
     return resultado
 
 def _buscar_posicao_mascara(cursor, empresa_id, cod_item, tmasc_item_id):
-    # Posicao (Estoque/OF/OC) e nome da mascara de UM item numa configuracao
+    # Posicao (Estoque/OF/OC) e nome da mascara de UM item numa configuração
     # especifica - usado quando o item e' configuravel (ver
     # /api/estrutura/mascaras-item) e o usuario escolheu uma mascara.
     cursor.execute("SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = :id", {"id": tmasc_item_id})
@@ -965,7 +961,7 @@ async def ppcp_mps(empresa_id: int = 1):
                                     * Estoque + Ordens - (maior demanda
                                     * direta [Previsão/Pedido Venda] +
                                     * demanda de componente [DEM]).
-                                    * Antes so' descontava a demanda direta,
+                                    * Antes só descontava a demanda direta,
                                     * o que deixava a projeção/cobertura
                                     * zeradas (sem sentido) para itens de
                                     * matéria-prima/componente, cuja demanda
@@ -1023,9 +1019,9 @@ async def ppcp_mps(empresa_id: int = 1):
                                             * Mascara/variacao (ex.: INT, EXT)
                                             * quando x.TMASC_ITEM_ID aponta pra
                                             * um item configurado - NULL pra
-                                            * item "normal" (nao configuravel).
-                                            * So' exibicao, mas essencial pra
-                                            * nao confundir duas variacoes do
+                                            * item "normal" (não configuravel).
+                                            * só exibicao, mas essencial pra
+                                            * não confundir duas variacoes do
                                             * mesmo COD_ITEM numa unica linha
                                             * "capa" (ver comentario abaixo
                                             * sobre MED_VENDA/TR/etc).
@@ -1065,7 +1061,7 @@ async def ppcp_mps(empresa_id: int = 1):
                                             * (liberado + bloqueado) e demanda
                                             * de componente dentro de ordens
                                             * de fabricação de outros itens
-                                            * (DEM) - so' exibicao, os calculos
+                                            * (DEM) - só exibicao, os calculos
                                             * abaixo usam PDV_LIB_NET e DEM
                                             * separadamente.
                                             */
@@ -1112,21 +1108,21 @@ async def ppcp_mps(empresa_id: int = 1):
                                             * ESTM24 INT x EXT) mantem esses
                                             * parametros por TMASC_ITEM_ID em
                                             * FOCCO3I.TITENS_PLAN_CONF (via
-                                            * CLI_CONF_ITENS_VW), nao no
+                                            * CLI_CONF_ITENS_VW), não no
                                             * registro do item "capa" (via
-                                            * CLI_ITENS_VW, que so' tem uma
-                                            * linha por ITEMPR_ID). Usar so'
+                                            * CLI_ITENS_VW, que só tem uma
+                                            * linha por ITEMPR_ID). Usar só
                                             * civ.* aqui fazia toda mascara do
                                             * mesmo item mostrar o mesmo
-                                            * (as vezes zerado/nao cadastrado)
+                                            * (as vezes zerado/não cadastrado)
                                             * valor da capa, em vez do
                                             * valor real de cada variacao.
                                             * COALESCE prioriza o valor da
                                             * mascara (civc, quando
-                                            * x.TMASC_ITEM_ID nao e' nulo) e
+                                            * x.TMASC_ITEM_ID não e' nulo) e
                                             * cai pro valor do item (civ)
-                                            * quando o item nao e' configurado
-                                            * (civc nao tem linha correspondente)
+                                            * quando o item não e' configurado
+                                            * (civc não tem linha correspondente)
                                             * - preserva o comportamento
                                             * anterior pra esse caso.
                                             */
@@ -1211,7 +1207,7 @@ async def ppcp_item_linhas_planejamento(cod_item: str, tipos: str, empresa_id: i
     # drill-down (duplo clique) das colunas Ordens/Demandas: "tipos" e' uma lista
     # separada por virgula dos tipos da view a trazer (ORD, PDC, PDV_LIB, PDV_BLQ, DEM).
     # DETALHE1/DETALHE2 ja vem formatados pela view (numero do pedido/ordem, cliente ou
-    # fornecedor, data), entao nao precisa nenhum join manual com TORDENS/TPED_COMPRA -
+    # fornecedor, data), entao não precisa nenhum join manual com TORDENS/TPED_COMPRA -
     # e garante que o drill-down sempre bate com o total mostrado na tabela.
     tipos_lista = [t.strip() for t in tipos.split(",") if t.strip()]
     if not tipos_lista:
@@ -1276,7 +1272,7 @@ async def ppcp_ordem_demandas(num_ordem: str, empresa_id: int = 1):
         """), {"num_ordem": num_ordem, "empresa_id": empresa_id})
         cab = cursor.fetchone()
         if not cab:
-            raise HTTPException(status_code=404, detail="Ordem aberta nao encontrada para essa empresa/numero.")
+            raise HTTPException(status_code=404, detail="Ordem aberta não encontrada para essa empresa/numero.")
         ordem_id = cab[0]
         cabecalho = {
             "id": cab[0],
@@ -1341,18 +1337,18 @@ async def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_ite
     # desejada dele - responde "pra fazer X unidades deste item, o que falta:
     # tem estoque, ja tem OF/OC aberta cobrindo, ou realmente falta"?
     #
-    # O calculo faz "netting" nivel a nivel (igual MRP classico), nao so'
+    # O calculo faz "netting" nivel a nivel (igual MRP classico), não só
     # multiplica a quantidade pedida por toda a arvore: se o ESTOQUE+OC de um
     # item ja cobre a necessidade dele, considera-se que NADA precisa ser
-    # fabricado desse item - logo os componentes dele nao herdam nenhuma
-    # demanda (ou herdam so' a parte que falta, se a cobertura for parcial).
+    # fabricado desse item - logo os componentes dele não herdam nenhuma
+    # demanda (ou herdam só a parte que falta, se a cobertura for parcial).
     # Sem isso, um item com estoque de sobra no nivel de cima continuaria
     # "pedindo" material pros filhos mesmo sem nenhuma ordem nova realmente
     # planejada pra ele.
     #
-    # OF (ordem de fabricacao) em aberto do proprio item NAO entra nessa
+    # OF (ordem de fabricacao) em aberto do proprio item não entra nessa
     # conta de cobertura pra fins de repasse aos filhos (ver comentario em
-    # _nettar_estrutura) - so' entra no SALDO exibido pra ele mesmo. Uma OF
+    # _nettar_estrutura) - só entra no SALDO exibido pra ele mesmo. Uma OF
     # ainda e' producao que vai acontecer, entao ainda depende dos
     # componentes dela; tratar OF como se fosse estoque pronto escondia falta
     # real de componente por baixo de uma ordem que talvez nem consiga sair
@@ -1364,7 +1360,7 @@ async def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_ite
     # topologica calculada aqui mesmo (Kahn) - garante que todo pai e'
     # processado (e a necessidade dele repassada) antes de qualquer filho,
     # mesmo que o filho tenha varios pais em profundidades diferentes.
-    # Independe do LLC oficial do ERP (usado so' pra exibicao); calcular a
+    # Independe do LLC oficial do ERP (usado só pra exibicao); calcular a
     # propria ordem evita depender de FOCCO3I.TITENS_PLANEJAMENTO.LLC estar
     # correto/preenchido pra todo item da arvore.
     #
@@ -1390,11 +1386,11 @@ async def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_ite
         no_para_cod.setdefault(root_no, cod_item)
         ordem_topologica, profundidade = _ordem_topologica_estrutura(adjacencia, [root_no])
 
-        # Explosao depth-first (Python) so' pra definir a ORDEM DE EXIBICAO
+        # Explosao depth-first (Python) só pra definir a ORDEM DE EXIBICAO
         # das linhas (uma por ocorrencia, indentada como uma estrutura
         # tradicional) - "caminho" e' o conjunto de NOS ancestrais deste
         # ramo especifico, entao um no repetido em ramos DIFERENTES continua
-        # aparecendo normalmente; so' para de descer se ele reaparecer no
+        # aparecendo normalmente; só para de descer se ele reaparecer no
         # MESMO ramo (ciclo real).
         resultado = []  # [(nivel, no, cod), ...] em ordem de explosao
         def explodir(no, cod, nivel, caminho):
@@ -1416,7 +1412,7 @@ async def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_ite
         pos_por_codigo = _buscar_posicao_agregada(cursor, empresa_id, codigos)
 
         # Posicao por NO: qualquer no configuravel (mascara resolvida pela
-        # procedure, nao so' a raiz) usa a posicao da SUA propria mascara;
+        # procedure, não só a raiz) usa a posicao da SUA propria mascara;
         # os demais usam a posicao agregada/generica de cima. Ver
         # claude/plano-migracao-cli-aux-ep-pr.md.
         pares_com_mascara = {(cod, no[1]) for _nivel, no, cod in resultado if no[1] is not None}
@@ -1466,13 +1462,13 @@ async def ppcp_posicao_itens(itens: str, empresa_id: int = 1):
     # por codigo em vez de uma linha por ocorrencia: o usuario quer montar um
     # cenario com varios itens (ex: "quero produzir 3 de A e 5 de B") e ver
     # tudo que precisa comprar/fabricar JUNTO - um parafuso usado tanto em A
-    # quanto em B aparece UMA vez so', com a necessidade dos dois somada, sem
-    # indicar de qual "pai" ele veio (nao faz sentido com varias raizes ao
+    # quanto em B aparece UMA vez só, com a necessidade dos dois somada, sem
+    # indicar de qual "pai" ele veio (não faz sentido com varias raizes ao
     # mesmo tempo, por isso sem indentacao/LLC por ocorrencia aqui).
     #
     # "itens" e' um JSON (lista de {cod_item, quantidade, tmasc_item_id?})
     # codificado na query string - GET com corpo JSON na query pra manter o
-    # mesmo padrao (so' GET) do resto do arquivo.
+    # mesmo padrao (só GET) do resto do arquivo.
     try:
         lista_itens = json.loads(itens)
     except (ValueError, TypeError):
@@ -1502,7 +1498,7 @@ async def ppcp_posicao_itens(itens: str, empresa_id: int = 1):
 
     with db_cursor() as (conn, cursor):
         # Resolve cada item digitado (case-insensitive) pra ITEM_ID/ITEMPR_ID +
-        # grafia exata - so' segue adiante com os que existirem.
+        # grafia exata - só segue adiante com os que existirem.
         codigos_digitados = sorted({e["cod_item"] for e in entradas})
         placeholders = ", ".join(f"UPPER(:c{i})" for i in range(len(codigos_digitados)))
         params_cod = {f"c{i}": cod for i, cod in enumerate(codigos_digitados)}
@@ -1546,7 +1542,7 @@ async def ppcp_posicao_itens(itens: str, empresa_id: int = 1):
 
         # A procedure CLI_AUX_EP_PR TRUNCATA CLI_AUX_EP_WK a cada chamada
         # (ver _montar_estrutura_via_ep), entao cada raiz e' explodida e LIDA
-        # antes de chamar a proxima - nao da pra rodar todas de uma vez e ler
+        # antes de chamar a proxima - não da pra rodar todas de uma vez e ler
         # junto no final. As adjacencias de cada raiz sao mescladas num dict
         # aninhado (por PAR pai->filho) pra descartar automaticamente arestas
         # repetidas quando duas raizes compartilham o mesmo componente (o
@@ -1597,17 +1593,17 @@ async def ppcp_posicao_itens(itens: str, empresa_id: int = 1):
             adjacencia, ordem_topologica, dict(instancias_raiz), pos_por_no, no_para_cod.keys()
         )
 
-        # Consolida por (CODIGO, MASCARA) - nao por no/ocorrencia - so' o que
-        # NAO e' raiz: o mesmo componente alcancado a partir de raizes
+        # Consolida por (CODIGO, MASCARA) - não por no/ocorrencia - só o que
+        # não e' raiz: o mesmo componente alcancado a partir de raizes
         # diferentes soma a necessidade antes de comparar com o estoque,
-        # "todos os parafusos numa linha so', sem saber se veio do pai A ou
-        # B". A chave de consolidacao inclui a mascara (TMASC_ITEM_ID) e nao
-        # so' o codigo: um componente configuravel (ex.: 30.010.3264, que
+        # "todos os parafusos numa linha só, sem saber se veio do pai A ou
+        # B". A chave de consolidacao inclui a mascara (TMASC_ITEM_ID) e não
+        # só o codigo: um componente configuravel (ex.: 30.010.3264, que
         # tem variacao 500MM/600MM) alcancado em mascaras DIFERENTES por
         # ramos diferentes agora vira uma linha POR MASCARA, cada uma com
         # sua propria posicao - sao pecas fisicamente diferentes, misturar
-        # o estoque delas numa linha so' seria errado. Um componente sem
-        # mascara (nao configuravel) continua consolidado so' por codigo,
+        # o estoque delas numa linha só seria errado. Um componente sem
+        # mascara (não configuravel) continua consolidado só por codigo,
         # como antes (todo no dele tem tmasc_item_id=None, entao cai no
         # mesmo grupo (cod, None) de qualquer forma). Quando o MESMO par
         # (codigo, mascara) e' alcancado por mais de um NO (o mesmo
@@ -1722,7 +1718,7 @@ async def estrutura_itens_sugestao(termo: str, empresa_id: int = 1):
     # Estrutura" - so sugere itens que tem estrutura cadastrada (aparecem como
     # PAI em TCAD_EST_ITE), ja que o relatorio explode a partir do item
     # digitado. Busca por prefixo (LIKE termo%) e case-insensitive, pra achar
-    # "ESTM24" digitando so' "estm".
+    # "ESTM24" digitando só "estm".
     termo = (termo or "").strip()
     if len(termo) < 2:
         return {"itens": []}
@@ -1757,8 +1753,8 @@ async def estrutura_mascaras_item(cod_item: str, empresa_id: int = 1):
         if not row:
             # Chamado a cada pausa de digitacao (ver relatorios.js
             # verificarMascaraIM) - enquanto o usuario ainda esta digitando o
-            # codigo, "nao encontrado" e' estado normal (nao um erro), entao
-            # responde 200 com lista vazia em vez de 404 pra nao poluir o
+            # codigo, "não encontrado" e' estado normal (não um erro), entao
+            # responde 200 com lista vazia em vez de 404 pra não poluir o
             # console/log a cada letra digitada.
             return {"mascaras": []}
         itempr_id, configurado = row
@@ -1779,28 +1775,28 @@ async def estrutura_mascaras_item(cod_item: str, empresa_id: int = 1):
 async def estrutura_listar(empresa_id: int = 1):
     # Substitui o antigo fluxo de upload manual do XML de estrutura de produto
     # (BOM). Tabela fonte: FOCCO3I.TCAD_EST_ITE (PAI_ID/FILHO_ID referenciam
-    # TITENS.ID, nao ITEMPR/mascara - a estrutura e definida no nivel do item
+    # TITENS.ID, não ITEMPR/mascara - a estrutura e definida no nivel do item
     # base, sem coluna de mascara). Confirmado pelo relatorio nativo OTM
     # (consulta_ep.mkq), que usa a mesma tabela como fonte da explosao.
     #
-    # Mascara/configuracao: como TCAD_EST_ITE nao guarda mascara, a lista de
-    # componentes NAO varia por mascara (validado: so 9 das 11145 linhas da
+    # Mascara/configuração: como TCAD_EST_ITE não guarda mascara, a lista de
+    # componentes não varia por mascara (validado: so 9 das 11145 linhas da
     # empresa 1 tem DES_FORMULA preenchida - a formula condicional que
-    # poderia mudar isso por configuracao e residual, ~0,08%). Por isso, para
+    # poderia mudar isso por configuração e residual, ~0,08%). Por isso, para
     # cada produto configuravel (TITENS.CONFIGURADO=1) esse endpoint replica
     # a MESMA lista de componentes uma vez por mascara cadastrada (TMASC_ITEM),
     # so pra manter a aba "Ordens" do modal filtrando certo por mascara (que
     # dependia disso no XML antigo). Os ~9 casos com formula aparecem com a
     # quantidade "crua" da linha, sem resolver a formula.
     #
-    # So' considera vinculo VIGENTE (DT_FIM nulo ou >= hoje) - mesma correcao
+    # só considera vinculo VIGENTE (DT_FIM nulo ou >= hoje) - mesma correcao
     # aplicada em claude/correcao-estrutura-ignora-vinculo-vencido.md - pra
     # essa janela ficar consistente com a Posicao de Planejamento por
-    # Estrutura. Essa janela continua lendo TCAD_EST_ITE direto (nao usa
+    # Estrutura. Essa janela continua lendo TCAD_EST_ITE direto (não usa
     # CLI_AUX_EP_PR como o calculo de posicao passou a usar - ver
     # claude/plano-migracao-cli-aux-ep-pr.md) de proposito: aqui o objetivo e'
-    # so' listar/conferir a estrutura cadastrada (inclusive itens Fantasma,
-    # mostrados como referencia), nao nettar necessidade.
+    # só listar/conferir a estrutura cadastrada (inclusive itens Fantasma,
+    # mostrados como referencia), não nettar necessidade.
     with db_cursor() as (conn, cursor):
         cursor.execute(with_cli_itens_vw("""
             SELECT pai.ITEMPR_ID, pai.COD_ITEM, pai.ITEM_DESC_TECNICA, pai.COD_UNID_MED, pai.ITEM_CONFIGURADO,
@@ -1896,10 +1892,9 @@ async def estrutura_listar(empresa_id: int = 1):
 @app.get("/api/roteiros/listar")
 @rota_api
 async def roteiros_listar(empresa_id: int = 1):
-    # Substitui o antigo fluxo de upload manual do Roteiros.XML (roteiro de
-    # engenharia, usado na aba "Roteiro" do modal de Estrutura). Tabela fonte:
+    # Tabela fonte:
     # FOCCO3I.TROTEIRO - ao contrario do nome, cada LINHA da tabela ja e uma
-    # operacao do roteiro (ITEMPR_ID + SEQ + OPERACAO_ID), nao um cabecalho.
+    # operacao do roteiro (ITEMPR_ID + SEQ + OPERACAO_ID), não um cabecalho.
     #
     # Confirmada pela mesma familia MAN_PLA_SEL_OPERACOES_ITEM usada no
     # consulta_ep.mkq (retorna colunas identicas: SEQ, OPERACAO_ID,
@@ -1908,13 +1903,13 @@ async def roteiros_listar(empresa_id: int = 1):
     # Filtros pra pegar so o roteiro "oficial" vigente hoje (equivalente ao
     # que o Roteiros.XML continha per item, sem variantes):
     #   ALTERNATIVO = 0  -> roteiro padrao (existem 1/2/3/99 como alternativos,
-    #                       ~9% das linhas da empresa 1 - nao incluidos aqui,
+    #                       ~9% das linhas da empresa 1 - não incluidos aqui,
     #                       igual o app ja fazia so guardando 1 roteiro/codigo)
     #   INATIVA = 0      -> desconsidera operacao desativada
     #   hoje entre DT_INICIO e DT_FIM -> desconsidera revisoes historicas/futuras
     #
     # Assim como no XML antigo, a chave e so o codigo do item (sem mascara) -
-    # TROTEIRO nao guarda mascara na linha; a tela ja assumia 1 roteiro por
+    # TROTEIRO não guarda mascara na linha; a tela ja assumia 1 roteiro por
     # codigo (roteirosPorCodigo), entao mantive o mesmo comportamento.
     with db_cursor() as (conn, cursor):
         cursor.execute("""
@@ -2039,15 +2034,14 @@ async def fiscal_notas_saida(empresa_id: int = 1, cod_item:  str | None = None, 
         columns, rows = _linhas_com_datas_str(cursor)
         return {"columns": columns, "rows": rows, "count": len(rows)}
 
-# Codigo de item sempre fora dos rankings do dashboard de Faturamento (nao
+# Codigo de item sempre fora dos rankings do dashboard de Faturamento (não
 # representa venda de produto de verdade - distorce tanto o total por valor
 # quanto, principalmente, o total por quantidade).
-
 COD_ITEM_EXCLUIDO_FATURAMENTO = "30.010.0737"
 
 # Valor liquido de produto (preco x qtde, liquido de desconto e das reducoes
-# de zona franca) - usado nos rankings por produto/mascara. NAO bate com o
-# faturamento oficial do ERP porque nao inclui frete/IPI (ver
+# de zona franca) - usado nos rankings por produto/mascara. não bate com o
+# faturamento oficial do ERP porque não inclui frete/IPI (ver
 # claude/diagnostico-divergencia-faturamento-setembro.md no projeto: conferido
 # contra o export "Intermediador de fontes de dados" de set/2026, diferenca de
 # ~R$14,8k no mes veio exatamente disso).
@@ -2064,8 +2058,8 @@ FATURAMENTO_TOTAL_SQL = "tn.VLR_CONTABIL"
 # export oficial: VLR_CONTABIL = produtos + IPI + frete + (seguro + despesas
 # acessorias + ICMS-ST + eventuais ajustes de ZF, agrupados aqui em "outras
 # despesas"). ICMS ja vem embutido no valor de produtos (praxe fiscal
-# brasileira - nao e somado "por fora"), entao o card de Impostos abaixo e
-# informativo (referencia de carga tributaria), nao soma ao total.
+# brasileira - não e somado "por fora"), entao o card de Impostos abaixo e
+# informativo (referencia de carga tributaria), não soma ao total.
 FATURAMENTO_IMPOSTO_SQL = "(NVL(tn.VLR_IPI, 0) + NVL(tn.VLR_ICMS, 0))"
 FATURAMENTO_FRETE_SQL = "NVL(tn.VLR_FRETE, 0)"
 FATURAMENTO_OUTRAS_DESPESAS_SQL = (
@@ -2289,7 +2283,7 @@ async def perfil_item_listar(
     plano: int,
     empresa_id: int = 1,
     tipo_item: str = "X",
-    llc: int = -1,  # -1 = "Todos" (ver con_perfil.MKQ: procedure so' filtra por LLC quando V_LLC nao comeca com "-")
+    llc: int = -1,  # -1 = "Todos"
     descricao: str = "",
     posicao: int = 0,
     estoq: int = 1,
@@ -2325,7 +2319,7 @@ async def perfil_item_listar(
         # este commit isso seria descartado por rollback implicito no conn.close()
         # logo abaixo, silenciosamente. Fazer isso ANTES do fetchall (ou com a GTT
         # declarada ON COMMIT DELETE ROWS) apagaria os dados antes de le-los -
-        # por isso o commit vem depois, nao antes.
+        # por isso o commit vem depois, não antes.
         conn.commit()
         return {"columns": columns, "rows": rows, "count": len(rows)}
 
@@ -2347,7 +2341,7 @@ async def perfil_item_detalhe(
     CLI_PERFIL_PR e' chamada de novo aqui (mesma procedure ja usada por
     /api/perfil-item/listar), mas passando o item pelo 12o parametro
     posicional (formato "ITEMPR_ID#TMASC_ITEM_ID", visto no source da
-    procedure) - isso faz ela truncar a GTT e recarregar so' a linha
+    procedure) - isso faz ela truncar a GTT e recarregar só a linha
     deste item (ID>0) mais as linhas de peggeing dele (ID<0: demandas/
     ordens/pedidos de compra em aberto).
     posicao/estoq usam os MESMOS defaults de /api/perfil-item/listar (0 e 1)
@@ -2378,9 +2372,9 @@ async def perfil_item_detalhe(
 
         # Filtro por item explicito nas 3 consultas abaixo: com posicao=0
         # ("Do cálculo", ver nota acima) a procedure ignora V_ITEM e carrega
-        # em CLI_PERFIL_WK o plano inteiro (todos os itens), não so' este -
+        # em CLI_PERFIL_WK o plano inteiro (todos os itens), não só este -
         # entao filtramos aqui do lado de fora em vez de confiar no truncate/
-        # delete que so' acontece dentro do ramo posicao=1 da procedure.
+        # delete que só acontece dentro do ramo posicao=1 da procedure.
         item_bind = {"v_itempr_id": itempr_id, "v_tmasc_item_id": tmasc_item_id or 0}
 
         # Parametros de planejamento (linha ID>0 - unica linha, a do proprio item)
@@ -2483,19 +2477,17 @@ async def perfil_item_detalhe(
 @app.get("/api/estoque/saldo")
 @rota_api
 async def estoque_saldo(empresa_id: int = 1):
-    # Substitui o antigo fluxo de upload manual do XML do relatorio FEST0330
-    # (posicao de estoque): mesmo resultado (saldo atual por item/almoxarifado/
-    # mascara), buscado direto do banco. A logica de "saldo atual" replica
+    # A logica de "saldo atual" replica
     # OTIMIZA.MAZ_RET_SLD_ESTQ_FC (validada contra ela item a item): para cada
     # combinacao item+almoxarifado+mascara, pega a linha do ultimo ANO_MES
     # existente em TESTQ (fechamentos mensais) e descarta saldo zerado.
     # TESTQ.CUSTO_MED fica zerado para boa parte dos itens fabricados (o
-    # fechamento de custo desses itens nao grava nesse campo); o custo medio
+    # fechamento de custo desses itens não grava nesse campo); o custo medio
     # de verdade fica em FOCCO3I.TCUSTO_MEDIO (por item/mascara, sem quebra por
     # almoxarifado - validado: cobre ~99% das linhas com saldo, contra 0% via
     # TESTQ.CUSTO_MED nesses casos). Por isso o custo usa o ultimo fechamento
-    # de TCUSTO_MEDIO, caindo para TESTQ.CUSTO_MED só se nao houver nenhum.
-    # Almoxarifado 900 e ignorado a pedido do usuario (nao e estoque real).
+    # de TCUSTO_MEDIO, caindo para TESTQ.CUSTO_MED só se não houver nenhum.
+    # Almoxarifado 900 é ignorado.
     with db_cursor() as (conn, cursor):
         cursor.execute("""
             SELECT ie.COD_ITEM, it.DESC_TECNICA, um.COD_UNID_MED,
@@ -2541,10 +2533,6 @@ async def estoque_saldo(empresa_id: int = 1):
 @app.get("/api/pedidos-venda/listar")
 @rota_api
 async def pedidos_venda_listar(empresa_id: int = 1):
-    # Substitui o antigo fluxo de upload manual do XML do relatorio de pedidos
-    # de venda. Escopo: somente pedidos com saldo em aberto (QTDE_SLDO > 0) -
-    # o usuario nao quer ver pedidos ja atendidos (saldo zerado) na lista,
-    # entao esses nem sao trazidos do banco (nao e so um filtro de UI).
     # TIPO = 'PDV' exclui orcamento ('ORC') e simulacao ('SIM'), que tambem
     # moram nessa tabela com o mesmo NUM_PEDIDO.
     #
@@ -2560,7 +2548,7 @@ async def pedidos_venda_listar(empresa_id: int = 1):
     # pelo relatorio nativo OTM (analise_dem_pdv.mkq), que exibem SIT_PDV_COM/
     # SIT_PDV_FIN exatamente assim (codigo cru, sem decode).
     #
-    # UF/Cidade: NAO vem de TPEDIDOS_VENDA.CID_ID (fica nulo na pratica) - a
+    # UF/Cidade: não vem de TPEDIDOS_VENDA.CID_ID (fica nulo na pratica) - a
     # view oficial CLI_IPDV_VW usa EST_ID_FAT (estabelecimento de faturamento)
     # -> TESTABELECIMENTOS -> TCIDADES -> TUFS. Confirmado com dados reais
     # (CID_ID dava NULL nos pedidos testados; esse caminho retorna cidade/UF).
@@ -2658,18 +2646,7 @@ TP_UTILIZACAO_MAP = {"C": "Consumo", "M": "Imobilizado", "I": "Industrializaçã
 @app.get("/api/pedidos-compra/listar")
 @rota_api
 async def pedidos_compra_listar(empresa_id: int = 1):
-    # Substitui o antigo fluxo de upload manual do XML do relatorio de pedidos
-    # de compra. Tabelas: FOCCO3I.TPED_COMPRA (cabecalho) e TPEDC_ITEM (itens),
-    # confirmadas pela view oficial OTIMIZA.CLI_IPDC_VW (mesma usada pelo
-    # sistema nativo, ex: analise_dem_pdv.mkq).
-    #
-    # Escopo: assim como em pedidos de venda, o usuario nao quer ver itens ja
-    # atendidos. O parser antigo do XML ja fazia esse filtro no cliente (so
-    # inclui o item se QTDE-QTDE_ATENDIDA-QTDE_CANC > 0); aqui o mesmo filtro
-    # vai na query, por item (nao por pedido - um pedido pode ter alguns itens
-    # pendentes e outros ja atendidos, e so os pendentes aparecem, igual antes).
-    #
-    # TIPO ('OCL'/'OCS') nao e filtrado - ao contrario de pedidos de venda
+    # TIPO ('OCL'/'OCS') não e filtrado - ao contrario de pedidos de venda
     # (que tem 'ORC'/'SIM' para excluir), aqui os dois tipos encontrados sao
     # ordens de compra de verdade (sem equivalente a orcamento nessa tabela).
     #
@@ -2679,7 +2656,7 @@ async def pedidos_compra_listar(empresa_id: int = 1):
     #
     # TP_UTILIZACAO na tabela e codigo de 1 letra (C/I/M) - o filtro da tela
     # (dropdown "Consumo"/"Imobilizado"/"Industrializacao") compara com o
-    # texto por extenso, entao o decode abaixo e obrigatorio (nao so estetico).
+    # texto por extenso, entao o decode abaixo e obrigatorio (não so estetico).
     with db_cursor() as (conn, cursor):
         cursor.execute("""
             SELECT pc.ID, pc.COD_PEDC, pc.DT_EMIS, pc.OBSERVACAO,
@@ -2768,8 +2745,8 @@ async def pedidos_compra_listar(empresa_id: int = 1):
 
 def _faltas_data_iso(data_str):
     # Datas da Lista de Faltas (sistema externo) vem como texto DD/MM/AA -
-    # o frontend generico de relatorios so' reconhece ("valorNumericoBruto"/
-    # ordenacao) datas em ISO (YYYY-MM-DD), senao ordena a coluna como texto
+    # o frontend generico de relatorios só reconhece ("valorNumericoBruto"/
+    # ordenacao) datas em ISO (YYYY-MM-DD), senão ordena a coluna como texto
     # puro (errado: "01/12/26" viria antes de "25/01/26"). Convertida aqui
     # ela ordena certo e ainda e' reformatada pro padrao BR na exibicao
     # (ver formatarValor no relatorios.js).
@@ -2787,14 +2764,14 @@ def _faltas_data_iso(data_str):
 @rota_api
 async def suprimentos_faltas_listar(empresa_id: int = 1):
     # Lista de Faltas: dados vem de um sistema externo (portal corporativo,
-    # fora do Oracle - ver FALTAS_API_URL), nao de uma tabela do FOCCO3I. O
+    # fora do Oracle - ver FALTAS_API_URL), não de uma tabela do FOCCO3I. O
     # campo "ordem" que vem de la e' o NUM_ORDEM da ordem de fabricacao onde a
-    # falta foi apontada - mas esse sistema externo nao sabe se essa ordem
+    # falta foi apontada - mas esse sistema externo não sabe se essa ordem
     # ainda esta aberta no ERP (pode ja ter sido encerrada/cancelada desde
     # que a falta foi registrada). Por isso fazemos aqui um "PROCV" contra
     # FOCCO3I.TORDENS: se o numero de ordem ainda corresponde a uma ordem
     # aberta (FINAL = 0) dessa empresa, ORDEM_DESCRICAO vem preenchida com o
-    # item da ordem; senao fica "-" (sinaliza ordem encerrada/inexistente -
+    # item da ordem; senão fica "-" (sinaliza ordem encerrada/inexistente -
     # vale conferir se a falta ainda faz sentido).
     try:
         url = FALTAS_API_URL + "?company=" + urllib.parse.quote(FALTAS_API_COMPANY)
@@ -2839,9 +2816,9 @@ async def suprimentos_faltas_listar(empresa_id: int = 1):
                         f"{cod_item} - {desc_item}" if cod_item else (desc_item or "-")
                     )
         except Exception:
-            # Nao derruba o relatorio inteiro por causa do "procv" - sem o
+            # não derruba o relatorio inteiro por causa do "procv" - sem o
             # cruzamento, toda linha simplesmente cai no "-" (mesmo efeito de
-            # "ordem nao encontrada").
+            # "ordem não encontrada").
             descricao_por_ordem = {}
 
     colunas = [
@@ -2884,10 +2861,10 @@ async def suprimentos_faltas_atualizar(
 ):
     # Atualiza uma falta existente no sistema externo (mesmo endpoint
     # atualizar.asp que o app original da Lista de Faltas usa - ver
-    # server.py, do_POST). So' cobre "atualizar" (definir previsao, editar
+    # server.py, do_POST). só cobre "atualizar" (definir previsao, editar
     # observacao, marcar como chegou); NUNCA cria, exclui, ou desmarca
     # "chegou" - o app original exige usuario/senha protegidos pra desmarcar
-    # (ver toggleChegou em js/app.js) e essa credencial nao foi replicada
+    # (ver toggleChegou em js/app.js) e essa credencial não foi replicada
     # aqui de proposito.
     if chegou is False:
         raise HTTPException(
@@ -2935,7 +2912,7 @@ async def ordens_producao_listar(empresa_id: int = 1):
     # Lista enxuta (sem roteiro/apontamentos/componentes) - usada so pra montar
     # a tabela agrupada por item. O detalhe completo de cada ordem (roteiro,
     # apontamentos, componentes) e buscado sob demanda ao abrir o modal, em
-    # /api/ordens-producao/detalhe, pra nao carregar centenas de ordens com
+    # /api/ordens-producao/detalhe, pra não carregar centenas de ordens com
     # historico de apontamento inteiro de uma vez so.
     with db_cursor() as (conn, cursor):
         cursor.execute(with_cli_itens_vw("""
@@ -2955,7 +2932,7 @@ async def ordens_producao_listar(empresa_id: int = 1):
         rows = cursor.fetchall()
 
         # Centros de trabalho de cada ordem: todos os centros distintos que
-        # aparecem no roteiro dela (qualquer operacao, ja finalizada ou nao)
+        # aparecem no roteiro dela (qualquer operacao, ja finalizada ou não)
         # - uma ordem pode passar por varios centros ao longo do roteiro.
         cursor.execute("""
             SELECT r.ORDEM_ID, r.SEQ, ct.COD_CENTRO, ct.DESCRICAO
@@ -3014,7 +2991,7 @@ async def ordens_producao_detalhe(num_ordem: str, empresa_id: int = 1):
     # -> TORDENS_MOVTO (apontamentos, 1 linha por lancamento) -> TFUNCIONARIOS
     # (nome do operador) -> TORDENS_MOVTO_REF + TMOTIVOS_REF (motivos de
     # refugo, quando houver). Componentes vem de TDEMANDAS (mesma tabela que
-    # /api/ppcp/ordem-demandas ja usa) - aqui como lista simples (nao
+    # /api/ppcp/ordem-demandas ja usa) - aqui como lista simples (não
     # agrupada por operacao via TORDENS_CON) porque a tela so exibe uma aba
     # "Componentes" com tudo achatado mesmo, sem quebra por operacao.
     with db_cursor() as (conn, cursor):
@@ -3033,7 +3010,7 @@ async def ordens_producao_detalhe(num_ordem: str, empresa_id: int = 1):
         """), {"num_ordem": num_ordem, "empresa_id": empresa_id})
         cab = cursor.fetchone()
         if not cab:
-            raise HTTPException(status_code=404, detail="Ordem aberta nao encontrada para essa empresa/numero.")
+            raise HTTPException(status_code=404, detail="Ordem aberta não encontrada para essa empresa/número.")
         (oid, num_ordem_v, tipo_ordem, situacao, cod_item, desc_tecnica, cod_unid_med,
          tmasc_item_id, mascara, qtde, qtde_entregue, qtde_pendente, qtde_refugo,
          dt_inicial, dt_final) = cab
@@ -3188,7 +3165,7 @@ async def carga_maquina_ordens(empresa_id: int = 1):
     # zero N+1) porque a tela precisa do roteiro de TODAS as ordens abertas
     # de uma vez so para rodar o agendamento - diferente de
     # /api/ordens-producao/detalhe, que busca sob demanda pra UMA ordem
-    # (e inclui apontamentos, que aqui nao interessam).
+    # (e inclui apontamentos, que aqui não interessam).
     #
     # TORDENS_CON.TORDEN_ROT_ID e a FK que amarra um componente a operacao
     # especifica que o consome (join com TORDENS_ROT.ID) - ao contrario do
@@ -3355,7 +3332,7 @@ async def plano_alvo_dados(itens: str, empresa_id: int = 1):
     # Dados brutos (estrutura BOM + roteiro) para UMA OU MAIS raizes avulsas,
     # sem ordem/plano de MRP associado - fonte da janela "Plano-Alvo", que
     # simula agendamento de tras pra frente a partir de uma data-alvo digitada
-    # pelo usuario (nao existe TORDENS pra essas raizes). Quantidade e data
+    # pelo usuario (não existe TORDENS pra essas raizes). Quantidade e data
     # sao por LINHA do plano, ficam so no frontend - aqui e' so resolucao de
     # item + explosao de estrutura + roteiro, sem netting (o netting cruza
     # com estoque/compras ja cacheados no IndexedDB do frontend).
@@ -3412,8 +3389,8 @@ async def plano_alvo_dados(itens: str, empresa_id: int = 1):
 
         # Cada raiz e' explodida (e a GTT lida) uma de cada vez - CLI_AUX_EP_PR
         # trunca CLI_AUX_EP_WK a cada chamada (mesma ressalva de
-        # ppcp_posicao_itens), entao nao da pra batelar. Ao contrario de
-        # ppcp_posicao_itens, as arvores NAO sao mescladas entre raizes: cada
+        # ppcp_posicao_itens), entao não da pra batelar. Ao contrario de
+        # ppcp_posicao_itens, as arvores não sao mescladas entre raizes: cada
         # linha do plano-alvo vai nettar a propria arvore com a propria
         # quantidade-alvo no frontend, entao precisa da arvore intacta.
         arvore_por_no_raiz = {}
@@ -3497,8 +3474,8 @@ async def plano_alvo_dados(itens: str, empresa_id: int = 1):
 
         return {"raizes": raizes_out, "naoEncontrados": nao_encontrados, "count": len(raizes_out)}
 
-# Handler de excecao (nao rota) para 404: qualquer HTTPException 404 fora de
-# /api/* (path nao reconhecido, ou /index.html direto) recebe a pagina
+# Handler de excecao (não rota) para 404: qualquer HTTPException 404 fora de
+# /api/* (path não reconhecido, ou /index.html direto) recebe a pagina
 @app.get("/api/empresas")
 @rota_api
 async def listar_empresas():
@@ -3515,7 +3492,7 @@ async def listar_empresas():
 
 
 # personalizada de public/404.html. /api/* continua JSON (contrato da API),
-# e por so tratar status_code==404 isso nao interfere em 405 Method Not
+# e por so tratar status_code==404 isso não interfere em 405 Method Not
 # Allowed (ex.: GET num endpoint POST-only) nem em outros HTTPException.
 @app.exception_handler(StarletteHTTPException)
 async def pagina_404_personalizada(request: Request, exc: StarletteHTTPException):
@@ -3530,5 +3507,5 @@ if __name__ == "__main__":
         f"Servidor iniciado - {DB_USER}@{DB_HOST}:{DB_PORT}/{DB_SID or DB_SERVICE_NAME}, porta {SERVER_PORT}",
         ip="servidor",
     )
-    # host="0.0.0.0": escuta em todas as interfaces de rede, nao so localhost.
+    # host="0.0.0.0": escuta em todas as interfaces de rede, não so localhost.
     uvicorn.run(app, host="0.0.0.0", port=SERVER_PORT)
