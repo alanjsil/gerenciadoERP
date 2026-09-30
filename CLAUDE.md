@@ -35,7 +35,10 @@ já está ocupada pelo serviço). Saída de console do serviço vai para `logs/s
 `logs/servico-stderr.log`; o histórico do watchdog, para `logs/watchdog.log`.
 
 Frontend: arquivos estáticos simples em `public/`, servidos pelo backend em `/` — sem dev server
-separado, sem bundler, sem `npm run build`. Edite e recarregue o navegador.
+separado, sem bundler, sem `npm run build`. Edite e recarregue o navegador. O `package.json` da raiz
+existe **só pro lint** (`npm install` e depois `npm run lint:js`, que roda o ESLint sobre
+`public/js`); ver `eslint.config.js`. A versão de celular é outra aplicação, autocontida — ver
+"Frontend mobile" na Arquitetura.
 
 `oracle-mcp-server/` é um projeto Node/TypeScript separado (com `package.json` próprio) — um
 servidor MCP somente-leitura que expõe ferramentas de inspeção do schema Oracle (`ping`,
@@ -211,11 +214,18 @@ almox_id, flag)`, nunca de leitura direta de tabela.
   automaticamente a máscara de qualquer componente configurável, não só da raiz.
   A janela "Estrutura" (`estrutura_listar`, `/api/estrutura/listar`) **não** usa essa procedure —
   continua lendo `FOCCO3I.TCAD_EST_ITE` direto, de propósito (o objetivo dela é listar/conferir a
-  estrutura cadastrada, inclusive vínculo Fantasma, como referência, não nettar necessidade); aliD
-  o filtro de vínculo vencido (`t.DT_FIM IS NULL OR t.DT_FIM >= TRUNC(SYSDATE)`) é aplicado
-  manualmente na query, mas vínculo Fantasma não é filtrado (é mostrado, rotulado). Em nenhum dos
+  estrutura cadastrada, não nettar necessidade); ali o filtro de vínculo vencido
+  (`t.DT_FIM IS NULL OR t.DT_FIM >= TRUNC(SYSDATE)`) é aplicado manualmente na query. Em nenhum dos
   dois caminhos o `DT_INI` do vínculo é filtrado — um vínculo com `DT_INI` no futuro (ainda não
   vigente) continua aparecendo; se isso precisar ser filtrado também, é um ajuste ainda não feito.
+  **Fantasma só existe pelo caminho da procedure.** `TCAD_EST_ITE` não tem coluna de fantasma — o
+  flag é do **item**, em `FOCCO3I.TITENS_PLANEJAMENTO.FANTASMA`, e `CLI_AUX_EP_PR` o resolve por
+  vínculo em `IND_FANTASMA`. Até 2026-09-30 `estrutura_listar` devolvia `tipoEstrutura`
+  (`TP_ESTRUTURA` cru: `'N'`/`'I'`/`'F'`, que é outra coisa) e um `totalFant` que comparava esse
+  valor com a string `"Fant"` — nunca casava, então o filtro/badge "Fantasma" da janela Estrutura,
+  o badge do mobile e a coluna "Fantasma" do CSV de `config.js` viviam sempre vazios. Os dois
+  campos e todos os consumidores foram removidos. Se um dia a janela precisar mesmo marcar
+  fantasma, a fonte é `TITENS_PLANEJAMENTO.FANTASMA` (ou a procedure), nunca `TP_ESTRUTURA`.
   `PAI_ID`/`FILHO_ID` em `TCAD_EST_ITE` referenciam `TITENS.ID` (o item base) — não o nível
   itempr/máscara, e o vínculo em si não é específico de máscara (ver o comentário de
   `estrutura_listar`). Itens configuráveis (`TITENS.CONFIGURADO=1`) têm variantes em
@@ -306,12 +316,67 @@ compartilhado (`renderTabela`, `buscar`, `montarParametros`) conduz a tabela, or
 para todos eles. Adicionar um relatório simples novo normalmente é só acrescentar um objeto em
 `RELATORIOS`, sem escrever renderização nova.
 
+### Frontend mobile: `public/mobile.html`, autocontido
+
+Celular recebe uma aplicação **separada** da desktop, servida em `/` quando o User-Agent é de
+celular (`_eh_celular` em `oracle_server.py`; o cookie `mazi_forcar_desktop=1`, setado por
+`/?desktop=1`, escapa disso) e sempre em `/m`. São três arquivos e só eles: `public/mobile.html`,
+`public/css/mobile.css`, `public/js/mobile.js` — **não** carrega `main-logic.js`,
+`window-manager.js`, `janelas/*.js` nem `gerenciador.css`. Consequência prática nos dois sentidos:
+nada que você mexer no mobile afeta a versão desktop, e nada que você mexer no desktop chega ao
+mobile — uma correção que vale pros dois precisa ser feita duas vezes (ou no backend). Ele
+compartilha com a desktop só o que passa pelo servidor ou pelo navegador: as **mesmas rotas**
+`/api/...`, a mesma chave de empresa (`mazi_empresa_id`) e de tema (`mazi_tema`) no `localStorage`.
+Não usa IndexedDB nem `MaziIndex` — cada aba guarda o que carregou numa variável do módulo e ponto.
+
+Quatro abas na barra de baixo, cada uma seguindo a mesma forma (um objeto de estado com os dados
+crus, `<x>DeApi()` pra normalizar, `filtrar<X>()` pros filtros do topo, `carregar<X>()` pro fetch):
+
+- **Faltas** — `/api/suprimentos/faltas-listar` + `POST /api/suprimentos/faltas-atualizar`. É a
+  única tela de **escrita** do mobile (previsão de chegada, observação, "chegou").
+- **Estoque** — `/api/estoque/saldo`, agrupado por código quando nenhum almoxarifado está
+  selecionado (mesma regra do `agruparPorCod` da janela desktop).
+- **Compras** — `/api/pedidos-compra/listar`, achatado em uma linha por item de pedido em aberto e
+  reagrupado na exibição: "por item" (todo pedido aberto do mesmo código junto) ou "por pedido".
+  Ordena pela entrega mais crítica e, em empate, pelo maior valor pendente.
+- **Estrutura** — `/api/estrutura/listar`. A busca casa também **dentro dos componentes** (o card
+  mostra qual componente casou), e o sheet tem Componentes / Explosão / Onde é usado. A explosão
+  multinível é calculada **no cliente**, descendo componente a componente pela própria lista (mesma
+  ideia do `explodirEstruturaCompletaParaImpressao` da desktop), com corte de ciclo e teto de
+  `EXP_MAX_LINHAS` (1500) — de propósito não chama `CLI_AUX_EP_PR`: aqui é conferência de
+  estrutura cadastrada, não netting.
+
+`VIEWS` (no fim de `mobile.js`) é a tabela canônica de abas: título, ids de seção/filtro/lista,
+objeto de estado, `carregar`/`filtrar`/`temDados`/`limpar`. **Aba nova é uma entrada ali** — a
+navegação, o botão atualizar e a troca de empresa (que chama `limpar()` de todas) já funcionam em
+cima dela, sem `if/else` por view.
+
+Outras coisas que não se deduzem lendo um trecho isolado:
+
+- **Um sheet só** (`#m-sheet`) serve todo detalhe. `abrirSheet()` empurra um estado no `history`
+  pra o "voltar" do Android fechar o sheet em vez de sair do app; arrastar a alça pra baixo também
+  fecha. Navegação **dentro** do sheet (item → pedido, produto → componente → pai) é o par
+  `voltarSheet` + `htmlVoltar()`: cada `abrir*(x, voltar)` recebe um callback que redesenha a tela
+  anterior e emite o botão "Voltar"; `fecharSheet()` zera isso.
+- **Scroll infinito** (`iniciarLista`/`maisCards`, `LOTE` = 40 cards) via `IntersectionObserver` no
+  `#m-sentinela` — importante porque Estrutura passa de 4 mil produtos. `resetLista()` no
+  `ativarView` evita que o observer despeje card numa lista escondida.
+- **Selects de filtro montados a partir do dado**, não de lista fixa (almoxarifado no Estoque) —
+  filtro que nunca casa só atrapalha em tela pequena.
+- `font-size: 16px` nos inputs de busca é proposital: abaixo disso o Chrome Android dá zoom ao
+  focar o campo.
+- PWA: `public/sw.js` + `manifest.webmanifest` tornam a página instalável. O service worker é
+  **rede primeiro** e nunca cacheia `/api/` (dado sempre ao vivo); ele só guarda a casca
+  (HTML/CSS/JS). Ao mudar `sw.js` **ou a lista `CASCA` dentro dele**, incremente `VERSAO`.
+
 ### Fluxo de dado
 
 Oracle (schema `FOCCO3I`) → endpoint REST de `oracle_server.py` → `fetch()` do frontend (via
 `fetchComTimeout`) → nas janelas de "carga em massa" (Estoque/Ordens/Estrutura/Pedidos), o
 resultado também é gravado no IndexedDB e indexado em `window.MaziIndex` pra consulta entre
 janelas; nos relatórios sob demanda (a maioria de `relatorios.js`) é renderizado direto, sem cache.
+No mobile (`public/js/mobile.js`) o caminho para no `fetch()`: o resultado fica só numa variável do
+módulo da aba, sem IndexedDB e sem `MaziIndex`.
 
 ## Outro contexto do repositório
 

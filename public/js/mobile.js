@@ -1,9 +1,17 @@
-// MAZI Mobile - Lista de Faltas (Compra) + Estoque (public/mobile.html).
+// MAZI Mobile - Faltas + Estoque + Pedidos de Compra + Estrutura
+// (public/mobile.html).
 // Autocontido de proposito: nao depende de main-logic.js / janelas/*.js,
 // entao nada daqui muda a versao desktop. Usa as MESMAS rotas da versao
 // desktop (/api/suprimentos/faltas-listar, /api/suprimentos/faltas-atualizar,
-// /api/estoque/saldo) e a MESMA chave de empresa no localStorage
-// (mazi_empresa_id) e de tema (mazi_tema).
+// /api/estoque/saldo, /api/pedidos-compra/listar, /api/estrutura/listar) e a
+// MESMA chave de empresa no localStorage (mazi_empresa_id) e de tema
+// (mazi_tema).
+//
+// Cada aba e' um "modulo" com o mesmo desenho: um objeto de estado com os
+// dados crus (null = ainda nao carregado), uma funcao <x>DeApi que normaliza
+// a resposta, uma filtrar<X>() que aplica os filtros do topo e chama
+// iniciarLista(), e uma carregar<X>() que bate no endpoint. O array VIEWS no
+// fim do arquivo amarra tudo na navegacao.
 (function () {
   "use strict";
 
@@ -72,6 +80,16 @@
       .split("-");
     return p.length === 3 ? p[2] + "/" + p[1] + "/" + p[0].slice(2) : "";
   }
+  // "DD/MM/YYYY" (formato que o backend manda em dtEmissao/dtEntrega) ->
+  // "DD/MM/AA", que e' o que cabe num card de celular.
+  function brCurto(br) {
+    var p = String(br || "").split("/");
+    return p.length === 3 ? p[0] + "/" + p[1] + "/" + p[2].slice(2) : String(br || "");
+  }
+  function arred(v, casas) {
+    var f = Math.pow(10, casas);
+    return Math.round(Number(v || 0) * f) / f;
+  }
   function dataParaIso(d) {
     var m = String(d.getMonth() + 1).padStart(2, "0");
     var dd = String(d.getDate()).padStart(2, "0");
@@ -112,12 +130,10 @@
       try {
         data = await res.json();
       } catch (e) {}
-      if (!res.ok)
-        throw new Error((data && data.detail) || "Erro " + res.status);
+      if (!res.ok) throw new Error((data && data.detail) || "Erro " + res.status);
       return data;
     } catch (e) {
-      if (e && e.name === "AbortError")
-        throw new Error("Tempo limite excedido (" + TIMEOUT_MS / 1000 + "s).");
+      if (e && e.name === "AbortError") throw new Error("Tempo limite excedido (" + TIMEOUT_MS / 1000 + "s).", { cause: e });
       throw e;
     } finally {
       clearTimeout(timer);
@@ -146,6 +162,14 @@
   // Bottom sheet (com suporte ao botao/gesto "voltar" do Android)
   // ------------------------------------------------------------------
   var sheetAberto = false;
+  // Navegacao dentro do sheet (Compras: item -> pedido; Estrutura: produto ->
+  // componente -> pai ...). Cada "abrir*" recebe um callback `voltar` que
+  // redesenha a tela anterior; htmlVoltar() emite o botao quando ha um. O
+  // botao/gesto "voltar" do Android continua fechando o sheet inteiro.
+  var voltarSheet = null;
+  function htmlVoltar() {
+    return voltarSheet ? '<button class="m-voltar" data-acao="voltar"><i class="fa-solid fa-arrow-left"></i>Voltar</button>' : "";
+  }
   function abrirSheet(titulo, corpoHtml, rodapeHtml) {
     $("m-sheetTitulo").innerHTML = titulo;
     $("m-sheetCorpo").innerHTML = corpoHtml;
@@ -164,8 +188,8 @@
   function fecharSheet(viaHistorico) {
     if (!sheetAberto) return;
     sheetAberto = false;
-    if (document.activeElement && document.activeElement.blur)
-      document.activeElement.blur();
+    voltarSheet = null;
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     $("m-sheet").classList.remove("aberto");
     $("m-sheet").style.transform = "";
     $("m-sheetScrim").classList.remove("aberto");
@@ -200,10 +224,7 @@
       else $("m-sheet").style.transform = "";
       y0 = null;
     }
-    [
-      document.querySelector(".m-sheet-alca"),
-      document.querySelector(".m-sheet-cab"),
-    ].forEach(function (el) {
+    [document.querySelector(".m-sheet-alca"), document.querySelector(".m-sheet-cab")].forEach(function (el) {
       el.addEventListener("touchstart", ini, { passive: true });
       el.addEventListener("touchmove", mov, { passive: true });
       el.addEventListener("touchend", fim);
@@ -222,6 +243,11 @@
     render.mostrados = 0;
     alvo.innerHTML = "";
     maisCards();
+  }
+  function resetLista() {
+    render.alvo = null;
+    render.dados = [];
+    render.mostrados = 0;
   }
   function maisCards() {
     if (!render.alvo || render.mostrados >= render.dados.length) return;
@@ -249,8 +275,7 @@
     $("m-estado").innerHTML = html || "";
   }
   function skeleton(alvo) {
-    alvo.innerHTML =
-      '<div class="m-skel"></div><div class="m-skel"></div><div class="m-skel"></div><div class="m-skel"></div>';
+    alvo.innerHTML = '<div class="m-skel"></div><div class="m-skel"></div><div class="m-skel"></div><div class="m-skel"></div>';
   }
 
   // ------------------------------------------------------------------
@@ -295,9 +320,7 @@
       var p = isoParaData(o.previsao);
       o.atrasada = !!(p && !o.chegou && p < H);
       o.semOrdem = o.ordemDesc === "-";
-      o._busca = [o.cod, o.desc, o.ordem, o.ordemDesc, o.obs]
-        .join(" ")
-        .toLowerCase();
+      o._busca = [o.cod, o.desc, o.ordem, o.ordemDesc, o.obs].join(" ").toLowerCase();
       return o;
     });
   }
@@ -332,9 +355,7 @@
     });
     faltas.filtradas = base
       .filter(function (o) {
-        return (
-          passaStatus(o, faltas.status) && passaPrevisao(o, faltas.previsao)
-        );
+        return passaStatus(o, faltas.status) && passaPrevisao(o, faltas.previsao);
       })
       .sort(function (a, b) {
         // atrasadas primeiro, depois solicitacao mais recente
@@ -345,33 +366,15 @@
       return o.atrasada;
     }).length;
     $("m-resumo").innerHTML =
-      "<b>" +
-      faltas.filtradas.length +
-      "</b> faltas" +
-      (nAtr
-        ? ' · <b style="color:var(--red-text)">' + nAtr + "</b> atrasadas"
-        : "") +
-      (faltas.atualizadoEm ? " · " + faltas.atualizadoEm : "");
-    estado(
-      faltas.filtradas.length
-        ? ""
-        : '<i class="fa-regular fa-circle-check" style="font-size:1.6rem;display:block;margin-bottom:8px"></i>Nenhuma falta com esses filtros.',
-    );
+      "<b>" + faltas.filtradas.length + "</b> faltas" + (nAtr ? ' · <b style="color:var(--red-text)">' + nAtr + "</b> atrasadas" : "") + (faltas.atualizadoEm ? " · " + faltas.atualizadoEm : "");
+    estado(faltas.filtradas.length ? "" : '<i class="fa-regular fa-circle-check" style="font-size:1.6rem;display:block;margin-bottom:8px"></i>Nenhuma falta com esses filtros.');
     iniciarLista($("f-lista"), faltas.filtradas, cardFalta);
   }
 
   function cardFalta(o, i) {
     var st = STATUS_INFO[o.status];
     var cls = o.atrasada ? " atrasada" : o.semOrdem ? " sem-ordem" : "";
-    var prev = o.previsao
-      ? '<span class="' +
-        (o.atrasada ? "alerta" : "") +
-        '">Prev. <b>' +
-        esc(isoParaBr(o.previsao)) +
-        "</b>" +
-        (o.atrasada ? " ⚠" : "") +
-        "</span>"
-      : "<span>Sem previsão</span>";
+    var prev = o.previsao ? '<span class="' + (o.atrasada ? "alerta" : "") + '">Prev. <b>' + esc(isoParaBr(o.previsao)) + "</b>" + (o.atrasada ? " ⚠" : "") + "</span>" : "<span>Sem previsão</span>";
     return (
       '<button class="m-card' +
       cls +
@@ -381,9 +384,7 @@
       '<div class="m-card-topo"><span class="m-cod">' +
       esc(o.cod) +
       "</span>" +
-      (st
-        ? '<span class="m-badge ' + st.cls + '">' + st.label + "</span>"
-        : "") +
+      (st ? '<span class="m-badge ' + st.cls + '">' + st.label + "</span>" : "") +
       "</div>" +
       '<div class="m-desc">' +
       esc(o.desc) +
@@ -395,25 +396,11 @@
       "<span>Estq. <b>" +
       esc(fmtN(o.qtdEstoque)) +
       "</b></span>" +
-      (o.ordem
-        ? "<span>OF <b>" +
-          esc(o.ordem) +
-          "</b>" +
-          (o.semOrdem
-            ? ' <span class="m-badge amarelo">não aberta</span>'
-            : "") +
-          "</span>"
-        : "") +
+      (o.ordem ? "<span>OF <b>" + esc(o.ordem) + "</b>" + (o.semOrdem ? ' <span class="m-badge amarelo">não aberta</span>' : "") + "</span>" : "") +
       prev +
-      (o.dataSol
-        ? "<span>Sol. <b>" + esc(isoParaBr(o.dataSol)) + "</b></span>"
-        : "") +
+      (o.dataSol ? "<span>Sol. <b>" + esc(isoParaBr(o.dataSol)) + "</b></span>" : "") +
       "</div>" +
-      (o.obs
-        ? '<div class="m-obs"><i class="fa-regular fa-comment"></i> ' +
-          esc(o.obs) +
-          "</div>"
-        : "") +
+      (o.obs ? '<div class="m-obs"><i class="fa-regular fa-comment"></i> ' + esc(o.obs) + "</div>" : "") +
       "</button>"
     );
   }
@@ -427,9 +414,7 @@
       estado("");
     }
     try {
-      var data = await api(
-        "/api/suprimentos/faltas-listar?empresa_id=" + empresaId(),
-      );
+      var data = await api("/api/suprimentos/faltas-listar?empresa_id=" + empresaId());
       faltas.linhas = faltasDeApi(data);
       faltas.atualizadoEm = new Date().toLocaleTimeString("pt-BR", {
         hour: "2-digit",
@@ -439,11 +424,7 @@
     } catch (e) {
       if (!faltas.linhas) {
         $("f-lista").innerHTML = "";
-        estado(
-          "Erro ao carregar a Lista de Faltas:<br>" +
-            esc(e.message) +
-            '<br><button class="m-btn primario" data-acao="recarregar">Tentar novamente</button>',
-        );
+        estado("Erro ao carregar a Lista de Faltas:<br>" + esc(e.message) + '<br><button class="m-btn primario" data-acao="recarregar">Tentar novamente</button>');
       } else toast("Erro: " + e.message, true);
     } finally {
       faltas.carregando = false;
@@ -452,6 +433,7 @@
   }
 
   function abrirFalta(o) {
+    voltarSheet = null;
     var st = STATUS_INFO[o.status];
     var corpo =
       '<div class="m-info-grid">' +
@@ -493,20 +475,11 @@
       esc(o.obs) +
       "</textarea></div>" +
       (o.chegou
-        ? '<div class="m-nota"><i class="fa-solid fa-circle-check" style="color:var(--green)"></i> Já marcado como chegado' +
-          (o.dataChegada ? " em " + esc(isoParaBr(o.dataChegada)) : "") +
-          ".</div>"
+        ? '<div class="m-nota"><i class="fa-solid fa-circle-check" style="color:var(--green)"></i> Já marcado como chegado' + (o.dataChegada ? " em " + esc(isoParaBr(o.dataChegada)) : "") + ".</div>"
         : '<label class="m-switch" for="fs-chegou"><span><i class="fa-solid fa-box-open" style="color:var(--green);margin-right:8px"></i>Marcar como chegou hoje</span><input type="checkbox" id="fs-chegou" /></label>') +
       '<p class="m-erro" id="fs-erro"></p>';
     abrirSheet(
-      esc(o.cod) +
-        (st
-          ? ' <span class="m-badge ' +
-            st.cls +
-            '" style="vertical-align:2px">' +
-            st.label +
-            "</span>"
-          : ""),
+      esc(o.cod) + (st ? ' <span class="m-badge ' + st.cls + '" style="vertical-align:2px">' + st.label + "</span>" : ""),
       corpo,
       '<button class="m-btn" data-acao="fechar">Cancelar</button><button class="m-btn primario" id="fs-salvar">Salvar</button>',
     );
@@ -649,13 +622,7 @@
           return !cat || a.cat === cat;
         })
         .map(function (a) {
-          return (
-            '<option value="' +
-            esc(a.cod) +
-            '">' +
-            esc(a.desc || a.cod) +
-            "</option>"
-          );
+          return '<option value="' + esc(a.cod) + '">' + esc(a.desc || a.cod) + "</option>";
         })
         .join("");
     sel.value = atual;
@@ -708,21 +675,14 @@
     var fil = estoque.itens.filter(function (i) {
       if (cat && i.cat !== cat) return false;
       if (almox && String(i.almox) !== almox) return false;
-      if (q && (estoque.soCodigo ? i._cod : i._busca).indexOf(q) === -1)
-        return false;
+      if (q && (estoque.soCodigo ? i._cod : i._busca).indexOf(q) === -1) return false;
       return true;
     });
     estoque.exibidos = agruparPorCod(fil);
     var totalValor = estoque.exibidos.reduce(function (s, x) {
       return s + x.valor;
     }, 0);
-    $("m-resumo").innerHTML =
-      "<b>" +
-      estoque.exibidos.length.toLocaleString("pt-BR") +
-      "</b> itens · <b>" +
-      fmtBRL(totalValor) +
-      "</b>" +
-      (estoque.atualizadoEm ? " · " + estoque.atualizadoEm : "");
+    $("m-resumo").innerHTML = "<b>" + estoque.exibidos.length.toLocaleString("pt-BR") + "</b> itens · <b>" + fmtBRL(totalValor) + "</b>" + (estoque.atualizadoEm ? " · " + estoque.atualizadoEm : "");
     estado(estoque.exibidos.length ? "" : "Nenhum item encontrado.");
     iniciarLista($("e-lista"), estoque.exibidos, cardEstoque);
   }
@@ -736,11 +696,7 @@
       '<div class="m-card-topo"><span class="m-cod">' +
       esc(x.cod) +
       "</span>" +
-      (nAlm > 1
-        ? '<span class="m-badge azul">' + nAlm + " almox.</span>"
-        : '<span class="m-badge" style="color:var(--text2)">' +
-          esc(x.linhas[0].almoxD) +
-          "</span>") +
+      (nAlm > 1 ? '<span class="m-badge azul">' + nAlm + " almox.</span>" : '<span class="m-badge" style="color:var(--text2)">' + esc(x.linhas[0].almoxD) + "</span>") +
       "</div>" +
       '<div class="m-desc">' +
       esc(x.desc) +
@@ -763,6 +719,7 @@
   }
 
   function abrirItemEstoque(x) {
+    voltarSheet = null;
     var linhas = x.linhas.slice().sort(function (a, b) {
       return b.valor - a.valor;
     });
@@ -791,9 +748,7 @@
           return (
             '<div class="m-almox"><div class="m-almox-nome">' +
             esc(l.almoxD || l.almox) +
-            (l.mascara
-              ? "<small>Máscara: " + esc(l.mascara) + "</small>"
-              : "") +
+            (l.mascara ? "<small>Máscara: " + esc(l.mascara) + "</small>" : "") +
             '</div><div class="m-almox-val"><b' +
             (l.sld < 0 ? ' style="color:var(--red-text)"' : "") +
             ">" +
@@ -805,12 +760,7 @@
         })
         .join("") +
       "</div></div>";
-    abrirSheet(
-      '<i class="fa-solid fa-box" style="color:var(--accent)"></i> ' +
-        esc(x.cod),
-      corpo,
-      "",
-    );
+    abrirSheet('<i class="fa-solid fa-box" style="color:var(--accent)"></i> ' + esc(x.cod), corpo, "");
   }
 
   async function carregarEstoque() {
@@ -833,11 +783,7 @@
     } catch (e) {
       if (!estoque.itens) {
         $("e-lista").innerHTML = "";
-        estado(
-          "Erro ao consultar o estoque:<br>" +
-            esc(e.message) +
-            '<br><button class="m-btn primario" data-acao="recarregar">Tentar novamente</button>',
-        );
+        estado("Erro ao consultar o estoque:<br>" + esc(e.message) + '<br><button class="m-btn primario" data-acao="recarregar">Tentar novamente</button>');
       } else toast("Erro: " + e.message, true);
     } finally {
       estoque.carregando = false;
@@ -845,16 +791,958 @@
     }
   }
 
+  // Rotulos de POSICAO/TIPO do cabecalho do pedido de compra (na base sao
+  // codigos de 1-3 letras; o backend manda cru, ao contrario de TP_UTILIZACAO,
+  // que ele ja traduz).
+  var POSICAO_COMPRA = { P: "Pendente", A: "Atendido", C: "Cancelado", E: "Encerrado" };
+  var TIPO_COMPRA = { OCL: "Ordem de compra", OCS: "Ordem de serviço" };
+
+  // ------------------------------------------------------------------
+  // PEDIDOS DE COMPRA
+  // ------------------------------------------------------------------
+  // /api/pedidos-compra/listar ja devolve SO item com saldo em aberto
+  // (QTDE - ATENDIDA - CANCELADA > 0), um objeto por pedido com itens[]
+  // dentro. Aqui o payload e' achatado em uma linha por item de pedido e
+  // reagrupado na hora de exibir: "por item" (todo pedido aberto de um mesmo
+  // codigo junto - a pergunta do PPCP: "quanto desse item esta comprado e pra
+  // quando") ou "por pedido" (a visao do comprador).
+  var compras = {
+    linhas: null, // uma por item de pedido em aberto
+    exibidos: [], // grupos (por item) ou pedidos, conforme compras.agrupar
+    agrupar: "item",
+    soCodigo: false,
+    carregando: false,
+    atualizadoEm: null,
+  };
+
+  function comprasDeApi(data) {
+    var H = hoje0().getTime();
+    var linhas = [];
+    (data.pedidos || []).forEach(function (p) {
+      var ped = {
+        num: p.numPedido,
+        forn: p.cliente || "",
+        dtEmis: p.dtEmissao || "",
+        posicao: p.sitPdv || "",
+        tipo: p.tipo || "",
+        cidade: p.cidadeForn || "",
+        uf: p.ufForn || "",
+        obs: p.obs || "",
+        vlrLiquido: Number(p.vlrLiquido || 0),
+        vlrLiqIpi: Number(p.vlrLiqIpi || 0),
+        linhas: [],
+      };
+      (p.itens || []).forEach(function (it) {
+        var qtde = Number(it.qtde || 0);
+        var atend = Number(it.qtdAtendida || 0);
+        var canc = Number(it.qtdCancelada || 0);
+        var pend = Math.max(0, arred(qtde - atend - canc, 4));
+        var preco = Number(it.precoUnit || 0);
+        var ts = it.dtEntregaTs || 0;
+        var l = {
+          ped: ped,
+          seq: it.numItem,
+          cod: it.codigo,
+          desc: it.descricao || "",
+          unid: it.unidade || "",
+          qtde: qtde,
+          atend: atend,
+          canc: canc,
+          pend: pend,
+          preco: preco,
+          valorPend: arred(pend * preco, 2),
+          dtEntrega: it.dtEntrega || "",
+          ts: ts,
+          util: it.tpUtilizacao || "",
+          obs: it.obs || "",
+          atrasado: !!(ts && ts < H),
+          // dias ate a entrega; negativo = atrasado, null = sem data
+          dias: ts ? Math.round((ts - H) / 86400000) : null,
+        };
+        l._cod = String(l.cod).toLowerCase();
+        l._busca = [l.cod, l.desc, ped.num, ped.forn, l.obs].join(" ").toLowerCase();
+        ped.linhas.push(l);
+        linhas.push(l);
+      });
+    });
+    return linhas;
+  }
+
+  function maisCritica(linhas) {
+    return linhas.reduce(function (m, l) {
+      if (!l.ts) return m;
+      return !m || l.ts < m.ts ? l : m;
+    }, null);
+  }
+
+  function agruparComprasPorCod(linhas) {
+    var g = {};
+    var ordem = [];
+    linhas.forEach(function (l) {
+      var x = g[l.cod];
+      if (!x) {
+        x = g[l.cod] = {
+          tipo: "item",
+          cod: l.cod,
+          desc: l.desc,
+          unid: l.unid,
+          pend: 0,
+          valor: 0,
+          linhas: [],
+        };
+        ordem.push(l.cod);
+      }
+      x.pend += l.pend;
+      x.valor += l.valorPend;
+      x.linhas.push(l);
+    });
+    return ordem.map(function (k) {
+      var x = g[k];
+      x.pend = arred(x.pend, 4);
+      x.valor = arred(x.valor, 2);
+      x.critica = maisCritica(x.linhas);
+      x.atrasados = x.linhas.filter(function (l) {
+        return l.atrasado;
+      }).length;
+      var fs = {};
+      x.linhas.forEach(function (l) {
+        fs[l.ped.forn] = true;
+      });
+      x.fornecedores = Object.keys(fs);
+      return x;
+    });
+  }
+
+  function agruparComprasPorPedido(linhas) {
+    var g = new Map();
+    var ordem = [];
+    linhas.forEach(function (l) {
+      var x = g.get(l.ped);
+      if (!x) {
+        x = { tipo: "pedido", ped: l.ped, linhas: [], pend: 0, valor: 0 };
+        g.set(l.ped, x);
+        ordem.push(x);
+      }
+      x.linhas.push(l);
+      x.pend += l.pend;
+      x.valor += l.valorPend;
+    });
+    ordem.forEach(function (x) {
+      x.pend = arred(x.pend, 4);
+      x.valor = arred(x.valor, 2);
+      x.critica = maisCritica(x.linhas);
+      x.atrasados = x.linhas.filter(function (l) {
+        return l.atrasado;
+      }).length;
+    });
+    return ordem;
+  }
+
+  // Ordena pela entrega mais critica (sem data vai pro fim) e, em empate, pelo
+  // maior valor pendente - a ordem em que o comprador cobra.
+  function ordenarPorCritica(grupos) {
+    return grupos.sort(function (a, b) {
+      var ta = a.critica ? a.critica.ts : Infinity;
+      var tb = b.critica ? b.critica.ts : Infinity;
+      if (ta !== tb) return ta - tb;
+      return b.valor - a.valor;
+    });
+  }
+
+  function filtrarCompras() {
+    if (!compras.linhas) return;
+    var q = $("c-busca").value.trim().toLowerCase();
+    var linhas = q
+      ? compras.linhas.filter(function (l) {
+          return (compras.soCodigo ? l._cod : l._busca).indexOf(q) !== -1;
+        })
+      : compras.linhas;
+    compras.exibidos = ordenarPorCritica(compras.agrupar === "pedido" ? agruparComprasPorPedido(linhas) : agruparComprasPorCod(linhas));
+    var valor = linhas.reduce(function (t, l) {
+      return t + l.valorPend;
+    }, 0);
+    var atrasados = compras.exibidos.filter(function (x) {
+      return x.atrasados > 0;
+    }).length;
+    $("m-resumo").innerHTML =
+      "<b>" +
+      compras.exibidos.length.toLocaleString("pt-BR") +
+      "</b> " +
+      (compras.agrupar === "pedido" ? "pedidos" : "itens") +
+      " · <b>" +
+      fmtBRL(valor) +
+      "</b> em aberto" +
+      (atrasados ? ' · <b style="color:var(--red-text)">' + atrasados + "</b> atrasados" : "") +
+      (compras.atualizadoEm ? " · " + compras.atualizadoEm : "");
+    estado(compras.exibidos.length ? "" : '<i class="fa-regular fa-face-smile" style="font-size:1.6rem;display:block;margin-bottom:8px"></i>Nenhum item de compra em aberto com esses filtros.');
+    iniciarLista($("c-lista"), compras.exibidos, cardCompra);
+  }
+
+  // Entrega no canto direito do card, vermelha quando vencida.
+  function htmlEntrega(critica, atrasados) {
+    if (!critica) return "Sem data de entrega";
+    var txt = "Entrega " + esc(brCurto(critica.dtEntrega));
+    if (!critica.atrasado) return txt;
+    return '<span class="alerta">' + txt + " ⚠" + (atrasados > 1 ? " (" + atrasados + ")" : "") + "</span>";
+  }
+
+  function classeUrgencia(critica) {
+    if (!critica) return "";
+    if (critica.atrasado) return " critico";
+    return critica.dias !== null && critica.dias <= 7 ? " proximo" : "";
+  }
+
+  function cardCompra(x, i) {
+    return x.tipo === "pedido" ? cardCompraPedido(x, i) : cardCompraItem(x, i);
+  }
+
+  function cardCompraItem(x, i) {
+    var nPed = x.linhas.length;
+    return (
+      '<button class="m-card' +
+      classeUrgencia(x.critica) +
+      '" data-i="' +
+      i +
+      '">' +
+      '<div class="m-card-topo"><span class="m-cod">' +
+      esc(x.cod) +
+      "</span>" +
+      '<span class="m-badge ' +
+      (x.atrasados ? "vermelho" : "azul") +
+      '">' +
+      nPed +
+      (nPed > 1 ? " pedidos" : " pedido") +
+      "</span></div>" +
+      '<div class="m-desc">' +
+      esc(x.desc) +
+      "</div>" +
+      '<div class="m-est-linha">' +
+      '<div class="m-saldo">' +
+      fmtN(x.pend) +
+      "<small>" +
+      esc(x.unid) +
+      "</small></div>" +
+      '<div class="m-valor"><b>' +
+      fmtBRL(x.valor) +
+      "</b>" +
+      htmlEntrega(x.critica, x.atrasados) +
+      "</div>" +
+      "</div>" +
+      '<div class="m-meta"><span><i class="fa-solid fa-truck-fast"></i> ' +
+      esc(x.fornecedores.length > 1 ? x.fornecedores.length + " fornecedores" : x.fornecedores[0] || "-") +
+      "</span></div>" +
+      "</button>"
+    );
+  }
+
+  function cardCompraPedido(x, i) {
+    var p = x.ped;
+    var local = [p.cidade, p.uf].filter(Boolean).join("/");
+    return (
+      '<button class="m-card' +
+      classeUrgencia(x.critica) +
+      '" data-i="' +
+      i +
+      '">' +
+      '<div class="m-card-topo"><span class="m-cod">' +
+      esc(p.num) +
+      "</span>" +
+      (p.tipo ? '<span class="m-badge neutro">' + esc(p.tipo) + "</span>" : "") +
+      "</div>" +
+      '<div class="m-desc">' +
+      esc(p.forn) +
+      "</div>" +
+      '<div class="m-sub">' +
+      esc(local || "—") +
+      (p.dtEmis ? " · emitido " + esc(brCurto(p.dtEmis)) : "") +
+      "</div>" +
+      '<div class="m-est-linha">' +
+      '<div class="m-saldo" style="font-size:1.05rem">' +
+      x.linhas.length +
+      "<small>" +
+      (x.linhas.length > 1 ? "itens" : "item") +
+      "</small></div>" +
+      '<div class="m-valor"><b>' +
+      fmtBRL(x.valor) +
+      "</b>" +
+      htmlEntrega(x.critica, x.atrasados) +
+      "</div>" +
+      "</div></button>"
+    );
+  }
+
+  async function carregarCompras() {
+    if (compras.carregando) return;
+    compras.carregando = true;
+    girar(true);
+    if (!compras.linhas) {
+      skeleton($("c-lista"));
+      estado("");
+    }
+    try {
+      var data = await api("/api/pedidos-compra/listar?empresa_id=" + empresaId());
+      compras.linhas = comprasDeApi(data);
+      compras.atualizadoEm = new Date().toLocaleTimeString("pt-BR", {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      if (view === "compras") filtrarCompras();
+    } catch (e) {
+      if (!compras.linhas) {
+        $("c-lista").innerHTML = "";
+        estado("Erro ao consultar os pedidos de compra:<br>" + esc(e.message) + '<br><button class="m-btn primario" data-acao="recarregar">Tentar novamente</button>');
+      } else toast("Erro: " + e.message, true);
+    } finally {
+      compras.carregando = false;
+      girar(false);
+    }
+  }
+
+  function abrirItemCompra(x, voltar) {
+    voltarSheet = voltar || null;
+    var linhas = x.linhas.slice().sort(function (a, b) {
+      return (a.ts || Infinity) - (b.ts || Infinity);
+    });
+    var corpo =
+      htmlVoltar() +
+      '<div class="m-info-grid">' +
+      '<div class="m-info largo"><span>Item</span><b>' +
+      esc(x.desc) +
+      "</b></div>" +
+      '<div class="m-info"><span>Qtd. pendente</span><b>' +
+      fmtN(x.pend) +
+      " " +
+      esc(x.unid) +
+      "</b></div>" +
+      '<div class="m-info"><span>Valor pendente</span><b>' +
+      fmtBRL(x.valor) +
+      "</b></div>" +
+      '<div class="m-info"><span>Entrega + próxima</span><b' +
+      (x.critica && x.critica.atrasado ? ' style="color:var(--red-text)"' : "") +
+      ">" +
+      esc(x.critica ? x.critica.dtEntrega : "—") +
+      "</b></div>" +
+      '<div class="m-info"><span>Atrasados</span><b' +
+      (x.atrasados ? ' style="color:var(--red-text)"' : "") +
+      ">" +
+      x.atrasados +
+      " de " +
+      x.linhas.length +
+      "</b></div>" +
+      "</div>" +
+      '<div class="m-campo"><label>Pedidos em aberto (' +
+      linhas.length +
+      ')</label><div class="m-linhas" id="ci-linhas">' +
+      linhas
+        .map(function (l, i) {
+          return (
+            '<button class="m-lin" data-lin="' +
+            i +
+            '"><div class="m-lin-esq"><div class="m-lin-tit">' +
+            esc(l.ped.num) +
+            (l.atrasado ? '<span class="m-badge vermelho">atrasado</span>' : "") +
+            '</div><small class="m-lin-sub">' +
+            esc(l.ped.forn) +
+            (l.util ? " · " + esc(l.util) : "") +
+            "</small></div>" +
+            '<div class="m-lin-dir"><b>' +
+            fmtN(l.pend) +
+            " " +
+            esc(l.unid) +
+            "</b><small" +
+            (l.atrasado ? ' class="alerta"' : "") +
+            ">" +
+            esc(l.dtEntrega ? brCurto(l.dtEntrega) : "sem data") +
+            "</small></div>" +
+            '<i class="fa-solid fa-chevron-right m-lin-seta"></i></button>'
+          );
+        })
+        .join("") +
+      "</div></div>";
+    abrirSheet('<i class="fa-solid fa-cart-shopping" style="color:var(--accent)"></i> ' + esc(x.cod), corpo, "");
+    $("ci-linhas").addEventListener("click", function (e) {
+      var b = e.target.closest("[data-lin]");
+      if (!b) return;
+      var l = linhas[Number(b.dataset.lin)];
+      abrirPedidoCompra(l.ped, l.cod, function () {
+        abrirItemCompra(x, voltar);
+      });
+    });
+  }
+
+  function abrirPedidoCompra(ped, destacarCod, voltar) {
+    voltarSheet = voltar || null;
+    var linhas = ped.linhas.slice().sort(function (a, b) {
+      return Number(a.seq || 0) - Number(b.seq || 0);
+    });
+    var pendTotal = arred(
+      linhas.reduce(function (t, l) {
+        return t + l.valorPend;
+      }, 0),
+      2,
+    );
+    var local = [ped.cidade, ped.uf].filter(Boolean).join("/");
+    var corpo =
+      htmlVoltar() +
+      '<div class="m-info-grid">' +
+      '<div class="m-info largo"><span>Fornecedor</span><b>' +
+      esc(ped.forn) +
+      "</b></div>" +
+      '<div class="m-info"><span>Cidade/UF</span><b>' +
+      esc(local || "—") +
+      "</b></div>" +
+      '<div class="m-info"><span>Emissão</span><b>' +
+      esc(ped.dtEmis || "—") +
+      "</b></div>" +
+      '<div class="m-info"><span>Posição</span><b>' +
+      esc(POSICAO_COMPRA[ped.posicao] || ped.posicao || "—") +
+      "</b></div>" +
+      '<div class="m-info"><span>Tipo</span><b>' +
+      esc(TIPO_COMPRA[ped.tipo] || ped.tipo || "—") +
+      "</b></div>" +
+      '<div class="m-info"><span>Total líquido</span><b>' +
+      fmtBRL(ped.vlrLiquido) +
+      "</b></div>" +
+      '<div class="m-info"><span>Em aberto</span><b>' +
+      fmtBRL(pendTotal) +
+      "</b></div>" +
+      "</div>" +
+      (ped.obs ? '<div class="m-obs"><i class="fa-regular fa-comment"></i> ' + esc(ped.obs) + "</div>" : "") +
+      '<div class="m-campo" style="margin-top:14px"><label>Itens em aberto (' +
+      linhas.length +
+      ')</label><div class="m-linhas">' +
+      linhas
+        .map(function (l) {
+          var destaque = destacarCod && l.cod === destacarCod;
+          return (
+            '<div class="m-lin"><div class="m-lin-esq"><div class="m-lin-tit"' +
+            (destaque ? ' style="color:var(--accent)"' : "") +
+            ">" +
+            esc(l.cod) +
+            (l.util ? '<span class="m-badge neutro">' + esc(l.util) + "</span>" : "") +
+            '</div><small class="m-lin-sub">' +
+            esc(l.desc) +
+            (l.obs ? " · " + esc(l.obs) : "") +
+            "</small></div>" +
+            '<div class="m-lin-dir"><b>' +
+            fmtN(l.pend) +
+            " " +
+            esc(l.unid) +
+            "</b><small" +
+            (l.atrasado ? ' class="alerta"' : "") +
+            ">" +
+            esc(l.dtEntrega ? brCurto(l.dtEntrega) : "sem data") +
+            "</small><small>" +
+            fmtBRL(l.preco) +
+            "/un</small></div></div>"
+          );
+        })
+        .join("") +
+      "</div></div>" +
+      '<div class="m-total"><span>Valor em aberto</span><b>' +
+      fmtBRL(pendTotal) +
+      "</b></div>";
+    abrirSheet('<i class="fa-solid fa-file-invoice" style="color:var(--accent)"></i> ' + esc(ped.num), corpo, "");
+  }
+
+  // ------------------------------------------------------------------
+  // ESTRUTURA (BOM)
+  // ------------------------------------------------------------------
+  // /api/estrutura/listar devolve um produto por (item base, mascara) com os
+  // componentes de UM nivel. A explosao multinivel e' feita aqui no cliente,
+  // descendo de componente em componente pela propria lista (mesma logica da
+  // versao desktop) - de proposito nao usa CLI_AUX_EP_PR: esta tela e' pra
+  // conferir a estrutura cadastrada, nao pra nettar necessidade.
+  var EXP_MAX_LINHAS = 1500; // teto da arvore, pra nao travar o celular
+  var estrutura = {
+    produtos: null,
+    porCodigo: null, // Map cod -> primeiro produto com aquele codigo
+    porCodMasc: null, // Map "cod|mascaraId" -> produto
+    paisPorComp: null, // Map cod (minusculo) -> produtos que usam o item
+    exibidos: [],
+    soCodigo: false,
+    carregando: false,
+    atualizadoEm: null,
+  };
+
+  function montarIndicesEstrutura() {
+    var porCodigo = new Map();
+    var porCodMasc = new Map();
+    var pais = new Map();
+    estrutura.produtos.forEach(function (p) {
+      if (!porCodigo.has(p.codigo)) porCodigo.set(p.codigo, p);
+      porCodMasc.set(p.codigo + "|" + (p.mascaraItemIdP || ""), p);
+    });
+    // Indice de "onde e' usado": uma passada por item BASE, nao por variante
+    // de mascara - TCAD_EST_ITE nao guarda mascara, entao as variantes do
+    // mesmo codigo repetem exatamente a mesma lista de componentes.
+    var vistos = new Set();
+    estrutura.produtos.forEach(function (p) {
+      if (vistos.has(p.codigo)) return;
+      vistos.add(p.codigo);
+      p.componentes.forEach(function (c) {
+        var k = String(c.codigo).toLowerCase();
+        var arr = pais.get(k);
+        if (!arr) pais.set(k, (arr = []));
+        arr.push(p);
+      });
+    });
+    estrutura.porCodigo = porCodigo;
+    estrutura.porCodMasc = porCodMasc;
+    estrutura.paisPorComp = pais;
+  }
+
+  function paisDe(cod) {
+    return (estrutura.paisPorComp && estrutura.paisPorComp.get(String(cod).toLowerCase())) || [];
+  }
+
+  function filtrarEstrutura() {
+    if (!estrutura.produtos) return;
+    var q = $("s-busca").value.trim().toLowerCase();
+    var comps = 0;
+    estrutura.exibidos = estrutura.produtos.filter(function (p) {
+      if (!q) return true;
+      if (estrutura.soCodigo) return p.codigo.toLowerCase().indexOf(q) !== -1;
+      if (p.busca.indexOf(q) !== -1) return true;
+      // busca tambem DENTRO dos componentes: achar "que produto usa a peca X"
+      // e' metade do uso dessa tela
+      return p.componentes.some(function (c) {
+        return c.codigo.toLowerCase().indexOf(q) !== -1 || String(c.descricao).toLowerCase().indexOf(q) !== -1;
+      });
+    });
+    estrutura.exibidos.forEach(function (p) {
+      comps += p.componentes.length;
+    });
+    $("m-resumo").innerHTML =
+      "<b>" +
+      estrutura.exibidos.length.toLocaleString("pt-BR") +
+      "</b> produtos · <b>" +
+      comps.toLocaleString("pt-BR") +
+      "</b> componentes" +
+      (estrutura.atualizadoEm ? " · " + estrutura.atualizadoEm : "");
+    estado(estrutura.exibidos.length ? "" : "Nenhum produto com estrutura para esses filtros.");
+    iniciarLista($("s-lista"), estrutura.exibidos, cardEstrutura);
+  }
+
+  function badgeTipoComp(tipoItem) {
+    if (tipoItem === "F") return '<span class="m-badge roxo"><i class="fa-solid fa-industry"></i> Fab.</span>';
+    if (tipoItem === "C") return '<span class="m-badge azul"><i class="fa-solid fa-cart-shopping"></i> Comp.</span>';
+    return tipoItem ? '<span class="m-badge neutro">' + esc(tipoItem) + "</span>" : "";
+  }
+
+  function cardEstrutura(p, i) {
+    // quando o termo casou por componente (e nao pelo produto), mostra qual -
+    // senao o card parece nao ter nada a ver com o que foi digitado
+    var q = $("s-busca").value.trim().toLowerCase();
+    var achado = null;
+    if (q && !estrutura.soCodigo && p.busca.indexOf(q) === -1) {
+      achado = p.componentes.filter(function (c) {
+        return c.codigo.toLowerCase().indexOf(q) !== -1 || String(c.descricao).toLowerCase().indexOf(q) !== -1;
+      })[0];
+    }
+    return (
+      '<button class="m-card" data-i="' +
+      i +
+      '">' +
+      '<div class="m-card-topo"><span class="m-cod">' +
+      esc(p.codigo) +
+      "</span>" +
+      (p.mascara ? '<span class="m-badge neutro">' + esc(p.mascara) + "</span>" : "") +
+      "</div>" +
+      '<div class="m-desc">' +
+      esc(p.descricao) +
+      "</div>" +
+      '<div class="m-badges">' +
+      '<span class="m-badge azul">' +
+      p.componentes.length +
+      (p.componentes.length > 1 ? " componentes" : " componente") +
+      "</span>" +
+      (p.totalFabricados ? '<span class="m-badge roxo"><i class="fa-solid fa-industry"></i> ' + p.totalFabricados + "</span>" : "") +
+      (p.totalComprados ? '<span class="m-badge azul"><i class="fa-solid fa-cart-shopping"></i> ' + p.totalComprados + "</span>" : "") +
+      (p.unidade ? '<span class="m-badge neutro">' + esc(p.unidade) + "</span>" : "") +
+      "</div>" +
+      (achado ? '<div class="m-hint"><i class="fa-solid fa-link"></i><span>Usa ' + esc(achado.codigo) + " — " + esc(achado.descricao) + "</span></div>" : "") +
+      "</button>"
+    );
+  }
+
+  async function carregarEstrutura() {
+    if (estrutura.carregando) return;
+    estrutura.carregando = true;
+    girar(true);
+    if (!estrutura.produtos) {
+      skeleton($("s-lista"));
+      estado("");
+    }
+    try {
+      var data = await api("/api/estrutura/listar?empresa_id=" + empresaId());
+      estrutura.produtos = data.produtos || [];
+      montarIndicesEstrutura();
+      estrutura.atualizadoEm = new Date().toLocaleTimeString("pt-BR", {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      if (view === "estrutura") filtrarEstrutura();
+    } catch (e) {
+      if (!estrutura.produtos) {
+        $("s-lista").innerHTML = "";
+        estado("Erro ao consultar a estrutura:<br>" + esc(e.message) + '<br><button class="m-btn primario" data-acao="recarregar">Tentar novamente</button>');
+      } else toast("Erro: " + e.message, true);
+    } finally {
+      estrutura.carregando = false;
+      girar(false);
+    }
+  }
+
+  // Explosao multinivel: cada linha leva a quantidade unitaria (por unidade do
+  // pai) e a acumulada (por unidade do produto raiz). Corta em ciclo
+  // (estrutura circular cadastrada errado) e em EXP_MAX_LINHAS.
+  function explodirEstrutura(prod) {
+    var linhas = [];
+    var ciclos = [];
+    var truncou = false;
+    function resolver(cod, mascId) {
+      return estrutura.porCodMasc.get(cod + "|" + (mascId || "")) || estrutura.porCodigo.get(cod);
+    }
+    function descer(c, nivel, fator, caminho) {
+      if (linhas.length >= EXP_MAX_LINHAS) {
+        truncou = true;
+        return;
+      }
+      var filho = resolver(c.codigo, c.mascaraId);
+      var acum = arred(fator * Number(c.quantidade || 0), 4);
+      var ciclo = caminho.has(c.codigo);
+      linhas.push({
+        nivel: nivel,
+        cod: c.codigo,
+        desc: c.descricao || (filho && filho.descricao) || "",
+        unid: c.unidade || (filho && filho.unidade) || "",
+        qtdUnit: Number(c.quantidade || 0),
+        qtdAcum: acum,
+        tipoItem: c.tipoItem || (filho ? "F" : "C"),
+        ciclo: ciclo,
+      });
+      if (ciclo) {
+        ciclos.push(c.codigo);
+        return;
+      }
+      if (!filho || !filho.componentes.length) return;
+      var novo = new Set(caminho);
+      novo.add(c.codigo);
+      filho.componentes.forEach(function (f) {
+        descer(
+          {
+            codigo: f.codigo,
+            mascaraId: f.mascaraIdFilho,
+            descricao: f.descricao,
+            unidade: f.unidade,
+            quantidade: f.quantidade,
+            tipoItem: f.tipoItem,
+          },
+          nivel + 1,
+          acum,
+          novo,
+        );
+      });
+    }
+    descer(
+      {
+        codigo: prod.codigo,
+        mascaraId: prod.mascaraItemIdP,
+        descricao: prod.descricao,
+        unidade: prod.unidade,
+        quantidade: 1,
+        tipoItem: "F",
+      },
+      0,
+      1,
+      new Set(),
+    );
+    return { linhas: linhas, ciclos: ciclos, truncou: truncou };
+  }
+
+  function painelComponentes(prod) {
+    if (!prod.componentes.length) return '<div class="m-nota">Nenhum componente cadastrado.</div>';
+    return (
+      '<div class="m-linhas">' +
+      prod.componentes
+        .map(function (c, i) {
+          var temEstrutura = estrutura.porCodigo.has(c.codigo);
+          return (
+            '<button class="m-lin" data-comp="' +
+            i +
+            '"><div class="m-lin-esq"><div class="m-lin-tit">' +
+            esc(c.codigo) +
+            badgeTipoComp(c.tipoItem) +
+            '</div><small class="m-lin-sub">' +
+            esc(c.descricao) +
+            "</small></div>" +
+            '<div class="m-lin-dir"><b>' +
+            fmtN(c.quantidade) +
+            " " +
+            esc(c.unidade) +
+            "</b><small>" +
+            (temEstrutura ? "abrir estrutura" : "onde é usado") +
+            "</small></div>" +
+            '<i class="fa-solid fa-chevron-right m-lin-seta"></i></button>'
+          );
+        })
+        .join("") +
+      "</div>"
+    );
+  }
+
+  function painelExplosao(prod) {
+    var r = explodirEstrutura(prod);
+    var html =
+      '<div class="m-arv">' +
+      r.linhas
+        .map(function (l) {
+          return (
+            '<div class="m-arv-lin n' +
+            Math.min(l.nivel, 9) +
+            (l.ciclo ? " ciclo" : "") +
+            '"><div class="m-arv-esq">' +
+            (l.nivel ? '<span class="m-arv-recuo" style="padding-left:' + Math.min(l.nivel - 1, 7) * 11 + 'px">↳</span>' : "") +
+            '<div class="m-arv-txt"><span class="m-arv-cod">' +
+            esc(l.cod) +
+            "</span>" +
+            (l.ciclo ? " (estrutura circular)" : "") +
+            '<small class="m-arv-desc">' +
+            esc(l.desc) +
+            "</small></div></div>" +
+            '<div class="m-arv-qtd"><b>' +
+            fmtN(l.qtdAcum) +
+            "</b><small>" +
+            (l.nivel ? fmtN(l.qtdUnit) + "/un " : "") +
+            esc(l.unid) +
+            "</small></div></div>"
+          );
+        })
+        .join("") +
+      "</div>";
+    if (r.ciclos.length)
+      html +=
+        '<div class="m-nota" style="margin-top:10px;color:var(--red-text)">Estrutura circular detectada em ' +
+        esc(r.ciclos.slice(0, 3).join(", ")) +
+        (r.ciclos.length > 3 ? " e outros" : "") +
+        " — a descida foi interrompida nesses pontos.</div>";
+    if (r.truncou) html += '<div class="m-nota" style="margin-top:10px">Árvore grande: mostrando as primeiras ' + EXP_MAX_LINHAS + " linhas. Use a versão desktop para a explosão completa.</div>";
+    html += '<div class="m-total"><span>Linhas na explosão</span><b>' + r.linhas.length + "</b></div>";
+    return html;
+  }
+
+  function painelPais(cod) {
+    var pais = paisDe(cod);
+    if (!pais.length) return '<div class="m-nota">Este item não é componente de nenhum produto com estrutura cadastrada.</div>';
+    return (
+      '<div class="m-linhas">' +
+      pais
+        .map(function (p, i) {
+          var c = p.componentes.filter(function (x) {
+            return String(x.codigo).toLowerCase() === String(cod).toLowerCase();
+          })[0];
+          return (
+            '<button class="m-lin" data-pai="' +
+            i +
+            '"><div class="m-lin-esq"><div class="m-lin-tit">' +
+            esc(p.codigo) +
+            '</div><small class="m-lin-sub">' +
+            esc(p.descricao) +
+            "</small></div>" +
+            '<div class="m-lin-dir"><b>' +
+            (c ? fmtN(c.quantidade) + " " + esc(c.unidade) : "—") +
+            "</b><small>por unidade</small></div>" +
+            '<i class="fa-solid fa-chevron-right m-lin-seta"></i></button>'
+          );
+        })
+        .join("") +
+      "</div>"
+    );
+  }
+
+  function abrirProdutoEstrutura(prod, voltar) {
+    voltarSheet = voltar || null;
+    var nPais = paisDe(prod.codigo).length;
+    var voltarAqui = function () {
+      abrirProdutoEstrutura(prod, voltar);
+    };
+    var corpo =
+      htmlVoltar() +
+      '<div class="m-info-grid">' +
+      '<div class="m-info largo"><span>Descrição</span><b>' +
+      esc(prod.descricao) +
+      "</b></div>" +
+      '<div class="m-info"><span>Unidade</span><b>' +
+      esc(prod.unidade || "—") +
+      "</b></div>" +
+      '<div class="m-info"><span>Máscara</span><b>' +
+      esc(prod.mascara || "—") +
+      "</b></div>" +
+      "</div>" +
+      '<div class="m-tabs" id="s-tabs">' +
+      '<button class="m-tab ativo" data-painel="comp">Componentes<span class="m-chip-n">' +
+      prod.componentes.length +
+      "</span></button>" +
+      '<button class="m-tab" data-painel="exp">Explosão</button>' +
+      '<button class="m-tab" data-painel="pais">Onde é usado<span class="m-chip-n">' +
+      nPais +
+      "</span></button>" +
+      "</div>" +
+      '<div class="m-painel" id="s-p-comp"></div>' +
+      '<div class="m-painel" id="s-p-exp" hidden></div>' +
+      '<div class="m-painel" id="s-p-pais" hidden></div>';
+    abrirSheet('<i class="fa-solid fa-sitemap" style="color:var(--accent)"></i> ' + esc(prod.codigo), corpo, "");
+
+    // paineis montados por demanda: a explosao multinivel e' o calculo caro
+    var montados = {};
+    function mostrar(qual) {
+      ["comp", "exp", "pais"].forEach(function (k) {
+        $("s-p-" + k).hidden = k !== qual;
+      });
+      document.querySelectorAll("#s-tabs .m-tab").forEach(function (t) {
+        t.classList.toggle("ativo", t.dataset.painel === qual);
+      });
+      if (montados[qual]) return;
+      montados[qual] = true;
+      if (qual === "comp") $("s-p-comp").innerHTML = painelComponentes(prod);
+      else if (qual === "exp") $("s-p-exp").innerHTML = painelExplosao(prod);
+      else $("s-p-pais").innerHTML = painelPais(prod.codigo);
+    }
+    mostrar("comp");
+    $("s-tabs").addEventListener("click", function (e) {
+      var t = e.target.closest(".m-tab");
+      if (t) mostrar(t.dataset.painel);
+    });
+    $("s-p-comp").addEventListener("click", function (e) {
+      var b = e.target.closest("[data-comp]");
+      if (!b) return;
+      var c = prod.componentes[Number(b.dataset.comp)];
+      var filho = estrutura.porCodigo.get(c.codigo);
+      if (filho) abrirProdutoEstrutura(filho, voltarAqui);
+      else abrirComponenteEstrutura(c, voltarAqui);
+    });
+    $("s-p-pais").addEventListener("click", function (e) {
+      var b = e.target.closest("[data-pai]");
+      if (!b) return;
+      abrirProdutoEstrutura(paisDe(prod.codigo)[Number(b.dataset.pai)], voltarAqui);
+    });
+  }
+
+  // Componente sem estrutura propria (ultimo nivel): so faz sentido mostrar
+  // onde ele e' usado.
+  function abrirComponenteEstrutura(c, voltar) {
+    voltarSheet = voltar || null;
+    var voltarAqui = function () {
+      abrirComponenteEstrutura(c, voltar);
+    };
+    var tipoLabel = c.tipoItem === "F" ? "Fabricado" : c.tipoItem === "C" ? "Comprado" : c.tipoItem || "—";
+    var corpo =
+      htmlVoltar() +
+      '<div class="m-info-grid">' +
+      '<div class="m-info largo"><span>Descrição</span><b>' +
+      esc(c.descricao) +
+      "</b></div>" +
+      '<div class="m-info"><span>Unidade</span><b>' +
+      esc(c.unidade || "—") +
+      "</b></div>" +
+      '<div class="m-info"><span>Tipo</span><b>' +
+      esc(tipoLabel) +
+      "</b></div>" +
+      "</div>" +
+      '<div class="m-campo"><label>Onde é usado</label><div id="s-c-pais">' +
+      painelPais(c.codigo) +
+      "</div></div>" +
+      '<div class="m-nota">Sem estrutura própria cadastrada — item de último nível.</div>';
+    abrirSheet('<i class="fa-solid fa-cube" style="color:var(--accent)"></i> ' + esc(c.codigo), corpo, "");
+    $("s-c-pais").addEventListener("click", function (e) {
+      var b = e.target.closest("[data-pai]");
+      if (!b) return;
+      abrirProdutoEstrutura(paisDe(c.codigo)[Number(b.dataset.pai)], voltarAqui);
+    });
+  }
+
   // ------------------------------------------------------------------
   // Navegacao / shell
   // ------------------------------------------------------------------
-  var view = lsGet(VIEW_KEY) === "estoque" ? "estoque" : "faltas";
+  // Uma entrada por aba, na ordem em que aparecem na barra de baixo. Toda a
+  // navegacao (trocar de aba, botao atualizar, trocar de empresa) trabalha em
+  // cima dessa tabela - aba nova e' uma entrada aqui, nada de if/else por view.
+  var VIEWS = {
+    faltas: {
+      titulo: '<i class="fa-solid fa-truck-field"></i> Faltas',
+      secao: "m-viewFaltas",
+      filtros: "m-filtrosFaltas",
+      lista: "f-lista",
+      st: faltas,
+      carregar: carregarFaltas,
+      filtrar: filtrarFaltas,
+      temDados: function () {
+        return !!faltas.linhas;
+      },
+      limpar: function () {
+        faltas.linhas = null;
+      },
+    },
+    estoque: {
+      titulo: '<i class="fa-solid fa-boxes-stacked"></i> Estoque',
+      secao: "m-viewEstoque",
+      filtros: "m-filtrosEstoque",
+      lista: "e-lista",
+      st: estoque,
+      carregar: carregarEstoque,
+      filtrar: filtrarEstoque,
+      temDados: function () {
+        return !!estoque.itens;
+      },
+      limpar: function () {
+        estoque.itens = null;
+        $("e-cat").value = "";
+        $("e-almox").value = "";
+      },
+    },
+    compras: {
+      titulo: '<i class="fa-solid fa-cart-shopping"></i> Compras',
+      secao: "m-viewCompras",
+      filtros: "m-filtrosCompras",
+      lista: "c-lista",
+      st: compras,
+      carregar: carregarCompras,
+      filtrar: filtrarCompras,
+      temDados: function () {
+        return !!compras.linhas;
+      },
+      limpar: function () {
+        compras.linhas = null;
+      },
+    },
+    estrutura: {
+      titulo: '<i class="fa-solid fa-sitemap"></i> Estrutura',
+      secao: "m-viewEstrutura",
+      filtros: "m-filtrosEstrutura",
+      lista: "s-lista",
+      st: estrutura,
+      carregar: carregarEstrutura,
+      filtrar: filtrarEstrutura,
+      temDados: function () {
+        return !!estrutura.produtos;
+      },
+      limpar: function () {
+        estrutura.produtos = null;
+        estrutura.porCodigo = null;
+        estrutura.porCodMasc = null;
+        estrutura.paisPorComp = null;
+      },
+    },
+  };
+  var NOMES_VIEW = Object.keys(VIEWS);
+  var view = VIEWS[lsGet(VIEW_KEY)] ? lsGet(VIEW_KEY) : "faltas";
 
   function girar(on) {
-    $("m-btnAtualizar").classList.toggle(
-      "girando",
-      on || faltas.carregando || estoque.carregando,
-    );
+    var algum = NOMES_VIEW.some(function (k) {
+      return VIEWS[k].st.carregando;
+    });
+    $("m-btnAtualizar").classList.toggle("girando", !!on || algum);
   }
 
   function ativarView(v) {
@@ -863,31 +1751,24 @@
     document.querySelectorAll(".m-aba").forEach(function (b) {
       b.classList.toggle("ativo", b.dataset.view === v);
     });
-    var ehF = v === "faltas";
-    $("m-viewFaltas").hidden = !ehF;
-    $("m-viewEstoque").hidden = ehF;
-    $("m-filtrosFaltas").hidden = !ehF;
-    $("m-filtrosEstoque").hidden = ehF;
-    $("m-titulo").innerHTML = ehF
-      ? '<i class="fa-solid fa-truck-field"></i> Faltas'
-      : '<i class="fa-solid fa-boxes-stacked"></i> Estoque';
-    $("f-lista").innerHTML = "";
-    $("e-lista").innerHTML = "";
+    NOMES_VIEW.forEach(function (k) {
+      var cfg = VIEWS[k];
+      $(cfg.secao).hidden = k !== v;
+      $(cfg.filtros).hidden = k !== v;
+      $(cfg.lista).innerHTML = "";
+    });
+    resetLista();
+    var cfg = VIEWS[v];
+    $("m-titulo").innerHTML = cfg.titulo;
     $("m-resumo").innerHTML = "";
     estado("");
     window.scrollTo(0, 0);
-    if (ehF) {
-      if (faltas.linhas) filtrarFaltas();
-      else carregarFaltas();
-    } else {
-      if (estoque.itens) filtrarEstoque();
-      else carregarEstoque();
-    }
+    if (cfg.temDados()) cfg.filtrar();
+    else cfg.carregar();
   }
 
   function recarregarAtual() {
-    if (view === "faltas") carregarFaltas();
-    else carregarEstoque();
+    VIEWS[view].carregar();
   }
 
   function abrirMenu() {
@@ -913,9 +1794,7 @@
 
   function aplicarThemeColor() {
     var claro = document.documentElement.getAttribute("data-theme") === "light";
-    document
-      .querySelector('meta[name="theme-color"]')
-      .setAttribute("content", claro ? "#f4f5f8" : "#0f1117");
+    document.querySelector('meta[name="theme-color"]').setAttribute("content", claro ? "#f4f5f8" : "#0f1117");
   }
 
   function iniciar() {
@@ -927,10 +1806,11 @@
     selEmp.value = String(empresaId());
     selEmp.addEventListener("change", function () {
       lsSet(EMPRESA_KEY, selEmp.value);
-      faltas.linhas = null;
-      estoque.itens = null;
-      $("e-cat").value = "";
-      $("e-almox").value = "";
+      // toda aba perde o dado da empresa anterior; a que estiver na tela
+      // recarrega na hora, as outras na proxima vez que forem abertas
+      NOMES_VIEW.forEach(function (k) {
+        VIEWS[k].limpar();
+      });
       ativarView(view);
     });
 
@@ -974,9 +1854,7 @@
     $("e-soCodigo").addEventListener("click", function () {
       estoque.soCodigo = !estoque.soCodigo;
       this.setAttribute("aria-pressed", String(estoque.soCodigo));
-      $("e-busca").placeholder = estoque.soCodigo
-        ? "Buscar só no código..."
-        : "Código ou descrição...";
+      $("e-busca").placeholder = estoque.soCodigo ? "Buscar só no código..." : "Código ou descrição...";
       filtrarEstoque();
     });
     $("e-cat").addEventListener("change", function () {
@@ -989,8 +1867,47 @@
       if (c) abrirItemEstoque(estoque.exibidos[Number(c.dataset.i)]);
     });
 
+    // Compras
+    $("c-busca").addEventListener("input", debounce(filtrarCompras, 250));
+    $("c-soCodigo").addEventListener("click", function () {
+      compras.soCodigo = !compras.soCodigo;
+      this.setAttribute("aria-pressed", String(compras.soCodigo));
+      $("c-busca").placeholder = compras.soCodigo ? "Buscar só no código do item..." : "Item, pedido, fornecedor...";
+      filtrarCompras();
+    });
+    $("c-seg").addEventListener("click", function (e) {
+      var b = e.target.closest(".m-seg-btn");
+      if (!b || b.dataset.agrupar === compras.agrupar) return;
+      compras.agrupar = b.dataset.agrupar;
+      this.querySelectorAll(".m-seg-btn").forEach(function (c) {
+        c.classList.toggle("ativo", c === b);
+      });
+      window.scrollTo(0, 0);
+      filtrarCompras();
+    });
+    $("c-lista").addEventListener("click", function (e) {
+      var c = e.target.closest(".m-card");
+      if (!c) return;
+      var x = compras.exibidos[Number(c.dataset.i)];
+      if (x.tipo === "pedido") abrirPedidoCompra(x.ped, null, null);
+      else abrirItemCompra(x, null);
+    });
+
+    // Estrutura
+    $("s-busca").addEventListener("input", debounce(filtrarEstrutura, 300));
+    $("s-soCodigo").addEventListener("click", function () {
+      estrutura.soCodigo = !estrutura.soCodigo;
+      this.setAttribute("aria-pressed", String(estrutura.soCodigo));
+      $("s-busca").placeholder = estrutura.soCodigo ? "Buscar só no código do produto..." : "Código, descrição, componente...";
+      filtrarEstrutura();
+    });
+    $("s-lista").addEventListener("click", function (e) {
+      var c = e.target.closest(".m-card");
+      if (c) abrirProdutoEstrutura(estrutura.exibidos[Number(c.dataset.i)], null);
+    });
+
     // Enter no teclado fecha o teclado virtual
-    ["f-busca", "e-busca"].forEach(function (id) {
+    ["f-busca", "e-busca", "c-busca", "s-busca"].forEach(function (id) {
       $(id).addEventListener("keydown", function (e) {
         if (e.key === "Enter") this.blur();
       });
@@ -1008,10 +1925,11 @@
       if (!a) return;
       var acao = a.dataset.acao;
       if (acao === "fechar") fecharSheet();
-      else if (acao === "recarregar") recarregarAtual();
+      else if (acao === "voltar") {
+        if (voltarSheet) voltarSheet();
+      } else if (acao === "recarregar") recarregarAtual();
       else if (acao === "tema") {
-        var claro =
-          document.documentElement.getAttribute("data-theme") === "light";
+        var claro = document.documentElement.getAttribute("data-theme") === "light";
         var novo = claro ? "dark" : "light";
         document.documentElement.setAttribute("data-theme", novo);
         lsSet("mazi_tema", novo);
@@ -1024,8 +1942,7 @@
     var escondidoEm = 0;
     document.addEventListener("visibilitychange", function () {
       if (document.hidden) escondidoEm = Date.now();
-      else if (escondidoEm && Date.now() - escondidoEm > 5 * 60 * 1000)
-        recarregarAtual();
+      else if (escondidoEm && Date.now() - escondidoEm > 5 * 60 * 1000) recarregarAtual();
     });
 
     ativarView(view);

@@ -130,7 +130,6 @@ window.Janelas.estrutura = (function () {
       }
       if (state.filtroTipo === "F" && p.totalFabricados === 0) return false;
       if (state.filtroTipo === "C" && p.totalComprados === 0) return false;
-      if (state.filtroTipo === "Fant" && p.totalFant === 0) return false;
       return true;
     });
     state.produtosFiltrados = filtrados;
@@ -190,8 +189,7 @@ window.Janelas.estrutura = (function () {
     });
   }
 
-  function badgeTipoHtml(tipo, estrutura) {
-    if (estrutura === "Fant") return '<span class="badge badge-fant"><i class="fa-solid fa-ghost"></i> Fant</span>';
+  function badgeTipoHtml(tipo) {
     if (tipo === "F") return '<span class="badge badge-f"><i class="fa-solid fa-industry"></i> Fabricado</span>';
     if (tipo === "C") return '<span class="badge badge-c"><i class="fa-solid fa-cart-shopping"></i> Comprado</span>';
     return '<span class="badge" style="background:var(--bg);color:var(--text2);border:1px solid var(--border)">' + esc(tipo) + "</span>";
@@ -231,9 +229,6 @@ window.Janelas.estrutura = (function () {
       html += '<td><div class="badges-mini" style="margin-top:0">';
       html += '<span class="badge badge-f" style="font-size:11px"><i class="fa-solid fa-industry"></i> ' + p.totalFabricados + " Fab.</span>";
       html += '<span class="badge badge-c" style="font-size:11px"><i class="fa-solid fa-cart-shopping"></i> ' + p.totalComprados + " Comp.</span>";
-      if (p.totalFant) {
-        html += '<span class="badge badge-fant" style="font-size:11px"><i class="fa-solid fa-ghost"></i> ' + p.totalFant + " Fant</span>";
-      }
       html += "</div></td>";
       html += "<td>" + (primeiraOperacao ? '<span class="badge badge-roteiro"><i class="fa-solid fa-route"></i> ' + esc(primeiraOperacao.operacao) + "</span>" : "&mdash;") + "</td>";
       html += '<td class="text-right">' + (qtdOrdens ? '<span class="contagem-chip">' + qtdOrdens + "</span>" : "&mdash;") + "</td>";
@@ -292,7 +287,7 @@ window.Janelas.estrutura = (function () {
           c.quantidade +
           "</td>" +
           "<td>" +
-          badgeTipoHtml(c.tipoItem, c.tipoEstrutura) +
+          badgeTipoHtml(c.tipoItem) +
           "</td>" +
           "</tr>";
       });
@@ -404,7 +399,7 @@ window.Janelas.estrutura = (function () {
       if (exato) return exato;
       return produtosPorCodigo.get(codigo);
     }
-    function explodir(codigo, mascaraId, descricao, unidade, quantidade, tipoItem, tipoEstrutura, nivel, caminho) {
+    function explodir(codigo, mascaraId, descricao, unidade, quantidade, tipoItem, nivel, caminho) {
       var produto = resolverProduto(codigo, mascaraId);
       var ciclo = caminho.has(codigo);
       var nodo = {
@@ -413,7 +408,6 @@ window.Janelas.estrutura = (function () {
         unidade: unidade || (produto && produto.unidade) || "",
         quantidade: quantidade,
         tipoItem: tipoItem || (produto ? "F" : "C"),
-        tipoEstrutura: tipoEstrutura || "",
         nivel: nivel,
         ciclo: ciclo,
         filhos: [],
@@ -426,12 +420,12 @@ window.Janelas.estrutura = (function () {
         var novoCaminho = new Set(caminho);
         novoCaminho.add(codigo);
         produto.componentes.forEach(function (c) {
-          nodo.filhos.push(explodir(c.codigo, c.mascaraIdFilho, c.descricao, c.unidade, c.quantidade, c.tipoItem, c.tipoEstrutura, nivel + 1, novoCaminho));
+          nodo.filhos.push(explodir(c.codigo, c.mascaraIdFilho, c.descricao, c.unidade, c.quantidade, c.tipoItem, nivel + 1, novoCaminho));
         });
       }
       return nodo;
     }
-    var raiz = explodir(prod.codigo, prod.mascaraItemIdP, prod.descricao, prod.unidade, 1, "F", "", 0, new Set());
+    var raiz = explodir(prod.codigo, prod.mascaraItemIdP, prod.descricao, prod.unidade, 1, "F", 0, new Set());
     function achatar(nodo, fatorAcumulado, lista) {
       var qtdeAcumulada = Math.round(fatorAcumulado * nodo.quantidade * 10000) / 10000;
       lista.push({
@@ -442,7 +436,6 @@ window.Janelas.estrutura = (function () {
         quantidadeUnit: nodo.quantidade,
         quantidadeAcumulada: qtdeAcumulada,
         tipoItem: nodo.tipoItem,
-        tipoEstrutura: nodo.tipoEstrutura,
         ciclo: nodo.ciclo,
       });
       nodo.filhos.forEach(function (f) {
@@ -461,7 +454,7 @@ window.Janelas.estrutura = (function () {
     var linhasHtml = linhas
       .map(function (l) {
         var recuo = 14 * l.nivel;
-        var tipoLabel = l.tipoEstrutura === "Fant" ? "Fantasma" : l.tipoItem === "F" ? "Fabricado" : l.tipoItem === "C" ? "Comprado" : l.tipoItem || "";
+        var tipoLabel = l.tipoItem === "F" ? "Fabricado" : l.tipoItem === "C" ? "Comprado" : l.tipoItem || "";
         return (
           "<tr" +
           (l.ciclo ? ' style="color:#b91c1c;font-weight:700"' : "") +

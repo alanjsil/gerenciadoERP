@@ -1,5 +1,6 @@
 /* =====================================================================
-   MAZI Mobile - Lista de Faltas + Estoque (public/mobile.html)
+   MAZI Mobile - Faltas + Estoque + Pedidos de Compra + Estrutura
+   (public/mobile.html)
    Alvo: Galaxy S25+ (1440x3120 @ ~3.75x => ~384x832 CSS px), Chrome
    Android, navegacao por gestos. Mesma paleta de gerenciador.css, mas
    arquivo separado: nada aqui afeta a versao desktop.
@@ -30,6 +31,8 @@
   --yellow: #eab308;
   --yellow-soft: rgba(234, 179, 8, 0.14);
   --yellow-text: #fbbf24;
+  --purple: #a855f7;
+  --purple-soft: rgba(168, 85, 247, 0.16);
   --scrim: rgba(0, 0, 0, 0.6);
   --abas-h: 64px;
   --safe-b: env(safe-area-inset-bottom, 0px);
@@ -55,6 +58,8 @@
   --yellow: #a16207;
   --yellow-soft: rgba(161, 98, 7, 0.1);
   --yellow-text: #92400e;
+  --purple: #7e22ce;
+  --purple-soft: rgba(126, 34, 206, 0.11);
   --scrim: rgba(30, 34, 44, 0.45);
   color-scheme: light;
 }
@@ -382,6 +387,14 @@ button {
   background: var(--red-soft);
   color: var(--red-text);
 }
+.m-badge.roxo {
+  background: var(--purple-soft);
+  color: var(--purple);
+}
+.m-badge.neutro {
+  background: var(--surface-1);
+  color: var(--text2);
+}
 
 /* Estoque */
 .m-est-linha {
@@ -418,6 +431,10 @@ button {
   font-size: 0.9rem;
   color: var(--text);
 }
+.m-valor .alerta {
+  color: var(--red-text);
+  font-weight: 600;
+}
 
 /* ---------- Abas inferiores ---------- */
 .m-abas {
@@ -427,7 +444,7 @@ button {
   bottom: 0;
   z-index: 30;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(4, 1fr);
   height: calc(var(--abas-h) + var(--safe-b));
   padding-bottom: var(--safe-b);
   background: var(--card);
@@ -445,7 +462,7 @@ button {
 }
 .m-aba i {
   font-size: 1.15rem;
-  width: 60px;
+  width: 52px;
   height: 30px;
   display: flex;
   align-items: center;
@@ -745,6 +762,282 @@ a.m-menu-item {
     opacity: 0.5;
   }
 }
+/* ---------- Controle segmentado (Compras: por item / por pedido) ---------- */
+.m-seg {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+}
+.m-seg-btn {
+  height: 34px;
+  border-radius: 10px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.m-seg-btn i {
+  margin-right: 5px;
+  font-size: 0.78rem;
+}
+.m-seg-btn.ativo {
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* ---------- Cards de Compras / Estrutura ---------- */
+.m-card.critico {
+  border-left: 4px solid var(--red);
+  padding-left: 11px;
+}
+.m-card.proximo {
+  border-left: 4px solid var(--yellow);
+  padding-left: 11px;
+}
+/* linha de numeros do card: valor grande a esquerda, detalhe a direita
+   (mesma estrutura de .m-est-linha, reaproveitada por Compras) */
+.m-sub {
+  font-size: 0.78rem;
+  color: var(--text2);
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.m-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+}
+.m-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+.m-hint i {
+  flex-shrink: 0;
+}
+.m-hint span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- Linhas genericas dentro do sheet ---------- */
+.m-linhas {
+  display: flex;
+  flex-direction: column;
+}
+.m-lin {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.88rem;
+}
+.m-lin:last-child {
+  border-bottom: none;
+}
+.m-lin-esq {
+  min-width: 0;
+  flex: 1;
+}
+.m-lin-tit {
+  font-weight: 600;
+  color: var(--heading);
+  overflow-wrap: anywhere;
+}
+.m-lin-tit .m-badge {
+  margin-left: 6px;
+  vertical-align: 1px;
+}
+.m-lin-sub {
+  display: block;
+  color: var(--text2);
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+.m-lin-dir {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.m-lin-dir b {
+  display: block;
+  color: var(--text);
+}
+.m-lin-dir small {
+  display: block;
+  color: var(--text2);
+  font-size: 0.75rem;
+}
+.m-lin-dir small.alerta {
+  color: var(--red-text);
+  font-weight: 600;
+}
+button.m-lin:active {
+  background: var(--card-press);
+}
+.m-lin-seta {
+  align-self: center;
+  color: var(--text2);
+  font-size: 0.8rem;
+  flex-shrink: 0;
+}
+
+/* ---------- Abas dentro do sheet (Estrutura) ---------- */
+.m-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 -18px 12px;
+  padding: 0 18px 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--border);
+}
+.m-tabs::-webkit-scrollbar {
+  display: none;
+}
+.m-tab {
+  flex-shrink: 0;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 17px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text2);
+  white-space: nowrap;
+}
+.m-tab.ativo {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.m-tab .m-chip-n {
+  margin-left: 4px;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+.m-painel[hidden] {
+  display: none;
+}
+.m-voltar {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 12px 0 10px;
+  margin-bottom: 10px;
+  border-radius: 17px;
+  background: var(--surface-1);
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text2);
+}
+
+/* ---------- Arvore de explosao (Estrutura) ---------- */
+.m-arv {
+  display: flex;
+  flex-direction: column;
+}
+.m-arv-lin {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.85rem;
+}
+.m-arv-lin:last-child {
+  border-bottom: none;
+}
+.m-arv-lin.n0 {
+  font-weight: 700;
+}
+.m-arv-lin.ciclo {
+  color: var(--red-text);
+}
+.m-arv-esq {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  gap: 5px;
+}
+.m-arv-recuo {
+  flex-shrink: 0;
+  color: var(--text2);
+  opacity: 0.6;
+}
+.m-arv-txt {
+  min-width: 0;
+}
+.m-arv-cod {
+  font-weight: 600;
+  color: var(--heading);
+  overflow-wrap: anywhere;
+}
+.m-arv-lin.ciclo .m-arv-cod {
+  color: var(--red-text);
+}
+.m-arv-desc {
+  display: block;
+  color: var(--text2);
+  font-size: 0.76rem;
+  overflow-wrap: anywhere;
+}
+.m-arv-qtd {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.m-arv-qtd b {
+  color: var(--text);
+}
+.m-arv-qtd small {
+  display: block;
+  color: var(--text2);
+  font-size: 0.72rem;
+}
+
+/* ---------- Totais do sheet ---------- */
+.m-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-1);
+  font-size: 0.85rem;
+}
+.m-total b {
+  color: var(--heading);
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .m-skel,
   .m-icone-btn.girando i {

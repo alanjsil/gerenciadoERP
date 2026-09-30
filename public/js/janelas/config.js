@@ -128,7 +128,6 @@ window.Janelas.config = (function () {
       { titulo: "Quantidade", tipo: "numero" },
       { titulo: "Unidade", tipo: "cru" },
       { titulo: "Tipo", tipo: "texto" },
-      { titulo: "Fantasma", tipo: "texto" },
       { titulo: "Sequência", tipo: "cru" },
     ];
 
@@ -146,7 +145,6 @@ window.Janelas.config = (function () {
           c.quantidade,
           c.unidade,
           c.tipoItem === "F" ? "Fabricado" : c.tipoItem === "C" ? "Comprado" : c.tipoItem,
-          c.tipoEstrutura === "Fant" ? "Sim" : "Não",
           c.seqOrd,
         ]);
       });
@@ -448,7 +446,9 @@ window.Janelas.config = (function () {
     try {
       var res = await M.fetchComTimeout(API_BASE + "/api/empresas");
       if (res.ok) empresas = await res.json();
-    } catch (e) { /* fallback para lista hardcoded */ }
+    } catch (e) {
+      /* fallback para lista hardcoded */
+    }
     empresas.forEach(function (empresa) {
       var opt = document.createElement("option");
       opt.value = empresa.id;

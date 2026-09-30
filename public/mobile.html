@@ -1,6 +1,7 @@
 <!doctype html>
 <!--
-  Versao mobile do Gerenciador MAZI (Lista de Faltas (Compra) + Estoque),
+  Versao mobile do Gerenciador MAZI (Lista de Faltas + Estoque + Pedidos de
+  Compra + Estrutura),
   otimizada pra celular Android (Galaxy S25+, ~384px CSS de largura).
   Servida em "/" pra celular (ver _eh_celular em oracle_server.py) e em "/m".
   Autocontida: NAO carrega main-logic.js/window-manager.js/janelas/*.js nem
@@ -72,6 +73,27 @@
           <select id="e-almox" aria-label="Almoxarifado"></select>
         </div>
       </div>
+      <!-- Filtros: Pedidos de Compra -->
+      <div class="m-filtros" id="m-filtrosCompras" hidden>
+        <div class="m-busca">
+          <i class="fa-solid fa-magnifying-glass"></i>
+          <input type="search" id="c-busca" placeholder="Item, pedido, fornecedor..." enterkeyhint="search" autocomplete="off" />
+          <button class="m-busca-toggle" id="c-soCodigo" aria-pressed="false" title="Buscar só no código do item">Cód.</button>
+        </div>
+        <div class="m-seg" id="c-seg">
+          <button class="m-seg-btn ativo" data-agrupar="item"><i class="fa-solid fa-box"></i> Por item</button>
+          <button class="m-seg-btn" data-agrupar="pedido"><i class="fa-solid fa-file-invoice"></i> Por pedido</button>
+        </div>
+      </div>
+
+      <!-- Filtros: Estrutura -->
+      <div class="m-filtros" id="m-filtrosEstrutura" hidden>
+        <div class="m-busca">
+          <i class="fa-solid fa-magnifying-glass"></i>
+          <input type="search" id="s-busca" placeholder="Código, descrição, componente..." enterkeyhint="search" autocomplete="off" />
+          <button class="m-busca-toggle" id="s-soCodigo" aria-pressed="false" title="Buscar só no código do produto">Cód.</button>
+        </div>
+      </div>
       <div class="m-resumo" id="m-resumo"></div>
     </header>
 
@@ -82,6 +104,12 @@
       <section id="m-viewEstoque" class="m-view" hidden>
         <div class="m-lista" id="e-lista"></div>
       </section>
+      <section id="m-viewCompras" class="m-view" hidden>
+        <div class="m-lista" id="c-lista"></div>
+      </section>
+      <section id="m-viewEstrutura" class="m-view" hidden>
+        <div class="m-lista" id="s-lista"></div>
+      </section>
       <div class="m-estado" id="m-estado"></div>
       <div id="m-sentinela"></div>
     </main>
@@ -89,6 +117,8 @@
     <nav class="m-abas">
       <button class="m-aba ativo" data-view="faltas"><i class="fa-solid fa-truck-field"></i><span>Faltas</span></button>
       <button class="m-aba" data-view="estoque"><i class="fa-solid fa-boxes-stacked"></i><span>Estoque</span></button>
+      <button class="m-aba" data-view="compras"><i class="fa-solid fa-cart-shopping"></i><span>Compras</span></button>
+      <button class="m-aba" data-view="estrutura"><i class="fa-solid fa-sitemap"></i><span>Estrutura</span></button>
     </nav>
 
     <!-- Bottom sheet genérico -->

@@ -2144,8 +2144,7 @@ def estrutura_mascaras_item(cod_item: str, empresa_id: int = 1):
 @app.get("/api/estrutura/listar")
 @rota_api
 def estrutura_listar(empresa_id: int = 1):
-    # Substitui o antigo fluxo de upload manual do XML de estrutura de produto
-    # (BOM). Tabela fonte: FOCCO3I.TCAD_EST_ITE (PAI_ID/FILHO_ID referenciam
+    # Tabela fonte: FOCCO3I.TCAD_EST_ITE (PAI_ID/FILHO_ID referenciam
     # TITENS.ID, não ITEMPR/mascara - a estrutura e definida no nivel do item
     # base, sem coluna de mascara). Confirmado pelo relatorio nativo OTM
     # (consulta_ep.mkq), que usa a mesma tabela como fonte da explosao.
@@ -2166,12 +2165,11 @@ def estrutura_listar(empresa_id: int = 1):
     # Estrutura. Essa janela continua lendo TCAD_EST_ITE direto (não usa
     # CLI_AUX_EP_PR como o calculo de posicao passou a usar - ver
     # claude/plano-migracao-cli-aux-ep-pr.md) de proposito: aqui o objetivo e'
-    # só listar/conferir a estrutura cadastrada (inclusive itens Fantasma,
-    # mostrados como referencia), não nettar necessidade.
+    # só listar/conferir a estrutura cadastrada, não nettar necessidade.
     with db_cursor() as (conn, cursor):
         cursor.execute(with_cli_itens_vw("""
             SELECT pai.ITEMPR_ID, pai.COD_ITEM, pai.ITEM_DESC_TECNICA, pai.COD_UNID_MED, pai.ITEM_CONFIGURADO,
-                   t.SEQ_ORD, t.QTDE, t.TP_ESTRUTURA,
+                   t.SEQ_ORD, t.QTDE,
                    filho.COD_ITEM, filho.ITEM_DESC_TECNICA, filho.COD_UNID_MED, filho.ITEG_TP_ITEM
               FROM FOCCO3I.TCAD_EST_ITE t
               JOIN CLI_ITENS_VW pai ON pai.ITEM_ID = t.PAI_ID AND pai.EMPR_ID = t.EMPR_ID
@@ -2201,7 +2199,7 @@ def estrutura_listar(empresa_id: int = 1):
         ordem_bases = []
         for row in estrutura_rows:
             (pai_itempr_id, pai_cod, pai_desc, pai_um, pai_configurado,
-             seq_ord, qtde, tp_estrutura, filho_cod, filho_desc, filho_um, filho_tp_item) = row
+             seq_ord, qtde, filho_cod, filho_desc, filho_um, filho_tp_item) = row
             base = bases.get(pai_itempr_id)
             if base is None:
                 base = {
@@ -2220,7 +2218,6 @@ def estrutura_listar(empresa_id: int = 1):
                 "unidade": filho_um or "",
                 "quantidade": float(qtde or 0),
                 "tipoItem": filho_tp_item,
-                "tipoEstrutura": tp_estrutura,
                 "mascaraIdFilho": "",
                 "seqOrd": seq_ord,
             })
@@ -2235,7 +2232,6 @@ def estrutura_listar(empresa_id: int = 1):
             comps = base["componentes"]
             total_fab = sum(1 for c in comps if c["tipoItem"] == "F")
             total_comp = sum(1 for c in comps if c["tipoItem"] == "C")
-            total_fant = sum(1 for c in comps if c["tipoEstrutura"] == "Fant")
             busca = (base["codigo"] + " " + (base["descricao"] or "")).lower()
             variantes = mascaras_por_itempr.get(base["itemprId"]) if base["configurado"] else None
             if not variantes:
@@ -2251,7 +2247,6 @@ def estrutura_listar(empresa_id: int = 1):
                     "componentes": comps,
                     "totalFabricados": total_fab,
                     "totalComprados": total_comp,
-                    "totalFant": total_fant,
                     "busca": busca,
                 })
         return {"produtos": produtos, "count": len(produtos)}
@@ -2910,19 +2905,7 @@ def pedidos_venda_listar(empresa_id: int = 1):
     # SIT_PDV na tabela so guarda 'LIB'/'BLQ'. Como aqui so entram pedidos com
     # saldo pendente, o status "Atendido" que a tela sabe filtrar nunca deve
     # aparecer nesse conjunto - mantido o SIT_PDV cru, sem decode.
-    #
-    # CF_SITUACAO/CF_POSICAO no XML antigo eram "campo formula" do Oracle
-    # Reports (calculados dentro do .rdf do relatorio, sem formula recuperavel
-    # via SQL) - aqui viram os codigos crus (SIT_PDV_COM/SIT_PDV_FIN, POS_PDV),
-    # conforme combinado com o usuario, em vez de tentar adivinhar o texto.
-    # Labels "Analise"/"Liberacao" confirmados pela view oficial CLI_IPDV_VW e
-    # pelo relatorio nativo OTM (analise_dem_pdv.mkq), que exibem SIT_PDV_COM/
-    # SIT_PDV_FIN exatamente assim (codigo cru, sem decode).
-    #
-    # UF/Cidade: não vem de TPEDIDOS_VENDA.CID_ID (fica nulo na pratica) - a
-    # view oficial CLI_IPDV_VW usa EST_ID_FAT (estabelecimento de faturamento)
-    # -> TESTABELECIMENTOS -> TCIDADES -> TUFS. Confirmado com dados reais
-    # (CID_ID dava NULL nos pedidos testados; esse caminho retorna cidade/UF).
+
     with db_cursor() as (conn, cursor):
         cursor.execute("""
             SELECT pv.ID, pv.NUM_PEDIDO, pv.DT_EMIS,
@@ -3134,16 +3117,6 @@ def _faltas_data_iso(data_str):
 @app.get("/api/suprimentos/faltas-listar")
 @rota_api
 def suprimentos_faltas_listar(empresa_id: int = 1):
-    # Lista de Faltas: dados vem de um sistema externo (portal corporativo,
-    # fora do Oracle - ver FALTAS_API_URL), não de uma tabela do FOCCO3I. O
-    # campo "ordem" que vem de la e' o NUM_ORDEM da ordem de fabricacao onde a
-    # falta foi apontada - mas esse sistema externo não sabe se essa ordem
-    # ainda esta aberta no ERP (pode ja ter sido encerrada/cancelada desde
-    # que a falta foi registrada). Por isso fazemos aqui um "PROCV" contra
-    # FOCCO3I.TORDENS: se o numero de ordem ainda corresponde a uma ordem
-    # aberta (FINAL = 0) dessa empresa, ORDEM_DESCRICAO vem preenchida com o
-    # item da ordem; senão fica "-" (sinaliza ordem encerrada/inexistente -
-    # vale conferir se a falta ainda faz sentido).
     try:
         url = FALTAS_API_URL + "?company=" + urllib.parse.quote(FALTAS_API_COMPANY)
         with urllib.request.urlopen(url, timeout=15) as resp:
@@ -3275,7 +3248,6 @@ def suprimentos_faltas_atualizar(
 @app.get("/api/ordens-producao/listar")
 @rota_api
 def ordens_producao_listar(empresa_id: int = 1):
-    # Substitui o antigo fluxo de upload manual do XML de ordens de producao.
     # Escopo: ordens abertas (FINAL=0), excluindo TIPO_ORDEM='OFE' (ordem de
     # fabricacao externa/terceirizada) - o proprio parser do XML ja descartava
     # esse tipo no cliente (filtrar() em ordens.js).
