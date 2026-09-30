@@ -12,7 +12,8 @@
     "files.exclude": {
       // Arquivos
       ".env": true,
-      "logs/": true,
+      "logs": true,
+      "servico": true,
       ".claude": true,
       ".vscode": true,
       "Versão*": true,
@@ -23,16 +24,17 @@
       "__pycache__": true,
       "config.json": true,
       "node_modules": true,
-      //"package.json": true,
+      "package.json": true,
       ".pytest_cache": true,
       "opencode.json": true,
+      "oracle_config": true,
       ".gitattributes": true,
       ".playwright-mcp/": true,
       "eslint.config.js": true,
       "requirements.txt": true,
       "oracle-mcp-server": true,
       "package-lock.json": true,
-      "instantclient-basic-windows.x64-21.22.0.0.0dbru/": true,
+      "instantclient-oracle": true,
     },
 
     // =========================================================

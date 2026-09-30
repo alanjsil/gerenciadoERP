@@ -19,12 +19,12 @@ from functools import wraps
 from typing import Any, cast
 from collections import deque
 from datetime import datetime
-from contextlib import contextmanager, asynccontextmanager
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, FileResponse
+from contextlib import contextmanager, asynccontextmanager
 from fastapi.exception_handlers import http_exception_handler
+from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 def load_env(filename=".env"):
@@ -51,6 +51,34 @@ DB_SERVICE_NAME = os.environ.get("DB_SERVICE_NAME")
 DB_USER = os.environ["DB_USER"]
 DB_PASS = os.environ["DB_PASS"]
 SERVER_PORT = int(os.environ.get("SERVER_PORT", "8000"))
+
+# Resiliencia do pool Oracle (ver lifespan/get_connection e
+# Claude outputs/plano-estabilidade-servidor-24x7.md). Todos ajustaveis pelo
+# .env sem editar o codigo; os defaults sao pensados pra um servidor que fica
+# ocioso por horas (noite/fim de semana) e precisa responder de novo sem ser
+# reiniciado.
+DB_POOL_MIN = int(os.environ.get("DB_POOL_MIN", "1"))
+DB_POOL_MAX = int(os.environ.get("DB_POOL_MAX", "20"))
+# Tempo maximo esperando uma conexao livre quando as DB_POOL_MAX estao em uso
+# (antes: esperava para sempre).
+DB_POOL_WAIT_TIMEOUT_MS = int(os.environ.get("DB_POOL_WAIT_TIMEOUT_MS", "30000"))
+# Conexao que ficou parada mais que isso e' "pingada" antes de ser entregue;
+# se estiver morta (firewall/Oracle derrubou a sessao ociosa) o pool descarta
+# e abre outra, em vez de entregar uma conexao que pendura.
+DB_POOL_PING_INTERVAL_S = int(os.environ.get("DB_POOL_PING_INTERVAL_S", "30"))
+DB_POOL_PING_TIMEOUT_MS = int(os.environ.get("DB_POOL_PING_TIMEOUT_MS", "5000"))
+# Conexoes ociosas acima do minimo sao fechadas depois disso.
+DB_POOL_IDLE_TIMEOUT_S = int(os.environ.get("DB_POOL_IDLE_TIMEOUT_S", "300"))
+# Toda sessao e' reciclada depois disso, mesmo em uso constante.
+DB_POOL_MAX_LIFETIME_S = int(os.environ.get("DB_POOL_MAX_LIFETIME_S", "3600"))
+# Keepalive TCP (minutos) - EXPIRE_TIME no descritor de conexao, pra
+# firewall/NAT nao considerar a sessao morta por inatividade.
+DB_EXPIRE_TIME_MIN = int(os.environ.get("DB_EXPIRE_TIME_MIN", "1"))
+# Limite de cada ida-e-volta ao banco (execute/fetch), em ms. Consulta que
+# passar disso vira erro (DPY-4024/ORA-03156) em vez de pendurar a thread.
+# O front desiste em 60s (fetchComTimeout); o default aqui e' folgado pra
+# nao cortar relatorio pesado legitimo (carga-maquina, posicao-estrutura).
+DB_CALL_TIMEOUT_MS = int(os.environ.get("DB_CALL_TIMEOUT_MS", "180000"))
 SITUACAO_ORDEM_MAP = {"L": "Liberada", "F": "Firme", "P": "Planejada"} # Rotulo de exibição da situacao de uma ordem de fabricacao (TORDENS.SITUACAO)
 
 # Persistencia de configuração operacional (hoje só Carga Maquina: turnos,
@@ -170,23 +198,48 @@ _pool: oracledb.ConnectionPool | None = None
 
 def _build_dsn() -> str:
     if DB_SID:
-        return oracledb.makedsn(DB_HOST, DB_PORT, sid=DB_SID)
-    if DB_SERVICE_NAME:
-        return oracledb.makedsn(DB_HOST, DB_PORT, service_name=DB_SERVICE_NAME)
-    raise ValueError("É necessário definir DB_SID ou DB_SERVICE_NAME")
+        dsn = oracledb.makedsn(DB_HOST, DB_PORT, sid=DB_SID)
+    elif DB_SERVICE_NAME:
+        dsn = oracledb.makedsn(DB_HOST, DB_PORT, service_name=DB_SERVICE_NAME)
+    else:
+        raise ValueError("É necessário definir DB_SID ou DB_SERVICE_NAME")
+    # EXPIRE_TIME (keepalive) e TRANSPORT_CONNECT_TIMEOUT vao no proprio
+    # descritor porque o app roda em modo thick (ORACLE_LIB_DIR), e nesse modo
+    # os parametros expire_time/tcp_connect_timeout do create_pool() valem so
+    # para o modo thin. Suportado pelo Instant Client 19c+ (aqui e' o 21).
+    extras = "(TRANSPORT_CONNECT_TIMEOUT=10)"
+    if DB_EXPIRE_TIME_MIN > 0:
+        extras = f"(EXPIRE_TIME={DB_EXPIRE_TIME_MIN})" + extras
+    return dsn.replace("(DESCRIPTION=", "(DESCRIPTION=" + extras, 1)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global _pool
-    _pool = oracledb.create_pool(
-        user=DB_USER,
-        password=DB_PASS,
-        dsn=_build_dsn(),
-        min=2,
-        max=20,
-        increment=1,
+    base = dict(user=DB_USER, password=DB_PASS, dsn=_build_dsn(),
+                min=DB_POOL_MIN, max=DB_POOL_MAX, increment=1)
+    resiliencia = dict(
+        getmode=oracledb.POOL_GETMODE_TIMEDWAIT,
+        wait_timeout=DB_POOL_WAIT_TIMEOUT_MS,
+        ping_interval=DB_POOL_PING_INTERVAL_S,
+        ping_timeout=DB_POOL_PING_TIMEOUT_MS,
+        timeout=DB_POOL_IDLE_TIMEOUT_S,
+        max_lifetime_session=DB_POOL_MAX_LIFETIME_S,
     )
-    log_evento("Pool Oracle criado (min=2, max=20)", ip="servidor")
+    try:
+        _pool = oracledb.create_pool(**base, **resiliencia)
+    except TypeError as e:
+        # Versao antiga do oracledb sem algum parametro (ex.: ping_timeout so
+        # existe a partir da 2.3): sobe sem ele em vez de nao subir.
+        log_evento(f"create_pool sem ping_timeout ({e})", ip="servidor", erro=True)
+        resiliencia.pop("ping_timeout", None)
+        _pool = oracledb.create_pool(**base, **resiliencia)
+    log_evento(
+        f"Pool Oracle criado (min={DB_POOL_MIN}, max={DB_POOL_MAX}, "
+        f"ping={DB_POOL_PING_INTERVAL_S}s, ocioso={DB_POOL_IDLE_TIMEOUT_S}s, "
+        f"vida={DB_POOL_MAX_LIFETIME_S}s, espera={DB_POOL_WAIT_TIMEOUT_MS}ms, "
+        f"call_timeout={DB_CALL_TIMEOUT_MS}ms, expire_time={DB_EXPIRE_TIME_MIN}min)",
+        ip="servidor",
+    )
     yield
     _pool.close()
     log_evento("Pool Oracle encerrado", ip="servidor")
@@ -216,6 +269,19 @@ async def _log_requisicoes(request: Request, call_next):
     # A query string entra na linha (ex.: cod_item/tmasc_item_id) pra dar pra
     # reproduzir a chamada exata que falhou.
     ip = request.client.host if request.client else "desconhecido"
+    if request.url.path == "/api/health":
+        # O watchdog (servico/watchdog.ps1) chama /api/health a cada minuto:
+        # logar cada chamada encheria logs/127.0.0.1.log (1440 linhas/dia,
+        # girando o arquivo toda hora). So' loga quando NAO der 200.
+        inicio = time.monotonic()
+        response = await call_next(request)
+        if response.status_code != 200:
+            log_evento(
+                f"HTTP GET /api/health -> {response.status_code} "
+                f"({(time.monotonic() - inicio) * 1000:.0f}ms)",
+                ip=ip, erro=True,
+            )
+        return response
     token = _ip_atual.set(ip)
     token_req = _req_id.set(cast(Any, uuid.uuid4().hex[:6]))
     rota = request.url.path
@@ -253,16 +319,21 @@ FALTAS_API_URL = os.environ.get(
 FALTAS_API_COMPANY = os.environ.get("FALTAS_API_COMPANY", "maquinas")
 
 @app.get("/favicon.png")
-async def favicon():
+def favicon():
     return FileResponse("public/favicon.png")
 
 app.mount("/css", StaticFiles(directory="public/css"), name="css")
 app.mount("/js", StaticFiles(directory="public/js"), name="js")
 
-def get_connection():
+def get_connection(call_timeout_ms=None):
     if _pool is None:
         raise RuntimeError("Pool Oracle não inicializado")
-    return _pool.acquire()
+    conn = _pool.acquire()
+    # call_timeout e' por conexao e a conexao volta pro pool reaproveitada:
+    # seta SEMPRE (inclusive o default), pra um valor curto usado por uma
+    # rota (ex.: /api/health) nao "vazar" pra proxima requisicao.
+    conn.call_timeout = DB_CALL_TIMEOUT_MS if call_timeout_ms is None else call_timeout_ms
+    return conn
 
 def _close_db(conn):
     # Fecha a conexao Oracle SEMPRE, mesmo quando cursor.execute() (ou algo
@@ -279,10 +350,11 @@ def _close_db(conn):
             pass
 
 @contextmanager
-def db_cursor():
+def db_cursor(call_timeout_ms=None):
     # Helper para gerenciar conexão e cursor, garantindo o fechamento da conexão.
+    # call_timeout_ms: limite por ida-e-volta ao banco (default DB_CALL_TIMEOUT_MS).
     try:
-        conn = get_connection()
+        conn = get_connection(call_timeout_ms)
     except Exception as e:
         log_excecao(f"ao conectar no Oracle ({DB_USER}@{DB_HOST})", e)
         raise
@@ -297,10 +369,15 @@ def db_cursor():
 def rota_api(func):
     # Helper para tratamento padronizado de exceções das rotas: o cliente
     # recebe só a mensagem (detail), o traceback completo vai pro log.
+    # Wrapper SINCRONO de proposito: as rotas sao "def" (nao "async def")
+    # para o FastAPI executa-las no threadpool. O driver oracledb e' sincrono;
+    # dentro de "async def" cada consulta bloqueava o event loop e uma query
+    # lenta/pendurada congelava o servidor inteiro, inclusive arquivos
+    # estaticos (ver Claude outputs/plano-estabilidade-servidor-24x7.md).
     @wraps(func)
-    async def wrapper(*args, **kwargs):
+    def wrapper(*args, **kwargs):
         try:
-            return await func(*args, **kwargs)
+            return func(*args, **kwargs)
         except HTTPException as e:
             if e.status_code >= 500:
                 log_evento(f"ERRO em {func.__name__}: HTTP {e.status_code}: {e.detail}", erro=True)
@@ -874,10 +951,71 @@ def _buscar_posicao_mascara(cursor, empresa_id, cod_item, tmasc_item_id):
     of_qtd, oc_qtd = (float(r2[0] or 0), float(r2[1] or 0)) if r2 else (0.0, 0.0)
     return estoque, of_qtd, oc_qtd, mascara
 
+def _eh_celular(request: Request) -> bool:
+    # Celular Android (ex.: Galaxy S25+) manda "Android" + "Mobile" no
+    # User-Agent; tablet Android e desktop nao mandam "Mobile" - esses
+    # continuam recebendo a versao desktop, sem mudanca nenhuma.
+    ua = request.headers.get("user-agent", "")
+    return ("Android" in ua and "Mobile" in ua) or "iPhone" in ua
+
 @app.get("/", response_class=HTMLResponse)
-async def root():
+def root(request: Request, desktop: int = 0):
     # Front-end (HTML/CSS/JS) servido de forma estatica a partir de public/.
+    # Celular cai na versao mobile (public/mobile.html - Lista de Faltas e
+    # Estoque) automaticamente; "?desktop=1" forca a versao desktop e grava
+    # um cookie pra lembrar a escolha (o /m apaga o cookie e volta pro
+    # mobile). Desktop/tablet nunca passam pelo ramo mobile.
+    if desktop:
+        resp = FileResponse("public/index.html")
+        resp.set_cookie("mazi_forcar_desktop", "1", max_age=60 * 60 * 24 * 365)
+        return resp
+    if _eh_celular(request) and request.cookies.get("mazi_forcar_desktop") != "1":
+        return FileResponse("public/mobile.html")
     return FileResponse("public/index.html")
+
+@app.get("/m", response_class=HTMLResponse)
+def root_mobile():
+    # Versao mobile (Lista de Faltas + Estoque), acessivel direto por URL de
+    # qualquer aparelho. Apaga a preferencia "forcar desktop" do cookie.
+    resp = FileResponse("public/mobile.html")
+    resp.delete_cookie("mazi_forcar_desktop")
+    return resp
+
+@app.get("/api/health")
+def health():
+    # Health check para o watchdog (servico/watchdog.ps1) e para conferencia
+    # manual: 200 = processo respondendo E Oracle respondendo; 503 = processo
+    # vivo mas o banco nao respondeu. Como e' "def" roda no threadpool, entao
+    # continua respondendo mesmo com outra rota ocupada numa query pesada.
+    # Sem @rota_api de proposito (nao queremos traceback no erros.log a cada
+    # minuto se o banco cair; o middleware ja registra o != 200).
+    inicio = time.monotonic()
+    pool = {
+        "abertas": getattr(_pool, "opened", None),
+        "em_uso": getattr(_pool, "busy", None),
+        "max": getattr(_pool, "max", None),
+    }
+    # get_connection() direto (nao db_cursor) pra nao gravar "Conexao Oracle
+    # aberta/fechada" no log a cada minuto; o fechamento continua garantido.
+    conn = None
+    try:
+        conn = get_connection(call_timeout_ms=5000)
+        with conn.cursor() as cursor:
+            cursor.execute("SELECT 1 FROM DUAL")
+            cursor.fetchone()
+    except Exception as e:
+        return JSONResponse(
+            status_code=503,
+            content={"ok": False, "erro": f"{type(e).__name__}: {e}", "pool": pool},
+        )
+    finally:
+        _close_db(conn)
+    return {
+        "ok": True,
+        "oracle_ms": round((time.monotonic() - inicio) * 1000),
+        "pool": pool,
+        "hora": datetime.now().isoformat(timespec="seconds"),
+    }
 
 # ===========================================================================
 # PPCP - Planejamento e Controle de Producao
@@ -885,7 +1023,7 @@ async def root():
 
 @app.get("/api/ppcp/mps")
 @rota_api
-async def ppcp_mps(empresa_id: int = 1):
+def ppcp_mps(empresa_id: int = 1):
     with db_cursor() as (conn, cursor):
         cursor.execute(with_planejamento_vw("""
             SELECT COD_ITEM,
@@ -1189,7 +1327,7 @@ async def ppcp_mps(empresa_id: int = 1):
 
 @app.get("/api/ppcp/planejadores")
 @rota_api
-async def ppcp_planejadores(empresa_id: int = 1):
+def ppcp_planejadores(empresa_id: int = 1):
     with db_cursor() as (conn, cursor):
         cursor.execute(with_cli_itens_vw("""
             SELECT DISTINCT ITPL_COD_FUNC, ITPL_NOME_FUNC
@@ -1202,7 +1340,7 @@ async def ppcp_planejadores(empresa_id: int = 1):
 
 @app.get("/api/ppcp/item-linhas-planejamento")
 @rota_api
-async def ppcp_item_linhas_planejamento(cod_item: str, tipos: str, empresa_id: int = 1):
+def ppcp_item_linhas_planejamento(cod_item: str, tipos: str, empresa_id: int = 1):
     # Linhas detalhadas (por pedido/ordem) de um item na MAZ_PLANEJAMENTO_PRODUCAO_VW -
     # a mesma view que alimenta os totais (Estoque/Ordens/Demandas) do MPS. Usada no
     # drill-down (duplo clique) das colunas Ordens/Demandas: "tipos" e' uma lista
@@ -1238,7 +1376,7 @@ async def ppcp_item_linhas_planejamento(cod_item: str, tipos: str, empresa_id: i
 
 @app.get("/api/ppcp/ordens-analise-planejador")
 @rota_api
-async def ppcp_ordens_analise_planejador(empresa_id: int = 1, planejador: str | None = None):
+def ppcp_ordens_analise_planejador(empresa_id: int = 1, planejador: str | None = None):
     with db_cursor() as (conn, cursor):
         cursor.execute(with_cli_itens_vw("""
             SELECT z.cod_item, z.item_desc_tecnica,
@@ -1259,7 +1397,7 @@ async def ppcp_ordens_analise_planejador(empresa_id: int = 1, planejador: str | 
 
 @app.get("/api/ppcp/ordem-demandas")
 @rota_api
-async def ppcp_ordem_demandas(num_ordem: str, empresa_id: int = 1):
+def ppcp_ordem_demandas(num_ordem: str, empresa_id: int = 1):
     with db_cursor() as (conn, cursor):
         cursor.execute(with_cli_itens_vw("""
             SELECT O.ID, O.NUM_ORDEM, z.COD_ITEM, z.ITEM_DESC_TECNICA,
@@ -1333,7 +1471,7 @@ async def ppcp_ordem_demandas(num_ordem: str, empresa_id: int = 1):
 
 @app.get("/api/ppcp/posicao-estrutura")
 @rota_api
-async def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_item_id: int | None = None, empresa_id: int = 1):
+def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_item_id: int | None = None, empresa_id: int = 1):
     # Explosao de estrutura (BOM) a partir de um item raiz e uma quantidade
     # desejada dele - responde "pra fazer X unidades deste item, o que falta:
     # tem estoque, ja tem OF/OC aberta cobrindo, ou realmente falta"?
@@ -1415,7 +1553,7 @@ async def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_ite
         # Posicao por NO: qualquer no configuravel (mascara resolvida pela
         # procedure, não só a raiz) usa a posicao da SUA propria mascara;
         # os demais usam a posicao agregada/generica de cima. Ver
-        # "Claude outputs/migracao-cli-aux-ep-pr-concluida.md".
+        # claude/plano-migracao-cli-aux-ep-pr.md.
         pares_com_mascara = {(cod, no[1]) for _nivel, no, cod in resultado if no[1] is not None}
         pos_por_par, mascara_por_par = _buscar_posicoes_e_mascaras_por_par(cursor, empresa_id, pares_com_mascara)
 
@@ -1457,7 +1595,7 @@ async def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_ite
 
 @app.get("/api/ppcp/posicao-itens")
 @rota_api
-async def ppcp_posicao_itens(itens: str, empresa_id: int = 1):
+def ppcp_posicao_itens(itens: str, empresa_id: int = 1):
     # Explode e netta VARIOS itens de uma vez (mesmo algoritmo nivel-a-nivel
     # de /api/ppcp/posicao-estrutura, ver o comentario la), mas CONSOLIDADO
     # por codigo em vez de uma linha por ocorrencia: o usuario quer montar um
@@ -1611,7 +1749,7 @@ async def ppcp_posicao_itens(itens: str, empresa_id: int = 1):
         # vinculo/mascara reencontrado por caminhos diferentes), a posicao
         # exibida soma a de cada um desses nos - generaliza pra qualquer
         # nivel a mesma correcao que ja fizemos pra raiz em
-        # "Claude outputs/correcao-posicao-itens-mascaras-raiz-mescladas.md". As
+        # claude/correcao-posicao-itens-mascaras-raiz-mescladas.md. As
         # raizes ja tem linha(s) propria(s) montada(s) acima, uma por
         # instancia/mascara.
         raizes_nos_set = set(raizes_nos)
@@ -1704,7 +1842,7 @@ def _agrupar_quantidades(bruto, campo_qtde):
 
 @app.get("/api/ppcp/relatorio-financeiro")
 @rota_api
-async def ppcp_relatorio_financeiro(
+def ppcp_relatorio_financeiro(
     empresa_id: int = 1,
     itens_raiz: str = "[]",
     itens_falta: str = "[]",
@@ -1887,7 +2025,7 @@ async def ppcp_relatorio_financeiro(
 
 @app.get("/api/ppcp/dados-planejamento")
 @rota_api
-async def ppcp_dados_planejamento(empresa_id: int = 1, cod_item:  str | None = None, descricao:  str | None = None):
+def ppcp_dados_planejamento(empresa_id: int = 1, cod_item:  str | None = None, descricao:  str | None = None):
     with db_cursor() as (conn, cursor):
         cursor.execute("""
             SELECT COD_ITEM, DESC_TECNICA, COD_UNID_MED, TIPO, CONF, SIT,
@@ -1929,7 +2067,7 @@ async def ppcp_dados_planejamento(empresa_id: int = 1, cod_item:  str | None = N
 
 @app.get("/api/estrutura/itens-sugestao")
 @rota_api
-async def estrutura_itens_sugestao(termo: str, empresa_id: int = 1):
+def estrutura_itens_sugestao(termo: str, empresa_id: int = 1):
     # Autocomplete do campo de busca do relatorio "Posicao de Planejamento por
     # Estrutura" - so sugere itens que tem estrutura cadastrada (aparecem como
     # PAI em TCAD_EST_ITE), ja que o relatorio explode a partir do item
@@ -1953,7 +2091,7 @@ async def estrutura_itens_sugestao(termo: str, empresa_id: int = 1):
 
 @app.get("/api/estrutura/mascaras-item")
 @rota_api
-async def estrutura_mascaras_item(cod_item: str, empresa_id: int = 1):
+def estrutura_mascaras_item(cod_item: str, empresa_id: int = 1):
     # Usado pelo relatorio "Posicao de Planejamento por Estrutura" para saber,
     # antes de explodir a estrutura, se o item raiz e configuravel (tem
     # variacoes de mascara) - se tiver, o front obriga o usuario a escolher
@@ -1988,7 +2126,7 @@ async def estrutura_mascaras_item(cod_item: str, empresa_id: int = 1):
 
 @app.get("/api/estrutura/listar")
 @rota_api
-async def estrutura_listar(empresa_id: int = 1):
+def estrutura_listar(empresa_id: int = 1):
     # Substitui o antigo fluxo de upload manual do XML de estrutura de produto
     # (BOM). Tabela fonte: FOCCO3I.TCAD_EST_ITE (PAI_ID/FILHO_ID referenciam
     # TITENS.ID, não ITEMPR/mascara - a estrutura e definida no nivel do item
@@ -2006,11 +2144,11 @@ async def estrutura_listar(empresa_id: int = 1):
     # quantidade "crua" da linha, sem resolver a formula.
     #
     # só considera vinculo VIGENTE (DT_FIM nulo ou >= hoje) - mesma correcao
-    # aplicada em "Claude outputs/correcao-estrutura-vinculo-vencido-e-fantasma.md" - pra
+    # aplicada em claude/correcao-estrutura-ignora-vinculo-vencido.md - pra
     # essa janela ficar consistente com a Posicao de Planejamento por
     # Estrutura. Essa janela continua lendo TCAD_EST_ITE direto (não usa
     # CLI_AUX_EP_PR como o calculo de posicao passou a usar - ver
-    # "Claude outputs/migracao-cli-aux-ep-pr-concluida.md") de proposito: aqui o objetivo e'
+    # claude/plano-migracao-cli-aux-ep-pr.md) de proposito: aqui o objetivo e'
     # só listar/conferir a estrutura cadastrada (inclusive itens Fantasma,
     # mostrados como referencia), não nettar necessidade.
     with db_cursor() as (conn, cursor):
@@ -2107,7 +2245,7 @@ async def estrutura_listar(empresa_id: int = 1):
 
 @app.get("/api/roteiros/listar")
 @rota_api
-async def roteiros_listar(empresa_id: int = 1):
+def roteiros_listar(empresa_id: int = 1):
     # Tabela fonte:
     # FOCCO3I.TROTEIRO - ao contrario do nome, cada LINHA da tabela ja e uma
     # operacao do roteiro (ITEMPR_ID + SEQ + OPERACAO_ID), não um cabecalho.
@@ -2179,7 +2317,7 @@ async def roteiros_listar(empresa_id: int = 1):
 
 @app.get("/api/fiscal/notas-entrada")
 @rota_api
-async def fiscal_notas_entrada(empresa_id: int = 1, cod_item: str | None = None, descricao:  str | None = None, dt_ini:  str | None = None, dt_fim:  str | None = None, num_nf: str | None = None, fornecedor: str | None = None):
+def fiscal_notas_entrada(empresa_id: int = 1, cod_item: str | None = None, descricao:  str | None = None, dt_ini:  str | None = None, dt_fim:  str | None = None, num_nf: str | None = None, fornecedor: str | None = None):
     with db_cursor() as (conn, cursor):
         cursor.execute("""
             SELECT it.COD_ITEM, it.DESC_TECNICA ITEM_DESC,
@@ -2214,7 +2352,7 @@ async def fiscal_notas_entrada(empresa_id: int = 1, cod_item: str | None = None,
 
 @app.get("/api/fiscal/notas-saida")
 @rota_api
-async def fiscal_notas_saida(empresa_id: int = 1, cod_item:  str | None = None, descricao:  str | None = None, dt_ini:  str | None = None, dt_fim:  str | None = None, num_nf: str | None = None, cliente: str | None = None):
+def fiscal_notas_saida(empresa_id: int = 1, cod_item:  str | None = None, descricao:  str | None = None, dt_ini:  str | None = None, dt_fim:  str | None = None, num_nf: str | None = None, cliente: str | None = None):
     with db_cursor() as (conn, cursor):
         cursor.execute("""
             SELECT t4.COD_ITEM, t4.DESC_TECNICA ITEM_DESC, mt.MASCARA,
@@ -2258,7 +2396,7 @@ COD_ITEM_EXCLUIDO_FATURAMENTO = "30.010.0737"
 # Valor liquido de produto (preco x qtde, liquido de desconto e das reducoes
 # de zona franca) - usado nos rankings por produto/mascara. não bate com o
 # faturamento oficial do ERP porque não inclui frete/IPI (ver
-# "Claude outputs/AUDITORIA-2026-09-14-faturamento-setembro-2026.md" no projeto: conferido
+# claude/diagnostico-divergencia-faturamento-setembro.md no projeto: conferido
 # contra o export "Intermediador de fontes de dados" de set/2026, diferenca de
 # ~R$14,8k no mes veio exatamente disso).
 FATURAMENTO_VALOR_SQL = "(tn.VLR_LIQ - NVL(tn.VLR_DESC, 0) - NVL(tn.VLR_DESC_ZF, 0) - NVL(tn.VLR_PIS_ZF, 0) - NVL(tn.VLR_COFINS_ZF, 0))"
@@ -2294,7 +2432,7 @@ def primeiro_dia_meses_atras(quantidade):
 
 @app.get("/api/fiscal/faturamento-mensal")
 @rota_api
-async def fiscal_faturamento_mensal(empresa_id: int = 1):
+def fiscal_faturamento_mensal(empresa_id: int = 1):
     with db_cursor() as (conn, cursor):
         cursor.execute(f"""
             SELECT TO_CHAR(ts.DT_EMIS, 'YYYY-MM') MES, SUM({FATURAMENTO_TOTAL_SQL}) VLR_TOTAL
@@ -2312,7 +2450,7 @@ async def fiscal_faturamento_mensal(empresa_id: int = 1):
 
 @app.get("/api/fiscal/faturamento-resumo-mes")
 @rota_api
-async def fiscal_faturamento_resumo_mes(empresa_id: int = 1, dt_ini: str | None = None, dt_fim: str | None = None):
+def fiscal_faturamento_resumo_mes(empresa_id: int = 1, dt_ini: str | None = None, dt_fim: str | None = None):
     """
     Quebra do faturamento do periodo (cards acima do grafico mensal) em
     produtos / impostos (IPI+ICMS, informativo) / frete / outras despesas.
@@ -2357,7 +2495,7 @@ async def fiscal_faturamento_resumo_mes(empresa_id: int = 1, dt_ini: str | None 
 
 @app.get("/api/fiscal/faturamento-por-produto")
 @rota_api
-async def fiscal_faturamento_por_produto(empresa_id: int = 1, dt_ini:  str | None = None, dt_fim:  str | None = None, order_by: str = "valor", limit: int = 15):
+def fiscal_faturamento_por_produto(empresa_id: int = 1, dt_ini:  str | None = None, dt_fim:  str | None = None, order_by: str = "valor", limit: int = 15):
     if order_by not in ("valor", "qtde"):
         raise HTTPException(status_code=400, detail="order_by_invalido")
     dt_ini_efetivo = dt_ini or primeiro_dia_meses_atras(11)
@@ -2395,7 +2533,7 @@ async def fiscal_faturamento_por_produto(empresa_id: int = 1, dt_ini:  str | Non
 
 @app.get("/api/fiscal/faturamento-por-mascara")
 @rota_api
-async def fiscal_faturamento_por_mascara(empresa_id: int = 1, dt_ini:  str | None = None, dt_fim:  str | None = None, order_by: str = "valor", limit: int = 15):
+def fiscal_faturamento_por_mascara(empresa_id: int = 1, dt_ini:  str | None = None, dt_fim:  str | None = None, order_by: str = "valor", limit: int = 15):
     if order_by not in ("valor", "qtde"):
         raise HTTPException(status_code=400, detail="order_by_invalido")
     dt_ini_efetivo = dt_ini or primeiro_dia_meses_atras(11)
@@ -2434,7 +2572,7 @@ async def fiscal_faturamento_por_mascara(empresa_id: int = 1, dt_ini:  str | Non
 
 @app.get("/api/fiscal/faturamento-detalhado")
 @rota_api
-async def fiscal_faturamento_detalhado(empresa_id: int = 1, dt_ini:  str | None = None, dt_fim:  str | None = None):
+def fiscal_faturamento_detalhado(empresa_id: int = 1, dt_ini:  str | None = None, dt_fim:  str | None = None):
     dt_ini_efetivo = dt_ini or primeiro_dia_meses_atras(11)
     dt_fim_efetivo = dt_fim or datetime.now().strftime("%Y-%m-%d")
     with db_cursor() as (conn, cursor):
@@ -2475,7 +2613,7 @@ async def fiscal_faturamento_detalhado(empresa_id: int = 1, dt_ini:  str | None 
 
 @app.get("/api/perfil-item/planos")
 @rota_api
-async def perfil_item_planos(empresa_id: int = 1):
+def perfil_item_planos(empresa_id: int = 1):
     """
     Portado de perfilItem.js:listarPlanos. Lista os planos de MRP
     (FOCCO3I.TPLANOS) de uma empresa - usado para alimentar o seletor de
@@ -2495,7 +2633,7 @@ async def perfil_item_planos(empresa_id: int = 1):
 
 @app.get("/api/perfil-item/listar")
 @rota_api
-async def perfil_item_listar(
+def perfil_item_listar(
     plano: int,
     empresa_id: int = 1,
     tipo_item: str = "X",
@@ -2541,7 +2679,7 @@ async def perfil_item_listar(
 
 @app.get("/api/perfil-item/detalhe")
 @rota_api
-async def perfil_item_detalhe(
+def perfil_item_detalhe(
     itempr_id: int,
     plano: int,
     empresa_id: int = 1,
@@ -2692,7 +2830,7 @@ async def perfil_item_detalhe(
 
 @app.get("/api/estoque/saldo")
 @rota_api
-async def estoque_saldo(empresa_id: int = 1):
+def estoque_saldo(empresa_id: int = 1):
     # A logica de "saldo atual" replica
     # OTIMIZA.MAZ_RET_SLD_ESTQ_FC (validada contra ela item a item): para cada
     # combinacao item+almoxarifado+mascara, pega a linha do ultimo ANO_MES
@@ -2748,7 +2886,7 @@ async def estoque_saldo(empresa_id: int = 1):
 
 @app.get("/api/pedidos-venda/listar")
 @rota_api
-async def pedidos_venda_listar(empresa_id: int = 1):
+def pedidos_venda_listar(empresa_id: int = 1):
     # TIPO = 'PDV' exclui orcamento ('ORC') e simulacao ('SIM'), que tambem
     # moram nessa tabela com o mesmo NUM_PEDIDO.
     #
@@ -2861,7 +2999,7 @@ TP_UTILIZACAO_MAP = {"C": "Consumo", "M": "Imobilizado", "I": "Industrializaçã
 
 @app.get("/api/pedidos-compra/listar")
 @rota_api
-async def pedidos_compra_listar(empresa_id: int = 1):
+def pedidos_compra_listar(empresa_id: int = 1):
     # TIPO ('OCL'/'OCS') não e filtrado - ao contrario de pedidos de venda
     # (que tem 'ORC'/'SIM' para excluir), aqui os dois tipos encontrados sao
     # ordens de compra de verdade (sem equivalente a orcamento nessa tabela).
@@ -2978,7 +3116,7 @@ def _faltas_data_iso(data_str):
 
 @app.get("/api/suprimentos/faltas-listar")
 @rota_api
-async def suprimentos_faltas_listar(empresa_id: int = 1):
+def suprimentos_faltas_listar(empresa_id: int = 1):
     # Lista de Faltas: dados vem de um sistema externo (portal corporativo,
     # fora do Oracle - ver FALTAS_API_URL), não de uma tabela do FOCCO3I. O
     # campo "ordem" que vem de la e' o NUM_ORDEM da ordem de fabricacao onde a
@@ -3069,7 +3207,7 @@ async def suprimentos_faltas_listar(empresa_id: int = 1):
 
 @app.post("/api/suprimentos/faltas-atualizar")
 @rota_api
-async def suprimentos_faltas_atualizar(
+def suprimentos_faltas_atualizar(
     id: str,
     previsao_chegada: str | None = None,
     solicitacao: str | None = None,
@@ -3119,7 +3257,7 @@ async def suprimentos_faltas_atualizar(
 
 @app.get("/api/ordens-producao/listar")
 @rota_api
-async def ordens_producao_listar(empresa_id: int = 1):
+def ordens_producao_listar(empresa_id: int = 1):
     # Substitui o antigo fluxo de upload manual do XML de ordens de producao.
     # Escopo: ordens abertas (FINAL=0), excluindo TIPO_ORDEM='OFE' (ordem de
     # fabricacao externa/terceirizada) - o proprio parser do XML ja descartava
@@ -3198,7 +3336,7 @@ async def ordens_producao_listar(empresa_id: int = 1):
 
 @app.get("/api/ordens-producao/detalhe")
 @rota_api
-async def ordens_producao_detalhe(num_ordem: str, empresa_id: int = 1):
+def ordens_producao_detalhe(num_ordem: str, empresa_id: int = 1):
     # Detalhe completo de UMA ordem (roteiro + apontamentos + motivos de
     # refugo + componentes/demandas), buscado sob demanda quando o modal da
     # ordem e aberto (ver /api/ordens-producao/listar acima).
@@ -3372,7 +3510,7 @@ ORIGEM_OPERACAO_MAP = {"I": "Interno", "T": "Terceiro"}
 
 @app.get("/api/carga-maquina/ordens")
 @rota_api
-async def carga_maquina_ordens(empresa_id: int = 1):
+def carga_maquina_ordens(empresa_id: int = 1):
     # Fonte de dados do modulo Carga Maquina (agendamento fill-forward por
     # centro de trabalho): todas as ordens de producao abertas da empresa,
     # cada uma com seu roteiro completo (TORDENS_ROT) e, por operacao, os
@@ -3512,7 +3650,7 @@ async def carga_maquina_ordens(empresa_id: int = 1):
 
 @app.get("/api/carga-maquina/config")
 @rota_api
-async def carga_maquina_config_obter():
+def carga_maquina_config_obter():
     # Config compartilhada (turnos/feriados/temposPadrao/recursosCentros),
     # tambem consumida pelo Plano-Alvo - ver CONFIG_PATH/_config_cache no
     # topo do arquivo. Devolve o dict inteiro; chave ausente = frontend usa
@@ -3522,7 +3660,7 @@ async def carga_maquina_config_obter():
 
 @app.put("/api/carga-maquina/config")
 @rota_api
-async def carga_maquina_config_salvar(body: dict):
+def carga_maquina_config_salvar(body: dict):
     # Grava UMA chave por vez (corpo {"chave": ..., "valor": ...}), espelhando
     # a assinatura de CC.configSet no frontend - evita que uma aba sobrescreva
     # com um payload parcial/desatualizado as outras chaves salvas por outra aba.
@@ -3544,7 +3682,7 @@ def _no_chave(no):
 
 @app.get("/api/plano-alvo/dados")
 @rota_api
-async def plano_alvo_dados(itens: str, empresa_id: int = 1):
+def plano_alvo_dados(itens: str, empresa_id: int = 1):
     # Dados brutos (estrutura BOM + roteiro) para UMA OU MAIS raizes avulsas,
     # sem ordem/plano de MRP associado - fonte da janela "Plano-Alvo", que
     # simula agendamento de tras pra frente a partir de uma data-alvo digitada
@@ -3690,23 +3828,26 @@ async def plano_alvo_dados(itens: str, empresa_id: int = 1):
 
         return {"raizes": raizes_out, "naoEncontrados": nao_encontrados, "count": len(raizes_out)}
 
+# ROTA INATIVADA (2026-09-30): /api/empresas sempre falha porque o usuário do
+# banco não tem GRANT de SELECT em FOCCO3I.TEMPRESAS. Mantida comentada
+# enquanto o grant está em negociação — para reativar, basta descomentar.
+# @app.get("/api/empresas")
+# @rota_api
+# def listar_empresas():
+#     with db_cursor() as (conn, cursor):
+#         cursor.execute("""
+#             SELECT COD_EMP AS id,
+#                    COALESCE(NOME_FAN, RAZAO_SOCIAL) AS nome
+#             FROM FOCCO3I.TEMPRESAS
+#             WHERE COD_EMP IN (1, 3, 5)
+#             ORDER BY COD_EMP
+#         """)
+#         rows = [{"id": int(r[0]), "nome": r[1]} for r in cursor.fetchall()]
+#     return rows
+
+
 # Handler de excecao (não rota) para 404: qualquer HTTPException 404 fora de
 # /api/* (path não reconhecido, ou /index.html direto) recebe a pagina
-@app.get("/api/empresas")
-@rota_api
-async def listar_empresas():
-    with db_cursor() as (conn, cursor):
-        cursor.execute("""
-            SELECT COD_EMP AS id,
-                   COALESCE(NOME_FAN, RAZAO_SOCIAL) AS nome
-            FROM FOCCO3I.TEMPRESAS
-            WHERE COD_EMP IN (1, 3, 5)
-            ORDER BY COD_EMP
-        """)
-        rows = [{"id": int(r[0]), "nome": r[1]} for r in cursor.fetchall()]
-    return rows
-
-
 # personalizada de public/404.html. /api/* continua JSON (contrato da API),
 # e por so tratar status_code==404 isso não interfere em 405 Method Not
 # Allowed (ex.: GET num endpoint POST-only) nem em outros HTTPException.

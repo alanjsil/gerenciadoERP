@@ -24,6 +24,16 @@ Lista de Faltas (`FALTAS_API_URL`/`FALTAS_API_COMPANY`) do `.env` (ver `load_env
 `oracle_server.py`). Roda sem `--reload`; **reinicie o processo depois de editar
 `oracle_server.py`** para as mudanças fazerem efeito.
 
+**Em produção roda como serviço do Windows** (`GerenciadorMazi`, via NSSM), com início no boot,
+reinício automático se o processo morrer e um watchdog que reinicia o serviço se
+`GET /api/health` falhar 3 minutos seguidos. Scripts em `servico/` (`instalar_servico.bat`,
+`registrar_watchdog.bat`, `watchdog.ps1`); histórico e motivo em
+`Claude outputs/plano-estabilidade-servidor-24x7.md`. Com o serviço instalado, "reiniciar o
+processo" passa a ser `nssm restart GerenciadorMazi` (ou `Restart-Service GerenciadorMazi`), não
+fechar/abrir uma janela de console — e **não** rode `python oracle_server.py` em paralelo (a porta
+já está ocupada pelo serviço). Saída de console do serviço vai para `logs/servico-stdout.log` /
+`logs/servico-stderr.log`; o histórico do watchdog, para `logs/watchdog.log`.
+
 Frontend: arquivos estáticos simples em `public/`, servidos pelo backend em `/` — sem dev server
 separado, sem bundler, sem `npm run build`. Edite e recarregue o navegador.
 
@@ -85,7 +95,7 @@ banco antes e depois de forçar erros de propósito:
 `SELECT COUNT(*) FROM v$session WHERE UPPER(username) = UPPER('PPCP_MAZI_CONSULTA')` — o usuário da
 aplicação hoje (`DB_USER` no `.env`; era `Otimiza` até 2026-09-28, e um `MAZI_APP` chegou a ser
 cogitado e não foi adotado). Com o pool de conexões (ver Arquitetura), o esperado **não** é 0: é a
-contagem ficar estável na faixa do pool (2 a 20) e voltar ao mínimo depois da rajada.
+contagem ficar estável na faixa do pool (1 a 20) e voltar ao mínimo depois da rajada.
 
 ## Arquitetura
 
@@ -104,11 +114,42 @@ somente-leitura, datas convertidas pra string, retorno `{"columns": [...], "rows
 n}`.
 
 **Pool de conexões**: desde 2026-09-29 o app não abre mais uma conexão nova por requisição. O
-`lifespan` do FastAPI cria um `oracledb.create_pool(min=2, max=20, increment=1)` no startup e fecha
-no shutdown; `get_connection()` é só `_pool.acquire()` e `conn.close()` **devolve a conexão ao pool**
-em vez de encerrar a sessão Oracle. Consequência prática ao investigar sessão pendurada: o baseline
-de `v$session` não é mais 0 — são as 2 conexões mínimas do pool (até 20 sob carga). O que ainda
+`lifespan` do FastAPI cria um `oracledb.create_pool()` no startup e fecha no shutdown; `conn.close()`
+**devolve a conexão ao pool** em vez de encerrar a sessão Oracle. Desde 2026-09-30 o pool é
+"endurecido" para ficar ocioso por horas e voltar a responder sem reiniciar (todos os valores vêm do
+`.env`, com default no topo de `oracle_server.py`): `min=1`/`max=20` (`DB_POOL_MIN`/`DB_POOL_MAX`),
+`getmode=TIMEDWAIT` com espera máxima de 30 s por conexão livre (`DB_POOL_WAIT_TIMEOUT_MS`), ping da
+conexão que ficou parada mais de 30 s antes de entregá-la (`DB_POOL_PING_INTERVAL_S`, com
+`DB_POOL_PING_TIMEOUT_MS`=5 s — conexão morta por firewall/Oracle é descartada e reaberta em vez de
+pendurar), fechamento das ociosas acima do mínimo após 300 s (`DB_POOL_IDLE_TIMEOUT_S`) e reciclagem
+de toda sessão após 1 h (`DB_POOL_MAX_LIFETIME_S`). O keepalive TCP (`EXPIRE_TIME`, `DB_EXPIRE_TIME_MIN`)
+e o `TRANSPORT_CONNECT_TIMEOUT=10` vão **dentro do descritor** montado por `_build_dsn()`, porque o
+app roda em modo thick (`ORACLE_LIB_DIR`) e nesse modo os parâmetros equivalentes do `create_pool`
+só valem para o modo thin. `get_connection(call_timeout_ms=None)` seta `conn.call_timeout` em **toda**
+aquisição (default `DB_CALL_TIMEOUT_MS` = 180 s por ida-e-volta ao banco; `db_cursor(call_timeout_ms=...)`
+repassa um valor específico) — setar sempre é o que impede um timeout curto de uma rota "vazar" para a
+próxima requisição que pegar a mesma conexão do pool. Query que estoura vira erro
+`DPY-4024`/`ORA-03156` em vez de pendurar a thread. Consequência prática ao investigar sessão
+pendurada: o baseline de `v$session` não é 0 — é o mínimo do pool (1; até 20 sob carga). O que ainda
 indica vazamento é a contagem **crescer e não voltar** depois de uma rajada de erros.
+
+**Rotas síncronas (threadpool)**: desde 2026-09-30 **toda rota é `def`, não `async def`**, e o
+`rota_api` é um wrapper síncrono. O driver `oracledb` é síncrono: dentro de `async def` cada consulta
+bloqueava o event loop (único) do uvicorn, então uma query lenta ou pendurada congelava o servidor
+inteiro — inclusive arquivos estáticos e as outras abas/usuários —, e o pool nunca tinha mais de uma
+conexão em uso. Como `def`, o FastAPI roda cada rota numa thread do threadpool do anyio (40 threads;
+o limite efetivo passa a ser `DB_POOL_MAX`). **Regra para rota nova: `def`, nunca `async def`**, a
+menos que ela use `await` de verdade e não toque no banco. `async` só sobrou onde é obrigatório: o
+`lifespan`, o middleware `_log_requisicoes` e o handler de 404. Os `contextvars` (`_ip_atual`,
+`_req_id`) continuam valendo dentro da thread (o Starlette copia o contexto), e `_config_cache` é
+protegido por `_config_lock` (`threading.Lock`), então nada disso mudou.
+
+**`GET /api/health`**: `SELECT 1 FROM DUAL` com `call_timeout` de 5 s; 200 + `{"ok": true,
+"oracle_ms", "pool": {"abertas", "em_uso", "max"}}` se o banco respondeu, 503 + `{"ok": false,
+"erro"}` se não. Usado pelo watchdog do serviço a cada minuto — por isso **não** passa por
+`db_cursor()` nem `@rota_api` e o middleware só loga a chamada quando o status não é 200 (senão
+seriam 1440 linhas/dia em `logs/127.0.0.1.log`). É também o primeiro teste quando "o servidor
+travou": se `/api/health` responde, o processo está vivo.
 
 **Tratamento de erro e log**: cada rota é decorada com `@rota_api`, que devolve ao cliente só a
 mensagem (`detail`) e manda o traceback completo para o log. O middleware `_log_requisicoes` grava
@@ -183,8 +224,8 @@ almox_id, flag)`, nunca de leitura direta de tabela.
   Na exibição, a posição dos componentes é consolidada por `(COD_ITEM, TMASC_ITEM_ID)` — não por
   código só; documentos antigos que dizem "consolidado por código" estão defasados.
 - **GTT + pool de conexões (armadilha)**: as Global Temporary Tables que o app usa
-  (`OTIMIZA.CLI_AUX_EP_WK`, `OTIMIZA.CLI_PERFIL_WK`) são `DURATION = SYS$SESSION`, isto é *ON COMMIT
-  PRESERVE ROWS*. Como o pool reaproveita a mesma sessão Oracle entre requisições diferentes, linha
+  (`OTIMIZA.CLI_AUX_EP_WK`, `OTIMIZA.CLI_PERFIL_WK`) são `DURATION = SYS$SESSION`, isto é _ON COMMIT
+  PRESERVE ROWS_. Como o pool reaproveita a mesma sessão Oracle entre requisições diferentes, linha
   de uma requisição **poderia** ser lida pela seguinte. Hoje não vaza porque as duas procedures
   truncam a própria GTT no início (`CLI_PERFIL_PR` faz `execute immediate 'truncate table
 CLI_PERFIL_WK'`; `CLI_AUX_EP_PR` idem com `CLI_AUX_EP_WK`). **Regra para rota nova**: se usar GTT,
@@ -215,8 +256,8 @@ visibilidade de `.janela`, e persiste a última aba aberta em `localStorage`. Ja
 `JANELAS_VALIDAS` é a lista canônica): `estoque`, `ordens`, `estrutura`, `cargamaquina`, `planoalvo`,
 `pdvenda`, `pdcompra`, `relatorios`, `config`.
 
-Duas janelas compartilham motor: **`cargamaquina`** agenda *forward* (fill-forward) as ordens
-abertas reais do ERP, e **`planoalvo`** é o espelho *backward* — não existe ordem no ERP, o usuário
+Duas janelas compartilham motor: **`cargamaquina`** agenda _forward_ (fill-forward) as ordens
+abertas reais do ERP, e **`planoalvo`** é o espelho _backward_ — não existe ordem no ERP, o usuário
 digita linhas de `{item, máscara, quantidade, data-alvo}` e o motor recua no tempo a partir da
 data-alvo (`GET /api/plano-alvo/dados`, que explode a BOM via `CLI_AUX_EP_PR` e lê o **roteiro-mestre
 `FOCCO3I.TROTEIRO`** filtrando `ALTERNATIVO=0`, `INATIVA=0` e vigência, não `TORDENS_ROT`). O
@@ -304,6 +345,10 @@ sobe um nível (`../oracle_server.py`).
   `correcao-posicao-itens-mascaras-raiz-mescladas`) são os registros das correções pontuais que
   antecederam (e, no caso do primeiro, foram absorvidas por) a migração acima — ver o cabeçalho de
   cada um pra saber o que ainda vale hoje e o que só é histórico.
+- `Claude outputs/plano-estabilidade-servidor-24x7.md` documenta o diagnóstico de "o servidor para
+  de responder depois de ficar ocioso" e as mudanças feitas em 2026-09-30 (rotas `def`, pool com
+  ping/timeouts, `/api/health`, serviço NSSM + watchdog em `servico/`), com o roteiro para confirmar
+  a causa se voltar a acontecer.
 - `Claude outputs/funcao-relatorio-financeiro-posicao-estrutura.md` documenta o relatório financeiro
   de posição/estrutura (`/api/ppcp/relatorio-financeiro`).
 - `Claude outputs/sugestao_producao_capacidade_calculos.md` é **proposta**, não implementação —
