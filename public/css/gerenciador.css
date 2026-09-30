@@ -149,26 +149,6 @@ body {
   font-size: 0.82rem;
   margin-top: 8px;
 }
-.tb-estoque {
-  background: rgba(34, 197, 94, 0.15);
-  color: var(--green);
-}
-.tb-estrutura {
-  background: rgba(168, 85, 247, 0.15);
-  color: var(--purple);
-}
-.tb-ordens {
-  background: rgba(59, 130, 246, 0.15);
-  color: var(--accent);
-}
-.tb-compra {
-  background: rgba(234, 179, 8, 0.15);
-  color: var(--yellow);
-}
-.tb-pedido {
-  background: rgba(239, 68, 68, 0.15);
-  color: var(--red);
-}
 #loadingOverlay {
   display: none;
   position: fixed;
@@ -758,9 +738,6 @@ footer {
    compartilhados entre as janelas, sem escopo de janela especifica.
    ===================================================================== */
 
-.section {
-  margin-bottom: 32px;
-}
 .filtros {
   background: var(--card);
   padding: 22px 25px;
@@ -860,11 +837,6 @@ footer {
   background: var(--accent);
   color: white;
   border-color: var(--accent);
-}
-.atalho-flag.ativo {
-  background: var(--purple);
-  color: white;
-  border-color: var(--purple);
 }
 .atalhos-grupo {
   display: flex;
@@ -1068,36 +1040,6 @@ footer {
   color: var(--heading);
   font-size: 20px;
 }
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
-  gap: 18px;
-}
-.card {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 15px;
-  padding: 18px;
-  transition: 0.2s;
-  cursor: pointer;
-  position: relative;
-}
-.card:hover {
-  transform: translateY(-4px);
-  border-color: var(--accent);
-}
-.badge-seq {
-  position: absolute;
-  top: 14px;
-  right: 14px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  color: var(--text2);
-  font-size: 11px;
-  font-weight: 700;
-  padding: 3px 9px;
-  border-radius: 20px;
-}
 .badge {
   background: var(--accent);
   color: #fff;
@@ -1118,10 +1060,6 @@ footer {
 .badge-blq {
   background: rgba(239, 68, 68, 0.15);
   color: var(--red);
-}
-.badge-pe {
-  background: rgba(234, 179, 8, 0.15);
-  color: var(--yellow);
 }
 .badge-exp {
   background: rgba(168, 85, 247, 0.15);
@@ -1159,25 +1097,6 @@ footer {
   font-size: 12px;
   font-weight: 700;
   font-family: Consolas, "Courier New", monospace;
-}
-.alert-dot {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  margin-right: 6px;
-}
-.dot-red {
-  background: var(--red);
-}
-.dot-yellow {
-  background: var(--yellow);
-}
-.dot-green {
-  background: var(--green);
-}
-.dot-neutro {
-  background: var(--text2);
 }
 
 /* =====================================================================
@@ -2051,24 +1970,12 @@ tbody tr:last-child td {
 #relatorios-filtrosCliente:empty {
   display: none;
 }
-#janela-relatorios .relatorios-vazio {
-  color: var(--text2);
-  font-size: 0.85rem;
-  font-style: italic;
-  padding: 20px 4px;
-}
 
 /* =====================================================================
    JANELA: CONFIGURACOES
    Inclui o seletor de tema claro/escuro (.theme-switch/.tema-opcoes).
    ===================================================================== */
 
-#janela-config .config-secao-perigo {
-  border-color: rgba(239, 68, 68, 0.35);
-}
-#janela-config .config-secao-perigo .config-secao-titulo i {
-  color: var(--red);
-}
 #janela-config .config-secao-titulo code,
 #janela-config .config-secao-desc code {
   font-family: Consolas, monospace;
@@ -2156,66 +2063,11 @@ tbody tr:last-child td {
 #janela-config .config-campo:last-of-type {
   margin-bottom: 18px;
 }
-#janela-config .config-campo-label {
-  display: block;
-  color: var(--heading);
-  font-weight: 600;
-  font-size: 0.88rem;
-  margin-bottom: 10px;
-}
-#janela-config .config-depositos-toolbar {
-  display: flex;
-  gap: 14px;
-  margin-bottom: 8px;
-}
-#janela-config .config-link-btn {
-  background: none;
-  border: none;
-  color: var(--accent);
-  font-size: 0.78rem;
-  font-weight: 600;
-  cursor: pointer;
-  padding: 0;
-}
-#janela-config .config-link-btn:hover {
-  text-decoration: underline;
-}
-#janela-config .config-depositos-lista {
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 6px 8px;
-  max-height: 220px;
-  overflow-y: auto;
-}
-#janela-config .config-deposito-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 7px 8px;
-  border-radius: 8px;
-  font-size: 0.85rem;
-  color: var(--text);
-  cursor: pointer;
-}
-#janela-config .config-deposito-item:hover {
-  background: rgba(59, 130, 246, 0.08);
-}
-#janela-config .config-deposito-item input {
-  accent-color: var(--accent);
-  width: 15px;
-  height: 15px;
-  flex-shrink: 0;
-}
 #janela-config .config-vazio {
   color: var(--text2);
   font-size: 0.85rem;
   font-style: italic;
   padding: 8px 4px;
-}
-#janela-config .config-radio-group {
-  display: flex;
-  gap: 22px;
 }
 #janela-config .config-radio {
   display: flex;

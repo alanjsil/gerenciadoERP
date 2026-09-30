@@ -239,6 +239,9 @@
                       <option value="todos">Centro: Todos</option>
                     </select>
                     <div class="dataline">
+                      <button type="button" id="ordens-toggleAtrasado" class="atalho" title="Mostrar somente ordens atrasadas">
+                        <i class="fa-solid fa-triangle-exclamation"></i> Atrasadas
+                      </button>
                       <button class="btn-limpar" id="ordens-btnLimpar" type="button"><i class="fa-solid fa-xmark"></i> Limpar</button>
                       <button type="button" id="ordens-chkSoVistas" class="atalho" title="Mostrar somente encontradas">Encontradas</button>
                     </div>
@@ -256,7 +259,6 @@
                       <th data-campo="ops" class="text-right">OPs</th>
                       <th data-campo="pendente" class="text-right">Pendente total</th>
                       <th data-campo="critica">Mais crítica</th>
-                      <th data-campo="status">Pior status</th>
                     </tr>
                   </thead>
                   <tbody id="ordens-tbodyGrupos"></tbody>
@@ -369,7 +371,6 @@
                       <th data-campo="codigo">Código</th>
                       <th data-campo="descricao">Descrição</th>
                       <th data-campo="unidade">Unidade</th>
-                      <th data-campo="mascara">Máscara</th>
                       <th data-campo="comp" class="text-right">Comp.</th>
                       <th>Composição</th>
                       <th>Roteiro</th>

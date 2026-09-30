@@ -16,6 +16,7 @@ window.Janelas.ordens = (function () {
     ordenacao: "recente",
     filtroStatus: "todos",
     filtroCentro: "todos",
+    filtroAtrasado: false,
     processando: false,
     grupoExpandido: null,
     gruposPagina: [],
@@ -114,7 +115,7 @@ window.Janelas.ordens = (function () {
       });
       state.ordens = registros;
       popularSelectCentros(registros);
-      state.linhas = ["Empresa: " + window.Mazi.empresaNome(), "Ordens carregadas: " + registros.length, "Escopo: ordens abertas (exceto OFE)"];
+      state.linhas = ["Empresa: " + window.Mazi.empresaNome(), "Ordens carregadas: " + registros.length, "Escopo: Ordens abertas (exceto OFE)"];
       if (window.Mazi) {
         try {
           await window.Mazi.dbSubstituirStore("ordens", registros);
@@ -189,7 +190,13 @@ window.Janelas.ordens = (function () {
     }
     if (state.filtroStatus === "iniciadas" && o.qtdeEntregue === 0) return false;
     if (state.filtroStatus === "pendentes" && o.qtdeEntregue > 0) return false;
-    if (state.filtroCentro !== "todos" && !(o.centrosTrabalho || []).some(function (c) { return c.cod === state.filtroCentro; })) return false;
+    if (
+      state.filtroCentro !== "todos" &&
+      !(o.centrosTrabalho || []).some(function (c) {
+        return c.cod === state.filtroCentro;
+      })
+    )
+      return false;
     return true;
   }
 
@@ -225,6 +232,12 @@ window.Janelas.ordens = (function () {
     ordenarLista(filtradas);
     state.ordensFiltradas = filtradas;
     var grupos = agruparPorCodigo(filtradas);
+    if (state.filtroAtrasado) {
+      grupos = grupos.filter(function (g) {
+        var p = piorRiscoGrupo(g.ordens);
+        return p && p.tipo === "atrasada";
+      });
+    }
     ordenarGrupos(grupos);
     var totalPaginasG = Math.max(1, Math.ceil(grupos.length / state.itensPorPagina));
     if (state.paginaAtual < 1) state.paginaAtual = 1;
@@ -234,7 +247,11 @@ window.Janelas.ordens = (function () {
     state.gruposPagina = paginaGrupos;
     renderTabelaGrupos(paginaGrupos);
     renderPaginacao(grupos.length);
-    renderContador(filtradasBase);
+    var ordensVisiveis = [];
+    grupos.forEach(function (g) {
+      ordensVisiveis = ordensVisiveis.concat(g.ordens);
+    });
+    renderContador(ordensVisiveis);
   }
 
   function estoqueDetalhePorCodigo() {
@@ -453,12 +470,11 @@ window.Janelas.ordens = (function () {
     var tbody = $("ordens-tbodyGrupos");
     if (!grupos.length) {
       tbody.innerHTML =
-        '<tr><td colspan="7" class="sem-resultado"><i class="fa-solid fa-inbox" style="font-size:28px;opacity:.5"></i><p style="margin-top:10px">Nenhuma ordem encontrada com os filtros atuais.</p></td></tr>';
+        '<tr><td colspan="6" class="sem-resultado"><i class="fa-solid fa-inbox" style="font-size:28px;opacity:.5"></i><p style="margin-top:10px">Nenhuma ordem encontrada com os filtros atuais.</p></td></tr>';
       return;
     }
     var html = "";
     grupos.forEach(function (g) {
-      var pior = piorRiscoGrupo(g.ordens);
       var critica = dataCriticaGrupo(g.ordens);
       var expandida = state.grupoExpandido === g.codigo;
       html +=
@@ -483,12 +499,9 @@ window.Janelas.ordens = (function () {
         "<td>" +
         (critica ? esc(critica.dtFinal) : "—") +
         "</td>" +
-        "<td>" +
-        badgeRiscoHtml(pior) +
-        "</td>" +
         "</tr>";
       if (expandida) {
-        html += '<tr class="linha-drill"><td colspan="7">' + renderDrillHtml(g) + "</td></tr>";
+        html += '<tr class="linha-drill"><td colspan="6">' + renderDrillHtml(g) + "</td></tr>";
       }
     });
     tbody.innerHTML = html;
@@ -519,6 +532,8 @@ window.Janelas.ordens = (function () {
       state.filtroCentro = "todos";
       state.filtroVisto = false;
       $("ordens-chkSoVistas").classList.remove("ativo");
+      state.filtroAtrasado = false;
+      $("ordens-toggleAtrasado").classList.remove("ativo");
       $("ordens-selectStatus").value = "todos";
       $("ordens-selectCentro").value = "todos";
       state.paginaAtual = 1;
@@ -930,6 +945,12 @@ window.Janelas.ordens = (function () {
       state.buscaSoCodigo = !state.buscaSoCodigo;
       this.classList.toggle("ativo", state.buscaSoCodigo);
       $("ordens-busca").placeholder = state.buscaSoCodigo ? "Buscar só no código..." : "";
+      state.paginaAtual = 1;
+      filtrar();
+    });
+    $("ordens-toggleAtrasado").addEventListener("click", function () {
+      state.filtroAtrasado = !state.filtroAtrasado;
+      this.classList.toggle("ativo", state.filtroAtrasado);
       state.paginaAtual = 1;
       filtrar();
     });

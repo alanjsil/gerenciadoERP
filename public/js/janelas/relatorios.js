@@ -3,18 +3,20 @@ window.Janelas.relatorios = (function () {
   // Se a pagina foi aberta via http(s) (servida pelo proprio oracle_server.py em "/"),
   // usa caminho relativo - assim funciona em qualquer porta/maquina (TESTE=3000, PROD=1666).
   // So cai no fallback fixo se o arquivo for aberto direto (file://); ajuste a porta abaixo
-  // se abrir assim e o servidor nao estiver em 8000.
+  // se abrir assim e o servidor não estiver em 8000.
   var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
   var EMPRESA_ID = window.Mazi.empresaId();
   function hojeISO() {
     var d = new Date();
     return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
   }
+
   function primeiroDiaMesesAtrasISO(quantidade) {
     var hoje = new Date();
     var d = new Date(hoje.getFullYear(), hoje.getMonth() - quantidade, 1);
     return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-01";
   }
+
   var RELATORIOS = [
     {
       id: "ppcpMps",
@@ -30,10 +32,6 @@ window.Janelas.relatorios = (function () {
       colunasLabels: {
         COD_ITEM: "Código",
         ITEM_DESC_TECNICA: "Descrição",
-        // Mascara/variacao do item configurado (ex.: ESTM24 INT x EXT) - NULL
-        // pra item "normal" (nao configuravel). Sem essa coluna, duas
-        // variacoes do mesmo COD_ITEM apareciam como se fossem uma unica
-        // linha "capa", escondendo qual delas a linha realmente representa.
         MASCARA: "Variação",
         ESTOQUE: "Estoque",
         ORDENS: "Ordens",
@@ -57,6 +55,8 @@ window.Janelas.relatorios = (function () {
       // Colunas fora deste mapa (código/descrição)
       // ficam com a célula do grupo em branco.
       colunasGrupos: {
+        COD_ITEM: "Identificação",
+        ITEM_DESC_TECNICA: "Identificação",
         ESTOQUE: "Posição de Estoque",
         ORDENS: "Posição de Estoque",
         PEDIDOS_VENDA: "Posição de Estoque",
@@ -73,12 +73,15 @@ window.Janelas.relatorios = (function () {
         NEC_PRODUCAO: "Necessidade",
         NEC_PROD_POLITICA: "Necessidade",
         LP_SUGERIDO: "Plano de Produção",
+        NFS_MED3M: "Média 3M",
       },
-      // PROCEDENCIA so' existe nos dados para alimentar o filtro de
-      // Comprado/Fabricado abaixo - nao faz sentido como coluna visivel.
-      colunasOcultas: ["PROCEDENCIA"],
+      // PROCEDENCIA só existe nos dados para alimentar o filtro de
+      // Comprado/Fabricado abaixo - não faz sentido como coluna visivel.
+      // MASCARA e' mostrada como badge inline na coluna de descricao.
+      colunasOcultas: ["PROCEDENCIA", "MASCARA"],
+      badgeInlineDescricao: ["MASCARA"],
       // Classificacao (statusMps) e colunas que ganham fundo colorido por
-      // status - so' uma cor por linha (a mais grave vence, ver statusMps).
+      // status - só uma cor por linha (a mais grave vence, ver statusMps).
       statusFn: statusMps,
       statusColunas: {
         critico: ["PROJ_QTDE", "COBERTURA_MES"],
@@ -126,13 +129,6 @@ window.Janelas.relatorios = (function () {
       endpoint: "/api/ppcp/ordens-analise-planejador",
       params: [
         {
-          nome: "data_fim",
-          label: "Entrega até",
-          tipo: "date",
-          padrao: hojeISO(),
-          obrigatorio: true,
-        },
-        {
           nome: "planejador",
           label: "Planejador",
           tipo: "select",
@@ -153,8 +149,9 @@ window.Janelas.relatorios = (function () {
         ITEM_DESC_TECNICA: "Descrição",
         NUM_ORDEM: "Ordem",
         ITPL_COD_FUNC: "Planejador",
-        MASCARA: "Máscara",
       },
+      colunasOcultas: ["MASCARA"],
+      badgeInlineDescricao: ["MASCARA"],
       filtroSoCodigo: true,
       linhaClicavel: true,
     },
@@ -200,8 +197,8 @@ window.Janelas.relatorios = (function () {
         OC: "OC",
         SALDO: "Saldo",
       },
-      // TIPO_ITEM so' existe pra alimentar o filtro Fabricados/Comprados
-      // abaixo - nao faz sentido como coluna visivel (mesmo padrao da
+      // TIPO_ITEM só existe pra alimentar o filtro Fabricados/Comprados
+      // abaixo - não faz sentido como coluna visivel (mesmo padrao da
       // PROCEDENCIA do relatorio MPS).
       colunasOcultas: ["TIPO_ITEM"],
       statusFn: statusPosicaoEstrutura,
@@ -374,8 +371,8 @@ window.Janelas.relatorios = (function () {
         MASCARA: "Conf",
         CLASSE: "Class",
       },
-      // ITEMPR_ID/TMASC_ITEM_ID so' existem pra identificar o item no clique
-      // da linha (abre o perfil detalhado) - nao fazem sentido como coluna.
+      // ITEMPR_ID/TMASC_ITEM_ID só existem pra identificar o item no clique
+      // da linha (abre o perfil detalhado) - não fazem sentido como coluna.
       colunasOcultas: ["ITEMPR_ID", "TMASC_ITEM_ID"],
       linhaClicavelPerfilItem: true,
     },
@@ -392,7 +389,7 @@ window.Janelas.relatorios = (function () {
         NUM_ORDEM: "Ordem",
         // "PROCV" contra as ordens abertas do ERP feito no backend - veja
         // statusFaltasCompra/FALTAS_API_URL: "-" quando o numero de ordem
-        // que veio da Lista de Faltas nao bate com nenhuma ordem aberta.
+        // que veio da Lista de Faltas não bate com nenhuma ordem aberta.
         ORDEM_DESCRICAO: "Descrição",
         QTD_ESTOQUE: "Qtd. Estoque",
         SOLICITACAO: "Observação",
@@ -401,18 +398,18 @@ window.Janelas.relatorios = (function () {
         DATA_CHEGADA: "Data Chegada",
       },
       // STATUS continua vindo da API (necessario pro filtro "Status" abaixo,
-      // igual ao app original da Lista de Faltas) mas nao faz sentido como
+      // igual ao app original da Lista de Faltas) mas não faz sentido como
       // coluna visivel - mesmo padrao de PROCEDENCIA/TIPO_ITEM em outros
       // relatorios. CHEGOU tambem fica oculta mas continua vindo da API -
       // o filtro "Previsão: Atrasada" abaixo usa ela (ver aplicar). DATA_
-      // CHEGADA nao e' usada por nenhum filtro, mas fica oculta em vez de
-      // removida do backend por ser trivial (ver STATUS acima). ID so' serve
+      // CHEGADA não e' usada por nenhum filtro, mas fica oculta em vez de
+      // removida do backend por ser trivial (ver STATUS acima). ID só serve
       // pra identificar a falta ao atualizar (ver linhaClicavelFaltas).
       colunasOcultas: ["ID", "STATUS", "CHEGOU", "DATA_CHEGADA"],
       // Clique na linha abre um modal pra atualizar previsão/observação/
       // marcar chegou (POST /api/suprimentos/faltas-atualizar, que por sua
       // vez chama o atualizar.asp do app original da Lista de Faltas) - ver
-      // abrirModalFalta. So' "atualizar": nunca cria, exclui, ou desmarca
+      // abrirModalFalta. só "atualizar": nunca cria, exclui, ou desmarca
       // "chegou" (isso exige usuário/senha protegidos no app original).
       linhaClicavelFaltas: true,
       statusFn: statusFaltasCompra,
@@ -461,7 +458,7 @@ window.Janelas.relatorios = (function () {
             { value: "recebido", label: "Recebido" },
           ],
           // Igual ao app original: "Pendentes" (opcao padrao/vazia) mostra
-          // tudo que ainda nao chegou, em vez de literalmente "todos".
+          // tudo que ainda não chegou, em vez de literalmente "todos".
           aplicar: function (linha, colunas, valor) {
             var status = linha[colunas.indexOf("STATUS")];
             if (!valor) return status !== "recebido";
@@ -475,12 +472,15 @@ window.Janelas.relatorios = (function () {
   function $(id) {
     return document.getElementById(id);
   }
+
   function esc(s) {
     return M ? M.esc(s) : s === null || s === undefined ? "" : String(s);
   }
+
   function feedback(texto) {
     $("relatorios-feedback").textContent = texto || "";
   }
+
   var GRUPOS_ICONE = {
     PPCP: "fa-industry",
     Fiscal: "fa-file-invoice-dollar",
@@ -488,6 +488,7 @@ window.Janelas.relatorios = (function () {
     Suprimentos: "fa-truck-field",
     "Perfil do Item": "fa-id-card",
   };
+
   function montarHub() {
     var hub = $("relatorios-hub");
     hub.innerHTML = "";
@@ -528,6 +529,7 @@ window.Janelas.relatorios = (function () {
       hub.appendChild(secao);
     });
   }
+
   var dadosAtuais = { colunas: [], linhas: [] };
   var buscaToken = 0;
   var itemOrigemToken = 0;
@@ -545,13 +547,16 @@ window.Janelas.relatorios = (function () {
   // Calcular, ver permiteMultiplosItens) - cada item {cod_item, quantidade,
   // tmasc_item_id, mascaraLabel}.
   var itensAcumulados = [];
+
   function ehColunaIdentificadora(nomeCol) {
     var n = nomeCol || "";
     return /(^|_)ID$/i.test(n) || /^NUM_/i.test(n) || /COD_/i.test(n);
   }
+
   function ehColunaMonetaria(nomeCol) {
     return /^(VLR|BASE)_/i.test(nomeCol || "");
   }
+
   function valorNumericoBruto(val) {
     if (val === null || val === undefined || val === "") return null;
     if (typeof val === "number") return val;
@@ -559,6 +564,7 @@ window.Janelas.relatorios = (function () {
     if (!/^-?\d+([.,]\d+)?$/.test(texto)) return null;
     return Number(texto.replace(",", "."));
   }
+
   function formatarValor(val, nomeCol) {
     if (val === null || val === undefined) return "";
     if (typeof val === "string") {
@@ -578,21 +584,22 @@ window.Janelas.relatorios = (function () {
     return val;
   }
   // Classificacao de status do MPS - compartilhada pelo destaque visual
-  // (fundo colorido) e pelo filtro "Status", pra nao ter a regra duplicada.
-  // So' uma categoria por linha, nesta ordem de prioridade (a mais grave
+  // (fundo colorido) e pelo filtro "Status", pra não ter a regra duplicada.
+  // Só uma categoria por linha, nesta ordem de prioridade (a mais grave
   // primeiro):
   //   critico       - projecao de estoque negativa OU cobertura < 0,5 mes
   //                   (risco de ruptura).
   //   atencao       - o sistema calculou que precisa produzir/comprar
-  //                   (Nec. Prod. Politica > 0) mas nao ha nenhuma ordem em
+  //                   (Nec. Prod. Politica > 0) mas não ha nenhuma ordem em
   //                   aberto ainda - gap de planejamento, ninguem tomou acao.
   //   excedente     - cobertura confortavel (> 5 meses) e AINDA ASSIM ha
   //                   ordem em aberto - possivel excesso, vale revisar se a
   //                   ordem e' realmente necessaria.
-  //   sem-parametro - nao tem Cons. Medio cadastrado (Cobertura Mes fica
-  //                   nula), entao o item nao cai em nenhuma das regras
+  //   sem-parametro - não tem Cons. Medio cadastrado (Cobertura Mes fica
+  //                   nula), entao o item não cai em nenhuma das regras
   //                   acima mesmo que devesse - sinaliza cadastro incompleto.
   //   null          - nenhuma das situacoes acima (linha "normal").
+
   function statusMps(linha, colunas) {
     var proj = valorNumericoBruto(linha[colunas.indexOf("PROJ_QTDE")]);
     var cobertura = valorNumericoBruto(linha[colunas.indexOf("COBERTURA_MES")]);
@@ -605,14 +612,14 @@ window.Janelas.relatorios = (function () {
     if (medVenda === null || medVenda === 0) return "sem-parametro";
     return null;
   }
-  // Status do relatorio "Posicao de Planejamento por Estrutura" - so' duas
+  // Status do relatorio "Posicao de Planejamento por Estrutura" - só duas
   // categorias (a mais grave vence):
   //   critico  - Saldo negativo mesmo somando Estoque+OF+OC: falta de
   //              verdade, precisa de uma NOVA ordem/pedido.
-  //   atencao  - Saldo positivo, mas so' porque o Estoque sozinho NAO
+  //   atencao  - Saldo positivo, mas só porque o Estoque sozinho não
   //              cobre a necessidade - a cobertura depende de uma OF/OC que
-  //              ja existe mas ainda nao chegou. Nao aparece em "com
-  //              faltas" (o saldo fecha), mas vale cobrar essa ordem, senao
+  //              ja existe mas ainda não chegou. não aparece em "com
+  //              faltas" (o saldo fecha), mas vale cobrar essa ordem, senão
   //              vira falta se ela atrasar.
   function statusPosicaoEstrutura(linha, colunas) {
     var necessidade = valorNumericoBruto(linha[colunas.indexOf("NECESSIDADE")]) || 0;
@@ -622,16 +629,18 @@ window.Janelas.relatorios = (function () {
     if (saldo !== null && estoque < necessidade) return "atencao";
     return null;
   }
+
   // Faltas de Compra - ORDEM_DESCRICAO vem de um "PROCV" feito no backend
   // contra as ordens abertas do ERP (ver /api/suprimentos/faltas-listar):
   // "-" significa que o numero de ordem que veio da Lista de Faltas (sistema
-  // externo) nao bateu com nenhuma ordem aberta - sinaliza pra conferir se a
+  // externo) não bateu com nenhuma ordem aberta - sinaliza pra conferir se a
   // falta ainda faz sentido.
   function statusFaltasCompra(linha, colunas) {
     var idxDesc = colunas.indexOf("ORDEM_DESCRICAO");
     if (idxDesc === -1) return null;
     return linha[idxDesc] === "-" ? "sem-ordem" : null;
   }
+
   // O backend (/api/suprimentos/faltas-listar) já converte as datas da Lista
   // de Faltas (originalmente DD/MM/AA) para ISO (YYYY-MM-DD), pro front
   // ordenar/exibir certo (ver _faltas_data_iso no oracle_server.py) - por
@@ -647,11 +656,13 @@ window.Janelas.relatorios = (function () {
     if (!d || !m || !y) return null;
     return new Date(y, m - 1, d);
   }
+
   function brFromIsoFaltas(iso) {
     var partes = String(iso || "").split("-");
     if (partes.length !== 3) return "";
     return partes[2] + "/" + partes[1] + "/" + partes[0].slice(2);
   }
+
   function indicesDivisorGrupo(colunas, grupos) {
     var indices = [];
     if (!grupos || !colunas) return indices;
@@ -660,6 +671,7 @@ window.Janelas.relatorios = (function () {
     }
     return indices;
   }
+
   function renderTabelaGrupos(colunas, grupos) {
     var theadGroupRow = $("relatorios-theadGroupRow");
     theadGroupRow.innerHTML = "";
@@ -691,6 +703,7 @@ window.Janelas.relatorios = (function () {
       i += span;
     }
   }
+
   function renderTabela(colunasOriginais, linhas) {
     var theadRow = $("relatorios-theadRow");
     var tbody = $("relatorios-tbody");
@@ -699,7 +712,7 @@ window.Janelas.relatorios = (function () {
     colunasOriginais = colunasOriginais || [];
     var escondidas = (relatorioAtual && relatorioAtual.colunasOcultas) || [];
     // colunasOriginais/linha mantem TODAS as colunas que vieram da API (inclusive
-    // as escondidas, usadas so' pelos filtros); colunas abaixo e' so' o que e'
+    // as escondidas, usadas só pelos filtros); colunas abaixo e' só o que e'
     // exibido - os indices de ordenacao/click continuam sendo os originais.
     var colunas = colunasOriginais.filter(function (c) {
       return escondidas.indexOf(c) === -1;
@@ -728,6 +741,13 @@ window.Janelas.relatorios = (function () {
     var idxCodItem = colunasOriginais.indexOf("COD_ITEM");
     var idxItemDesc = colunasOriginais.indexOf("ITEM_DESC_TECNICA");
     var idxProcedencia = colunasOriginais.indexOf("PROCEDENCIA");
+    var badgeInlineCols = ((relatorioAtual && relatorioAtual.badgeInlineDescricao) || [])
+      .map(function (c) {
+        return colunasOriginais.indexOf(c);
+      })
+      .filter(function (i) {
+        return i !== -1;
+      });
     var statusFn = relatorioAtual && relatorioAtual.statusFn;
     var statusColunasMap = (relatorioAtual && relatorioAtual.statusColunas) || {};
     (linhas || []).forEach(function (linha) {
@@ -738,7 +758,21 @@ window.Janelas.relatorios = (function () {
         var idxOriginal = colunasOriginais.indexOf(col);
         var val = linha[idxOriginal];
         var td = document.createElement("td");
-        td.textContent = formatarValor(val, col);
+        if (idxOriginal === idxItemDesc && badgeInlineCols.length) {
+          td.textContent = formatarValor(val, col);
+          badgeInlineCols.forEach(function (bIdx) {
+            var badgeVal = linha[bIdx];
+            if (!badgeVal) return;
+            var badge = document.createElement("span");
+            badge.className = "badge";
+            badge.title = "Máscara/configuração";
+            badge.style.cssText = "background:var(--bg);color:var(--text2);border:1px solid var(--border);margin-left:4px";
+            badge.textContent = badgeVal;
+            td.appendChild(badge);
+          });
+        } else {
+          td.textContent = formatarValor(val, col);
+        }
         var numBruto = valorNumericoBruto(val);
         if (numBruto !== null && numBruto < 0 && !ehColunaIdentificadora(col)) {
           td.classList.add("valor-negativo");
@@ -786,9 +820,11 @@ window.Janelas.relatorios = (function () {
       tbody.appendChild(tr);
     });
   }
+
   function tipoItemLabel(tp) {
     return tp === "C" ? "Comprado" : tp === "T" ? "Terceirizado" : tp === "F" ? "Fabricado" : tp || "—";
   }
+
   async function abrirModalDemandas(numOrdem) {
     $("relatorios-modalDemandasTitulo").innerHTML = '<i class="fa-solid fa-diagram-project" style="color:var(--accent)"></i> Demandas da Ordem ' + esc(numOrdem);
     $("relatorios-modalDemandasBody").innerHTML = "<p>Carregando...</p>";
@@ -802,6 +838,7 @@ window.Janelas.relatorios = (function () {
       $("relatorios-modalDemandasBody").innerHTML = "<p>Erro: " + esc(e.message) + "</p>";
     }
   }
+
   function renderModalDemandas(data) {
     var cab = data.cabecalho || {};
     var html =
@@ -869,6 +906,7 @@ window.Janelas.relatorios = (function () {
     }
     $("relatorios-modalDemandasBody").innerHTML = html;
   }
+
   // Labels dos parametros de planejamento (bloco PARAM do con_perfil.MKQ
   // original) - ordem de exibicao segue a mesma da tela original.
   var PERFIL_ITEM_PARAM_LABELS = [
@@ -882,6 +920,7 @@ window.Janelas.relatorios = (function () {
     { col: "LOTE_MIN", label: "Lote Mínimo", comUnidade: true },
     { col: "LOTE_MULT", label: "Lote Múltiplo", comUnidade: true },
   ];
+
   // Perfil do item: portado de OTM/queries/cli/ppcp/con_perfil.MKQ (ver
   // /api/perfil-item/detalhe no backend) - abre ao clicar numa linha do
   // relatorio "Perfil do Item (por Plano)".
@@ -920,6 +959,7 @@ window.Janelas.relatorios = (function () {
       $("relatorios-modalDemandasBody").innerHTML = "<p>Erro: " + esc(e.message) + "</p>";
     }
   }
+
   function renderModalPerfilItem(data, codItem, descItem) {
     var param = (data.parametros && data.parametros.row) || null;
     var paramCol = (data.parametros && data.parametros.columns) || [];
@@ -942,7 +982,7 @@ window.Janelas.relatorios = (function () {
         var val = param[paramCol.indexOf(p.col)];
         // "dias" sao sempre inteiros (sem casas decimais); as quantidades
         // (comUnidade) seguem o mesmo padrao do con_perfil.MKQ original
-        // (otm_edt_nro(x,4) - 4 casas decimais, nao as 2 do formatarValor
+        // (otm_edt_nro(x,4) - 4 casas decimais, não as 2 do formatarValor
         // generico usado no resto do relatorio).
         var texto;
         if (p.sufixo) {
@@ -1035,6 +1075,7 @@ window.Janelas.relatorios = (function () {
     }
     return html;
   }
+
   // Labels amigaveis pros tipos da MAZ_PLANEJAMENTO_PRODUCAO_VW usados no
   // drill-down (mesma fonte dos totais Ordens/Demandas do MPS).
   var TIPO_PLANEJAMENTO_LABEL = {
@@ -1044,6 +1085,7 @@ window.Janelas.relatorios = (function () {
     PDV_BLQ: "Pedido de Venda (Bloqueado)",
     DEM: "Demanda de Componente (ordem de outro item)",
   };
+
   // Duplo-clique nas colunas "Ordens"/"Demandas" do MPS. "Ordens" mostra de
   // onde vem o suprimento do proprio item (ordem de fabricacao ou pedido de
   // compra); "Demandas" mostra quem esta pedindo o item (pedido de venda +
@@ -1051,7 +1093,7 @@ window.Janelas.relatorios = (function () {
   // O modal usado (Ordens x Pedidos de Compra) segue a procedencia do item
   // nos dois casos. Reaproveita os modais genericos "ordens-modalInfo"/
   // "pdcompra-modalInfo" (movidos em index.html pra fora das .janela de
-  // origem, senao ficariam escondidos com outra janela ativa).
+  // origem, senão ficariam escondidos com outra janela ativa).
   async function abrirModalItemOrigem(codItem, itemDesc, procedencia, coluna) {
     var comprado = procedencia === "C";
     var ehDemanda = coluna === "PEDIDOS_VENDA";
@@ -1080,15 +1122,18 @@ window.Janelas.relatorios = (function () {
       $(bodyId).innerHTML = "<p>Erro: " + esc(e.message) + "</p>";
     }
   }
+
   // Modal "Atualizar Falta" (relatorio Lista de Faltas (Compra), ver
-  // linhaClicavelFaltas) - so' cobre atualizar (previsao/observacao/marcar
+  // linhaClicavelFaltas) - só cobre atualizar (previsao/observacao/marcar
   // chegou), nunca criar/excluir/desmarcar chegou (ver comentario no backend
   // em /api/suprimentos/faltas-atualizar).
   var faltaModalId = null;
+
   function fecharModalFalta() {
     $("relatorios-modalFalta").classList.remove("aberto");
     faltaModalId = null;
   }
+
   function abrirModalFalta(linha, colunas) {
     var idx = function (nome) {
       return colunas.indexOf(nome);
@@ -1121,6 +1166,7 @@ window.Janelas.relatorios = (function () {
     $("relatorios-modalFaltaBody").innerHTML = html;
     $("relatorios-modalFalta").classList.add("aberto");
   }
+
   async function salvarModalFalta() {
     var feedbackEl = $("relatorios-modalFalta-feedback");
     if (feedbackEl) feedbackEl.textContent = "";
@@ -1148,6 +1194,7 @@ window.Janelas.relatorios = (function () {
       if (feedbackEl) feedbackEl.textContent = "Erro: " + e.message;
     }
   }
+
   function renderListaItemOrigem(data, itemDesc) {
     var linhas = data.rows || [];
     var cabecalho = itemDesc ? '<div style="margin:0 0 6px;color:var(--text2)">' + esc(itemDesc) + "</div>" : "";
@@ -1180,6 +1227,7 @@ window.Janelas.relatorios = (function () {
     html += "</tbody></table></div>";
     return html;
   }
+
   function linhasFiltradas() {
     var termo = $("relatorios-busca").value.trim().toLowerCase();
     var colunas = dadosAtuais.colunas;
@@ -1211,6 +1259,7 @@ window.Janelas.relatorios = (function () {
     }
     return base;
   }
+
   function linhasOrdenadas(linhas) {
     if (ordenacao.col === -1) return linhas;
     var col = ordenacao.col;
@@ -1226,6 +1275,7 @@ window.Janelas.relatorios = (function () {
     });
     return copia;
   }
+
   function renderizarComFiltroEOrdenacao() {
     var filtradas = linhasFiltradas();
     renderTabela(dadosAtuais.colunas, linhasOrdenadas(filtradas));
@@ -1233,6 +1283,7 @@ window.Janelas.relatorios = (function () {
     else if (filtradas.length !== dadosAtuais.linhas.length) feedback(filtradas.length + " de " + dadosAtuais.linhas.length + " registro(s).");
     else feedback(dadosAtuais.linhas.length + " registro(s).");
   }
+
   function alternarOrdenacao(col) {
     if (ordenacao.col === col) {
       ordenacao.asc = !ordenacao.asc;
@@ -1242,9 +1293,11 @@ window.Janelas.relatorios = (function () {
     }
     renderizarComFiltroEOrdenacao();
   }
+
   function aplicarFiltroBusca() {
     renderizarComFiltroEOrdenacao();
   }
+
   function valoresParametros(rel) {
     var valores = {};
     (rel.params || []).forEach(function (p) {
@@ -1259,6 +1312,7 @@ window.Janelas.relatorios = (function () {
     });
     return valores;
   }
+
   // Filtros que agem em cima dos dados ja' carregados (sem nova chamada a
   // API) - diferente de "params"/montarParametros, que viram query string do
   // fetch. Cada item de rel.filtrosCliente define como filtrar (aplicar) e
@@ -1335,6 +1389,7 @@ window.Janelas.relatorios = (function () {
       }
     });
   }
+
   async function montarParametros(rel) {
     var wrap = $("relatorios-parametros");
     wrap.innerHTML = "";
@@ -1576,6 +1631,7 @@ window.Janelas.relatorios = (function () {
       renderizarChipsAcumulados();
     }
   }
+
   // Pega o codigo/quantidade/mascara digitados agora nos campos do
   // parametro "itemMascara"/"quantidade" e poe na lista de itens
   // acumulados (ver permiteMultiplosItens) - limpa os campos em seguida pra
@@ -1633,6 +1689,7 @@ window.Janelas.relatorios = (function () {
     renderizarChipsAcumulados();
     campoItem.focus();
   }
+
   function renderizarChipsAcumulados() {
     var cont = $("relatorios-itensAcumulados");
     if (!cont) return;
@@ -1655,6 +1712,7 @@ window.Janelas.relatorios = (function () {
     var contadorEl = $("relatorios-qtdAcumulados");
     if (contadorEl) contadorEl.textContent = itensAcumulados.length;
   }
+
   async function calcularItensAcumulados(rel) {
     if (!itensAcumulados.length) {
       feedback("Adicione pelo menos um item antes de calcular.");
@@ -1685,6 +1743,7 @@ window.Janelas.relatorios = (function () {
       if (minhaBusca === buscaToken) M.hideLoading();
     }
   }
+
   async function buscar(rel) {
     var valores = valoresParametros(rel);
     for (var i = 0; i < (rel.params || []).length; i++) {
@@ -1724,6 +1783,7 @@ window.Janelas.relatorios = (function () {
       if (minhaBusca === buscaToken) M.hideLoading();
     }
   }
+
   async function abrirRelatorio(rel) {
     $("relatorios-hub").style.display = "none";
     $("relatorios-visualizacao").style.display = "block";
@@ -1754,20 +1814,25 @@ window.Janelas.relatorios = (function () {
       buscar(rel);
     }
   }
+
   function voltar() {
     $("relatorios-visualizacao").style.display = "none";
     $("relatorios-hub").style.display = "block";
     $("relatorios-container").classList.remove("largo");
   }
+
   var graficoMensal = null;
   var graficosBarra = {};
   var faturamentoToken = 0;
+
   function corGrafico() {
     return getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#3b82f6";
   }
+
   function faturamentoFeedback(texto) {
     $("faturamento-feedback").textContent = texto || "";
   }
+
   function formatarMoedaBR(valor) {
     return (
       "R$ " +
@@ -1777,15 +1842,18 @@ window.Janelas.relatorios = (function () {
       })
     );
   }
+
   function formatarDataBR(iso) {
     if (!iso) return "";
     var partes = String(iso).split("-");
     return partes.length === 3 ? partes[2] + "/" + partes[1] + "/" + partes[0] : iso;
   }
+
   async function carregarFaturamentoResumoMes() {
     var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/fiscal/faturamento-resumo-mes?empresa_id=" + EMPRESA_ID);
     return res.json();
   }
+
   function renderizarCardsFaturamento(dados) {
     $("faturamento-resumoProdutos").textContent = formatarMoedaBR(dados.produtos);
     $("faturamento-resumoImpostos").textContent = formatarMoedaBR(dados.impostos);
@@ -1794,6 +1862,7 @@ window.Janelas.relatorios = (function () {
     $("faturamento-resumoTotal").textContent = formatarMoedaBR(dados.total);
     $("faturamento-resumoPeriodo").textContent = "Período: " + formatarDataBR(dados.dt_ini) + " a " + formatarDataBR(dados.dt_fim);
   }
+
   async function carregarFaturamentoMensal() {
     var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/fiscal/faturamento-mensal?empresa_id=" + EMPRESA_ID);
     var data = await res.json();
@@ -1812,6 +1881,7 @@ window.Janelas.relatorios = (function () {
     }
     return { labels: labels, valores: valores };
   }
+
   async function carregarFaturamentoAgrupado(endpoint, ordem, dtIni, dtFim) {
     var qs = new URLSearchParams({
       empresa_id: String(EMPRESA_ID),
@@ -1824,6 +1894,7 @@ window.Janelas.relatorios = (function () {
     var data = await res.json();
     return data.rows || [];
   }
+
   function renderizarGraficoMensal(dados) {
     if (graficoMensal) graficoMensal.destroy();
     graficoMensal = new Chart($("faturamento-chartMensal").getContext("2d"), {
@@ -1849,6 +1920,7 @@ window.Janelas.relatorios = (function () {
       },
     });
   }
+
   function renderizarGraficoBarra(canvasId, rows, valorIdx, titulo) {
     if (graficosBarra[canvasId]) graficosBarra[canvasId].destroy();
     graficosBarra[canvasId] = new Chart($(canvasId).getContext("2d"), {
@@ -1879,6 +1951,7 @@ window.Janelas.relatorios = (function () {
       },
     });
   }
+
   async function atualizarFaturamento() {
     faturamentoFeedback("Carregando...");
     var minhaExec = ++faturamentoToken;
@@ -1912,6 +1985,7 @@ window.Janelas.relatorios = (function () {
       faturamentoFeedback("Erro: " + e.message);
     }
   }
+
   function abrirFaturamento() {
     $("relatorios-hub").style.display = "none";
     $("relatorios-faturamento").style.display = "block";
@@ -1919,6 +1993,7 @@ window.Janelas.relatorios = (function () {
     $("faturamento-dtFim").value = hojeISO();
     atualizarFaturamento();
   }
+
   function voltarFaturamento() {
     $("relatorios-faturamento").style.display = "none";
     $("relatorios-hub").style.display = "block";
@@ -2006,6 +2081,7 @@ window.Janelas.relatorios = (function () {
       janela.print();
     };
   }
+
   function montar() {
     M = window.Mazi;
     montarHub();
@@ -2037,7 +2113,7 @@ window.Janelas.relatorios = (function () {
     $("relatorios-modalFaltaSalvar").addEventListener("click", salvarModalFalta);
     // Fechar dos modais genericos de Ordens/Pedidos de Compra (reaproveitados
     // no drill-down do MPS, ver abrirModalItemOrigem) - registrados aqui
-    // porque as janelas Ordens/Pedidos de Compra so' montam (e ligam seus
+    // porque as janelas Ordens/Pedidos de Compra só montam (e ligam seus
     // proprios botoes de fechar) na primeira vez que sao abertas, o que pode
     // nunca ter acontecido se o usuario for direto pra Relatórios.
     $("ordens-fecharModal").addEventListener("click", function () {

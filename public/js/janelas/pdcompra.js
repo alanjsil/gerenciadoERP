@@ -112,12 +112,7 @@ window.Janelas.pdcompra = (function () {
       if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
       var registros = data.pedidos || [];
       var agora = Date.now();
-      var linhas = [
-        "Empresa: " + window.Mazi.empresaNome(),
-        "Pedidos carregados: " + registros.length,
-        "Escopo: somente itens com saldo em aberto (atendidos nao aparecem)",
-        "Atualizado em: " + new Date(agora).toLocaleString("pt-BR"),
-      ];
+      var linhas = ["Empresa: " + window.Mazi.empresaNome(), "Pedidos carregados: " + registros.length, "Escopo: Somente itens com saldo em aberto (atendidos não aparecem)"];
       aplicarPedidosCarregados(registros, linhas, null);
       if (window.Mazi) {
         try {

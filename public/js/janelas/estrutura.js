@@ -202,7 +202,7 @@ window.Janelas.estrutura = (function () {
     var termo = $("estrutura-busca").value.trim().toLowerCase();
     if (!pagina.length) {
       tbody.innerHTML =
-        '<tr><td colspan="8" class="sem-resultado"><i class="fa-solid fa-inbox" style="font-size:28px;opacity:.5"></i><p style="margin-top:10px">Nenhum produto encontrado com os filtros atuais.</p></td></tr>';
+        '<tr><td colspan="7" class="sem-resultado"><i class="fa-solid fa-inbox" style="font-size:28px;opacity:.5"></i><p style="margin-top:10px">Nenhum produto encontrado com os filtros atuais.</p></td></tr>';
       return;
     }
     var html = "";
@@ -219,12 +219,14 @@ window.Janelas.estrutura = (function () {
       html += '<tr class="linha-grupo" data-id="' + esc(p.id) + '">';
       html += '<td class="grupo-codigo">' + esc(p.codigo) + "</td>";
       html += "<td>" + esc(p.descricao);
+      if (p.mascara) {
+        html += ' <span class="badge" title="Máscara/configuração" style="background:var(--bg);color:var(--text2);border:1px solid var(--border)">' + esc(p.mascara) + "</span>";
+      }
       if (componenteEncontrado) {
         html += '<div class="comp-hint"><i class="fa-solid fa-link"></i> Contém componente: <b>' + esc(componenteEncontrado.codigo) + "</b></div>";
       }
       html += "</td>";
       html += "<td>" + esc(p.unidade) + "</td>";
-      html += "<td>" + esc(p.mascara) + "</td>";
       html += '<td class="text-right"><span class="contagem-chip">' + p.componentes.length + "</span></td>";
       html += '<td><div class="badges-mini" style="margin-top:0">';
       html += '<span class="badge badge-f" style="font-size:11px"><i class="fa-solid fa-industry"></i> ' + p.totalFabricados + " Fab.</span>";

@@ -1241,7 +1241,7 @@ async def ppcp_item_linhas_planejamento(cod_item: str, tipos: str, empresa_id: i
 
 @app.get("/api/ppcp/ordens-analise-planejador")
 @rota_api
-async def ppcp_ordens_analise_planejador(data_fim: str, empresa_id: int = 1, planejador: str | None = None):
+async def ppcp_ordens_analise_planejador(empresa_id: int = 1, planejador: str | None = None):
     with db_cursor() as (conn, cursor):
         cursor.execute(with_cli_itens_vw("""
             SELECT z.cod_item, z.item_desc_tecnica,
@@ -1254,10 +1254,9 @@ async def ppcp_ordens_analise_planejador(data_fim: str, empresa_id: int = 1, pla
               JOIN CLI_ITENS_VW z ON (o.itpl_id = z.itpl_id)
              WHERE o.empr_id = :empresa_id
                AND o.final = 0
-               AND o.dt_final <= TO_DATE(:data_fim, 'YYYY-MM-DD')
                AND (:planejador IS NULL OR z.itpl_cod_func = :planejador)
              ORDER BY o.dt_inicial
-        """), {"empresa_id": empresa_id, "data_fim": data_fim, "planejador": planejador or None})
+        """), {"empresa_id": empresa_id, "planejador": planejador or None})
         columns, rows = _linhas_com_datas_str(cursor)
         return {"columns": columns, "rows": rows, "count": len(rows)}
 

@@ -3,7 +3,7 @@
   var EMPRESA_KEY = "mazi_empresa_id";
   var EMPRESA_PADRAO = 1;
   var EMPRESAS_DISPONIVEIS = [
-    { id: 1, nome: "Mazi Máquina" },
+    { id: 1, nome: "Mazi Máquinas" },
     { id: 3, nome: "Mazi Automotiva" },
     { id: 5, nome: "Castersul" },
   ];
@@ -24,7 +24,9 @@
 
   function empresaNome() {
     var id = empresaId();
-    var found = EMPRESAS_DISPONIVEIS.find(function (e) { return e.id === id; });
+    var found = EMPRESAS_DISPONIVEIS.find(function (e) {
+      return e.id === id;
+    });
     return found ? found.nome : "Empresa " + id;
   }
 
