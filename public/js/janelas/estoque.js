@@ -208,7 +208,7 @@ window.Janelas.estoque = (function () {
       if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
       var items = itemsFromApi(data.columns, data.rows);
       var agora = Date.now();
-      var repInfo = ["Empresa: " + EMPRESA_ID, "Itens carregados: " + items.length, "Atualizado em: " + new Date(agora).toLocaleString("pt-BR")];
+      var repInfo = ["Empresa: " + window.Mazi.empresaNome(), "Itens carregados: " + items.length, "Atualizado em: " + new Date(agora).toLocaleString("pt-BR")];
       aplicarItensCarregados(items, repInfo, null);
       if (window.Mazi) {
         try {

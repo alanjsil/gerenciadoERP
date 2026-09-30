@@ -3500,6 +3500,21 @@ async def plano_alvo_dados(itens: str, empresa_id: int = 1):
 
 # Handler de excecao (nao rota) para 404: qualquer HTTPException 404 fora de
 # /api/* (path nao reconhecido, ou /index.html direto) recebe a pagina
+@app.get("/api/empresas")
+@rota_api
+async def listar_empresas():
+    with db_cursor() as (conn, cursor):
+        cursor.execute("""
+            SELECT COD_EMP AS id,
+                   COALESCE(NOME_FAN, RAZAO_SOCIAL) AS nome
+            FROM FOCCO3I.TEMPRESAS
+            WHERE COD_EMP IN (1, 3, 5)
+            ORDER BY COD_EMP
+        """)
+        rows = [{"id": int(r[0]), "nome": r[1]} for r in cursor.fetchall()]
+    return rows
+
+
 # personalizada de public/404.html. /api/* continua JSON (contrato da API),
 # e por so tratar status_code==404 isso nao interfere em 405 Method Not
 # Allowed (ex.: GET num endpoint POST-only) nem em outros HTTPException.

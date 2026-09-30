@@ -41,7 +41,15 @@ planejador, sempre `'0'` = todos) — nenhuma coluna que o app lê depende deles
 
 Antes de começar: `SNAPSHOT_PHASE=before pytest tests -q` (ver CLAUDE.md, seção Testes).
 
-### Fase 1 — Views e sinônimos (itens 1–4 + prefixos)
+### Fase 1 — Views e sinônimos (itens 1–4 + prefixos) — **CONCLUÍDA em 2026-09-29**
+
+Feita como descrito abaixo (`montar_ctes` + `_CTES_VIEWS` em `oracle_server.py`). Motivo que
+antecipou a fase: o `PPCP_MAZI_CONSULTA` não consegue receber `SELECT` nas 4 views (ORA-01720 — o
+OTIMIZA lê o FOCCO3I via `SELECT ANY TABLE`/role `DBA`, sem grant option, em 48 tabelas base).
+Validação via MCP (`MINUS` nos dois sentidos, CTE × view real): IPDV 333.057, IPDC 194.080, INFS
+415.616, CONF 2.345 linhas — 0 diferença. A decisão pendente da CONF ficou com a versão
+simplificada (só `TITENS_PLAN_CONF`), idêntica à view hoje. Suíte com o usuário limitado: 34
+passed, 1 skipped (Lista de Faltas, externo).
 
 Em `oracle_server.py`:
 

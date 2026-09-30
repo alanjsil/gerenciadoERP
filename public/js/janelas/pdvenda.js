@@ -114,7 +114,7 @@ window.Janelas.pdvenda = (function () {
       var registros = data.pedidos || [];
       var agora = Date.now();
       var linhas = [
-        "Empresa: " + EMPRESA_ID,
+        "Empresa: " + window.Mazi.empresaNome(),
         "Pedidos carregados: " + registros.length,
         "Escopo: somente pedidos com saldo em aberto (atendidos nao aparecem)",
         "Atualizado em: " + new Date(agora).toLocaleString("pt-BR"),

@@ -114,7 +114,7 @@ window.Janelas.ordens = (function () {
       });
       state.ordens = registros;
       popularSelectCentros(registros);
-      state.linhas = ["Empresa: " + EMPRESA_ID, "Ordens carregadas: " + registros.length, "Escopo: ordens abertas (exceto OFE)"];
+      state.linhas = ["Empresa: " + window.Mazi.empresaNome(), "Ordens carregadas: " + registros.length, "Escopo: ordens abertas (exceto OFE)"];
       if (window.Mazi) {
         try {
           await window.Mazi.dbSubstituirStore("ordens", registros);

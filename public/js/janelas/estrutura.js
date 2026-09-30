@@ -93,7 +93,7 @@ window.Janelas.estrutura = (function () {
       if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
       var produtos = data.produtos || [];
       var agora = Date.now();
-      var linhas = ["Empresa: " + EMPRESA_ID, "Produtos carregados: " + produtos.length];
+      var linhas = ["Empresa: " + window.Mazi.empresaNome(), "Produtos carregados: " + produtos.length];
       aplicarDadosCarregados(produtos, linhas);
       if (window.Mazi) {
         try {

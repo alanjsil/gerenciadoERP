@@ -101,14 +101,16 @@ Coisas importantes que não ficam óbvias lendo um endpoint isolado:
   item (política de estoque, tempo de reposição, tamanho de lote, `PROCEDENCIA` etc.), montada a
   partir de várias tabelas `FOCCO3I.TITENS_*`. Ela pode estar em estado `INVALID` como objeto real
   do banco, então **toda query que referencia ela pelo nome precisa passar por
-  `with_cli_itens_vw(sql)`**, que detecta a referência via regex e prefixa a query com `WITH
-CLI_ITENS_VW AS (...)` pra ela resolver como CTE em vez disso. Existe o mesmo problema (e a mesma
-  solução) para `MAZ_PLANEJAMENTO_PRODUCAO_VW`, via `with_planejamento_vw(sql)` — só que essa
-  função sempre inclui o CTE de `CLI_ITENS_VW` também quando precisa incluir o de planejamento,
-  porque a CTE de planejamento faz `JOIN` com a de `CLI_ITENS_VW` por dentro, e o Oracle não aceita
-  dois `WITH` de nível superior na mesma query (por isso as duas CTEs têm que entrar no mesmo
-  `WITH`). Um chamador que só precisa de `CLI_ITENS_VW` deve usar `with_cli_itens_vw`, não
-  `with_planejamento_vw`.
+  `montar_ctes(sql)`** (os nomes antigos `with_cli_itens_vw`/`with_planejamento_vw` são apelidos
+  dele), que detecta a referência via regex e prefixa a query com `WITH CLI_ITENS_VW AS (...)` pra
+  ela resolver como CTE em vez disso. O mesmo vale para `MAZ_PLANEJAMENTO_PRODUCAO_VW`,
+  `CLI_IPDV_VW`, `CLI_IPDC_VW`, `CLI_INFS_VW` e `CLI_CONF_ITENS_VW` — registradas em `_CTES_VIEWS`
+  com suas dependências; `montar_ctes` inclui as dependências e emite **um único** `WITH` (o Oracle
+  não aceita dois `WITH` de nível superior na mesma query). As quatro `CLI_I*_VW`/`CLI_CONF_ITENS_VW`
+  **não podem** ser lidas direto pelo usuário do app: o OTIMIZA lê o FOCCO3I via `SELECT ANY
+TABLE` (sem grant option), então o `GRANT SELECT` nelas falha com ORA-01720 — por isso viraram
+  CTE sobre FOCCO3I (validadas contra a view real via `MINUS` em 2026-09-29). Nunca referencie uma
+  view OTIMIZA nova direto numa query: copie como CTE e registre em `_CTES_VIEWS`.
 - **`MAZ_PLANEJAMENTO_PRODUCAO_VW`** é a outra view central: uma linha por `(item, tipo)`, onde
   `tipo` é `ORD` (ordem de fabricação aberta), `PDC` (pedido de compra aberto), `PDV_LIB`/`PDV_BLQ`
   (pedido de venda liberado/bloqueado), `DEM` (demanda de componente de ordem aberta de outro

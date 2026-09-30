@@ -442,9 +442,14 @@ window.Janelas.config = (function () {
   // Popula o select de empresas e troca de empresa_id ao selecionar; trocar
   // empresa é uma ação destrutiva (window.Mazi.setEmpresaId limpa o IndexedDB
   // local e recarrega a página), por isso pede confirmação antes.
-  function montarSeletorEmpresa() {
+  async function montarSeletorEmpresa() {
     var select = $("config-empresaSelect");
-    M.listarEmpresas().forEach(function (empresa) {
+    var empresas = M.listarEmpresas();
+    try {
+      var res = await M.fetchComTimeout(API_BASE + "/api/empresas");
+      if (res.ok) empresas = await res.json();
+    } catch (e) { /* fallback para lista hardcoded */ }
+    empresas.forEach(function (empresa) {
       var opt = document.createElement("option");
       opt.value = empresa.id;
       opt.textContent = empresa.nome;
