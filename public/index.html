@@ -21,6 +21,9 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
     <link rel="stylesheet" href="css/gerenciador.css" />
     <link rel="icon" type="image/png" href="favicon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+    <meta name="theme-color" content="#0f1117" />
   </head>
   <body>
     <div id="loadingOverlay">
@@ -239,9 +242,7 @@
                       <option value="todos">Centro: Todos</option>
                     </select>
                     <div class="dataline">
-                      <button type="button" id="ordens-toggleAtrasado" class="atalho" title="Mostrar somente ordens atrasadas">
-                        <i class="fa-solid fa-triangle-exclamation"></i> Atrasadas
-                      </button>
+                      <button type="button" id="ordens-toggleAtrasado" class="atalho" title="Mostrar somente ordens atrasadas"><i class="fa-solid fa-triangle-exclamation"></i> Atrasadas</button>
                       <button class="btn-limpar" id="ordens-btnLimpar" type="button"><i class="fa-solid fa-xmark"></i> Limpar</button>
                       <button type="button" id="ordens-chkSoVistas" class="atalho" title="Mostrar somente encontradas">Encontradas</button>
                     </div>
@@ -806,14 +807,20 @@
                 <button class="btn-header" id="relatorios-btnImprimir" type="button" style="display: none" title="Imprimir a lista atual (respeitando filtros e ordenação)">
                   <i class="fa-solid fa-print"></i> Imprimir
                 </button>
-                <button class="btn-header" id="relatorios-btnFinanceiro" type="button" style="display: none" title="Abrir o resumo financeiro (faturamento esperado × custo das matérias-primas em falta)">
+                <button
+                  class="btn-header"
+                  id="relatorios-btnFinanceiro"
+                  type="button"
+                  style="display: none"
+                  title="Abrir o resumo financeiro (faturamento esperado × custo das matérias-primas em falta)"
+                >
                   <i class="fa-solid fa-sack-dollar"></i> Relatório
                 </button>
                 <button class="btn-header info-icon" id="relatorios-btnNota" type="button" style="display: none" title="Ver observação sobre este relatório">
                   <i class="fa-solid fa-circle-info"></i>
                 </button>
               </div>
-              <div id="relatorios-notaPanel" style="display:none"></div>
+              <div id="relatorios-notaPanel" style="display: none"></div>
               <div class="filtros">
                 <div class="filtros-esq">
                   <div class="filtros-titulo"><i class="fa-solid fa-filter"></i> Filtros</div>
@@ -1115,5 +1122,6 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
     <script src="js/janelas/relatorios.js"></script>
     <script src="js/init.js"></script>
+    <script src="js/pwa.js"></script>
   </body>
 </html>

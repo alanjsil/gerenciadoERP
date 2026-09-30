@@ -322,6 +322,23 @@ FALTAS_API_COMPANY = os.environ.get("FALTAS_API_COMPANY", "maquinas")
 def favicon():
     return FileResponse("public/favicon.png")
 
+# --- PWA (app instalavel no celular) -------------------------------------
+# O navegador so oferece "Instalar app" em contexto seguro (HTTPS ou localhost)
+# e com manifest + service worker. O sw.js precisa ser servido da RAIZ (escopo "/")
+# e sem cache HTTP, senao uma versao nova dele demora a ser percebida.
+@app.get("/manifest.webmanifest")
+def pwa_manifest():
+    return FileResponse("public/manifest.webmanifest", media_type="application/manifest+json")
+
+@app.get("/sw.js")
+def pwa_service_worker():
+    return FileResponse(
+        "public/sw.js",
+        media_type="application/javascript",
+        headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"},
+    )
+
+app.mount("/icons", StaticFiles(directory="public/icons"), name="icons")
 app.mount("/css", StaticFiles(directory="public/css"), name="css")
 app.mount("/js", StaticFiles(directory="public/js"), name="js")
 
