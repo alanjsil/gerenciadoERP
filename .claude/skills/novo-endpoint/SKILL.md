@@ -1,18 +1,10 @@
 ---
 name: novo-endpoint
 description: >
-  Checklist passo a passo para adicionar uma rota GET nova em oracle_server.py
-  (Gerenciador MAZI) e, opcionalmente, expor o resultado como um relatório novo
-  em public/js/janelas/relatorios.js. Use esta skill sempre que o pedido for
-  para criar/adicionar/expor um endpoint, uma rota de API, uma consulta nova
-  ao Oracle, ou um relatório novo no dashboard MAZI — mesmo que o usuário não
-  diga explicitamente "endpoint" ou "relatório" (ex.: "preciso ver X agrupado
-  por Y", "cria uma tela que mostra...", "adiciona uma consulta que traz...").
+  Checklist passo a passo para adicionar uma rota GET nova em oracle_server.py (Gerenciador MAZI) e, opcionalmente, expor o resultado como um relatório novo em public/js/janelas/relatorios.js. Use esta skill sempre que o pedido for para criar/adicionar/expor um endpoint, uma rota de API, uma consulta nova ao Oracle, ou um relatório novo no dashboard MAZI — mesmo que o usuário não
+  diga explicitamente "endpoint" ou "relatório" (ex.: "preciso ver X agrupado por Y", "cria uma tela que mostra...", "adiciona uma consulta que traz...").
   Também use ao escrever o teste pytest correspondente em tests/test_endpoints.py.
-  Cobre as convenções específicas deste projeto: db_cursor(), empresa_id,
-  with_cli_itens_vw/with_planejamento_vw, saldo de estoque via
-  MAZ_RET_SLD_ESTQ_FC, explosão de estrutura via CLI_AUX_EP_PR, formato de
-  retorno {columns, rows, count}, e o framework genérico de RELATORIOS no frontend.
+  Cobre as convenções específicas deste projeto: db_cursor(), empresa_id, with_cli_itens_vw/with_planejamento_vw, saldo de estoque via  MAZ_RET_SLD_ESTQ_FC, explosão de estrutura via CLI_AUX_EP_PR, formato de retorno {columns, rows, count}, e o framework genérico de RELATORIOS no frontend.
 ---
 
 # Adicionar endpoint/relatório novo (Gerenciador MAZI)

@@ -3,30 +3,29 @@
 
 # Sempre LF
 *.js text eol=lf
-*.ts text eol=lf
-*.py text eol=lf
-*.html text eol=lf
 *.md text eol=lf
+*.py text eol=lf
+*.ts text eol=lf
 *.sql text eol=lf
-*.yml text eol=lf
-*.yaml text eol=lf
-*.json text eol=lf
 *.txt text eol=lf
-*.code-workspace text eol=lf
-.env text eol=lf
+*.yml text eol=lf
+*.html text eol=lf
+*.json text eol=lf
+*.yaml text eol=lf
 .env.* text eol=lf
+*.code-workspace text eol=lf
 
 # Windows
 *.bat text eol=crlf
 *.cmd text eol=crlf
 
 # Binários
+*.exe binary
 *.ico binary
-*.png binary
 *.jpg binary
-*.xlsx binary
-*.xlsm binary
 *.pdf binary
+*.png binary
 *.rar binary
 *.pptx binary
-.exe binary
+*.xlsm binary
+*.xlsx binary
