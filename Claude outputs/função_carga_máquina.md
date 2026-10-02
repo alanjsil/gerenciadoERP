@@ -166,8 +166,9 @@ achou → `semTempo = true`, `horasProducao = 0` pra essa operação (só o prep
 > agora são cadastro **do servidor**, compartilhado por todos os usuários e por todas as
 > empresas — trocar de empresa não zera mais nada disso.
 >
-> O object store `cargaMaquinaConfig` **continua sendo criado** pelo `onupgradeneeded` do
-> `main-logic.js` (não foi removido), mas nenhum código lê/escreve nele hoje — é resíduo.
+> O object store `cargaMaquinaConfig` **deixou de ser criado** pelo `onupgradeneeded` do
+> `main-logic.js` em 2026-10-02 (nenhum código lia/escrevia nele). Bancos que já existiam mantêm a store
+> vazia, porque a versão do IndexedDB não foi alterada — é só resíduo inofensivo.
 
 O banco IndexedDB `MaziMRP` está hoje na **versão 6** (não 5 — o bump 6 criou as stores do
 Plano-Alvo) e guarda ainda, para este módulo:
@@ -176,7 +177,7 @@ Plano-Alvo) e guarda ainda, para este módulo:
 | ---------------------- | ------------------------ | ------------------------------------------------------------ | ----------------------- |
 | `cargaMaquinaSnapshot` | `id` (só `"atual"`)      | Último agendamento calculado (operações serializadas + meta) | Sim                     |
 | `cargaMaquinaCenarios` | `id` (`"cm_"+timestamp`) | Cenários nomeados salvos pelo usuário                         | Sim                     |
-| `cargaMaquinaConfig`   | `chave`                  | **Resíduo** — criado, não usado mais (ver caixa acima)       | —                       |
+| `cargaMaquinaConfig`   | `chave`                  | **Resíduo** — não é mais criada; só existe em bancos antigos | —                       |
 | `planoAlvoLinhas` / `planoAlvoResultado` | `id`   | Da janela Plano-Alvo, não deste módulo                       | Sim                     |
 
 Chaves da config (no JSON do servidor; as constantes `CHAVE_*` em `cargamaquina.js`):
@@ -286,8 +287,11 @@ alternativa, **sem** o próprio evento de consumo dessa operação) a primeira d
 saldo voltaria a cobrir a necessidade — essa é a `dataDisponivel` do item faltante.
 
 **Ambiguidade de máscara**: se um código é produzido em mais de uma máscara diferente e não há
-correspondência exata, a produção própria é **ignorada** pra esse item (loga aviso uma vez,
-`console.warn`) — evita casar com a variante errada.
+correspondência exata, a produção própria é **ignorada** pra esse item — evita casar com a variante
+errada. Desde 2026-10-02 isso também aparece na tela: os códigos afetados ficam num `Set`
+(`estado._alertasMascaraMaterial`, recriado a cada `calcularAgendamento`) e o painel "Máscara ambígua
+na checagem de material" de `renderViolacoesMaterial` os lista, além do `console.warn` (uma vez por
+código). O Plano-Alvo não precisa disso: ele checa material com produção pendente vazia.
 
 **Loop de ponto-fixo** (`calcularAgendamento`, até `MAX_ITERACOES_MATERIAL = 6`): cada rodada acha
 os problemas do agendamento atual; pra cada um com `dataDisponivel` conhecida, registra um "piso"

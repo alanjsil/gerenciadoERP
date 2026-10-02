@@ -17,7 +17,6 @@ window.Janelas.pdcompra = (function () {
     itensPorPagina: 20,
     filtroStatus: "todos",
     filtroAtrasado: false,
-    hashAtual: null,
     processando: false,
     grupoExpandido: null,
     sortCol: "codigo",
@@ -81,7 +80,7 @@ window.Janelas.pdcompra = (function () {
     return itens;
   }
 
-  function aplicarPedidosCarregados(registros, meta, hash) {
+  function aplicarPedidosCarregados(registros, meta) {
     state.pedidos = registros || [];
     state.itens = achatarItens(state.pedidos);
     state.linhas = meta || [];
@@ -89,7 +88,6 @@ window.Janelas.pdcompra = (function () {
     state.pedidos.forEach(function (p) {
       state.pedidosPorId.set(p.id || p.numPedido, p);
     });
-    state.hashAtual = hash;
     state.paginaAtual = 1;
     state.grupoExpandido = null;
   }
@@ -113,7 +111,7 @@ window.Janelas.pdcompra = (function () {
       var registros = data.pedidos || [];
       var agora = Date.now();
       var linhas = ["Empresa: " + window.Mazi.empresaNome(), "Pedidos carregados: " + registros.length, "Escopo: Somente itens com saldo em aberto (atendidos não aparecem)"];
-      aplicarPedidosCarregados(registros, linhas, null);
+      aplicarPedidosCarregados(registros, linhas);
       if (window.Mazi) {
         try {
           await window.Mazi.dbSubstituirStore("pedidosCompra", registros);

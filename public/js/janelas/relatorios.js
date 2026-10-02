@@ -537,7 +537,10 @@ window.Janelas.relatorios = (function () {
   var dadosAtuais = { colunas: [], linhas: [] };
   var buscaToken = 0;
   var itemOrigemToken = 0;
-  var perfilItemToken = 0;
+  // Token unico do modal compartilhado (relatorios-modalDemandas): Demandas da Ordem e Perfil do
+  // Item escrevem nos MESMOS elementos, entao uma resposta atrasada de um nao pode sobrescrever o
+  // render do outro.
+  var modalDemandasToken = 0;
   var ordenacao = { col: -1, asc: true };
   var relatorioAtual = null;
   var buscaSoCodigo = false;
@@ -833,12 +836,15 @@ window.Janelas.relatorios = (function () {
     $("relatorios-modalDemandasTitulo").innerHTML = '<i class="fa-solid fa-diagram-project" style="color:var(--accent)"></i> Demandas da Ordem ' + esc(numOrdem);
     $("relatorios-modalDemandasBody").innerHTML = "<p>Carregando...</p>";
     $("relatorios-modalDemandas").classList.add("aberto");
+    var minhaChamada = ++modalDemandasToken;
     try {
       var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/ppcp/ordem-demandas?num_ordem=" + encodeURIComponent(numOrdem) + "&empresa_id=" + EMPRESA_ID);
       var data = await res.json();
+      if (minhaChamada !== modalDemandasToken) return; // outro clique ja trocou o modal - descarta resposta atrasada
       if (!res.ok) throw new Error(data.detail || "Falha ao consultar.");
       renderModalDemandas(data);
     } catch (e) {
+      if (minhaChamada !== modalDemandasToken) return;
       $("relatorios-modalDemandasBody").innerHTML = "<p>Erro: " + esc(e.message) + "</p>";
     }
   }
@@ -933,7 +939,7 @@ window.Janelas.relatorios = (function () {
     $("relatorios-modalDemandasTitulo").innerHTML = '<i class="fa-solid fa-id-card" style="color:var(--accent)"></i> Perfil do Item — ' + esc(codItem);
     $("relatorios-modalDemandasBody").innerHTML = "<p>Carregando...</p>";
     $("relatorios-modalDemandas").classList.add("aberto");
-    var minhaChamada = ++perfilItemToken;
+    var minhaChamada = ++modalDemandasToken;
     try {
       var url =
         API_BASE +
@@ -948,7 +954,7 @@ window.Janelas.relatorios = (function () {
       var res = await window.Mazi.fetchComTimeout(url);
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Falha ao consultar.");
-      if (minhaChamada !== perfilItemToken) return; // outro clique ja trocou o modal - descarta resposta atrasada
+      if (minhaChamada !== modalDemandasToken) return; // outro clique ja trocou o modal - descarta resposta atrasada
       $("relatorios-modalDemandasBody").innerHTML = renderModalPerfilItem(data, codItem, descItem);
       var toggleParamResumo = $("perfilItemToggleParamResumo");
       if (toggleParamResumo) {
@@ -959,7 +965,7 @@ window.Janelas.relatorios = (function () {
         });
       }
     } catch (e) {
-      if (minhaChamada !== perfilItemToken) return;
+      if (minhaChamada !== modalDemandasToken) return;
       $("relatorios-modalDemandasBody").innerHTML = "<p>Erro: " + esc(e.message) + "</p>";
     }
   }

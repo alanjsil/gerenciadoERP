@@ -18,7 +18,6 @@ window.Janelas.pdvenda = (function () {
     itensPorPagina: 20,
     filtroStatus: "todos",
     busca: "",
-    hashAtual: null,
     processando: false,
     grupoExpandido: null,
     sortCol: "codigo",
@@ -82,7 +81,7 @@ window.Janelas.pdvenda = (function () {
     return itens;
   }
 
-  function aplicarPedidosCarregados(registros, meta, hash) {
+  function aplicarPedidosCarregados(registros, meta) {
     state.pedidos = registros || [];
     state.itens = achatarItens(state.pedidos);
     state.linhas = meta || [];
@@ -90,7 +89,6 @@ window.Janelas.pdvenda = (function () {
     state.pedidos.forEach(function (p) {
       state.pedidosPorId.set(p.id || p.numPedido, p);
     });
-    state.hashAtual = hash;
     state.paginaAtual = 1;
     state.grupoExpandido = null;
   }
@@ -119,7 +117,7 @@ window.Janelas.pdvenda = (function () {
         "Escopo: somente pedidos com saldo em aberto (atendidos nao aparecem)",
         "Atualizado em: " + new Date(agora).toLocaleString("pt-BR"),
       ];
-      aplicarPedidosCarregados(registros, linhas, null);
+      aplicarPedidosCarregados(registros, linhas);
       if (window.Mazi) {
         try {
           await window.Mazi.dbSubstituirStore("pedidosVenda", registros);

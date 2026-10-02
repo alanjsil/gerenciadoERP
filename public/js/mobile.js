@@ -1330,6 +1330,11 @@
     return tipoItem ? '<span class="m-badge neutro">' + esc(tipoItem) + "</span>" : "";
   }
 
+  // Fantasma e' do vinculo pai->filho (TCAD_EST_ITE.TP_ESTRUTURA = 'F'), nao do item.
+  function badgeFantasma(fantasma) {
+    return fantasma ? '<span class="m-badge amarelo"><i class="fa-solid fa-ghost"></i> Fantasma</span>' : "";
+  }
+
   function cardEstrutura(p, i) {
     // quando o termo casou por componente (e nao pelo produto), mostra qual -
     // senao o card parece nao ter nada a ver com o que foi digitado
@@ -1420,6 +1425,7 @@
         qtdUnit: Number(c.quantidade || 0),
         qtdAcum: acum,
         tipoItem: c.tipoItem || (filho ? "F" : "C"),
+        fantasma: !!c.fantasma,
         ciclo: ciclo,
       });
       if (ciclo) {
@@ -1438,6 +1444,7 @@
             unidade: f.unidade,
             quantidade: f.quantidade,
             tipoItem: f.tipoItem,
+            fantasma: f.fantasma,
           },
           nivel + 1,
           acum,
@@ -1474,6 +1481,7 @@
             '"><div class="m-lin-esq"><div class="m-lin-tit">' +
             esc(c.codigo) +
             badgeTipoComp(c.tipoItem) +
+            badgeFantasma(c.fantasma) +
             '</div><small class="m-lin-sub">' +
             esc(c.descricao) +
             "</small></div>" +
@@ -1508,6 +1516,7 @@
             esc(l.cod) +
             "</span>" +
             (l.ciclo ? " (estrutura circular)" : "") +
+            (l.fantasma ? " " + badgeFantasma(true) : "") +
             '<small class="m-arv-desc">' +
             esc(l.desc) +
             "</small></div></div>" +

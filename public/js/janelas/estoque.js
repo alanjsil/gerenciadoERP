@@ -20,7 +20,6 @@ window.Janelas.estoque = (function () {
     sortAsc: true,
     itemsByCod: new Map(),
     itemsByAlmox: new Map(),
-    hashAtual: null,
     buscaSoCodigo: false,
   };
 
@@ -153,11 +152,10 @@ window.Janelas.estoque = (function () {
     return "interno";
   }
 
-  function aplicarItensCarregados(items, repInfo, hash) {
+  function aplicarItensCarregados(items, repInfo) {
     state.allItems = items;
     state.reportInfo = repInfo || [];
     state.warehouseData = agruparPorAlmox(state.allItems);
-    state.hashAtual = hash;
     buildIndices();
   }
 
@@ -209,7 +207,7 @@ window.Janelas.estoque = (function () {
       var items = itemsFromApi(data.columns, data.rows);
       var agora = Date.now();
       var repInfo = ["Empresa: " + window.Mazi.empresaNome(), "Itens carregados: " + items.length, "Atualizado em: " + new Date(agora).toLocaleString("pt-BR")];
-      aplicarItensCarregados(items, repInfo, null);
+      aplicarItensCarregados(items, repInfo);
       if (window.Mazi) {
         try {
           await window.Mazi.dbSubstituirStore("estoque", items);

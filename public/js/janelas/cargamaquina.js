@@ -534,6 +534,9 @@ window.Janelas.cargamaquina = (function () {
   }
 
   function calcularAgendamento(ops) {
+    // Codigos com producao em mais de uma mascara (a producao propria deles e' ignorada na
+    // checagem de material) - recomeca a cada calculo e e' exibido em renderViolacoesMaterial.
+    estado._alertasMascaraMaterial = new Set();
     if (!estado.turnos || !estado.turnos.agendamento) {
       estado.agendamentoAgora = null;
       return ops.map(function (op) {
@@ -916,11 +919,28 @@ window.Janelas.cargamaquina = (function () {
     var el = $("cargamaquina-violacoesMaterial");
     if (!el) return;
     var lista = extrairViolacoesMaterial(estado.operacoesAgendadasCompleto);
+    var ambiguos = estado._alertasMascaraMaterial ? Array.from(estado._alertasMascaraMaterial).sort() : [];
+    var htmlAmbiguos = "";
+    if (ambiguos.length) {
+      htmlAmbiguos =
+        '<details class="cm-violacoes-card"><summary><i class="fa-solid fa-triangle-exclamation" style="color:var(--yellow)"></i> Máscara ambígua na checagem de material <span class="contagem-chip">' +
+        ambiguos.length +
+        "</span></summary>" +
+        '<div style="padding:10px 14px;font-size:12px;line-height:1.5">Estes itens são produzidos em mais de uma máscara, sem correspondência exata com a máscara pedida. ' +
+        "A produção própria deles foi <b>ignorada</b> na checagem de material, então um risco de falta envolvendo esses itens pode ser exagerado: " +
+        ambiguos
+          .map(function (c) {
+            return M.esc(c);
+          })
+          .join(", ") +
+        ".</div></details>";
+    }
     if (!lista.length) {
-      el.innerHTML = "";
+      el.innerHTML = htmlAmbiguos;
       return;
     }
     var html =
+      htmlAmbiguos +
       '<details class="cm-violacoes-card"><summary><i class="fa-solid fa-boxes-packing" style="color:var(--yellow)"></i> Risco de Falta de Material <span class="contagem-chip">' +
       lista.length +
       "</span></summary>" +

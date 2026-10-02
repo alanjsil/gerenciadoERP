@@ -113,16 +113,3 @@ A função dispara 5 fetches sequenciais (mensal, top-produto valor/qtde, top-m�
 
 - **`src/*.js`** (9 arquivos: `cliItensVw.js`, `cockpit.js`, `comercial.js`, `db.js`, `empresas.js`, `menuAccess.js`, `myoParser.js`, `perfilItem.js`, `reports.js`) — resquício do backend Node.js anterior à migração pra Python. Confirmado 100% morto: não está mais nem versionado no git (listado no `.gitignore`), nada no projeto atual o executa ou importa. **Não removido** porque ainda tem valor de referência histórica (usado nesta própria sessão para checar a fórmula "oficial" de faturamento em `comercial.js`).
 - **7 endpoints "órfãos"** em `oracle_server.py` — nenhum arquivo do front-end os chama: `/api/tables`, `/api/views`, `/api/view/{view_name}`, `/api/table/{table_name}`, `/api/data/{name}`, `/api/tordens-bkp`, `/api/test`. Parecem ser as ferramentas manuais de exploração do schema que dão nome ao app (`FastAPI(title="Oracle Table Explorer")`) — prováveis utilitários de debug intencionais, não esquecidos. Não removidos.
-
-## 5. Arquivos alterados nesta sessão
-
-```
- oracle_server.py                | 79 +++++++++++++++++++++++++++++++++++++++++
- public/js/janelas/config.js     |  7 ----
- public/js/janelas/estoque.js    |  3 --
- public/js/janelas/ordens.js     |  5 ---
- public/js/janelas/pdcompra.js   |  3 --
- public/js/janelas/pdvenda.js    |  3 --
- public/js/janelas/relatorios.js | 21 ++++++++---
- public/js/window-manager.js     |  3 --
-```

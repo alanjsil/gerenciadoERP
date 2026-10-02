@@ -16,7 +16,6 @@ window.Janelas.estrutura = (function () {
     busca: "",
     sortCol: "codigo",
     sortAsc: true,
-    hashAtual: null,
     processando: false,
     modalAtualId: null,
     modalHistorico: [],
@@ -195,6 +194,13 @@ window.Janelas.estrutura = (function () {
     return '<span class="badge" style="background:var(--bg);color:var(--text2);border:1px solid var(--border)">' + esc(tipo) + "</span>";
   }
 
+  // Fantasma e' do vinculo pai->filho (TCAD_EST_ITE.TP_ESTRUTURA = 'F'), nao do item.
+  function badgeFantasmaHtml(fantasma) {
+    return fantasma
+      ? ' <span class="badge badge-fant" title="Fantasma neste vínculo: não gera necessidade nem desce na explosão do MRP"><i class="fa-solid fa-ghost"></i> Fantasma</span>'
+      : "";
+  }
+
   function renderTabelaGrupos(pagina) {
     var tbody = $("estrutura-tbodyGrupos");
     var termo = $("estrutura-busca").value.trim().toLowerCase();
@@ -288,6 +294,7 @@ window.Janelas.estrutura = (function () {
           "</td>" +
           "<td>" +
           badgeTipoHtml(c.tipoItem) +
+          badgeFantasmaHtml(c.fantasma) +
           "</td>" +
           "</tr>";
       });
@@ -399,7 +406,7 @@ window.Janelas.estrutura = (function () {
       if (exato) return exato;
       return produtosPorCodigo.get(codigo);
     }
-    function explodir(codigo, mascaraId, descricao, unidade, quantidade, tipoItem, nivel, caminho) {
+    function explodir(codigo, mascaraId, descricao, unidade, quantidade, tipoItem, fantasma, nivel, caminho) {
       var produto = resolverProduto(codigo, mascaraId);
       var ciclo = caminho.has(codigo);
       var nodo = {
@@ -408,6 +415,7 @@ window.Janelas.estrutura = (function () {
         unidade: unidade || (produto && produto.unidade) || "",
         quantidade: quantidade,
         tipoItem: tipoItem || (produto ? "F" : "C"),
+        fantasma: !!fantasma,
         nivel: nivel,
         ciclo: ciclo,
         filhos: [],
@@ -420,12 +428,12 @@ window.Janelas.estrutura = (function () {
         var novoCaminho = new Set(caminho);
         novoCaminho.add(codigo);
         produto.componentes.forEach(function (c) {
-          nodo.filhos.push(explodir(c.codigo, c.mascaraIdFilho, c.descricao, c.unidade, c.quantidade, c.tipoItem, nivel + 1, novoCaminho));
+          nodo.filhos.push(explodir(c.codigo, c.mascaraIdFilho, c.descricao, c.unidade, c.quantidade, c.tipoItem, c.fantasma, nivel + 1, novoCaminho));
         });
       }
       return nodo;
     }
-    var raiz = explodir(prod.codigo, prod.mascaraItemIdP, prod.descricao, prod.unidade, 1, "F", 0, new Set());
+    var raiz = explodir(prod.codigo, prod.mascaraItemIdP, prod.descricao, prod.unidade, 1, "F", false, 0, new Set());
     function achatar(nodo, fatorAcumulado, lista) {
       var qtdeAcumulada = Math.round(fatorAcumulado * nodo.quantidade * 10000) / 10000;
       lista.push({
@@ -436,6 +444,7 @@ window.Janelas.estrutura = (function () {
         quantidadeUnit: nodo.quantidade,
         quantidadeAcumulada: qtdeAcumulada,
         tipoItem: nodo.tipoItem,
+        fantasma: nodo.fantasma,
         ciclo: nodo.ciclo,
       });
       nodo.filhos.forEach(function (f) {
@@ -455,6 +464,7 @@ window.Janelas.estrutura = (function () {
       .map(function (l) {
         var recuo = 14 * l.nivel;
         var tipoLabel = l.tipoItem === "F" ? "Fabricado" : l.tipoItem === "C" ? "Comprado" : l.tipoItem || "";
+        if (l.fantasma) tipoLabel += " (Fantasma)";
         return (
           "<tr" +
           (l.ciclo ? ' style="color:#b91c1c;font-weight:700"' : "") +

@@ -225,14 +225,16 @@ TABLE` (sem grant option), então o `GRANT SELECT` nelas falha com ORA-01720 —
   (`t.DT_FIM IS NULL OR t.DT_FIM >= TRUNC(SYSDATE)`) é aplicado manualmente na query. Em nenhum dos
   dois caminhos o `DT_INI` do vínculo é filtrado — um vínculo com `DT_INI` no futuro (ainda não
   vigente) continua aparecendo; se isso precisar ser filtrado também, é um ajuste ainda não feito.
-  **Fantasma só existe pelo caminho da procedure.** `TCAD_EST_ITE` não tem coluna de fantasma — o
-  flag é do **item**, em `FOCCO3I.TITENS_PLANEJAMENTO.FANTASMA`, e `CLI_AUX_EP_PR` o resolve por
-  vínculo em `IND_FANTASMA`. Até 2026-09-30 `estrutura_listar` devolvia `tipoEstrutura`
-  (`TP_ESTRUTURA` cru: `'N'`/`'I'`/`'F'`, que é outra coisa) e um `totalFant` que comparava esse
-  valor com a string `"Fant"` — nunca casava, então o filtro/badge "Fantasma" da janela Estrutura,
-  o badge do mobile e a coluna "Fantasma" do CSV de `config.js` viviam sempre vazios. Os dois
-  campos e todos os consumidores foram removidos. Se um dia a janela precisar mesmo marcar
-  fantasma, a fonte é `TITENS_PLANEJAMENTO.FANTASMA` (ou a procedure), nunca `TP_ESTRUTURA`.
+  **Fantasma é atributo do vínculo, em `TCAD_EST_ITE.TP_ESTRUTURA = 'F'`** (valores existentes:
+  `'N'`, `'I'`, `'F'`; o `'F'` é o fantasma — **não** `'Fant'`). Não é flag do item: o mesmo filho
+  é fantasma sob um pai e normal sob outro (ex.: `30.010.1816` é `'F'` sob `40.020.1955`, `'N'` sob
+  `30.010.2773`, e `TITENS_PLANEJAMENTO.FANTASMA` do item é 0). A procedure `CLI_AUX_EP_PR` devolve esse
+  mesmo conceito por vínculo em `IND_FANTASMA`, e é por ele que a explosão do MRP (`posicao-estrutura`)
+  descarta o ramo. `estrutura_listar` devolve `fantasma: true/false` por componente (desde 2026-10-02),
+  exibido como badge "Fantasma" no desktop, no mobile e na coluna "Fantasma" do CSV. Cuidado com a
+  coincidência de letra: `tipoItem === 'F'` é **Fabricado** (tipo do item), outra coisa. Entre
+  2026-09-30 e 2026-10-02 esse campo ficou removido porque a comparação antiga era com a string
+  `"Fant"` e nunca casava — o erro estava no valor comparado, não na coluna.
   `PAI_ID`/`FILHO_ID` em `TCAD_EST_ITE` referenciam `TITENS.ID` (o item base) — não o nível
   itempr/máscara, e o vínculo em si não é específico de máscara (ver o comentário de
   `estrutura_listar`). Itens configuráveis (`TITENS.CONFIGURADO=1`) têm variantes em
@@ -294,8 +296,8 @@ cacheado numa promise).
   normalmente cacheado uma vez por carregamento de módulo numa variável local `EMPRESA_ID`) em vez
   de assumir um default — toda chamada de fetch precisa passar isso como `empresa_id`. Trocar de
   empresa esvazia as stores listadas no array `STORES` (as 10 que guardam dado de uma empresa
-  específica) e recarrega a página — `ordensVistas` e `cargaMaquinaConfig` ficam **de fora de
-  propósito** (preferência do usuário e config operacional, não dado de empresa). Ao criar uma store
+  específica) e recarrega a página — `ordensVistas` fica **de fora de propósito** (preferência do
+  usuário, não dado de empresa). Ao criar uma store
   nova, decida em qual dos dois grupos ela entra.
 - `fetchComTimeout(url, opcoes)` — wrapper central sobre o `fetch()` nativo, usado por toda chamada
   às APIs locais nos módulos de janela. Cancela a requisição via `AbortController` depois de
@@ -305,8 +307,9 @@ cacheado numa promise).
 - Um wrapper de IndexedDB (`dbGet`/`dbPut`/`dbGetAll`/`dbSubstituirStore`/`dbCount`) sobre um banco
   chamado `MaziMRP` (versão 6 hoje), com uma object store por domínio de dado (`estoque`,
   `estrutura`, `ordens`, `pedidosCompra`, `pedidosVenda`, `roteiros`, `ordensVistas`, mais
-  `cargaMaquinaConfig`/`cargaMaquinaSnapshot`/`cargaMaquinaCenarios` e
-  `planoAlvoLinhas`/`planoAlvoResultado`) — é um cache local do que a janela correspondente carregou
+  `cargaMaquinaSnapshot`/`cargaMaquinaCenarios` e `planoAlvoLinhas`/`planoAlvoResultado`; a antiga
+  `cargaMaquinaConfig` deixou de ser criada em 2026-10-02, e bancos existentes a mantêm vazia, porque
+  apagá-la exigiria subir a versão) — é um cache local do que a janela correspondente carregou
   por último do backend, não é fonte de verdade. Turnos/feriados/temposPadrao/recursosCentros de
   Carga Máquina **não** moram mais só aqui: são compartilhados entre usuários via `config.json` no
   backend (`GET`/`PUT /api/carga-maquina/config`).

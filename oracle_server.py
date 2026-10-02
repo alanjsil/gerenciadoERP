@@ -929,24 +929,20 @@ def _ordem_topologica_estrutura(adjacencia, raizes_item_ids):
                 fila.append(filho_id)
     return ordem_topologica, profundidade
 
-def _nettar_estrutura(adjacencia, ordem_topologica, necessidade_inicial_por_no, pos_por_no, todos_os_nos, necessidade_producao_ja_calculada=None):
+def _nettar_estrutura(adjacencia, ordem_topologica, necessidade_inicial_por_no, pos_por_no, todos_os_nos):
     # Necessidade BRUTA de um no = soma do que TODOS os pais dele (na ordem
     # topologica) ainda precisam depois de proprios nettados. Cada "no" e'
     # uma chave opaca (desde a migracao pra CLI_AUX_EP_PR, e' a tupla
     # (item_id, tmasc_item_id) - ver _montar_estrutura_via_ep); esta funcao
     # não presume nada sobre o formato da chave.
-    necessidade_producao_ja_calculada = necessidade_producao_ja_calculada or {}
     necessidade_por_no = dict(necessidade_inicial_por_no)
     saldo_por_no = {}
     for no in ordem_topologica:
         necessidade = necessidade_por_no.get(no, 0.0)
-        if no in necessidade_producao_ja_calculada:
-            necessidade_producao = necessidade_producao_ja_calculada[no]
-        else:
-            estoque, of_qtd, oc_qtd = pos_por_no.get(no, (0.0, 0.0, 0.0))
-            disponivel = estoque + of_qtd + oc_qtd
-            saldo_por_no[no] = disponivel - necessidade
-            necessidade_producao = max(0.0, necessidade - estoque - oc_qtd)
+        estoque, of_qtd, oc_qtd = pos_por_no.get(no, (0.0, 0.0, 0.0))
+        disponivel = estoque + of_qtd + oc_qtd
+        saldo_por_no[no] = disponivel - necessidade
+        necessidade_producao = max(0.0, necessidade - estoque - oc_qtd)
         if necessidade_producao > 0:
             for filho_no, _filho_cod, qtde_unit in adjacencia.get(no, []):
                 necessidade_por_no[filho_no] = necessidade_por_no.get(filho_no, 0.0) + necessidade_producao * qtde_unit
@@ -2143,7 +2139,8 @@ def ppcp_dados_planejamento(empresa_id: int = 1, cod_item:  str | None = None, d
 def estrutura_itens_sugestao(termo: str, empresa_id: int = 1):
     # Autocomplete do campo de busca do relatorio "Posicao de Planejamento por
     # Estrutura" - so sugere itens que tem estrutura cadastrada (aparecem como
-    # PAI em TCAD_EST_ITE), ja que o relatorio explode a partir do item
+    # PAI em TCAD_EST_ITE com vinculo vigente - DT_FIM nulo ou >= hoje, mesmo
+    # filtro de estrutura_listar), ja que o relatorio explode a partir do item
     # digitado. Busca por prefixo (LIKE termo%) e case-insensitive, pra achar
     # "ESTM24" digitando só "estm".
     termo = (termo or "").strip()
@@ -2155,6 +2152,7 @@ def estrutura_itens_sugestao(termo: str, empresa_id: int = 1):
               FROM CLI_ITENS_VW civ
               JOIN FOCCO3I.TCAD_EST_ITE t ON t.PAI_ID = civ.ITEM_ID AND t.EMPR_ID = civ.EMPR_ID
              WHERE civ.EMPR_ID = :empresa_id
+               AND (t.DT_FIM IS NULL OR t.DT_FIM >= TRUNC(SYSDATE))
                AND UPPER(civ.COD_ITEM) LIKE UPPER(:termo) || '%'
              ORDER BY civ.COD_ITEM
              FETCH FIRST 15 ROWS ONLY
@@ -2231,7 +2229,8 @@ def estrutura_listar(empresa_id: int = 1):
         cursor.execute(montar_ctes("""
             SELECT pai.ITEMPR_ID, pai.COD_ITEM, pai.ITEM_DESC_TECNICA, pai.COD_UNID_MED, pai.ITEM_CONFIGURADO,
                    t.SEQ_ORD, t.QTDE,
-                   filho.COD_ITEM, filho.ITEM_DESC_TECNICA, filho.COD_UNID_MED, filho.ITEG_TP_ITEM
+                   filho.COD_ITEM, filho.ITEM_DESC_TECNICA, filho.COD_UNID_MED, filho.ITEG_TP_ITEM,
+                   t.TP_ESTRUTURA
               FROM FOCCO3I.TCAD_EST_ITE t
               JOIN CLI_ITENS_VW pai ON pai.ITEM_ID = t.PAI_ID AND pai.EMPR_ID = t.EMPR_ID
               JOIN CLI_ITENS_VW filho ON filho.ITEM_ID = t.FILHO_ID AND filho.EMPR_ID = t.EMPR_ID
@@ -2264,7 +2263,7 @@ def estrutura_listar(empresa_id: int = 1):
         ordem_bases = []
         for row in estrutura_rows:
             (pai_itempr_id, pai_cod, pai_desc, pai_um, pai_configurado,
-             seq_ord, qtde, filho_cod, filho_desc, filho_um, filho_tp_item) = row
+             seq_ord, qtde, filho_cod, filho_desc, filho_um, filho_tp_item, tp_estrutura) = row
             base = bases.get(pai_itempr_id)
             if base is None:
                 base = {
@@ -2283,6 +2282,10 @@ def estrutura_listar(empresa_id: int = 1):
                 "unidade": filho_um or "",
                 "quantidade": float(qtde or 0),
                 "tipoItem": filho_tp_item,
+                # Fantasma e' atributo do VINCULO pai->filho (TCAD_EST_ITE.TP_ESTRUTURA = 'F'; os
+                # outros valores existentes sao 'N' e 'I'), nao do item: o mesmo filho pode ser fantasma sob
+                # um pai e normal sob outro. Nao confundir com tipoItem ('F' = Fabricado).
+                "fantasma": tp_estrutura == "F",
                 "mascaraIdFilho": "",
                 "seqOrd": seq_ord,
             })
@@ -3352,7 +3355,6 @@ def ordens_producao_listar(empresa_id: int = 1):
             SELECT o.ID, o.NUM_ORDEM, o.TIPO_ORDEM, o.SITUACAO,
                    z.COD_ITEM, z.ITEM_DESC_TECNICA, z.COD_UNID_MED,
                    o.TMASC_ITEM_ID,
-                   (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = o.TMASC_ITEM_ID) MASCARA,
                    o.QTDE, o.QTDE_ENTREGUE, o.QTDE_PENDENTE, o.QTDE_REFUGO,
                    o.DT_INICIAL, o.DT_FINAL
               FROM FOCCO3I.TORDENS o
@@ -3389,7 +3391,7 @@ def ordens_producao_listar(empresa_id: int = 1):
         ordens = []
         for row in rows:
             (oid, num_ordem, tipo_ordem, situacao, cod_item, desc_tecnica, cod_unid_med,
-             tmasc_item_id, mascara, qtde, qtde_entregue, qtde_pendente, qtde_refugo,
+             tmasc_item_id, qtde, qtde_entregue, qtde_pendente, qtde_refugo,
              dt_inicial, dt_final) = row
             centros = centros_por_ordem.get(oid, {})
             ordens.append({
@@ -3432,7 +3434,6 @@ def ordens_producao_detalhe(num_ordem: str, empresa_id: int = 1):
             SELECT o.ID, o.NUM_ORDEM, o.TIPO_ORDEM, o.SITUACAO,
                    z.COD_ITEM, z.ITEM_DESC_TECNICA, z.COD_UNID_MED,
                    o.TMASC_ITEM_ID,
-                   (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = o.TMASC_ITEM_ID) MASCARA,
                    o.QTDE, o.QTDE_ENTREGUE, o.QTDE_PENDENTE, o.QTDE_REFUGO,
                    o.DT_INICIAL, o.DT_FINAL
               FROM FOCCO3I.TORDENS o
@@ -3445,7 +3446,7 @@ def ordens_producao_detalhe(num_ordem: str, empresa_id: int = 1):
         if not cab:
             raise HTTPException(status_code=404, detail="Ordem aberta não encontrada para essa empresa/número.")
         (oid, num_ordem_v, tipo_ordem, situacao, cod_item, desc_tecnica, cod_unid_med,
-         tmasc_item_id, mascara, qtde, qtde_entregue, qtde_pendente, qtde_refugo,
+         tmasc_item_id, qtde, qtde_entregue, qtde_pendente, qtde_refugo,
          dt_inicial, dt_final) = cab
         ordem_id = oid
 
@@ -3610,7 +3611,6 @@ def carga_maquina_ordens(empresa_id: int = 1):
             SELECT o.ID, o.NUM_ORDEM, o.TIPO_ORDEM, o.SITUACAO,
                    z.COD_ITEM, z.ITEM_DESC_TECNICA, z.COD_UNID_MED,
                    o.TMASC_ITEM_ID,
-                   (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = o.TMASC_ITEM_ID) MASCARA,
                    o.QTDE, o.QTDE_ENTREGUE, o.QTDE_PENDENTE, o.QTDE_REFUGO,
                    o.DT_INICIAL, o.DT_FINAL
               FROM FOCCO3I.TORDENS o
@@ -3626,7 +3626,7 @@ def carga_maquina_ordens(empresa_id: int = 1):
         ordem_ids = []
         for row in cab_rows:
             (oid, num_ordem, tipo_ordem, situacao, cod_item, desc_tecnica, cod_unid_med,
-             tmasc_item_id, mascara, qtde, qtde_entregue, qtde_pendente, qtde_refugo,
+             tmasc_item_id, qtde, qtde_entregue, qtde_pendente, qtde_refugo,
              dt_inicial, dt_final) = row
             ordem = {
                 "id": str(oid),

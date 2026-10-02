@@ -109,11 +109,12 @@ Refeitos os mesmos três casos de teste dos fixes anteriores, direto contra o se
 - **Semântica de `QUANTIDADE`:** os testes confirmam que é a quantidade por unidade do PAI
   IMEDIATO (igual `TCAD_EST_ITE.QTDE`), consistente com a multiplicação em cascata que o Python já
   fazia — nenhuma mudança necessária na lógica de explosão além da troca de fonte dos vínculos.
-- **`TP_QTDE=1` / `P_TIPO='ITENS_ESTR'`:** seguimos usando os mesmos valores que o relatório nativo
-  do ERP usa; não foi necessário nem investigado nenhum outro valor.
-- O comentário do relatório do ERP sobre "SEM CONSIDERAR REGRA DE VALIDAÇÃO" não foi aprofundado —
-  não apareceu nenhuma discrepância nos testes feitos (vencido e fantasma continuam corretos), mas
-  se surgir algum caso estranho de estrutura no futuro, vale investigar essa regra primeiro.
+- **`TP_QTDE=1` / `P_TIPO='ITENS_ESTR'`:** investigado em 2026-10-02 (ver "Investigação do item 3.4"
+  abaixo). Os valores fixos estão corretos; não há ação.
+- O comentário do relatório do ERP sobre "SEM CONSIDERAR REGRA DE VALIDAÇÃO" **não é investigável
+  por leitura de código** (a procedure do ERP é wrapped). Não apareceu nenhuma discrepância nos
+  testes feitos (vencido e fantasma continuam corretos); se surgir algum caso estranho de
+  estrutura, comparar primeiro com o relatório nativo, começando por itens com perda/fórmula.
 
 ## Nota da verificação (2026-09-30)
 
@@ -147,9 +148,29 @@ TMASC_ITEM_ID)`** (~linhas 1617-1626) e soma `pos_por_no` dos nós daquele par (
   `test_ppcp_posicao_estrutura` (linha 106), `test_ppcp_posicao_itens` (linha 125) e
   `test_plano_alvo_dados` (linha 305) são testes normais, como o `CLAUDE.md` afirma. (Suíte não
   executada nesta auditoria: ela bate no Oracle ao vivo.)
-- **Pontos em aberto desta página continuam em aberto:** `TP_QTDE = 1` / `P_TIPO = 'ITENS_ESTR'`
-  seguem fixos na chamada (~linha 665) e a regra "SEM CONSIDERAR REGRA DE VALIDAÇÃO" do relatório
-  nativo segue não investigada.
+- **`TP_QTDE` / `P_TIPO`:** ver a seção seguinte (investigados em 2026-10-02).
 - **Referências obsoletas ainda dentro do código** (não alteradas nesta auditoria):
   `oracle_server.py` ~linhas 1418 e 2013 apontam para `claude/plano-migracao-cli-aux-ep-pr.md`, que
   foi removido — este documento é o substituto, hoje em `Claude outputs/`.
+
+## Investigação do item 3.4 (2026-10-02)
+
+Feita lendo `ALL_SOURCE` via MCP `oracle` (somente leitura). Conclusão: **os valores fixos estão
+corretos e não há ação de código.**
+
+- **`TP_QTDE` escolhe a coluna de quantidade:** em `OTIMIZA.CLI_AUX_EP_PR`,
+  `decode(TP_QTDE, 1, D.QTDE_CORRIGIDA, D.QTDE)`. Com `1` a árvore usa `QTDE_CORRIGIDA` (já com a
+  perda cadastrada); com outro valor, a `QTDE` crua. Para MRP o `1` é o desejado.
+- **Armadilha:** o mesmo parâmetro também vira a quantidade do item raiz e o `p_qtde_pai` de
+  `CLI_SEL_FILHOS_FC` (multiplicador da explosão). Com `1` é neutro; qualquer outro valor escalaria
+  a árvore *e* trocaria a coluna ao mesmo tempo. Não usar `TP_QTDE` para escalar a raiz.
+- **`P_TIPO`:** só `'ITENS_ESTR'` faz algo. Qualquer outro valor trunca as GTTs, não popula nada e
+  dá `commit` — a rota receberia árvore vazia sem erro.
+- **"Regra de validação":** `FOCCO3I.MAN_PLA_SELECIONA_FILHOS_ITEM` só delega (tipo `'P'` = produção,
+  `'A'` = alternativa) para `FOCCO3I.MAN_PLA_MONTA_FILHOS_ITEM`, que está **wrapped**. A regra só
+  pode ser avaliada por comportamento, comparando com o relatório nativo.
+- **Dimensão do risco:** dos 18.997 vínculos vigentes de `TCAD_EST_ITE`, só 21 (0,11%) têm
+  `QTDE_CORRIGIDA ≠ QTDE` (os mesmos com `PERC_PERDA > 0`; razão máxima 1,71); 151 têm
+  `DES_FORMULA*` e 1 tem `FORM_PERDA`. Qualquer efeito da validação ficaria nesse conjunto.
+- **Não verificado:** comparação da explosão do app com o relatório nativo para itens com perda
+  (a procedure escreve em GTT, e o MCP é somente leitura).

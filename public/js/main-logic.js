@@ -144,13 +144,11 @@
           if (!dbc.objectStoreNames.contains("pedidosVenda")) dbc.createObjectStore("pedidosVenda", { keyPath: "numPedido" });
           if (!dbc.objectStoreNames.contains("roteiros")) dbc.createObjectStore("roteiros", { keyPath: "codigo" });
           if (!dbc.objectStoreNames.contains("ordensVistas")) dbc.createObjectStore("ordensVistas", { keyPath: "numOrdem" });
-          // Carga Maquina: config (turnos/feriados/recursos por centro/tempos
-          // padrao, nao esvaziada ao trocar de empresa - mesmo comportamento
-          // do modulo original), snapshot do ultimo agendamento calculado e
-          // cenarios nomeados salvos pelo usuario (ambos esvaziados ao trocar
-          // de empresa, ver STORES acima - referenciam numeros de ordem de
-          // uma empresa especifica).
-          if (!dbc.objectStoreNames.contains("cargaMaquinaConfig")) dbc.createObjectStore("cargaMaquinaConfig", { keyPath: "chave" });
+          // Carga Maquina: snapshot do ultimo agendamento calculado e cenarios
+          // nomeados salvos pelo usuario (ambos esvaziados ao trocar de empresa,
+          // ver STORES acima - referenciam numeros de ordem de uma empresa
+          // especifica). A config (turnos/feriados/recursos) mora no config.json
+          // do servidor.
           if (!dbc.objectStoreNames.contains("cargaMaquinaSnapshot")) dbc.createObjectStore("cargaMaquinaSnapshot", { keyPath: "id" });
           if (!dbc.objectStoreNames.contains("cargaMaquinaCenarios")) dbc.createObjectStore("cargaMaquinaCenarios", { keyPath: "id" });
           // Plano-Alvo (agendamento reverso, simulacao): plano digitado

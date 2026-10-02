@@ -21,15 +21,22 @@ window.Janelas.config = (function () {
   }
 
   // Embrulha uma função de exportação para mostrar feedback de sucesso/vazio/erro
-  // sem repetir o try/catch em cada botão de exportar.
+  // sem repetir o try/catch em cada botão de exportar. Desabilita o botão enquanto
+  // exporta: cada clique dispara uma consulta pesada ao backend, e dois cliques
+  // seguidos ocupariam duas conexões do pool.
   function exportarComFeedback(nomeTipo, fn) {
-    return async function () {
+    return async function (ev) {
+      var botao = ev && ev.currentTarget;
+      if (botao && botao.disabled) return;
+      if (botao) botao.disabled = true;
       try {
         var gerou = await fn();
         feedback("config-feedbackExportar", gerou ? "Exportado: " + nomeTipo + "." : "Nenhum dado de " + nomeTipo + " carregado para exportar.");
       } catch (e) {
         console.error(e);
         feedback("config-feedbackExportar", "Erro ao exportar " + nomeTipo + ".");
+      } finally {
+        if (botao) botao.disabled = false;
       }
     };
   }
@@ -128,6 +135,7 @@ window.Janelas.config = (function () {
       { titulo: "Quantidade", tipo: "numero" },
       { titulo: "Unidade", tipo: "cru" },
       { titulo: "Tipo", tipo: "texto" },
+      { titulo: "Fantasma", tipo: "texto" },
       { titulo: "Sequência", tipo: "cru" },
     ];
 
@@ -145,6 +153,7 @@ window.Janelas.config = (function () {
           c.quantidade,
           c.unidade,
           c.tipoItem === "F" ? "Fabricado" : c.tipoItem === "C" ? "Comprado" : c.tipoItem,
+          c.fantasma ? "Sim" : "",
           c.seqOrd,
         ]);
       });

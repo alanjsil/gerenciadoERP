@@ -2,13 +2,15 @@
 
 > **Verificado em 2026-09-30:** parcialmente histórico — o filtro que estava em `_montar_adjacencia_estrutura` foi absorvido pela migração para `CLI_AUX_EP_PR` (essa função não existe mais); o filtro de `DT_FIM` em `estrutura_listar` e o vínculo Fantasma exibido (não filtrado) nessa janela continuam valendo. Pendência de `ITEM_SIT` segue aberta — ver nota no final.
 
+> **Atualização de 2026-10-01:** (1) a pendência de `ITEM_SIT` **foi resolvida** — `estrutura_listar` passou a filtrar item inativo (pai e filho), ver "Atualização de 2026-10-01" no final; (2) `DT_INI` ficou **decidido: não filtrar**; (3) o valor `'Fant'` citado nas seções 2 e na nota de 2026-09-30 **estava errado: o valor real é `'F'`**; a janela Estrutura voltou a exibir o fantasma em 2026-10-02 (ver "Atualização de 2026-10-01" no final).
+
 **Data:** 16/09/2026
 **Arquivo (na época):** `oracle_server.py` (`_montar_adjacencia_estrutura`, usada por
 `/api/ppcp/posicao-estrutura` e `/api/ppcp/posicao-itens`; e `estrutura_listar`, usada por
 `/api/estrutura/listar`, janela "Estrutura"), repo "Gerenciador MAZI"
 (`C:\Users\pcp2\Downloads\OC`)
 
-> **Status atual (18/09/2026):** este documento junta duas correções que eram registradas
+> **Status atual 2026/09/18:** este documento junta duas correções que eram registradas
 > separadamente (`correcao-estrutura-ignora-vinculo-vencido.md` e
 > `correcao-estrutura-exclui-vinculo-fantasma.md`, ambos removidos). A causa raiz comum dos dois
 > problemas — o BOM cru (`FOCCO3I.TCAD_EST_ITE`) sendo explodido "na mão" em Python
@@ -73,7 +75,7 @@ Confirmado no schema: "Fantasma" **não** é a mesma coisa que o status Normal/I
 (`FOCCO3I.TITENS.SIT`), nem o flag `FOCCO3I.TITENS_PLANEJAMENTO.FANTASMA` (esse é global por item,
 exposto em `CLI_ITENS_VW.FANTASMA` — não é o que o usuário estava descrevendo). O atributo correto
 é `FOCCO3I.TCAD_EST_ITE.TP_ESTRUTURA`, uma coluna da própria linha de vínculo pai→filho, com o
-valor literal `'Fant'` quando aquele vínculo específico é fantasma. Isso bate exatamente com o
+valor literal `'Fant'` quando aquele vínculo específico é fantasma _(correção posterior: o valor real é `'F'`)_. Isso bate exatamente com o
 comportamento relatado: o mesmo `FILHO_ID` pode ter uma linha com `TP_ESTRUTURA = 'Fant'` sob um
 `PAI_ID` e outra linha normal (`TP_ESTRUTURA` diferente/nulo) sob outro `PAI_ID`.
 
@@ -104,7 +106,7 @@ normalmente, com o rótulo "Fantasma" — as duas correções desta página eram
 posição/necessidade (o pedido foi para excluir do cálculo, mantendo a visão de referência intacta
 na janela "Estrutura", que só ganhou o filtro de `DT_FIM`, não o de Fantasma).
 
-### Pendente identificado na época
+### Pendente identificado na época (resolvido em 2026-10-01 — ver "Atualização de 2026-10-01" no final)
 
 Investigar a coluna de status Normal/Inativo (`FOCCO3I.TITENS.SIT`, exposta como `ITEM_SIT` em
 `CLI_ITENS_VW`) — usuário confirmou que itens Inativos não apareciam mais (efeito colateral da
@@ -137,8 +139,7 @@ Conferido em [`../oracle_server.py`](../oracle_server.py) e em
 
 - `_montar_adjacencia_estrutura` **não existe mais** no arquivo (zero ocorrências) — confirma a
   seção "O que vale hoje". A explosão é feita por `_montar_estrutura_via_ep` (~linha 663).
-- **Fantasma:** `_montar_estrutura_via_ep` seleciona `w.IND_FANTASMA` de `CLI_AUX_EP_WK` (~linha
-  670) e, quando o flag está ligado, faz `continue` **antes** de criar a aresta (~linhas 684-692) —
+- **Fantasma:** `_montar_estrutura_via_ep` seleciona `w.IND_FANTASMA` de `CLI_AUX_EP_WK` (~linha 670) e, quando o flag está ligado, faz `continue` **antes** de criar a aresta (~linhas 684-692) —
   nem o item fantasma nem o ramo abaixo dele (por aquele vínculo) entram na adjacência, logo ficam
   fora do netting. Comportamento da seção 2 preservado, só a fonte do flag mudou.
 - **`estrutura_listar` / `/api/estrutura/listar`** (~linhas 1989-2102): continua lendo
@@ -163,3 +164,29 @@ Conferido em [`../oracle_server.py`](../oracle_server.py) e em
   removido, absorvido por este documento) e ~linhas 1418/2013 citam
   `claude/plano-migracao-cli-aux-ep-pr.md` (removido, substituído por
   `Claude outputs/migracao-cli-aux-ep-pr-concluida.md`).
+
+## Atualização de 2026-10-01
+
+- **`ITEM_SIT` (item inativo) — resolvido.** `estrutura_listar` agora exige pai **e** filho ativos:
+  `pai.ITEM_SIT = 1 AND pai.ITEMPR_ID_SIT = 1 AND filho.ITEM_SIT = 1 AND filho.ITEMPR_ID_SIT = 1`
+  (`oracle_server.py` ~2240-2241), e a query das máscaras exige `i.SIT = 1 AND ie.SIT = 1`. É a mesma
+  regra de `/api/ppcp/dados-planejamento`. Entrou no commit `8cd8e0c`. O bullet "Pendência da época
+  ainda aberta (`ITEM_SIT`)" da nota de 2026-09-30 está, portanto, desatualizado. A CTE `CLI_ITENS_VW`
+  continua sem filtro de `SIT`, de propósito (o filtro é por consulta). A explosão por `CLI_AUX_EP_PR`
+  não foi verificada quanto a item inativo.
+- **`DT_INI` — decisão: não filtrar.** Um vínculo com `DT_INI` no futuro continua aparecendo, de
+  propósito. O trecho "Não foi alterado (e não foi verificado) o `DT_INI`" e o bullet de `DT_INI` da
+  nota de 2026-09-30 passam a ser uma decisão, não uma lacuna.
+- **Fantasma na janela Estrutura — restaurado em 2026-10-02, agora correto.** O valor que marca o
+  vínculo fantasma em `TCAD_EST_ITE.TP_ESTRUTURA` é **`'F'`** (não `'Fant'`, como esta página e o código
+  antigo diziam — por isso a comparação nunca casava). Os outros valores existentes são `'N'` e `'I'`.
+  Verificado no banco com `30.010.1816`: vínculo `'F'` sob `40.020.1955` (fantasma; `CLI_AUX_EP_PR`
+  devolve `IND_FANTASMA = 1` e a posição-estrutura não o mostra), `'N'` sob `30.010.2773`, `'I'` sob
+  `MAP55`; `TITENS_PLANEJAMENTO.FANTASMA` do item = 0. Ou seja, **a conclusão da seção 2 estava certa
+  quanto ao atributo (é do vínculo, em `TP_ESTRUTURA`), errada só quanto ao valor**, e a remoção de
+  2026-09-30 (que tratou `TP_ESTRUTURA` como "outra coisa") foi um engano. `estrutura_listar` agora devolve
+  `fantasma` por componente; o desktop, o mobile e o CSV exibem. Na empresa 1, 152 dos 10.591 vínculos
+  vigentes são fantasma. Atenção: `tipoItem = 'F'` continua sendo Fabricado.
+- **`/api/estrutura/itens-sugestao` — resolvido.** Ganhou o filtro de `DT_FIM` (item 3.3 de
+  `../Ações pendentes.md`); era a terceira consulta a `TCAD_EST_ITE` sem ele. O bullet "Lacuna adicional"
+  da nota de 2026-09-30 está, portanto, desatualizado.
