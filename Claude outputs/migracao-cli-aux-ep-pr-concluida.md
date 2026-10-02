@@ -9,10 +9,10 @@
 
 Este documento substitui, na prática, a causa raiz comum descrita em duas correções anteriores:
 
-- `correcao-estrutura-vinculo-vencido-e-fantasma.md` (une o que antes eram
-  `correcao-estrutura-ignora-vinculo-vencido.md` e `correcao-estrutura-exclui-vinculo-fantasma.md`)
-- `correcao-posicao-itens-mascaras-raiz-mescladas.md` (a separação de máscara na raiz,
-  descrita ali, continua valendo e foi generalizada — ver abaixo)
+- a correção de vínculo vencido e de vínculo fantasma na explosão de estrutura
+- a separação de máscara na raiz de `/api/ppcp/posicao-itens` (continua valendo e foi generalizada — ver abaixo)
+
+(o resumo dessas correções e das regras que ficaram está em `licoes-auditorias-e-correcoes.md`)
 
 e conclui o plano que havia sido proposto (o documento de plano foi removido depois de
 implementado — este documento é o registro final).
@@ -49,7 +49,7 @@ Isso resolve, na fonte, os três problemas que antes precisavam de correção ma
 A mudança estrutural mais importante: em vez de identificar um item da árvore só pelo `item_id`,
 todo o motor (adjacência, netting, posição, consolidação) agora trata cada nó como a dupla
 `(item_id, tmasc_item_id)`. Isso generaliza, para QUALQUER nível da árvore, a mesma separação por
-máscara que antes só existia pra raiz (`correcao-posicao-itens-mascaras-raiz-mescladas.md`):
+máscara que antes só existia pra raiz (ver `licoes-auditorias-e-correcoes.md`, seção 4):
 
 - **Explosão/adjacência:** `_montar_estrutura_via_ep` monta `adjacencia[(item_id_pai, masc_pai)] =
 [((item_id_filho, masc_filho), cod, qtde), ...]` lendo `NULLIF(TMASC_ITEM_ID, 0)` de cada linha de

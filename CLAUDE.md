@@ -201,7 +201,7 @@ TABLE` (sem grant option), então o `GRANT SELECT` nelas falha com ORA-01720 —
   linha). **A query que usar essas CTEs precisa do bind `:empresa_id`.** As colunas têm prefixo
   (`S_`, `T_`, `M_`) de propósito, para não dar ORA-00918 ao juntar com `MAZ_PLANEJAMENTO_PRODUCAO_VW`
   /`CLI_ITENS_VW`. Para item configurável: máscara nula = `SLD_ESTQ_TOT`, máscara informada =
-  `SLD_ESTQ_MASC`. Migrado em 2026-10-01 (item 2.3 de `Ações pendentes.md`); `/api/estoque/saldo`
+  `SLD_ESTQ_MASC`. Migrado em 2026-10-01 (Fase 2 de `plano-remover-dependencia-otimiza.md`); `/api/estoque/saldo`
   continua com a lógica própria, que ainda traz custo.
 - **Multi-empresa (`empresa_id`)**: o ERP hospeda várias empresas (1, 3, 5). Toda rota recebe
   `empresa_id: int = 1` como query param com default — o default nunca é de fato usado, porque o
@@ -405,21 +405,20 @@ sobe um nível (`../oracle_server.py`).
   de reagendamento). Leia antes de tocar em `public/js/janelas/cargamaquina.js` ou
   `/api/carga-maquina/ordens`.
 - `Claude outputs/plano-remover-dependencia-otimiza.md` é o plano em 6 fases para o app ler **só**
-  `FOCCO3I`, sem nenhum objeto do schema OTIMIZA e sem criar objeto novo no banco. Fase 1 (as views
-  `CLI_I*_VW`/`CLI_CONF_ITENS_VW` viradas CTE) está concluída; as fases 2 a 5 (saldo de estoque,
-  situação da demanda, perfil do item, explosão de estrutura) **não foram iniciadas** e a fase 6
-  (grants + documentação) está parcial — a documentação saiu, o `REVOKE`/`DROP SYNONYM` não. As fases
-  4 e 5 estão bloqueadas por grants que o usuário do app ainda não tem. Leia antes de mexer em qualquer coisa que toque `OTIMIZA.*` — e ver
-  `Ações pendentes.md`.
+  `FOCCO3I`, sem nenhum objeto do schema OTIMIZA e sem criar objeto novo no banco. Situação em
+  2026-10-02: Fase 1 (views `CLI_I*_VW`/`CLI_CONF_ITENS_VW` viradas CTE) e Fase 2 (saldo de estoque via
+  CTEs `SLD_ESTQ*`) concluídas; Fase 5 (explosão de estrutura sem `CLI_AUX_EP_PR`) **ignorada** por falta
+  de vantagem — a procedure continua em uso; Fases 3 (situação da demanda) e 4 (perfil do item) em
+  aberto, a 4 bloqueada por grants que o usuário do app ainda não tem; Fase 6 (grants + documentação)
+  parcial. Leia antes de mexer em qualquer coisa que toque `OTIMIZA.*` — e ver `Ações pendentes.md`.
 - `Claude outputs/migracao-cli-aux-ep-pr-concluida.md` documenta a migração do motor de explosão de
   estrutura para `CLI_AUX_EP_PR`/`CLI_AUX_EP_WK` (ver seção de BOM/estrutura acima) e junta o que
   antes era descrito por três correções pontuais separadas.
-- `Claude outputs/correcao-*.md` (`correcao-estrutura-vinculo-vencido-e-fantasma`,
-  `correcao-estoque-zerado-sem-planejamento-em-aberto`,
-  `correcao-netting-of-nao-gera-demanda-componentes`,
-  `correcao-posicao-itens-mascaras-raiz-mescladas`) são os registros das correções pontuais que
-  antecederam (e, no caso do primeiro, foram absorvidas por) a migração acima — ver o cabeçalho de
-  cada um pra saber o que ainda vale hoje e o que só é histórico.
+- `Claude outputs/licoes-auditorias-e-correcoes.md` reúne, num arquivo só, as regras e os
+  aprendizados das auditorias e correções de setembro/2026 (conexão/timeout Oracle, tokens contra race
+  condition no front, armadilhas de NULL e de view de planejamento, faturamento por `VLR_CONTABIL`,
+  regras de netting/máscara e de estrutura — vínculo vencido, item inativo, fantasma). Substituiu os
+  antigos `AUDITORIA-*.md` e `correcao-*.md`; leia antes de mexer em netting, estrutura ou faturamento.
 - `Claude outputs/plano-estabilidade-servidor-24x7.md` documenta o diagnóstico de "o servidor para
   de responder depois de ficar ocioso" e as mudanças feitas em 2026-09-30 (rotas `def`, pool com
   ping/timeouts, `/api/health`, serviço NSSM + watchdog em `servico/`), com o roteiro para confirmar
@@ -428,9 +427,6 @@ sobe um nível (`../oracle_server.py`).
   de posição/estrutura (`/api/ppcp/relatorio-financeiro`).
 - `Claude outputs/sugestao_producao_capacidade_calculos.md` é **proposta**, não implementação —
   confira o cabeçalho de status antes de assumir que algo ali existe no código.
-- `Claude outputs/AUDITORIA-*.md` são retratos de auditoria de sessões passadas, não documentos
-  vivos — úteis para histórico, mas não trate como estado atual sem conferir no código. Cada um tem
-  no topo um bloco "Revisão de status" dizendo o que já foi corrigido e o que segue aberto.
 - `Ações pendentes.md` (raiz) é o inventário consolidado do que está em aberto em todos esses
   documentos, com severidade e esforço — é o melhor ponto de partida para "o que falta fazer".
 - `Claude outputs/Outros Docs/` guarda o que não é documentação narrativa: `requirements.txt` e

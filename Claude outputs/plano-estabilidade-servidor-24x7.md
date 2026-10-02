@@ -330,7 +330,7 @@ As fases 1 e 2 juntas atacam a causa provável; a 4 garante que, mesmo se aparec
 
 **Documentação:** `CLAUDE.md` (Comandos, Pool de conexões, novas seções "Rotas síncronas" e
 `/api/health`, lista de documentos), a skill `.claude/skills/novo-endpoint/SKILL.md` (exemplo e
-regra agora usam `def`) e `Ações pendentes.md` (itens 1.1 e 1.2).
+regra agora usam `def`).
 
 ### 6.2 Onde a implementação difere da proposta (seções 2.1 a 2.3)
 

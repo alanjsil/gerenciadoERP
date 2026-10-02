@@ -1815,8 +1815,8 @@ def ppcp_posicao_itens(itens: str, empresa_id: int = 1):
         # (codigo, mascara) e' alcancado por mais de um NO (o mesmo
         # vinculo/mascara reencontrado por caminhos diferentes), a posicao
         # exibida soma a de cada um desses nos - generaliza pra qualquer
-        # nivel a mesma correcao que ja fizemos pra raiz em
-        # claude/correcao-posicao-itens-mascaras-raiz-mescladas.md. As
+        # nivel a mesma correcao que ja fizemos pra raiz (ver
+        # "Claude outputs/licoes-auditorias-e-correcoes.md", secao 4). As
         # raizes ja tem linha(s) propria(s) montada(s) acima, uma por
         # instancia/mascara.
         raizes_nos_set = set(raizes_nos)
@@ -2214,7 +2214,7 @@ def estrutura_listar(empresa_id: int = 1):
     # quantidade "crua" da linha, sem resolver a formula.
     #
     # só considera vinculo VIGENTE (DT_FIM nulo ou >= hoje) - mesma correcao
-    # aplicada em claude/correcao-estrutura-ignora-vinculo-vencido.md - pra
+    # aplicada (ver "Claude outputs/licoes-auditorias-e-correcoes.md", secao 5) - pra
     # essa janela ficar consistente com a Posicao de Planejamento por
     # Estrutura. Essa janela continua lendo TCAD_EST_ITE direto (não usa
     # CLI_AUX_EP_PR como o calculo de posicao passou a usar - ver
