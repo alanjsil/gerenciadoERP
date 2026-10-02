@@ -4,7 +4,7 @@ description: >
   Checklist passo a passo para adicionar uma rota GET nova em oracle_server.py (Gerenciador MAZI) e, opcionalmente, expor o resultado como um relatório novo em public/js/janelas/relatorios.js. Use esta skill sempre que o pedido for para criar/adicionar/expor um endpoint, uma rota de API, uma consulta nova ao Oracle, ou um relatório novo no dashboard MAZI — mesmo que o usuário não
   diga explicitamente "endpoint" ou "relatório" (ex.: "preciso ver X agrupado por Y", "cria uma tela que mostra...", "adiciona uma consulta que traz...").
   Também use ao escrever o teste pytest correspondente em tests/test_endpoints.py.
-  Cobre as convenções específicas deste projeto: db_cursor(), empresa_id, with_cli_itens_vw/with_planejamento_vw, saldo de estoque via  MAZ_RET_SLD_ESTQ_FC, explosão de estrutura via CLI_AUX_EP_PR, formato de retorno {columns, rows, count}, e o framework genérico de RELATORIOS no frontend.
+  Cobre as convenções específicas deste projeto: db_cursor(), empresa_id, montar_ctes, saldo de estoque via  MAZ_RET_SLD_ESTQ_FC, explosão de estrutura via CLI_AUX_EP_PR, formato de retorno {columns, rows, count}, e o framework genérico de RELATORIOS no frontend.
 ---
 
 # Adicionar endpoint/relatório novo (Gerenciador MAZI)
@@ -19,7 +19,7 @@ completa; esta skill é o roteiro prático de como aplicá-la ao adicionar algo 
 ## Passo 0 — confirme nome de tabela/coluna antes de escrever a query
 
 Não adivinhe nome de tabela/coluna a partir de outras queries do arquivo — elas podem já estar
-desatualizadas. Se o MCP `oracle-local` estiver disponível na sessão, use `describe_table` (ou
+desatualizadas. Se o MCP `oracle` estiver disponível na sessão, use `describe_table` (ou
 `run_query` com um `SELECT` pequeno) para confirmar contra o banco real antes de escrever a query
 nova. Isso é bem mais barato que escrever a rota, rodar, e só então descobrir que a coluna se chama
 diferente.
@@ -68,23 +68,22 @@ Pontos que não são opcionais:
 - **Formato de retorno**: `{"columns": [...], "rows": [...], "count": n}` — esse é o "contrato"
   que os testes conferem. `count` é o `len(rows)`; alguns endpoints antigos do repo omitem `count`,
   mas prefira incluir em rota nova.
-- **Se a query referenciar `CLI_ITENS_VW`**: envolva a string SQL com `with_cli_itens_vw(sql)` antes
+- **Se a query referenciar `CLI_ITENS_VW`**: envolva a string SQL com `montar_ctes(sql)` antes
   de passar para `cursor.execute`. Essa view pode estar `INVALID` como objeto real do Oracle; a
   função detecta a referência via regex e reescreve a query como uma CTE (`WITH CLI_ITENS_VW
 AS (...)`) que não depende do objeto compilado. Exemplo real (linha ~1482 de
   `oracle_server.py`):
   ```python
-  cursor.execute(with_cli_itens_vw("""
+  cursor.execute(montar_ctes("""
       SELECT DISTINCT civ.COD_ITEM, civ.ITEM_DESC_TECNICA
         FROM CLI_ITENS_VW civ
        WHERE civ.EMPR_ID = :empresa_id
   """), {"empresa_id": empresa_id})
   ```
-- **Se a query referenciar `MAZ_PLANEJAMENTO_PRODUCAO_VW`**: use `with_planejamento_vw(sql)` em vez
-  de `with_cli_itens_vw` — ela já inclui a CTE de `CLI_ITENS_VW` por dentro (a CTE de planejamento
-  faz `JOIN` com ela, e o Oracle não aceita dois `WITH` de nível superior na mesma query). Nunca
-  empilhe as duas funções na mesma query; se precisar só de `CLI_ITENS_VW`, use só
-  `with_cli_itens_vw`.
+- **Se a query referenciar `MAZ_PLANEJAMENTO_PRODUCAO_VW`**: use o mesmo `montar_ctes(sql)` — ele já inclui
+  a CTE de `CLI_ITENS_VW` por dentro (a CTE de planejamento faz `JOIN` com ela, e o Oracle não
+  aceita dois `WITH` de nível superior na mesma query). Chame-o uma única vez por query; nunca
+  empilhe duas chamadas.
 - **Saldo de estoque**: sempre via a function `OTIMIZA.MAZ_RET_SLD_ESTQ_FC(empr_id, item_id,
 tmasc_item_id, almox_id, flag)` — nunca leitura direta de tabela de saldo.
 - **Explosão de estrutura/BOM**: se a rota nova precisa nettar necessidade a partir de uma

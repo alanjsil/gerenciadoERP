@@ -313,8 +313,21 @@
     }
   })();
 
+  function fmtNum(v, casas) {
+    // Formata numero pra exibicao (pt-BR): no maximo `casas` decimais (padrao 3),
+    // sem zeros a direita forcados (5 -> "5", 12.3456 -> "12,346"). So exibicao:
+    // calculos devem usar o valor bruto. null/undefined/NaN -> "—".
+    if (v === null || v === undefined || v === "") return "—";
+    var n = Number(v);
+    if (!isFinite(n)) return "—";
+    return n.toLocaleString("pt-BR", {
+      maximumFractionDigits: casas === undefined ? 3 : casas,
+    });
+  }
+
   window.Mazi = {
     fetchComTimeout: fetchComTimeout,
+    fmtNum: fmtNum,
     dbGet: dbGet,
     dbPut: dbPut,
     dbSubstituirStore: dbSubstituirStore,

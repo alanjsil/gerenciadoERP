@@ -33,6 +33,10 @@ window.Janelas.ordens = (function () {
     return M.esc(s);
   }
 
+  function num(v, casas) {
+    return M.fmtNum(v, casas);
+  }
+
   function debounce(fn, delay) {
     var t;
     return function () {
@@ -452,10 +456,10 @@ window.Janelas.ordens = (function () {
         esc(o.dtFinal) +
         "</span>" +
         '<span class="drill-total">' +
-        o.qtde +
+        num(o.qtde) +
         "</span>" +
         '<span class="drill-pend">' +
-        o.qtdePendente +
+        num(o.qtdePendente) +
         "</span>" +
         '<span class="drill-badges">' +
         badgeRiscoHtml(o._risco) +
@@ -494,7 +498,7 @@ window.Janelas.ordens = (function () {
         g.ordens.length +
         "</span></td>" +
         '<td class="text-right" style="font-family:Consolas,monospace">' +
-        totalPendenteGrupo(g.ordens) +
+        num(totalPendenteGrupo(g.ordens)) +
         "</td>" +
         "<td>" +
         (critica ? esc(critica.dtFinal) : "—") +
@@ -655,21 +659,21 @@ window.Janelas.ordens = (function () {
       "% concluído</div></div>" +
       '<div class="resumo-grid">' +
       '<div class="box"><div>Quantidade</div><h2>' +
-      ordem.qtde +
+      num(ordem.qtde) +
       " " +
       esc(ordem.unidMed) +
       "</h2></div>" +
       '<div class="box"><div>Entregue</div><h2 style="color:#22c55e">' +
-      ordem.qtdeEntregue +
+      num(ordem.qtdeEntregue) +
       "</h2></div>" +
       '<div class="box"><div>Pendente</div><h2 style="color:#ef4444">' +
-      ordem.qtdePendente +
+      num(ordem.qtdePendente) +
       "</h2></div>" +
       '<div class="box"><div>Refugo</div><h2 style="color:#eab308">' +
-      ordem.qtdeRefugo +
+      num(ordem.qtdeRefugo) +
       "</h2></div>" +
       '<div class="box"><div>Horas Apontadas (est.)</div><h2>' +
-      resumo.totalHorasEstimadas +
+      num(resumo.totalHorasEstimadas, 2) +
       "h</h2></div>" +
       '<div class="box"><div>Outras Ordens (mesmo item)</div><h2>' +
       resumo.outrasOrdensMesmoItem +
@@ -696,11 +700,11 @@ window.Janelas.ordens = (function () {
           " (" +
           esc(op.codCentro) +
           ")</td><td>" +
-          op.tempoPadrao +
+          num(op.tempoPadrao) +
           "</td><td>" +
           op.totalApontamentos +
           "</td><td>" +
-          op.horasApontadas +
+          num(op.horasApontadas, 2) +
           "h" +
           avisoTempo +
           "</td></tr>";
@@ -731,7 +735,7 @@ window.Janelas.ordens = (function () {
           " (" +
           esc(r.codCentro) +
           ") &middot; Tempo padrão: " +
-          r.tempo +
+          num(r.tempo) +
           " &middot; Origem: " +
           esc(r.origem) +
           "</div>" +
@@ -769,15 +773,15 @@ window.Janelas.ordens = (function () {
           "</td><td>" +
           esc(c.unidMed) +
           '</td><td class="text-right">' +
-          (c.qtdePendenteNecessidade === undefined ? '<span title="Necessidade calculada não disponível para este componente">—</span>' : c.qtdePendenteNecessidade) +
+          (c.qtdePendenteNecessidade === undefined ? '<span title="Necessidade calculada não disponível para este componente">—</span>' : num(c.qtdePendenteNecessidade)) +
           '</td><td class="text-right">' +
-          disponivel +
+          num(disponivel) +
           '</td><td class="text-right">' +
-          emCompra +
+          num(emCompra) +
           '</td><td class="text-right"' +
           (falta > 0 ? ' style="color:var(--red);font-weight:700"' : "") +
           ">" +
-          (falta === undefined ? "—" : falta) +
+          (falta === undefined ? "—" : num(falta)) +
           "</td><td>" +
           esc(almoxarifado) +
           "</td></tr>";
@@ -825,13 +829,13 @@ window.Janelas.ordens = (function () {
           esc(a.seq + " - " + a.descOperacao) +
           "</td>" +
           "<td>" +
-          a.quantidade +
+          num(a.quantidade) +
           "</td>" +
           "<td>" +
           esc(a.operador) +
           "</td>" +
           "<td>" +
-          (a.qtdeRefugo || 0) +
+          num(a.qtdeRefugo || 0) +
           "</td>" +
           "<td>" +
           esc(motivos) +

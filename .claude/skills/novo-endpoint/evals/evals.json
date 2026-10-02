@@ -4,13 +4,13 @@
     {
       "id": "endpoint-simples",
       "prompt": "Adiciona um endpoint GET /api/fiscal/notas-canceladas em oracle_server.py que lista notas fiscais de saída canceladas (TNFS_SAIDA.STATUS = 'C'), filtrando por empresa_id e por um período de emissão (dt_ini/dt_fim opcionais, com default parecido com outros endpoints de fiscal). Adiciona o teste correspondente em tests/test_endpoints.py também.",
-      "expected_output": "Rota nova em oracle_server.py usando @rota_api, db_cursor(), empresa_id: int = 1 filtrando a query, _linhas_com_datas_str para columns/rows, retorno {columns, rows, count}. NÃO deveria usar with_cli_itens_vw/with_planejamento_vw (a query não referencia essas views). Teste novo em tests/test_endpoints.py usando client/amostra, assert_ok, assert_columns_rows_count.",
+      "expected_output": "Rota nova em oracle_server.py usando @rota_api, db_cursor(), empresa_id: int = 1 filtrando a query, _linhas_com_datas_str para columns/rows, retorno {columns, rows, count}. NÃO deveria usar montar_ctes (a query não referencia essas views). Teste novo em tests/test_endpoints.py usando client/amostra, assert_ok, assert_columns_rows_count.",
       "files": []
     },
     {
       "id": "endpoint-view-saldo",
       "prompt": "Preciso de um endpoint novo que, dado um cod_item e uma mascara (tmasc_item_id) opcional, devolve o saldo de estoque atual do item junto com a descrição técnica dele — precisa considerar que o item pode ser configurável (ter variações de máscara). Isso vai alimentar um card no dashboard. Adiciona o teste também.",
-      "expected_output": "Rota que usa with_cli_itens_vw(sql) para pegar a descrição técnica de CLI_ITENS_VW, e chama OTIMIZA.MAZ_RET_SLD_ESTQ_FC(...) para o saldo (nunca leitura direta de tabela de saldo). Filtra por empresa_id. Retorno {columns, rows, count} ou dict equivalente. Teste novo usando amostra com skip se a chave não existir.",
+      "expected_output": "Rota que usa montar_ctes(sql) para pegar a descrição técnica de CLI_ITENS_VW, e chama OTIMIZA.MAZ_RET_SLD_ESTQ_FC(...) para o saldo (nunca leitura direta de tabela de saldo). Filtra por empresa_id. Retorno {columns, rows, count} ou dict equivalente. Teste novo usando amostra com skip se a chave não existir.",
       "files": []
     },
     {

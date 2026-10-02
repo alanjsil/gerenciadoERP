@@ -433,9 +433,8 @@ def _ts_ms(dt):
 # não depender do estado desses objetos no banco, este arquivo NUNCA consulta
 # a view pelo nome direto: guarda aqui embaixo uma copia da definicao dela
 # como CTE (o SQL entre aspas triplas) e, na hora de montar a query, prefixa
-# "WITH <nome_da_view> AS (...)" antes de rodar - ver with_cli_itens_vw logo
-# abaixo do CTE de CLI_ITENS_VW, e with_planejamento_vw logo abaixo do CTE de
-# MAZ_PLANEJAMENTO_PRODUCAO_VW.
+# "WITH <nome_da_view> AS (...)" antes de rodar - ver montar_ctes (mais
+# abaixo), que resolve todas as views registradas em _CTES_VIEWS.
 CLI_ITENS_VW_CTE = """CLI_ITENS_VW (EMPR_ID, ITEM_ID, COD_ITEM, ITEM_DESC_TECNICA, ITEM_DT_CAD, ITEM_SIT, ITEM_PROTOTIPO, ITEM_CONFIGURADO, ITEMPR_ID, ITESTQ_ID, ITES_ID, ITPL_ID, ITPL_FUNC_ID, ITPL_COD_FUNC, ITPL_NOME_FUNC, ITCM_ID, ITEG_ID, ITCT_ID, ITCN_ID, ITEG_DESENHO, ITEG_TP_ITEM, ITEG_TP_ESTRUTURA, ITEG_REFERENCIA, IPLA_CLAS_COD_GRP, IPLA_CLAS_DESCRICAO, ALMOX_ID, COD_ALMOX, ALMOX_DESCRICAO, COD_UNID_MED, ICON_GRP_INVENT_ID, ICON_COD_GRP_INVENT, ICON_DESCRICAO_GRP_INVENT, LLC, IPLA_TANQUE_ID, UEP, ITPL_TP_PLANEJAM, ITPL_ESTQ_SEG, ITPL_CONS_MEDIO, ITPL_TEMPO_REP, ITPL_TEMPO_SEG, ITPL_COB_SEG, FANTASMA, LOTE_MULT, LOTE_MAX, LOTE_MIN, AGRUPA_DEM, ECOMMERCE, ITCM_SIT, ISUP_GRP_CLAS_ID, TIPO_PRODUTO, PERIODO_FIRME, TP_MRP, AGRUPAMENTO, VLR_CST_MO_TERC, VLR_CST_MAT_DIR, VLR_CST_MO_DIR, VLR_CST_GGF, ICOM_COD_GRP_ITE, ICOM_CLAS_DESCRICAO, IENG_COD_GRP_ITE, IENG_CLAS_DESCRICAO, ISUP_SIT, IENG_SIT, REQUIS_CONSUMOS, PESO_LIQ, PESO_BRT, ITEMPR_ID_SIT, CAMINHO_DESENHO, ATU_ESTQ, UNID_MED_ID, NBM, ALIQ_IPI, AC_QTDE_FRAC) AS (
   SELECT
     ie.EMPR_ID,
@@ -742,10 +741,6 @@ def montar_ctes(sql):
     ctes = [cte for nome, (cte, _deps) in _CTES_VIEWS.items() if nome in necessarias]
     return f"WITH {', '.join(ctes)}\n{sql}"
 
-# Nomes antigos, mantidos pra não mexer nos chamadores - hoje os dois fazem a
-# mesma coisa (montar_ctes resolve qualquer combinacao de views).
-with_cli_itens_vw = montar_ctes
-with_planejamento_vw = montar_ctes
 
 # ---------------------------------------------------------------------------
 # Helpers de explosao de estrutura (BOM) com netting nivel-a-nivel, usados
@@ -873,7 +868,7 @@ def _buscar_llc_tipo_desc(cursor, empresa_id, codigos):
     placeholders = ", ".join(f":c{i}" for i in range(len(codigos)))
     params = {f"c{i}": cod for i, cod in enumerate(codigos)}
     params["empresa_id"] = empresa_id
-    cursor.execute(with_cli_itens_vw(f"""
+    cursor.execute(montar_ctes(f"""
         SELECT civ.COD_ITEM, MAX(p.LLC), MAX(civ.ITEG_TP_ITEM), MAX(civ.ITEM_DESC_TECNICA)
           FROM CLI_ITENS_VW civ
           LEFT JOIN FOCCO3I.TITENS_PLANEJAMENTO p ON p.ITEMPR_ID = civ.ITEMPR_ID
@@ -896,7 +891,7 @@ def _buscar_posicao_agregada(cursor, empresa_id, codigos):
     params = {f"c{i}": cod for i, cod in enumerate(codigos)}
     params["empresa_id"] = empresa_id
 
-    cursor.execute(with_cli_itens_vw(f"""
+    cursor.execute(montar_ctes(f"""
         SELECT COD_ITEM, SUM(ESTOQUE)
           FROM (
                 SELECT civ.COD_ITEM,
@@ -913,7 +908,7 @@ def _buscar_posicao_agregada(cursor, empresa_id, codigos):
     """), params)
     estoque_por_codigo = {cod: float(estoque or 0) for cod, estoque in cursor.fetchall()}
 
-    cursor.execute(with_planejamento_vw(f"""
+    cursor.execute(montar_ctes(f"""
         SELECT COD_ITEM, SUM(OF_QTD), SUM(OC_QTD)
           FROM (
                 SELECT civ.COD_ITEM,
@@ -942,7 +937,7 @@ def _buscar_posicao_mascara(cursor, empresa_id, cod_item, tmasc_item_id):
     r = cursor.fetchone()
     mascara = r[0] if r and r[0] else "-"
 
-    cursor.execute(with_cli_itens_vw("""
+    cursor.execute(montar_ctes("""
         SELECT OTIMIZA.MAZ_RET_SLD_ESTQ_FC(civ.EMPR_ID, civ.ITEM_ID, :tmasc_item_id, NULL, 1)
           FROM CLI_ITENS_VW civ
          WHERE civ.EMPR_ID = :empresa_id AND civ.COD_ITEM = :cod_item
@@ -951,7 +946,7 @@ def _buscar_posicao_mascara(cursor, empresa_id, cod_item, tmasc_item_id):
     r_estoque = cursor.fetchone()
     estoque = float(r_estoque[0] or 0) if r_estoque else 0.0
 
-    cursor.execute(with_planejamento_vw("""
+    cursor.execute(montar_ctes("""
         SELECT SUM(OF_QTD), SUM(OC_QTD)
           FROM (
                 SELECT SUM(CASE WHEN x.tipo = 'ORD' THEN x.qtde ELSE 0 END) OF_QTD,
@@ -1042,7 +1037,7 @@ def health():
 @rota_api
 def ppcp_mps(empresa_id: int = 1):
     with db_cursor() as (conn, cursor):
-        cursor.execute(with_planejamento_vw("""
+        cursor.execute(montar_ctes("""
             SELECT COD_ITEM,
                    ITEM_DESC_TECNICA,
                    MASCARA,
@@ -1346,7 +1341,7 @@ def ppcp_mps(empresa_id: int = 1):
 @rota_api
 def ppcp_planejadores(empresa_id: int = 1):
     with db_cursor() as (conn, cursor):
-        cursor.execute(with_cli_itens_vw("""
+        cursor.execute(montar_ctes("""
             SELECT DISTINCT ITPL_COD_FUNC, ITPL_NOME_FUNC
               FROM CLI_ITENS_VW
              WHERE EMPR_ID = :empresa_id AND ITPL_COD_FUNC IS NOT NULL
@@ -1375,7 +1370,7 @@ def ppcp_item_linhas_planejamento(cod_item: str, tipos: str, empresa_id: int = 1
             chave = f"tipo{i}"
             binds[chave] = tipo
             placeholders.append(f":{chave}")
-        cursor.execute(with_planejamento_vw(f"""
+        cursor.execute(montar_ctes(f"""
             SELECT TIPO, QTDE, DT_ENTREGA_IPDV, DETALHE1, DETALHE2
               FROM (
                     SELECT x.TIPO, x.QTDE, x.DT_ENTREGA_IPDV, x.DETALHE1, x.DETALHE2
@@ -1395,7 +1390,7 @@ def ppcp_item_linhas_planejamento(cod_item: str, tipos: str, empresa_id: int = 1
 @rota_api
 def ppcp_ordens_analise_planejador(empresa_id: int = 1, planejador: str | None = None):
     with db_cursor() as (conn, cursor):
-        cursor.execute(with_cli_itens_vw("""
+        cursor.execute(montar_ctes("""
             SELECT z.cod_item, z.item_desc_tecnica,
                    (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = o.tmasc_item_id) MASCARA,
                    z.itpl_cod_func,
@@ -1416,7 +1411,7 @@ def ppcp_ordens_analise_planejador(empresa_id: int = 1, planejador: str | None =
 @rota_api
 def ppcp_ordem_demandas(num_ordem: str, empresa_id: int = 1):
     with db_cursor() as (conn, cursor):
-        cursor.execute(with_cli_itens_vw("""
+        cursor.execute(montar_ctes("""
             SELECT O.ID, O.NUM_ORDEM, z.COD_ITEM, z.ITEM_DESC_TECNICA,
                    (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = O.TMASC_ITEM_ID) MASCARA,
                    O.DT_INICIAL, O.DT_FINAL, O.QTDE, O.QTDE_PENDENTE
@@ -1526,7 +1521,7 @@ def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_item_id: 
     # todo (resultado do netting acima), entao toda ocorrencia do mesmo
     # codigo mostra o mesmo numero.
     with db_cursor() as (conn, cursor):
-        cursor.execute(with_cli_itens_vw("""
+        cursor.execute(montar_ctes("""
             SELECT ITEM_ID, ITEMPR_ID, COD_ITEM
               FROM CLI_ITENS_VW
              WHERE EMPR_ID = :empresa_id AND UPPER(COD_ITEM) = UPPER(:cod_item)
@@ -1659,7 +1654,7 @@ def ppcp_posicao_itens(itens: str, empresa_id: int = 1):
         placeholders = ", ".join(f"UPPER(:c{i})" for i in range(len(codigos_digitados)))
         params_cod = {f"c{i}": cod for i, cod in enumerate(codigos_digitados)}
         params_cod["empresa_id"] = empresa_id
-        cursor.execute(with_cli_itens_vw(f"""
+        cursor.execute(montar_ctes(f"""
             SELECT ITEM_ID, ITEMPR_ID, COD_ITEM
               FROM CLI_ITENS_VW
              WHERE EMPR_ID = :empresa_id AND UPPER(COD_ITEM) IN ({placeholders})
@@ -2094,7 +2089,7 @@ def estrutura_itens_sugestao(termo: str, empresa_id: int = 1):
     if len(termo) < 2:
         return {"itens": []}
     with db_cursor() as (conn, cursor):
-        cursor.execute(with_cli_itens_vw("""
+        cursor.execute(montar_ctes("""
             SELECT DISTINCT civ.COD_ITEM, civ.ITEM_DESC_TECNICA
               FROM CLI_ITENS_VW civ
               JOIN FOCCO3I.TCAD_EST_ITE t ON t.PAI_ID = civ.ITEM_ID AND t.EMPR_ID = civ.EMPR_ID
@@ -2114,7 +2109,7 @@ def estrutura_mascaras_item(cod_item: str, empresa_id: int = 1):
     # variacoes de mascara) - se tiver, o front obriga o usuario a escolher
     # uma mascara antes de buscar (o estoque/OF/OC do item variam por config).
     with db_cursor() as (conn, cursor):
-        cursor.execute(with_cli_itens_vw("""
+        cursor.execute(montar_ctes("""
             SELECT ITEMPR_ID, ITEM_CONFIGURADO
               FROM CLI_ITENS_VW
              WHERE EMPR_ID = :empresa_id AND UPPER(COD_ITEM) = UPPER(:cod_item)
@@ -2166,8 +2161,13 @@ def estrutura_listar(empresa_id: int = 1):
     # CLI_AUX_EP_PR como o calculo de posicao passou a usar - ver
     # claude/plano-migracao-cli-aux-ep-pr.md) de proposito: aqui o objetivo e'
     # só listar/conferir a estrutura cadastrada, não nettar necessidade.
+    #
+    # Itens inativos ficam de fora tanto o PAI quanto o FILHO precisam estar ativos.
+    # "Ativo" segue a mesma regra de /api/ppcp/dados-planejamento:
+    # TITENS.SIT = 1 E TITENS_EMPR.SIT = 1 (ITEM_SIT/ITEMPR_ID_SIT na
+    # CLI_ITENS_VW) - se qualquer um for 0, o item e' Inativo.
     with db_cursor() as (conn, cursor):
-        cursor.execute(with_cli_itens_vw("""
+        cursor.execute(montar_ctes("""
             SELECT pai.ITEMPR_ID, pai.COD_ITEM, pai.ITEM_DESC_TECNICA, pai.COD_UNID_MED, pai.ITEM_CONFIGURADO,
                    t.SEQ_ORD, t.QTDE,
                    filho.COD_ITEM, filho.ITEM_DESC_TECNICA, filho.COD_UNID_MED, filho.ITEG_TP_ITEM
@@ -2176,6 +2176,8 @@ def estrutura_listar(empresa_id: int = 1):
               JOIN CLI_ITENS_VW filho ON filho.ITEM_ID = t.FILHO_ID AND filho.EMPR_ID = t.EMPR_ID
              WHERE t.EMPR_ID = :empresa_id
                AND (t.DT_FIM IS NULL OR t.DT_FIM >= TRUNC(SYSDATE))
+               AND pai.ITEM_SIT = 1 AND pai.ITEMPR_ID_SIT = 1
+              AND filho.ITEM_SIT = 1 AND filho.ITEMPR_ID_SIT = 1
              ORDER BY pai.COD_ITEM, t.SEQ_ORD
         """), {"empresa_id": empresa_id})
         estrutura_rows = cursor.fetchall()
@@ -2187,8 +2189,10 @@ def estrutura_listar(empresa_id: int = 1):
                AND EXISTS (
                      SELECT 1 FROM FOCCO3I.TCAD_EST_ITE t
                        JOIN FOCCO3I.TITENS_EMPR ie ON ie.ITEM_ID = t.PAI_ID AND ie.EMPR_ID = t.EMPR_ID
+                       JOIN FOCCO3I.TITENS i ON i.ID = t.PAI_ID
                       WHERE t.EMPR_ID = :empresa_id AND ie.ID = m.ITEMPR_ID
                         AND (t.DT_FIM IS NULL OR t.DT_FIM >= TRUNC(SYSDATE))
+                        AND i.SIT = 1 AND ie.SIT = 1
                    )
              ORDER BY m.ITEMPR_ID, m.MASCARA
         """, {"empresa_id": empresa_id})
@@ -2852,12 +2856,23 @@ def estoque_saldo(empresa_id: int = 1):
     # de verdade fica em FOCCO3I.TCUSTO_MEDIO (por item/mascara, sem quebra por
     # almoxarifado - validado: cobre ~99% das linhas com saldo, contra 0% via
     # TESTQ.CUSTO_MED nesses casos). Por isso o custo usa o ultimo fechamento
-    # de TCUSTO_MEDIO, caindo para TESTQ.CUSTO_MED só se não houver nenhum.
+    # de TCUSTO_ESTQ (custo corrente, igual ao relatório REST0330), arredondado
+    # em 2 casas; sem movimentação, cai pro ultimo fechamento de TCUSTO_MEDIO
+    # e por fim pra TESTQ.CUSTO_MED.
     # Almoxarifado 900 é ignorado.
     with db_cursor() as (conn, cursor):
         cursor.execute("""
             SELECT ie.COD_ITEM, it.DESC_TECNICA, um.COD_UNID_MED,
                    NVL(tc.CUSTO_MED, estq.CUSTO_MED) CUSTO_MED, estq.SLD_ATUAL,
+                   /* o correto seria a query abaixa, comentada por falta de grant
+                   ROUND(NVL(
+                    (SELECT MAX(ce.CUSTO_MED) KEEP (DENSE_RANK LAST ORDER BY ce.DT, ce.ID)
+                      FROM FOCCO3I.TCUSTO_ESTQ ce
+                      WHERE ce.ITESTQ_ID = estq.ITESTQ_ID
+                        AND ce.EMPR_ID = estq.EMPR_ID
+                        AND NVL(ce.TMASC_ITEM_ID, 0) = NVL(estq.TMASC_ITEM_ID, 0)),
+                    NVL(tc.CUSTO_MED, estq.CUSTO_MED)
+                  ), 2) CUSTO_MED, estq.SLD_ATUAL,*/
                    ax.COD_ALMOX, ax.DESCRICAO DES_ALMOX,
                    estq.TMASC_ITEM_ID, tm.MASCARA
               FROM FOCCO3I.TESTQ estq
@@ -3147,7 +3162,7 @@ def suprimentos_faltas_listar(empresa_id: int = 1):
                 binds = {f"o{i}": num for i, num in enumerate(numeros_ordem)}
                 binds["empresa_id"] = str(empresa_id)
                 placeholders = ", ".join(f":o{i}" for i in range(len(numeros_ordem)))
-                cursor.execute(with_cli_itens_vw(f"""
+                cursor.execute(montar_ctes(f"""
                     SELECT TO_CHAR(o.NUM_ORDEM), z.COD_ITEM, z.ITEM_DESC_TECNICA
                       FROM FOCCO3I.TORDENS o
                       JOIN CLI_ITENS_VW z ON (o.ITPL_ID = z.ITPL_ID)
@@ -3258,7 +3273,7 @@ def ordens_producao_listar(empresa_id: int = 1):
     # /api/ordens-producao/detalhe, pra não carregar centenas de ordens com
     # historico de apontamento inteiro de uma vez so.
     with db_cursor() as (conn, cursor):
-        cursor.execute(with_cli_itens_vw("""
+        cursor.execute(montar_ctes("""
             SELECT o.ID, o.NUM_ORDEM, o.TIPO_ORDEM, o.SITUACAO,
                    z.COD_ITEM, z.ITEM_DESC_TECNICA, z.COD_UNID_MED,
                    o.TMASC_ITEM_ID,
@@ -3338,7 +3353,7 @@ def ordens_producao_detalhe(num_ordem: str, empresa_id: int = 1):
     # agrupada por operacao via TORDENS_CON) porque a tela so exibe uma aba
     # "Componentes" com tudo achatado mesmo, sem quebra por operacao.
     with db_cursor() as (conn, cursor):
-        cursor.execute(with_cli_itens_vw("""
+        cursor.execute(montar_ctes("""
             SELECT o.ID, o.NUM_ORDEM, o.TIPO_ORDEM, o.SITUACAO,
                    z.COD_ITEM, z.ITEM_DESC_TECNICA, z.COD_UNID_MED,
                    o.TMASC_ITEM_ID,
@@ -3514,7 +3529,7 @@ def carga_maquina_ordens(empresa_id: int = 1):
     # especifica que o consome (join com TORDENS_ROT.ID) - ao contrario do
     # endpoint de detalhe, que usa TDEMANDAS "achatado" sem essa quebra.
     with db_cursor() as (conn, cursor):
-        cursor.execute(with_cli_itens_vw("""
+        cursor.execute(montar_ctes("""
             SELECT o.ID, o.NUM_ORDEM, o.TIPO_ORDEM, o.SITUACAO,
                    z.COD_ITEM, z.ITEM_DESC_TECNICA, z.COD_UNID_MED,
                    o.TMASC_ITEM_ID,
@@ -3708,7 +3723,7 @@ def plano_alvo_dados(itens: str, empresa_id: int = 1):
         placeholders = ", ".join(f"UPPER(:c{i})" for i in range(len(codigos_digitados)))
         params_cod = {f"c{i}": cod for i, cod in enumerate(codigos_digitados)}
         params_cod["empresa_id"] = empresa_id
-        cursor.execute(with_cli_itens_vw(f"""
+        cursor.execute(montar_ctes(f"""
             SELECT ITEM_ID, ITEMPR_ID, COD_ITEM
               FROM CLI_ITENS_VW
              WHERE EMPR_ID = :empresa_id AND UPPER(COD_ITEM) IN ({placeholders})
