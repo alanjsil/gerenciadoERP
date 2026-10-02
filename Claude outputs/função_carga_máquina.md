@@ -59,7 +59,7 @@ Escopo (igual a `/api/ordens-producao/listar`): `TORDENS.FINAL = 0 AND TIPO_ORDE
 
 ### Query 1 — cabeçalho da ordem
 
-Mesma forma de `/api/ordens-producao/listar` (via `with_cli_itens_vw`, junta `CLI_ITENS_VW` pra
+Mesma forma de `/api/ordens-producao/listar` (via `montar_ctes`, junta `CLI_ITENS_VW` pra
 pegar `COD_ITEM`/`DESC_TECNICA`/unidade). Devolve `numOrdem, codItem, mascaraId, descricao,
 unidMed, qtde, qtdeEntregue, qtdeRefugo, qtdePendente, situacao, dtInicial(Ts), dtFinal(Ts)`.
 

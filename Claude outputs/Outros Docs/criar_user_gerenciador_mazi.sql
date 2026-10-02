@@ -232,6 +232,21 @@ GRANT
 SELECT
   ON FOCCO3I.TCUSTO_ESTQ TO PPCP_MAZI_CONSULTA;
 
+-- Ainda não aplicado em produção (2026-10-01): pré-requisito do item 2.5 de "Ações pendentes.md"
+-- (reescrever /api/perfil-item/listar e /detalhe sem OTIMIZA.CLI_PERFIL_PR). Enquanto a
+-- reescrita não for feita, o app não usa esses grants.
+GRANT
+SELECT
+  ON FOCCO3I.TMRP_PAR_ITENS TO PPCP_MAZI_CONSULTA;
+
+GRANT
+SELECT
+  ON FOCCO3I.TCONFIG_ITENS TO PPCP_MAZI_CONSULTA;
+
+GRANT
+SELECT
+  ON FOCCO3I.TVARIAVEIS TO PPCP_MAZI_CONSULTA;
+
 GRANT
 SELECT
   ON OTIMIZA.CLI_PERFIL_WK TO PPCP_MAZI_CONSULTA;

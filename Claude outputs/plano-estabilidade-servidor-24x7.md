@@ -3,7 +3,7 @@
 Data do levantamento: 2026-09-30. Fonte: leitura de `oracle_server.py`, `.env`, `sqlnet.log` e `logs/`.
 
 **Sintoma relatado:** após um período de inatividade o servidor (uvicorn, porta 1666) deixa de
-responder e é preciso derrubar e subir o processo. O esperado é rodar 24/7.
+responder e é preciso derrubar e subir o processo. O esperado é rodar 24/7.<br/>
 **Status (2026-09-30):** fases 1 a 4 **implementadas** no código e nos scripts — ver a seção 6
 ("Execução"). Falta a parte que só roda na máquina do servidor: rodar a suíte `pytest`, reiniciar o
 processo e instalar o serviço/watchdog (checklist na seção 6.3). Fase 5 (ADR) não iniciada.
@@ -19,12 +19,12 @@ processo e instalar o serviço/watchdog (checklist na seção 6.3). Fase 5 (ADR)
 
 ## 1. Resumo executivo
 
-| # | Achado | Impacto | Confiança | Esforço da correção |
-|---|--------|---------|-----------|---------------------|
-| 1 | Rotas `async def` chamam o `oracledb` de forma síncrona e bloqueiam o event loop | Uma consulta lenta ou pendurada congela o servidor inteiro | Alta (código) | Baixo/médio |
-| 2 | Pool Oracle sem proteção contra conexões mortas por ociosidade e sem timeouts | Após inatividade o pool entrega conexão morta ou espera sem limite | Alta (código); gatilho exato a confirmar | Baixo |
-| 3 | Processo sem supervisor, sem reinício automático, sem endpoint de saúde | Qualquer queda vira indisponibilidade até alguém reiniciar | Alta | Médio |
-| 4 | Ruído de ADR no `sqlnet.log` | Não causa a queda; higiene | Alta | Baixo |
+| #   | Achado                                                                           | Impacto                                                            | Confiança                                | Esforço da correção |
+| --- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ---------------------------------------- | ------------------- |
+| 1   | Rotas `async def` chamam o `oracledb` de forma síncrona e bloqueiam o event loop | Uma consulta lenta ou pendurada congela o servidor inteiro         | Alta (código)                            | Baixo/médio         |
+| 2   | Pool Oracle sem proteção contra conexões mortas por ociosidade e sem timeouts    | Após inatividade o pool entrega conexão morta ou espera sem limite | Alta (código); gatilho exato a confirmar | Baixo               |
+| 3   | Processo sem supervisor, sem reinício automático, sem endpoint de saúde          | Qualquer queda vira indisponibilidade até alguém reiniciar         | Alta                                     | Médio               |
+| 4   | Ruído de ADR no `sqlnet.log`                                                     | Não causa a queda; higiene                                         | Alta                                     | Baixo               |
 
 A combinação **1 + 2** é a hipótese principal: uma conexão morta pendura uma chamada ao Oracle, e como essa
 chamada roda dentro do event loop, o servidor inteiro para de responder (inclusive arquivos estáticos).
@@ -46,7 +46,7 @@ chamada roda dentro do event loop, o servidor inteiro para de responder (inclusi
 
 **Por que importa.** Em uma rota `async def`, qualquer chamada bloqueante segura o único thread do event loop.
 Se essa chamada não retornar (rede caiu, firewall descartou pacotes, sessão morta), o servidor deixa de
-responder a *todas* as requisições até o processo ser reiniciado. É exatamente o comportamento descrito.
+responder a _todas_ as requisições até o processo ser reiniciado. É exatamente o comportamento descrito.
 
 **Correção proposta.** Deixar o FastAPI executar as rotas em threadpool, o que ele faz automaticamente para
 funções `def` (não `async def`).
@@ -95,7 +95,7 @@ _pool = oracledb.create_pool(user=DB_USER, password=DB_PASS, dsn=_build_dsn(),
 ```
 
 Não há `getmode`/`wait_timeout`, `ping_interval`/`ping_timeout`, `timeout` (ociosidade), `max_lifetime_session`,
-`expire_time` nem `call_timeout` nas conexões. O modo *thick* está ativo (`ORACLE_LIB_DIR` no `.env`).
+`expire_time` nem `call_timeout` nas conexões. O modo _thick_ está ativo (`ORACLE_LIB_DIR` no `.env`).
 
 **Por que importa.** Firewalls, NAT e o próprio servidor Oracle costumam encerrar sessões ociosas. Com `min=2`,
 o pool mantém sessões abertas por horas; depois da inatividade elas podem estar mortas. Se a rede descarta os
@@ -200,9 +200,9 @@ nssm set GerenciadorMazi AppRestartDelay 5000
 nssm start GerenciadorMazi
 ```
 
-   Ajustar o caminho do Python. Alternativa sem instalar nada: Agendador de Tarefas com gatilho "Na inicialização",
-   "Executar estando o usuário conectado ou não" e "Reiniciar a cada 1 minuto se falhar". Como serviço, não há console,
-   então o QuickEdit deixa de ser um problema.
+Ajustar o caminho do Python. Alternativa sem instalar nada: Agendador de Tarefas com gatilho "Na inicialização",
+"Executar estando o usuário conectado ou não" e "Reiniciar a cada 1 minuto se falhar". Como serviço, não há console,
+então o QuickEdit deixa de ser um problema.
 
 3. **Watchdog** (tarefa agendada a cada 1 minuto) que reinicia o serviço após falhas consecutivas:
 
@@ -251,14 +251,14 @@ try {
 
 ## 3. Ordem de implementação sugerida
 
-| Fase | O que fazer | Risco | Valida com | Status |
-|------|-------------|-------|------------|--------|
-| 0 | Rodar `SNAPSHOT_PHASE=before pytest tests -q`; anotar `pip show oracledb` | Nenhum | Suíte verde | **Pendente** (precisa rodar na máquina do servidor) |
-| 1 | Pool endurecido + `call_timeout` (seção 2.2) | Baixo | Subir o servidor, abrir as telas, conferir `logs/` | Código pronto |
-| 2 | Rotas `async def` → `def` + `rota_api` síncrono (seção 2.1) | Médio (mudança em 40 rotas) | `SNAPSHOT_PHASE=after pytest tests -q` e comparar snapshots; teste manual com duas abas em paralelo | Código pronto |
-| 3 | `/api/health` (seção 2.3) | Baixo | `curl http://localhost:1666/api/health` | Código pronto |
-| 4 | Serviço NSSM + watchdog + plano de energia (seção 2.3) | Baixo | Matar o processo de propósito e ver o serviço voltar | Scripts prontos; **instalar** |
-| 5 | Higiene: ADR (seção 2.4) | Baixo | `sqlnet.log` para de crescer | Não iniciada |
+| Fase | O que fazer                                                               | Risco                       | Valida com                                                                                          | Status                                              |
+| ---- | ------------------------------------------------------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| 0    | Rodar `SNAPSHOT_PHASE=before pytest tests -q`; anotar `pip show oracledb` | Nenhum                      | Suíte verde                                                                                         | **Pendente** (precisa rodar na máquina do servidor) |
+| 1    | Pool endurecido + `call_timeout` (seção 2.2)                              | Baixo                       | Subir o servidor, abrir as telas, conferir `logs/`                                                  | Código pronto                                       |
+| 2    | Rotas `async def` → `def` + `rota_api` síncrono (seção 2.1)               | Médio (mudança em 40 rotas) | `SNAPSHOT_PHASE=after pytest tests -q` e comparar snapshots; teste manual com duas abas em paralelo | Código pronto                                       |
+| 3    | `/api/health` (seção 2.3)                                                 | Baixo                       | `curl http://localhost:1666/api/health`                                                             | Código pronto                                       |
+| 4    | Serviço NSSM + watchdog + plano de energia (seção 2.3)                    | Baixo                       | Matar o processo de propósito e ver o serviço voltar                                                | Scripts prontos; **instalar**                       |
+| 5    | Higiene: ADR (seção 2.4)                                                  | Baixo                       | `sqlnet.log` para de crescer                                                                        | Não iniciada                                        |
 
 As fases 1 e 2 juntas atacam a causa provável; a 4 garante que, mesmo se aparecer outra causa, o serviço volta sozinho.
 
@@ -334,15 +334,15 @@ regra agora usam `def`) e `Ações pendentes.md` (itens 1.1 e 1.2).
 
 ### 6.2 Onde a implementação difere da proposta (seções 2.1 a 2.3)
 
-| Proposta | Implementado | Por quê |
-|----------|--------------|---------|
-| `wait_timeout=10000` | 30000 | 10 s cortaria cedo demais a 21ª requisição numa rajada com rotas pesadas (carga-maquina, posição de estrutura) |
-| `expire_time=1` no `create_pool` | `(EXPIRE_TIME=1)` e `(TRANSPORT_CONNECT_TIMEOUT=10)` dentro do descritor montado por `_build_dsn()` | O app roda em modo thick (`ORACLE_LIB_DIR`). Nesse modo `expire_time`/`tcp_connect_timeout` do `create_pool` valem só para o modo thin |
-| `call_timeout` de ~120 s | 180 s (`DB_CALL_TIMEOUT_MS`) | Folga para relatório pesado legítimo; o valor vale por ida-e-volta (execute/fetch), não pela requisição inteira. O front já desiste em 60 s |
-| `/api/health` via `db_cursor()` | `get_connection()` direto, sem `@rota_api` | Com `db_cursor`, o watchdog gravaria "Conexao Oracle aberta/fechada" a cada minuto. O middleware também não loga `/api/health` quando o status é 200 (1440 linhas/dia a menos) |
-| Nova tentativa ao adquirir (opcional) | Não feito | O `ping_interval` já descarta a conexão morta antes de entregá-la. Reavaliar só se aparecer `DPY-4011`/`ORA-03113` no `erros.log` |
-| Watchdog em `localhost` | `127.0.0.1`, com a porta lida do `.env` | O uvicorn escuta só em IPv4 (`0.0.0.0`) e `localhost` pode resolver para `::1` |
-| Watchdog reinicia sempre | Não mexe em serviço parado de propósito (`Status ≠ Running`) | Queda do processo é tratada pelo NSSM; o watchdog cuida só do caso "vivo mas travado" e respeita um `nssm stop` de manutenção |
+| Proposta                              | Implementado                                                                                        | Por quê                                                                                                                                                                        |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `wait_timeout=10000`                  | 30000                                                                                               | 10 s cortaria cedo demais a 21ª requisição numa rajada com rotas pesadas (carga-maquina, posição de estrutura)                                                                 |
+| `expire_time=1` no `create_pool`      | `(EXPIRE_TIME=1)` e `(TRANSPORT_CONNECT_TIMEOUT=10)` dentro do descritor montado por `_build_dsn()` | O app roda em modo thick (`ORACLE_LIB_DIR`). Nesse modo `expire_time`/`tcp_connect_timeout` do `create_pool` valem só para o modo thin                                         |
+| `call_timeout` de ~120 s              | 180 s (`DB_CALL_TIMEOUT_MS`)                                                                        | Folga para relatório pesado legítimo; o valor vale por ida-e-volta (execute/fetch), não pela requisição inteira. O front já desiste em 60 s                                    |
+| `/api/health` via `db_cursor()`       | `get_connection()` direto, sem `@rota_api`                                                          | Com `db_cursor`, o watchdog gravaria "Conexao Oracle aberta/fechada" a cada minuto. O middleware também não loga `/api/health` quando o status é 200 (1440 linhas/dia a menos) |
+| Nova tentativa ao adquirir (opcional) | Não feito                                                                                           | O `ping_interval` já descarta a conexão morta antes de entregá-la. Reavaliar só se aparecer `DPY-4011`/`ORA-03113` no `erros.log`                                              |
+| Watchdog em `localhost`               | `127.0.0.1`, com a porta lida do `.env`                                                             | O uvicorn escuta só em IPv4 (`0.0.0.0`) e `localhost` pode resolver para `::1`                                                                                                 |
+| Watchdog reinicia sempre              | Não mexe em serviço parado de propósito (`Status ≠ Running`)                                        | Queda do processo é tratada pelo NSSM; o watchdog cuida só do caso "vivo mas travado" e respeita um `nssm stop` de manutenção                                                  |
 
 ### 6.3 Checklist na máquina do servidor
 

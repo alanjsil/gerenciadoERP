@@ -43,6 +43,7 @@ def load_env(filename=".env"):
 
 load_env()
 
+#region Variáveis globais
 ORACLE_LIB_DIR = os.environ.get("ORACLE_LIB_DIR")
 DB_HOST = os.environ["DB_HOST"]
 DB_PORT = int(os.environ.get("DB_PORT", "1521"))
@@ -54,24 +55,24 @@ SERVER_PORT = int(os.environ.get("SERVER_PORT", "8000"))
 
 # Resiliencia do pool Oracle (ver lifespan/get_connection e
 # Claude outputs/plano-estabilidade-servidor-24x7.md). Todos ajustaveis pelo
-# .env sem editar o codigo; os defaults sao pensados pra um servidor que fica
+# .env sem editar o codigo; os defaults são pensados pra um servidor que fica
 # ocioso por horas (noite/fim de semana) e precisa responder de novo sem ser
 # reiniciado.
 DB_POOL_MIN = int(os.environ.get("DB_POOL_MIN", "1"))
 DB_POOL_MAX = int(os.environ.get("DB_POOL_MAX", "20"))
-# Tempo maximo esperando uma conexao livre quando as DB_POOL_MAX estao em uso
+# Tempo máximo esperando uma conexão livre quando as DB_POOL_MAX estao em uso
 # (antes: esperava para sempre).
 DB_POOL_WAIT_TIMEOUT_MS = int(os.environ.get("DB_POOL_WAIT_TIMEOUT_MS", "30000"))
-# Conexao que ficou parada mais que isso e' "pingada" antes de ser entregue;
+# conexão que ficou parada mais que isso e' "pingada" antes de ser entregue;
 # se estiver morta (firewall/Oracle derrubou a sessao ociosa) o pool descarta
-# e abre outra, em vez de entregar uma conexao que pendura.
+# e abre outra, em vez de entregar uma conexão que pendura.
 DB_POOL_PING_INTERVAL_S = int(os.environ.get("DB_POOL_PING_INTERVAL_S", "30"))
 DB_POOL_PING_TIMEOUT_MS = int(os.environ.get("DB_POOL_PING_TIMEOUT_MS", "5000"))
 # Conexoes ociosas acima do minimo sao fechadas depois disso.
 DB_POOL_IDLE_TIMEOUT_S = int(os.environ.get("DB_POOL_IDLE_TIMEOUT_S", "300"))
 # Toda sessao e' reciclada depois disso, mesmo em uso constante.
 DB_POOL_MAX_LIFETIME_S = int(os.environ.get("DB_POOL_MAX_LIFETIME_S", "3600"))
-# Keepalive TCP (minutos) - EXPIRE_TIME no descritor de conexao, pra
+# Keepalive TCP (minutos) - EXPIRE_TIME no descritor de conexão, pra
 # firewall/NAT nao considerar a sessao morta por inatividade.
 DB_EXPIRE_TIME_MIN = int(os.environ.get("DB_EXPIRE_TIME_MIN", "1"))
 # Limite de cada ida-e-volta ao banco (execute/fetch), em ms. Consulta que
@@ -79,11 +80,23 @@ DB_EXPIRE_TIME_MIN = int(os.environ.get("DB_EXPIRE_TIME_MIN", "1"))
 # O front desiste em 60s (fetchComTimeout); o default aqui e' folgado pra
 # nao cortar relatorio pesado legitimo (carga-maquina, posicao-estrutura).
 DB_CALL_TIMEOUT_MS = int(os.environ.get("DB_CALL_TIMEOUT_MS", "180000"))
-SITUACAO_ORDEM_MAP = {"L": "Liberada", "F": "Firme", "P": "Planejada"} # Rotulo de exibição da situacao de uma ordem de fabricacao (TORDENS.SITUACAO)
 
-# Persistencia de configuração operacional (hoje só Carga Maquina: turnos,
-# feriados, temposPadrao, recursosCentros) em disco, compartilhada por todos
-# os usuarios/navegadores.
+SITUACAO_ORDEM_MAP = {"L": "Liberada", "F": "Firme", "P": "Planejada"} # Rotulo de exibição da situacao de uma ordem de fabricação (TORDENS.SITUACAO)
+COD_ITEM_EXCLUIDO_FATURAMENTO = "30.010.0737"
+TP_UTILIZACAO_MAP = {"C": "Consumo", "M": "Imobilizado", "I": "Industrialização"}
+
+FALTAS_API_URL = os.environ.get(
+    # Lista de Faltas: sistema externo, portal corporativo. Configuravel via .env.
+    "FALTAS_API_URL",
+    "http://portalcorporativo.mazi.com.br:8090/ListaFaltas/api/listar.asp",
+)
+
+FALTAS_API_COMPANY = os.environ.get("FALTAS_API_COMPANY", "maquinas")
+#endregion
+
+#region Config operacional (config.json)
+# Persistencia de configuração operacional (Só Carga Maquina: turnos,
+# feriados, tempospadrão, recursosCentros)
 CONFIG_PATH = Path(__file__).resolve().parent / "config.json"
 _config_lock = threading.Lock()
 
@@ -103,22 +116,9 @@ def _save_config(config):
     tmp_path.replace(CONFIG_PATH)
 
 _config_cache = _load_config()
+#endregion
 
-# Log de sessão: uma linha por evento (requisição HTTP recebida, conexao Oracle
-# aberta/fechada), agrupado num arquivo por IP de origem em logs/. Log
-# operacional local, não versionado (ver .gitignore). Cada arquivo gira ao
-# atingir MAX_LOG_LINHAS linhas: o arquivo cheio vira "<ip>.log.<n>" (n =
-# proximo indice livre) e um novo "<ip>.log" comeca do zero, sem perder
-# historico. _ip_atual guarda o IP da requisição em curso via contextvars (em
-# vez de passar IP por parametro por toda rota/db_cursor) - cada request do
-# FastAPI roda na sua propria task asyncio, entao o valor setado pelo
-# middleware fica isolado por requisição mesmo com chamadas concorrentes.
-# _req_id e' um id curto por requisição, prefixado em toda linha dela - com
-# varias abas/janelas disparando requisicoes ao mesmo tempo do mesmo IP, e' o
-# que permite saber qual "Conexao Oracle aberta"/"ERRO" pertence a qual rota.
-# Erros (excecao em rota, falha ao conectar no Oracle, resposta 5xx) vao
-# tambem pro console (stderr) e pra logs/erros.log, que junta erros de todos
-# os IPs num lugar só.
+#region Logs
 LOG_DIR = Path(__file__).resolve().parent / "logs"
 LOG_DIR.mkdir(parents=True, exist_ok=True)
 MAX_LOG_LINHAS = 1000
@@ -185,10 +185,12 @@ def log_excecao(contexto, exc):
     # Registra o tipo, a mensagem e o traceback completo de uma excecao.
     detalhe = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
     log_evento(f"ERRO {contexto}: {type(exc).__name__}: {exc}\n{detalhe}", erro=True)
+#endregion
 
+#region Oracle (pool e conexões)
 if ORACLE_LIB_DIR:
 # Modo "thick" do driver oracledb: necessario para versoes antigas do Oracle
-# ou quando se precisa de recursos não suportados pelo modo "thin" padrao.
+# ou quando se precisa de recursos não suportados pelo modo "thin" padrão.
     oracledb.init_oracle_client(
         lib_dir=ORACLE_LIB_DIR,
         config_dir=os.environ.get("ORACLE_CONFIG_DIR") or None,
@@ -203,10 +205,6 @@ def _build_dsn() -> str:
         dsn = oracledb.makedsn(DB_HOST, DB_PORT, service_name=DB_SERVICE_NAME)
     else:
         raise ValueError("É necessário definir DB_SID ou DB_SERVICE_NAME")
-    # EXPIRE_TIME (keepalive) e TRANSPORT_CONNECT_TIMEOUT vao no proprio
-    # descritor porque o app roda em modo thick (ORACLE_LIB_DIR), e nesse modo
-    # os parametros expire_time/tcp_connect_timeout do create_pool() valem so
-    # para o modo thin. Suportado pelo Instant Client 19c+ (aqui e' o 21).
     extras = "(TRANSPORT_CONNECT_TIMEOUT=10)"
     if DB_EXPIRE_TIME_MIN > 0:
         extras = f"(EXPIRE_TIME={DB_EXPIRE_TIME_MIN})" + extras
@@ -244,6 +242,49 @@ async def lifespan(app: FastAPI):
     _pool.close()
     log_evento("Pool Oracle encerrado", ip="servidor")
 
+def get_connection(call_timeout_ms=None):
+    if _pool is None:
+        raise RuntimeError("Pool Oracle não inicializado")
+    conn = _pool.acquire()
+    # call_timeout e' por conexão e a conexão volta pro pool reaproveitada:
+    # seta SEMPRE (inclusive o default), pra um valor curto usado por uma
+    # rota (ex.: /api/health) não "vazar" pra próxima requisição.
+    conn.call_timeout = DB_CALL_TIMEOUT_MS if call_timeout_ms is None else call_timeout_ms
+    return conn
+
+def _close_db(conn):
+    # Fecha a conexão Oracle SEMPRE, mesmo quando cursor.execute() (ou algo
+    # depois) lanca excecao no meio do try - sem isso, cada erro de SQL/bind
+    # deixava a conexão/sessão aberta pra sempre (vazamento), ate o GC do
+    # Python agir em timing não garantido. Chamado a partir de um "finally"
+    # em todo endpoint; o try/except aqui dentro evita erro de double-close
+    # quando o proprio corpo do endpoint ja fechou a conexão no caminho de
+    # sucesso.
+    if conn is not None:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+@contextmanager
+def db_cursor(call_timeout_ms=None):
+    # Helper para gerenciar conexão e cursor, garantindo o fechamento da conexão.
+    # call_timeout_ms: limite por ida-e-volta ao banco (default DB_CALL_TIMEOUT_MS).
+    try:
+        conn = get_connection(call_timeout_ms)
+    except Exception as e:
+        log_excecao(f"ao conectar no Oracle ({DB_USER}@{DB_HOST})", e)
+        raise
+    log_evento("Conexao Oracle aberta")
+    inicio = time.monotonic()
+    try:
+        yield conn, conn.cursor()
+    finally:
+        _close_db(conn)
+        log_evento(f"Conexao Oracle fechada ({(time.monotonic() - inicio) * 1000:.0f}ms)")
+#endregion
+
+#region App e middlewares
 app = FastAPI(title="Gerenciador", lifespan=lifespan)
 
 app.add_middleware(
@@ -259,13 +300,10 @@ app.add_middleware(
 
 @app.middleware("http")
 async def _log_requisicoes(request: Request, call_next):
-    # Registra cada requisição HTTP no log da sessão (ver log_evento acima) e
-    # deixa o IP disponivel via _ip_atual para o restante da requisição (ex.:
-    # db_cursor loga abertura/fechamento de conexao Oracle usando esse mesmo IP).
-    # Loga tambem no INICIO da requisição (não so no fim): se o processo cair
+    # Registra cada requisição HTTP no log da sessão, se o processo cair
     # ou travar no meio de uma query, a linha "recebida" fica no log mesmo sem
     # a linha de conclusao - sem ela, uma requisição que nunca termina so
-    # deixava "Conexao Oracle aberta" no log, sem indicar qual rota travou.
+    # deixava "conexão Oracle aberta" no log, sem indicar qual rota travou.
     # A query string entra na linha (ex.: cod_item/tmasc_item_id) pra dar pra
     # reproduzir a chamada exata que falhou.
     ip = request.client.host if request.client else "desconhecido"
@@ -306,26 +344,9 @@ async def _log_requisicoes(request: Request, call_next):
     finally:
         _req_id.reset(token_req)
         _ip_atual.reset(token)
+#endregion
 
-# Lista de Faltas: sistema externo (fora do Oracle, portal corporativo) que
-# registra falta de material apontada na producao e o acompanhamento da
-# compra ate a chegada. Configuravel via .env pra não deixar host/porta fixo
-# no codigo (ex.: trocar de ambiente/empresa sem editar o .py).
-FALTAS_API_URL = os.environ.get(
-    "FALTAS_API_URL",
-    "http://portalcorporativo.mazi.com.br:8090/ListaFaltas/api/listar.asp",
-)
-
-FALTAS_API_COMPANY = os.environ.get("FALTAS_API_COMPANY", "maquinas")
-
-@app.get("/favicon.png")
-def favicon():
-    return FileResponse("public/favicon.png")
-
-# --- PWA (app instalavel no celular) -------------------------------------
-# O navegador so oferece "Instalar app" em contexto seguro (HTTPS ou localhost)
-# e com manifest + service worker. O sw.js precisa ser servido da RAIZ (escopo "/")
-# e sem cache HTTP, senao uma versao nova dele demora a ser percebida.
+#region Arquivos estáticos e PWA
 @app.get("/manifest.webmanifest")
 def pwa_manifest():
     return FileResponse("public/manifest.webmanifest", media_type="application/manifest+json")
@@ -338,51 +359,16 @@ def pwa_service_worker():
         headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"},
     )
 
+@app.get("/favicon.png")
+def favicon():
+    return FileResponse("public/favicon.png")
+
 app.mount("/icons", StaticFiles(directory="public/icons"), name="icons")
 app.mount("/css", StaticFiles(directory="public/css"), name="css")
 app.mount("/js", StaticFiles(directory="public/js"), name="js")
+#endregion
 
-def get_connection(call_timeout_ms=None):
-    if _pool is None:
-        raise RuntimeError("Pool Oracle não inicializado")
-    conn = _pool.acquire()
-    # call_timeout e' por conexao e a conexao volta pro pool reaproveitada:
-    # seta SEMPRE (inclusive o default), pra um valor curto usado por uma
-    # rota (ex.: /api/health) nao "vazar" pra proxima requisicao.
-    conn.call_timeout = DB_CALL_TIMEOUT_MS if call_timeout_ms is None else call_timeout_ms
-    return conn
-
-def _close_db(conn):
-    # Fecha a conexao Oracle SEMPRE, mesmo quando cursor.execute() (ou algo
-    # depois) lanca excecao no meio do try - sem isso, cada erro de SQL/bind
-    # deixava a conexao/sessão aberta pra sempre (vazamento), ate o GC do
-    # Python agir em timing não garantido. Chamado a partir de um "finally"
-    # em todo endpoint; o try/except aqui dentro evita erro de double-close
-    # quando o proprio corpo do endpoint ja fechou a conexao no caminho de
-    # sucesso.
-    if conn is not None:
-        try:
-            conn.close()
-        except Exception:
-            pass
-
-@contextmanager
-def db_cursor(call_timeout_ms=None):
-    # Helper para gerenciar conexão e cursor, garantindo o fechamento da conexão.
-    # call_timeout_ms: limite por ida-e-volta ao banco (default DB_CALL_TIMEOUT_MS).
-    try:
-        conn = get_connection(call_timeout_ms)
-    except Exception as e:
-        log_excecao(f"ao conectar no Oracle ({DB_USER}@{DB_HOST})", e)
-        raise
-    log_evento("Conexao Oracle aberta")
-    inicio = time.monotonic()
-    try:
-        yield conn, conn.cursor()
-    finally:
-        _close_db(conn)
-        log_evento(f"Conexao Oracle fechada ({(time.monotonic() - inicio) * 1000:.0f}ms)")
-
+#region Helpers
 def rota_api(func):
     # Helper para tratamento padronizado de exceções das rotas: o cliente
     # recebe só a mensagem (detail), o traceback completo vai pro log.
@@ -426,7 +412,82 @@ def _ts_ms(dt):
         return None
 
     return int(datetime(dt.year, dt.month, dt.day).timestamp() * 1000)
+#endregion
 
+#region Rotas: raiz, mobile, health e pg404
+def _eh_celular(request: Request) -> bool:
+    # Identifica se é celular
+    ua = request.headers.get("user-agent", "")
+    return ("Android" in ua and "Mobile" in ua) or "iPhone" in ua
+
+@app.get("/", response_class=HTMLResponse)
+def root(request: Request, desktop: int = 0):
+    # Front-end (HTML/CSS/JS) servido de forma estatica a partir de public/.
+    # Celular cai na versao mobile (public/mobile.html.
+    # Desktop/tablet nunca passam pelo ramo mobile.
+    if desktop:
+        resp = FileResponse("public/index.html")
+        resp.set_cookie("mazi_forcar_desktop", "1", max_age=60 * 60 * 24 * 365)
+        return resp
+    if _eh_celular(request) and request.cookies.get("mazi_forcar_desktop") != "1":
+        return FileResponse("public/mobile.html")
+    return FileResponse("public/index.html")
+
+@app.get("/m", response_class=HTMLResponse)
+def root_mobile():
+    # Versao mobile (Lista de Faltas + Estoque), acessivel direto por URL de
+    # qualquer aparelho. Apaga a preferencia "forcar desktop" do cookie.
+    resp = FileResponse("public/mobile.html")
+    resp.delete_cookie("mazi_forcar_desktop")
+    return resp
+
+@app.get("/api/health")
+def health():
+    # Health check para o watchdog (servico/watchdog.ps1) e para conferencia
+    # manual: 200 = processo respondendo E Oracle respondendo; 503 = processo
+    # vivo mas o banco nao respondeu. Como e' "def" roda no threadpool, entao
+    # continua respondendo mesmo com outra rota ocupada numa query pesada.
+    # Sem @rota_api de proposito (nao queremos traceback no erros.log a cada
+    # minuto se o banco cair; o middleware ja registra o != 200).
+    inicio = time.monotonic()
+    pool = {
+        "abertas": getattr(_pool, "opened", None),
+        "em_uso": getattr(_pool, "busy", None),
+        "max": getattr(_pool, "max", None),
+    }
+    # get_connection() direto (nao db_cursor) pra nao gravar "conexão Oracle
+    # aberta/fechada" no log a cada minuto; o fechamento continua garantido.
+    conn = None
+    try:
+        conn = get_connection(call_timeout_ms=5000)
+        with conn.cursor() as cursor:
+            cursor.execute("SELECT 1 FROM DUAL")
+            cursor.fetchone()
+    except Exception as e:
+        return JSONResponse(
+            status_code=503,
+            content={"ok": False, "erro": f"{type(e).__name__}: {e}", "pool": pool},
+        )
+    finally:
+        _close_db(conn)
+    return {
+        "ok": True,
+        "oracle_ms": round((time.monotonic() - inicio) * 1000),
+        "pool": pool,
+        "hora": datetime.now().isoformat(timespec="seconds"),
+    }
+
+@app.exception_handler(StarletteHTTPException)
+async def pagina_404_personalizada(request: Request, exc: StarletteHTTPException):
+    # Handler de excecao (não rota) para 404: qualquer HTTPException 404 fora de
+    # /api/* (path não reconhecido, ou /index.html direto) recebe a pagina
+    # personalizada de public/404.html.
+    if exc.status_code == 404 and not request.url.path.startswith("/api/"):
+        return FileResponse("public/404.html", status_code=404)
+    return await http_exception_handler(request, exc)
+#endregion
+
+#region CTEs de views (montar_ctes)
 # CLI_ITENS_VW e MAZ_PLANEJAMENTO_PRODUCAO_VW sao views reais do Oracle (schema
 # OTIMIZA) que de vez em quando ficam com status INVALID (algum objeto do qual
 # elas dependem quebrou - coluna renomeada, procedure recompilada, etc.). Pra
@@ -707,6 +768,43 @@ MAZ_PLANEJAMENTO_PRODUCAO_VW_CTE = """MAZ_PLANEJAMENTO_PRODUCAO_VW (TIPO, EMPR_I
   where trunc(pv.ANO_MES,'mm') = trunc(sysdate, 'mm')
 )"""
 
+# Saldo de estoque em CTE (substitui OTIMIZA.MAZ_RET_SLD_ESTQ_FC, que rodava uma
+# consulta por linha). Mesma regra da funcao: por item+almoxarifado+mascara vale
+# a linha do ultimo ANO_MES de TESTQ, saldo zerado é descartado. O ultimo ANO_MES
+# e' calculado sobre TODAS as linhas (inclusive as zeradas), por isso o filtro
+# SLD_ATUAL <> 0 vem depois da janela. EXIGE o bind :empresa_id na query que usar.
+# As colunas tem prefixo S_ de proposito: uma coluna chamada QTDE/ITEM_ID/EMPR_ID
+# viraria ORA-00918 (ambigua) nas queries que juntam com MAZ_PLANEJAMENTO_PRODUCAO_VW
+# e CLI_ITENS_VW.
+#   SLD_ESTQ       - uma linha por item+almox+mascara (qualquer almox)
+#   SLD_ESTQ_TOT   - saldo disponivel (ESTOQUE_DISPONIVEL=1) por item, somando mascaras
+#                    = funcao(empr, item, NULL, NULL, 1)
+#   SLD_ESTQ_MASC  - saldo disponivel por item+mascara = funcao(empr, item, mascara, NULL, 1)
+SLD_ESTQ_CTE = """SLD_ESTQ AS (
+    SELECT /*+ INLINE */ estq.EMPR_ID S_EMPR_ID, iempr.ITEM_ID S_ITEM_ID, estq.TMASC_ITEM_ID S_TMASC_ITEM_ID,
+           estq.ALMOX_ID S_ALMOX_ID, ax.ESTOQUE_DISPONIVEL S_DISP, estq.SLD_ATUAL S_QTDE
+      FROM (SELECT e.*, MAX(e.ANO_MES) OVER (PARTITION BY e.ALMOX_ID, e.ITESTQ_ID, NVL(e.TMASC_ITEM_ID, 0)) S_MAX_ANO_MES
+              FROM FOCCO3I.TESTQ e
+             WHERE e.EMPR_ID = :empresa_id) estq
+      JOIN FOCCO3I.TITENS_ESTOQUE ie ON ie.ID = estq.ITESTQ_ID
+      JOIN FOCCO3I.TITENS_EMPR iempr ON iempr.ID = ie.ITEMPR_ID
+      JOIN FOCCO3I.TALMOXARIFADOS ax ON ax.ID = estq.ALMOX_ID
+     WHERE estq.ANO_MES = estq.S_MAX_ANO_MES
+       AND estq.SLD_ATUAL <> 0
+)"""
+
+SLD_ESTQ_TOT_CTE = """SLD_ESTQ_TOT AS (
+    SELECT /*+ INLINE */ S_EMPR_ID T_EMPR_ID, S_ITEM_ID T_ITEM_ID, SUM(S_QTDE) T_QTDE
+      FROM SLD_ESTQ WHERE S_DISP = 1
+     GROUP BY S_EMPR_ID, S_ITEM_ID
+)"""
+
+SLD_ESTQ_MASC_CTE = """SLD_ESTQ_MASC AS (
+    SELECT /*+ INLINE */ S_EMPR_ID M_EMPR_ID, S_ITEM_ID M_ITEM_ID, S_TMASC_ITEM_ID M_TMASC_ITEM_ID, SUM(S_QTDE) M_QTDE
+      FROM SLD_ESTQ WHERE S_DISP = 1
+     GROUP BY S_EMPR_ID, S_ITEM_ID, S_TMASC_ITEM_ID
+)"""
+
 # Registro das "views" resolvidas como CTE: nome -> (SQL da CTE, dependencias).
 # A ORDEM importa: cada CTE só pode referenciar CTEs declaradas antes dela no
 # mesmo WITH, entao dependencia vem sempre antes de quem depende.
@@ -720,6 +818,9 @@ _CTES_VIEWS = {
         MAZ_PLANEJAMENTO_PRODUCAO_VW_CTE,
         ("CLI_ITENS_VW", "CLI_IPDV_VW", "CLI_IPDC_VW", "CLI_INFS_VW"),
     ),
+    "SLD_ESTQ": (SLD_ESTQ_CTE, ()),
+    "SLD_ESTQ_TOT": (SLD_ESTQ_TOT_CTE, ("SLD_ESTQ",)),
+    "SLD_ESTQ_MASC": (SLD_ESTQ_MASC_CTE, ("SLD_ESTQ",)),
 }
 _CTES_VIEWS_RE = {nome: re.compile(rf"\b{nome}\b", re.IGNORECASE) for nome in _CTES_VIEWS}
 
@@ -740,8 +841,9 @@ def montar_ctes(sql):
         return sql
     ctes = [cte for nome, (cte, _deps) in _CTES_VIEWS.items() if nome in necessarias]
     return f"WITH {', '.join(ctes)}\n{sql}"
+#endregion
 
-
+#region Helpers de explosão de estrutura (BOM)
 # ---------------------------------------------------------------------------
 # Helpers de explosao de estrutura (BOM) com netting nivel-a-nivel, usados
 # tanto por /api/ppcp/posicao-estrutura (uma raiz, mostra cada ocorrencia)
@@ -895,12 +997,15 @@ def _buscar_posicao_agregada(cursor, empresa_id, codigos):
         SELECT COD_ITEM, SUM(ESTOQUE)
           FROM (
                 SELECT civ.COD_ITEM,
-                       OTIMIZA.MAZ_RET_SLD_ESTQ_FC(
-                           civ.EMPR_ID, civ.ITEM_ID, tm.ID, NULL, 1
-                       ) ESTOQUE
+                       NVL(CASE WHEN tm.ID IS NULL THEN sldt.T_QTDE ELSE sldm.M_QTDE END, 0) ESTOQUE
                   FROM CLI_ITENS_VW civ
                   LEFT JOIN FOCCO3I.TMASC_ITEM tm
                     ON tm.ITEMPR_ID = civ.ITEMPR_ID AND civ.ITEM_CONFIGURADO = 1
+                  LEFT JOIN SLD_ESTQ_TOT sldt
+                    ON sldt.T_EMPR_ID = civ.EMPR_ID AND sldt.T_ITEM_ID = civ.ITEM_ID
+                  LEFT JOIN SLD_ESTQ_MASC sldm
+                    ON sldm.M_EMPR_ID = civ.EMPR_ID AND sldm.M_ITEM_ID = civ.ITEM_ID
+                   AND sldm.M_TMASC_ITEM_ID = tm.ID
                  WHERE civ.EMPR_ID = :empresa_id
                    AND civ.COD_ITEM IN ({placeholders})
                )
@@ -938,8 +1043,11 @@ def _buscar_posicao_mascara(cursor, empresa_id, cod_item, tmasc_item_id):
     mascara = r[0] if r and r[0] else "-"
 
     cursor.execute(montar_ctes("""
-        SELECT OTIMIZA.MAZ_RET_SLD_ESTQ_FC(civ.EMPR_ID, civ.ITEM_ID, :tmasc_item_id, NULL, 1)
+        SELECT NVL(sldm.M_QTDE, 0)
           FROM CLI_ITENS_VW civ
+          LEFT JOIN SLD_ESTQ_MASC sldm
+            ON sldm.M_EMPR_ID = civ.EMPR_ID AND sldm.M_ITEM_ID = civ.ITEM_ID
+           AND sldm.M_TMASC_ITEM_ID = :tmasc_item_id
          WHERE civ.EMPR_ID = :empresa_id AND civ.COD_ITEM = :cod_item
          FETCH FIRST 1 ROW ONLY
     """), {"empresa_id": empresa_id, "cod_item": cod_item, "tmasc_item_id": tmasc_item_id})
@@ -962,73 +1070,9 @@ def _buscar_posicao_mascara(cursor, empresa_id, cod_item, tmasc_item_id):
     r2 = cursor.fetchone()
     of_qtd, oc_qtd = (float(r2[0] or 0), float(r2[1] or 0)) if r2 else (0.0, 0.0)
     return estoque, of_qtd, oc_qtd, mascara
+#endregion
 
-def _eh_celular(request: Request) -> bool:
-    # Celular Android (ex.: Galaxy S25+) manda "Android" + "Mobile" no
-    # User-Agent; tablet Android e desktop nao mandam "Mobile" - esses
-    # continuam recebendo a versao desktop, sem mudanca nenhuma.
-    ua = request.headers.get("user-agent", "")
-    return ("Android" in ua and "Mobile" in ua) or "iPhone" in ua
-
-@app.get("/", response_class=HTMLResponse)
-def root(request: Request, desktop: int = 0):
-    # Front-end (HTML/CSS/JS) servido de forma estatica a partir de public/.
-    # Celular cai na versao mobile (public/mobile.html - Lista de Faltas e
-    # Estoque) automaticamente; "?desktop=1" forca a versao desktop e grava
-    # um cookie pra lembrar a escolha (o /m apaga o cookie e volta pro
-    # mobile). Desktop/tablet nunca passam pelo ramo mobile.
-    if desktop:
-        resp = FileResponse("public/index.html")
-        resp.set_cookie("mazi_forcar_desktop", "1", max_age=60 * 60 * 24 * 365)
-        return resp
-    if _eh_celular(request) and request.cookies.get("mazi_forcar_desktop") != "1":
-        return FileResponse("public/mobile.html")
-    return FileResponse("public/index.html")
-
-@app.get("/m", response_class=HTMLResponse)
-def root_mobile():
-    # Versao mobile (Lista de Faltas + Estoque), acessivel direto por URL de
-    # qualquer aparelho. Apaga a preferencia "forcar desktop" do cookie.
-    resp = FileResponse("public/mobile.html")
-    resp.delete_cookie("mazi_forcar_desktop")
-    return resp
-
-@app.get("/api/health")
-def health():
-    # Health check para o watchdog (servico/watchdog.ps1) e para conferencia
-    # manual: 200 = processo respondendo E Oracle respondendo; 503 = processo
-    # vivo mas o banco nao respondeu. Como e' "def" roda no threadpool, entao
-    # continua respondendo mesmo com outra rota ocupada numa query pesada.
-    # Sem @rota_api de proposito (nao queremos traceback no erros.log a cada
-    # minuto se o banco cair; o middleware ja registra o != 200).
-    inicio = time.monotonic()
-    pool = {
-        "abertas": getattr(_pool, "opened", None),
-        "em_uso": getattr(_pool, "busy", None),
-        "max": getattr(_pool, "max", None),
-    }
-    # get_connection() direto (nao db_cursor) pra nao gravar "Conexao Oracle
-    # aberta/fechada" no log a cada minuto; o fechamento continua garantido.
-    conn = None
-    try:
-        conn = get_connection(call_timeout_ms=5000)
-        with conn.cursor() as cursor:
-            cursor.execute("SELECT 1 FROM DUAL")
-            cursor.fetchone()
-    except Exception as e:
-        return JSONResponse(
-            status_code=503,
-            content={"ok": False, "erro": f"{type(e).__name__}: {e}", "pool": pool},
-        )
-    finally:
-        _close_db(conn)
-    return {
-        "ok": True,
-        "oracle_ms": round((time.monotonic() - inicio) * 1000),
-        "pool": pool,
-        "hora": datetime.now().isoformat(timespec="seconds"),
-    }
-
+#region Rotas: PPCP
 # ===========================================================================
 # PPCP - Planejamento e Controle de Producao
 # ===========================================================================
@@ -1179,12 +1223,13 @@ def ppcp_mps(empresa_id: int = 1):
                                             */
                                            civc.MASCARA MASCARA,
 
-                                           OTIMIZA.MAZ_RET_SLD_ESTQ_FC(
-                                               x.EMPR_ID,
-                                               civ.ITEM_ID,
-                                               x.TMASC_ITEM_ID,
-                                               NULL,
-                                               1
+                                           NVL(
+                                               CASE
+                                                   WHEN x.TMASC_ITEM_ID IS NULL
+                                                   THEN sldt.T_QTDE
+                                                   ELSE sldm.M_QTDE
+                                               END,
+                                               0
                                            ) ESTOQUE,
 
                                            NVL(
@@ -1293,6 +1338,15 @@ def ppcp_mps(empresa_id: int = 1):
                                       LEFT JOIN CLI_CONF_ITENS_VW civc
                                         ON x.TMASC_ITEM_ID = civc.TMASC_ITEM_ID
 
+                                      LEFT JOIN SLD_ESTQ_TOT sldt
+                                        ON sldt.T_EMPR_ID = x.EMPR_ID
+                                       AND sldt.T_ITEM_ID = civ.ITEM_ID
+
+                                      LEFT JOIN SLD_ESTQ_MASC sldm
+                                        ON sldm.M_EMPR_ID = x.EMPR_ID
+                                       AND sldm.M_ITEM_ID = civ.ITEM_ID
+                                       AND sldm.M_TMASC_ITEM_ID = x.TMASC_ITEM_ID
+
                                      WHERE x.EMPR_ID = :empresa_id
 
                                      GROUP BY
@@ -1314,7 +1368,9 @@ def ppcp_mps(empresa_id: int = 1):
                                            civc.LOTE_MIN,
                                            civc.LOTE_MULT,
                                            civc.COB_SEG,
-                                           civc.ESTQ_SEG
+                                           civc.ESTQ_SEG,
+                                           sldt.T_QTDE,
+                                           sldm.M_QTDE
                                    ) c
                            ) d
                    )
@@ -1437,11 +1493,11 @@ def ppcp_ordem_demandas(num_ordem: str, empresa_id: int = 1):
             "qtde_pendente": cab[8],
         }
 
-        cursor.execute("""
+        cursor.execute(montar_ctes("""
             SELECT COD_ITEM, TMASC_ITEM_ID, DESC_TECNICA, TP_ITEM, QTDE, QTDE_PENDENTE,
-                   CASE WHEN OTIMIZA.MAZ_RET_SLD_ESTQ_FC(EMPR_ID, ITEM_ID, TMASC_ITEM_ID, NULL, 1) < QTDE_PENDENTE
+                   CASE WHEN NVL(CASE WHEN x.TMASC_ITEM_ID IS NULL THEN sldt.T_QTDE ELSE sldm.M_QTDE END, 0) < QTDE_PENDENTE
                         THEN 'INSUFICIENTE' ELSE 'OK' END SITUACAO_ESTOQUE,
-                   OTIMIZA.MAZ_RET_SLD_ESTQ_FC(EMPR_ID, ITEM_ID, TMASC_ITEM_ID, NULL, 1) ESTOQUE_ATUAL,
+                   NVL(CASE WHEN x.TMASC_ITEM_ID IS NULL THEN sldt.T_QTDE ELSE sldm.M_QTDE END, 0) ESTOQUE_ATUAL,
                    (SELECT tm.COD_UNID_MED
                       FROM FOCCO3I.TITENS_ESTOQUE te JOIN FOCCO3I.TUNID_MED tm ON (te.UNID_MED_ID = tm.ID)
                      WHERE te.ITEMPR_ID = x.ITEMPR_ID) UM,
@@ -1476,8 +1532,11 @@ def ppcp_ordem_demandas(num_ordem: str, empresa_id: int = 1):
                  AND I.ID = IE.ITEM_ID
                  AND ENG.ITEMPR_ID = IE.ID
               ) x
+              LEFT JOIN SLD_ESTQ_TOT sldt ON sldt.T_EMPR_ID = x.EMPR_ID AND sldt.T_ITEM_ID = x.ITEM_ID
+              LEFT JOIN SLD_ESTQ_MASC sldm ON sldm.M_EMPR_ID = x.EMPR_ID AND sldm.M_ITEM_ID = x.ITEM_ID
+                                          AND sldm.M_TMASC_ITEM_ID = x.TMASC_ITEM_ID
              ORDER BY TP_ITEM, COD_ITEM
-        """, {"ordem_id": ordem_id})
+        """), {"ordem_id": ordem_id, "empresa_id": empresa_id})
         columns, rows = _linhas_com_datas_str(cursor)
         return {"cabecalho": cabecalho, "columns": columns, "rows": rows, "count": len(rows)}
 
@@ -1497,7 +1556,7 @@ def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_item_id: 
     # "pedindo" material pros filhos mesmo sem nenhuma ordem nova realmente
     # planejada pra ele.
     #
-    # OF (ordem de fabricacao) em aberto do proprio item não entra nessa
+    # OF (ordem de fabricação) em aberto do proprio item não entra nessa
     # conta de cobertura pra fins de repasse aos filhos (ver comentario em
     # _nettar_estrutura) - só entra no SALDO exibido pra ele mesmo. Uma OF
     # ainda e' producao que vai acontecer, entao ainda depende dos
@@ -1619,7 +1678,7 @@ def ppcp_posicao_itens(itens: str, empresa_id: int = 1):
     #
     # "itens" e' um JSON (lista de {cod_item, quantidade, tmasc_item_id?})
     # codificado na query string - GET com corpo JSON na query pra manter o
-    # mesmo padrao (só GET) do resto do arquivo.
+    # mesmo padrão (só GET) do resto do arquivo.
     try:
         lista_itens = json.loads(itens)
     except (ValueError, TypeError):
@@ -1693,7 +1752,7 @@ def ppcp_posicao_itens(itens: str, empresa_id: int = 1):
 
         # A procedure CLI_AUX_EP_PR TRUNCATA CLI_AUX_EP_WK a cada chamada
         # (ver _montar_estrutura_via_ep), entao cada raiz e' explodida e LIDA
-        # antes de chamar a proxima - não da pra rodar todas de uma vez e ler
+        # antes de chamar a próxima - não da pra rodar todas de uma vez e ler
         # junto no final. As adjacencias de cada raiz sao mescladas num dict
         # aninhado (por PAR pai->filho) pra descartar automaticamente arestas
         # repetidas quando duas raizes compartilham o mesmo componente (o
@@ -2072,7 +2131,9 @@ def ppcp_dados_planejamento(empresa_id: int = 1, cod_item:  str | None = None, d
         })
         columns, rows = _linhas_com_datas_str(cursor)
         return {"columns": columns, "rows": rows, "count": len(rows)}
+#endregion
 
+#region Rotas: Estrutura (BOM)
 # ===========================================================================
 # Estrutura (BOM)
 # ===========================================================================
@@ -2254,7 +2315,9 @@ def estrutura_listar(empresa_id: int = 1):
                     "busca": busca,
                 })
         return {"produtos": produtos, "count": len(produtos)}
+#endregion
 
+#region Rotas: Roteiros
 # ===========================================================================
 # Roteiros
 # ===========================================================================
@@ -2272,7 +2335,7 @@ def roteiros_listar(empresa_id: int = 1):
     #
     # Filtros pra pegar so o roteiro "oficial" vigente hoje (equivalente ao
     # que o Roteiros.XML continha per item, sem variantes):
-    #   ALTERNATIVO = 0  -> roteiro padrao (existem 1/2/3/99 como alternativos,
+    #   ALTERNATIVO = 0  -> roteiro padrão (existem 1/2/3/99 como alternativos,
     #                       ~9% das linhas da empresa 1 - não incluidos aqui,
     #                       igual o app ja fazia so guardando 1 roteiro/codigo)
     #   INATIVA = 0      -> desconsidera operacao desativada
@@ -2326,7 +2389,9 @@ def roteiros_listar(empresa_id: int = 1):
                 "origem": "",
             })
         return {"roteiros": ordem, "count": len(ordem)}
+#endregion
 
+#region Rotas: Fiscal
 # ===========================================================================
 # Fiscal
 # ===========================================================================
@@ -2403,11 +2468,6 @@ def fiscal_notas_saida(empresa_id: int = 1, cod_item:  str | None = None, descri
         })
         columns, rows = _linhas_com_datas_str(cursor)
         return {"columns": columns, "rows": rows, "count": len(rows)}
-
-# Codigo de item sempre fora dos rankings do dashboard de Faturamento (não
-# representa venda de produto de verdade - distorce tanto o total por valor
-# quanto, principalmente, o total por quantidade).
-COD_ITEM_EXCLUIDO_FATURAMENTO = "30.010.0737"
 
 # Valor liquido de produto (preco x qtde, liquido de desconto e das reducoes
 # de zona franca) - usado nos rankings por produto/mascara. não bate com o
@@ -2622,7 +2682,9 @@ def fiscal_faturamento_detalhado(empresa_id: int = 1, dt_ini:  str | None = None
         })
         columns, rows = _linhas_com_datas_str(cursor)
         return {"columns": columns, "rows": rows}
+#endregion
 
+#region Rotas: Perfil do Item
 # ===========================================================================
 # Perfil do Item
 # ===========================================================================
@@ -2813,14 +2875,19 @@ def perfil_item_detalhe(
         rows_resumo = [list(r) for r in cursor.fetchall()]
 
         # Estoque atual por almoxarifado (drill do Saldo Inicial).
-        cursor.execute("""
+        cursor.execute(montar_ctes("""
             SELECT AX.COD_ALMOX, AX.DESCRICAO,
-                   OTIMIZA.MAZ_RET_SLD_ESTQ_FC(:empresa_id, I.ITEM_ID, DECODE(:tmasc_item_id, 0, NULL, :tmasc_item_id), AX.ID) SALDO
+                   NVL((SELECT SUM(s.S_QTDE)
+                          FROM SLD_ESTQ s
+                         WHERE s.S_EMPR_ID = :empresa_id
+                           AND s.S_ITEM_ID = I.ITEM_ID
+                           AND s.S_ALMOX_ID = AX.ID
+                           AND (:tmasc_item_id = 0 OR s.S_TMASC_ITEM_ID = :tmasc_item_id)), 0) SALDO
               FROM FOCCO3I.TALMOXARIFADOS AX
               JOIN FOCCO3I.TITENS_EMPR I ON I.ID = :itempr_id
              WHERE AX.EMPR_ID = :empresa_id AND AX.ESTOQUE_DISPONIVEL = 1
              ORDER BY AX.COD_ALMOX
-        """, {"empresa_id": empresa_id, "tmasc_item_id": tmasc_item_id or 0, "itempr_id": itempr_id})
+        """), {"empresa_id": empresa_id, "tmasc_item_id": tmasc_item_id or 0, "itempr_id": itempr_id})
         col_estoque = [d[0] for d in (cursor.description or [])]
         rows_estoque = [list(r) for r in cursor.fetchall() if r[2] not in (None, 0)]
 
@@ -2839,7 +2906,9 @@ def perfil_item_detalhe(
             "resumo": {"columns": col_resumo, "rows": _fmt(rows_resumo)},
             "estoque": {"columns": col_estoque, "rows": _fmt(rows_estoque)},
         }
+#endregion
 
+#region Rotas: Estoque
 # ===========================================================================
 # Estoque
 # ===========================================================================
@@ -2906,7 +2975,9 @@ def estoque_saldo(empresa_id: int = 1):
         """, {"empresa_id": empresa_id})
         columns, rows = _linhas_com_datas_str(cursor)
         return {"columns": columns, "rows": rows, "count": len(rows)}
+#endregion
 
+#region Rotas: Pedidos de Venda
 # ===========================================================================
 # Pedidos de Venda
 # ===========================================================================
@@ -3005,12 +3076,12 @@ def pedidos_venda_listar(empresa_id: int = 1):
         for ped in ordem:
             ped["totalItens"] = len(ped["itens"])
         return {"pedidos": ordem, "count": len(ordem)}
+#endregion
 
+#region Rotas: Pedidos de Compra
 # ===========================================================================
 # Pedidos de Compra
 # ===========================================================================
-
-TP_UTILIZACAO_MAP = {"C": "Consumo", "M": "Imobilizado", "I": "Industrialização"}
 
 @app.get("/api/pedidos-compra/listar")
 @rota_api
@@ -3107,7 +3178,9 @@ def pedidos_compra_listar(empresa_id: int = 1):
         for ped in ordem:
             ped["totalItens"] = len(ped["itens"])
         return {"pedidos": ordem, "count": len(ordem)}
+#endregion
 
+#region Rotas: Suprimentos (Lista de Faltas)
 # ===========================================================================
 # Suprimentos - Lista de Faltas
 # ===========================================================================
@@ -3117,7 +3190,7 @@ def _faltas_data_iso(data_str):
     # o frontend generico de relatorios só reconhece ("valorNumericoBruto"/
     # ordenacao) datas em ISO (YYYY-MM-DD), senão ordena a coluna como texto
     # puro (errado: "01/12/26" viria antes de "25/01/26"). Convertida aqui
-    # ela ordena certo e ainda e' reformatada pro padrao BR na exibicao
+    # ela ordena certo e ainda e' reformatada pro padrão BR na exibicao
     # (ver formatarValor no relatorios.js).
     if not data_str:
         return None
@@ -3255,7 +3328,9 @@ def suprimentos_faltas_atualizar(
     if isinstance(payload, dict) and payload.get("ok") is False:
         raise HTTPException(status_code=400, detail=payload.get("error") or "Falha ao atualizar.")
     return {"ok": True}
+#endregion
 
+#region Rotas: Ordens de Produção
 # ===========================================================================
 # Ordens de Producao
 # ===========================================================================
@@ -3264,7 +3339,7 @@ def suprimentos_faltas_atualizar(
 @rota_api
 def ordens_producao_listar(empresa_id: int = 1):
     # Escopo: ordens abertas (FINAL=0), excluindo TIPO_ORDEM='OFE' (ordem de
-    # fabricacao externa/terceirizada) - o proprio parser do XML ja descartava
+    # fabricação externa/terceirizada) - o proprio parser do XML ja descartava
     # esse tipo no cliente (filtrar() em ordens.js).
     #
     # Lista enxuta (sem roteiro/apontamentos/componentes) - usada so pra montar
@@ -3505,7 +3580,9 @@ def ordens_producao_detalhe(num_ordem: str, empresa_id: int = 1):
             "roteiro": roteiro,
         }
         return {"ordem": ordem}
+#endregion
 
+#region Rotas: Carga Máquina
 # ===========================================================================
 # Carga Maquina
 # ===========================================================================
@@ -3655,10 +3732,10 @@ def carga_maquina_ordens(empresa_id: int = 1):
 @app.get("/api/carga-maquina/config")
 @rota_api
 def carga_maquina_config_obter():
-    # Config compartilhada (turnos/feriados/temposPadrao/recursosCentros),
+    # Config compartilhada (turnos/feriados/tempospadrão/recursosCentros),
     # tambem consumida pelo Plano-Alvo - ver CONFIG_PATH/_config_cache no
     # topo do arquivo. Devolve o dict inteiro; chave ausente = frontend usa
-    # seu proprio default (mesmo padrao de antes, quando vinha do IndexedDB).
+    # seu proprio default (mesmo padrão de antes, quando vinha do IndexedDB).
     with _config_lock:
         return dict(_config_cache)
 
@@ -3675,7 +3752,9 @@ def carga_maquina_config_salvar(body: dict):
         _config_cache[chave] = body.get("valor")
         _save_config(_config_cache)
         return dict(_config_cache)
+#endregion
 
+#region Rotas: Plano-Alvo
 # ===========================================================================
 # Plano-Alvo (agendamento reverso / backward, simulacao)
 # ===========================================================================
@@ -3696,7 +3775,7 @@ def plano_alvo_dados(itens: str, empresa_id: int = 1):
     # com estoque/compras ja cacheados no IndexedDB do frontend).
     #
     # "itens" e' JSON (lista de {cod_item, tmasc_item_id?}) na query string,
-    # mesmo padrao de /api/ppcp/posicao-itens.
+    # mesmo padrão de /api/ppcp/posicao-itens.
     try:
         lista_itens = json.loads(itens)
     except (ValueError, TypeError):
@@ -3848,18 +3927,7 @@ def plano_alvo_dados(itens: str, empresa_id: int = 1):
 #         """)
 #         rows = [{"id": int(r[0]), "nome": r[1]} for r in cursor.fetchall()]
 #     return rows
-
-
-# Handler de excecao (não rota) para 404: qualquer HTTPException 404 fora de
-# /api/* (path não reconhecido, ou /index.html direto) recebe a pagina
-# personalizada de public/404.html. /api/* continua JSON (contrato da API),
-# e por so tratar status_code==404 isso não interfere em 405 Method Not
-# Allowed (ex.: GET num endpoint POST-only) nem em outros HTTPException.
-@app.exception_handler(StarletteHTTPException)
-async def pagina_404_personalizada(request: Request, exc: StarletteHTTPException):
-    if exc.status_code == 404 and not request.url.path.startswith("/api/"):
-        return FileResponse("public/404.html", status_code=404)
-    return await http_exception_handler(request, exc)
+#endregion
 
 if __name__ == "__main__":
     print("Iniciando Gerenciador...")

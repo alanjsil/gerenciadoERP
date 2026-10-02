@@ -33,7 +33,7 @@
 ## Fonte de dados
 
 > **Importante (conferido em 30/09/2026):** a query do endpoint é embrulhada por
-> `with_planejamento_vw(...)`, que hoje é só um apelido de **`montar_ctes()`**. Ou seja,
+> **`montar_ctes()`** (antes `with_planejamento_vw(...)`, apelido removido em 2026-10-01). Ou seja,
 > `MAZ_PLANEJAMENTO_PRODUCAO_VW`, `CLI_ITENS_VW` e `CLI_CONF_ITENS_VW` (mais as dependências
 > `CLI_IPDV_VW`, `CLI_IPDC_VW`, `CLI_INFS_VW`) **não são lidas como view real do OTIMIZA** —
 > `montar_ctes` detecta os nomes por regex e prefixa um único `WITH ... AS (...)` com a cópia

@@ -4,7 +4,7 @@ description: >
   Checklist passo a passo para adicionar uma rota GET nova em oracle_server.py (Gerenciador MAZI) e, opcionalmente, expor o resultado como um relatório novo em public/js/janelas/relatorios.js. Use esta skill sempre que o pedido for para criar/adicionar/expor um endpoint, uma rota de API, uma consulta nova ao Oracle, ou um relatório novo no dashboard MAZI — mesmo que o usuário não
   diga explicitamente "endpoint" ou "relatório" (ex.: "preciso ver X agrupado por Y", "cria uma tela que mostra...", "adiciona uma consulta que traz...").
   Também use ao escrever o teste pytest correspondente em tests/test_endpoints.py.
-  Cobre as convenções específicas deste projeto: db_cursor(), empresa_id, montar_ctes, saldo de estoque via  MAZ_RET_SLD_ESTQ_FC, explosão de estrutura via CLI_AUX_EP_PR, formato de retorno {columns, rows, count}, e o framework genérico de RELATORIOS no frontend.
+  Cobre as convenções específicas deste projeto: db_cursor(), empresa_id, montar_ctes, saldo de estoque via CTEs SLD_ESTQ*, explosão de estrutura via CLI_AUX_EP_PR, formato de retorno {columns, rows, count}, e o framework genérico de RELATORIOS no frontend.
 ---
 
 # Adicionar endpoint/relatório novo (Gerenciador MAZI)
@@ -84,8 +84,13 @@ AS (...)`) que não depende do objeto compilado. Exemplo real (linha ~1482 de
   a CTE de `CLI_ITENS_VW` por dentro (a CTE de planejamento faz `JOIN` com ela, e o Oracle não
   aceita dois `WITH` de nível superior na mesma query). Chame-o uma única vez por query; nunca
   empilhe duas chamadas.
-- **Saldo de estoque**: sempre via a function `OTIMIZA.MAZ_RET_SLD_ESTQ_FC(empr_id, item_id,
-tmasc_item_id, almox_id, flag)` — nunca leitura direta de tabela de saldo.
+- **Saldo de estoque**: via as CTEs `SLD_ESTQ` / `SLD_ESTQ_TOT` / `SLD_ESTQ_MASC` (registradas em
+  `_CTES_VIEWS`, resolvidas por `montar_ctes`) — não chame mais `OTIMIZA.MAZ_RET_SLD_ESTQ_FC` (rodava
+  uma consulta por linha). Exigem o bind `:empresa_id`. Item sem máscara (`TMASC_ITEM_ID` nulo) usa
+  `LEFT JOIN SLD_ESTQ_TOT` (`T_EMPR_ID`, `T_ITEM_ID`, `T_QTDE`); com máscara, `LEFT JOIN SLD_ESTQ_MASC`
+  (`M_EMPR_ID`, `M_ITEM_ID`, `M_TMASC_ITEM_ID`, `M_QTDE`); por almoxarifado, `SLD_ESTQ`
+  (`S_ALMOX_ID`, `S_QTDE`). Em query agrupada, inclua `T_QTDE`/`M_QTDE` no `GROUP BY`. Modelos:
+  `ppcp_mps` e `_buscar_posicao_agregada`.
 - **Explosão de estrutura/BOM**: se a rota nova precisa nettar necessidade a partir de uma
   árvore de componentes, reaproveite `_montar_estrutura_via_ep` (que chama a procedure
   `OTIMIZA.CLI_AUX_EP_PR` / GTT `OTIMIZA.CLI_AUX_EP_WK`) em vez de escrever uma nova BFS manual

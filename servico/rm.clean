@@ -1,7 +1,7 @@
 rem ==========================================================================
 rem  Lista de itens APAGADOS pelo limpar.bat. Um caminho por linha, relativo a
 rem  raiz do projeto (a pasta acima de servico\). Aceita arquivo, pasta ou
-rem  curinga (*.log, __pycache__). Linhas em branco e "rem" sao ignoradas.
+rem  coringa (*.log, __pycache__). Linhas em branco e "rem" sao ignoradas.
 rem  CUIDADO: nao reversivel - confira a lista antes de rodar o script.
 rem ==========================================================================
 logs\*.log

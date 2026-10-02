@@ -176,8 +176,8 @@ Coisas importantes que não ficam óbvias lendo um endpoint isolado:
   item (política de estoque, tempo de reposição, tamanho de lote, `PROCEDENCIA` etc.), montada a
   partir de várias tabelas `FOCCO3I.TITENS_*`. Ela pode estar em estado `INVALID` como objeto real
   do banco, então **toda query que referencia ela pelo nome precisa passar por
-  `montar_ctes(sql)`** (os nomes antigos `with_cli_itens_vw`/`with_planejamento_vw` são apelidos
-  dele), que detecta a referência via regex e prefixa a query com `WITH CLI_ITENS_VW AS (...)` pra
+  `montar_ctes(sql)`** (os antigos apelidos `with_cli_itens_vw`/`with_planejamento_vw` foram removidos em
+  2026-10-01), que detecta a referência via regex e prefixa a query com `WITH CLI_ITENS_VW AS (...)` pra
   ela resolver como CTE em vez disso. O mesmo vale para `MAZ_PLANEJAMENTO_PRODUCAO_VW`,
   `CLI_IPDV_VW`, `CLI_IPDC_VW`, `CLI_INFS_VW` e `CLI_CONF_ITENS_VW` — registradas em `_CTES_VIEWS`
   com suas dependências; `montar_ctes` inclui as dependências e emite **um único** `WITH` (o Oracle
@@ -194,8 +194,15 @@ TABLE` (sem grant option), então o `GRANT SELECT` nelas falha com ORA-01720 —
   `função_MPS_calculos.md` para o detalhamento completo de como `/api/ppcp/mps` deriva
   Estoque/Ordens/Necessidade/etc. dela — reaproveite essa semântica em vez de rederivar do zero ao
   adicionar um novo relatório de planejamento.
-- **Saldo de estoque** sempre vem de `OTIMIZA.MAZ_RET_SLD_ESTQ_FC(empr_id, item_id, tmasc_item_id,
-almox_id, flag)`, nunca de leitura direta de tabela.
+- **Saldo de estoque** vem das CTEs `SLD_ESTQ` (item+almox+máscara), `SLD_ESTQ_TOT` (saldo disponível
+  por item) e `SLD_ESTQ_MASC` (por item+máscara), registradas em `_CTES_VIEWS` e resolvidas por
+  `montar_ctes` — mesma regra da antiga `OTIMIZA.MAZ_RET_SLD_ESTQ_FC` (último `ANO_MES` de `TESTQ`
+  por almox+item+máscara, saldo zerado descartado), sem chamar a função (que rodava uma consulta por
+  linha). **A query que usar essas CTEs precisa do bind `:empresa_id`.** As colunas têm prefixo
+  (`S_`, `T_`, `M_`) de propósito, para não dar ORA-00918 ao juntar com `MAZ_PLANEJAMENTO_PRODUCAO_VW`
+  /`CLI_ITENS_VW`. Para item configurável: máscara nula = `SLD_ESTQ_TOT`, máscara informada =
+  `SLD_ESTQ_MASC`. Migrado em 2026-10-01 (item 2.3 de `Ações pendentes.md`); `/api/estoque/saldo`
+  continua com a lógica própria, que ainda traz custo.
 - **Multi-empresa (`empresa_id`)**: o ERP hospeda várias empresas (1, 3, 5). Toda rota recebe
   `empresa_id: int = 1` como query param com default — o default nunca é de fato usado, porque o
   frontend sempre envia o valor real explicitamente (ver abaixo). Filtre toda query nova por ele.
