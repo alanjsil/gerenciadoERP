@@ -22,6 +22,7 @@ node_modules/
 src/
 OTM/
 _Pica/
+backups/
 .vscode/
 .mcp.json
 Versão */

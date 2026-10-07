@@ -4,12 +4,21 @@ rem  sintaxe do robocopy /XD (pasta) e /XF (arquivo) - aceita * e ?.
 rem  Linhas em branco e iniciadas com "rem" sao ignoradas.
 rem ==========================================================================
 .git
-logs
-backups
 __pycache__
+.pytest_cache
+logs
+node_modules
+tests
+*.env
+*.mcp.json
+*eslint.config.js
+*opencode.json
+*package.json
+*package-lock.json
+
+backups
 .venv
 venv
-node_modules
 *.pyc
 *.rar
 *.zip
