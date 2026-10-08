@@ -153,7 +153,11 @@ def test_fiscal_notas_saida(client):
 
 
 def test_fiscal_faturamento_mensal(client):
-    dados = assert_ok(client.get("/api/fiscal/faturamento-mensal", params={"empresa_id": EMPRESA_ID}))
+    dados = assert_ok(client.get(
+        "/api/fiscal/faturamento-mensal",
+        params={"empresa_id": EMPRESA_ID},
+        headers={"X-Senha-Faturamento": "197312"},
+    ))
     assert "rows" in dados and isinstance(dados["rows"], list)
     salvar_snapshot("fiscal_faturamento_mensal", dados)
 

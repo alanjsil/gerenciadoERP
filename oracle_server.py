@@ -1,5 +1,6 @@
 # Servidor HTTP (FastAPI) que expoe consultas Oracle do schema FOCCO3I (ERP)
 # via API REST e serve o front-end estatico em public/.
+#region IMPORTS
 import os
 import re
 import sys
@@ -27,6 +28,7 @@ from fastapi import FastAPI, HTTPException, Request, Header
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
+#endregion
 
 def load_env(filename=".env"):
     # Parser minimo de .env (evita depender do pacote python-dotenv).
@@ -489,89 +491,40 @@ async def pagina_404_personalizada(request: Request, exc: StarletteHTTPException
 #endregion
 
 #region CTEs de views (montar_ctes)
-# CLI_ITENS_VW e MAZ_PLANEJAMENTO_PRODUCAO_VW sao views reais do Oracle (schema
-# OTIMIZA) que de vez em quando ficam com status INVALID (algum objeto do qual
-# elas dependem quebrou - coluna renomeada, procedure recompilada, etc.). Pra
-# não depender do estado desses objetos no banco, este arquivo NUNCA consulta
-# a view pelo nome direto: guarda aqui embaixo uma copia da definicao dela
-# como CTE (o SQL entre aspas triplas) e, na hora de montar a query, prefixa
-# "WITH <nome_da_view> AS (...)" antes de rodar - ver montar_ctes (mais
-# abaixo), que resolve todas as views registradas em _CTES_VIEWS.
-CLI_ITENS_VW_CTE = """CLI_ITENS_VW (EMPR_ID, ITEM_ID, COD_ITEM, ITEM_DESC_TECNICA, ITEM_DT_CAD, ITEM_SIT, ITEM_PROTOTIPO, ITEM_CONFIGURADO, ITEMPR_ID, ITESTQ_ID, ITES_ID, ITPL_ID, ITPL_FUNC_ID, ITPL_COD_FUNC, ITPL_NOME_FUNC, ITCM_ID, ITEG_ID, ITCT_ID, ITCN_ID, ITEG_DESENHO, ITEG_TP_ITEM, ITEG_TP_ESTRUTURA, ITEG_REFERENCIA, IPLA_CLAS_COD_GRP, IPLA_CLAS_DESCRICAO, ALMOX_ID, COD_ALMOX, ALMOX_DESCRICAO, COD_UNID_MED, ICON_GRP_INVENT_ID, ICON_COD_GRP_INVENT, ICON_DESCRICAO_GRP_INVENT, LLC, IPLA_TANQUE_ID, UEP, ITPL_TP_PLANEJAM, ITPL_ESTQ_SEG, ITPL_CONS_MEDIO, ITPL_TEMPO_REP, ITPL_TEMPO_SEG, ITPL_COB_SEG, FANTASMA, LOTE_MULT, LOTE_MAX, LOTE_MIN, AGRUPA_DEM, ECOMMERCE, ITCM_SIT, ISUP_GRP_CLAS_ID, TIPO_PRODUTO, PERIODO_FIRME, TP_MRP, AGRUPAMENTO, VLR_CST_MO_TERC, VLR_CST_MAT_DIR, VLR_CST_MO_DIR, VLR_CST_GGF, ICOM_COD_GRP_ITE, ICOM_CLAS_DESCRICAO, IENG_COD_GRP_ITE, IENG_CLAS_DESCRICAO, ISUP_SIT, IENG_SIT, REQUIS_CONSUMOS, PESO_LIQ, PESO_BRT, ITEMPR_ID_SIT, CAMINHO_DESENHO, ATU_ESTQ, UNID_MED_ID, NBM, ALIQ_IPI, AC_QTDE_FRAC) AS (
+# Views do OTIMIZA copiadas como CTE: a consulta nunca usa a view pelo nome
+# (que pode estar INVALID no banco); montar_ctes prefixa "WITH <view> AS (...)".
+# Regra de uso: registrar em _CTES_VIEWS (plano-remover-dependencia-otimiza.md).
+CLI_ITENS_VW_CTE = """CLI_ITENS_VW (EMPR_ID, ITEM_ID, COD_ITEM, ITEM_DESC_TECNICA, ITEM_SIT, ITEM_CONFIGURADO, ITEMPR_ID, ITESTQ_ID, ITES_ID, ITPL_ID, ITPL_COD_FUNC, ITPL_NOME_FUNC, ITCM_ID, ITEG_TP_ITEM, ALMOX_ID, COD_ALMOX, COD_UNID_MED, LLC, ITPL_ESTQ_SEG, ITPL_CONS_MEDIO, ITPL_TEMPO_REP, ITPL_COB_SEG, FANTASMA, LOTE_MULT, LOTE_MAX, LOTE_MIN, AGRUPAMENTO, ITEMPR_ID_SIT, UNID_MED_ID) AS (
   SELECT
     ie.EMPR_ID,
     i.ID,
     i.COD_ITEM,
     i.DESC_TECNICA,
-    i.DT_CAD,
     i.SIT,
-    i.PROTOTIPO,
     i.CONFIGURADO,
     ie.ID,
     iest.ID,
     isup.ID,
     ipla.ID,
-    (select func_id from FOCCO3I.titens_plan_func where id = (select min(id) from FOCCO3I.titens_plan_func f where f.itpl_id = ipla.id and f.ranking = 1)),
     (select cod_func from FOCCO3I.tfuncionarios where id = (select func_id from FOCCO3I.titens_plan_func where id = (select min(id) from FOCCO3I.titens_plan_func f where f.itpl_id = ipla.id and f.ranking = 1))),
     (select ff.nome from FOCCO3I.tfuncionarios ff where id = (select func_id from FOCCO3I.titens_plan_func where id = (select min(id) from FOCCO3I.titens_plan_func f where f.itpl_id = ipla.id and f.ranking = 1))),
     icom.ID,
-    ieng.ID,
-    icus.ID,
-    icon.ID,
-    ieng.COD_DESENHO,
     ieng.TP_ITEM,
-    ieng.TP_ESTRUTURA,
-    ieng.REFERENCIA,
-    tci.COD_GRP_ITE,
-    tci.DESCRICAO,
     iest.ALMOX_ID,
     (SELECT ax.COD_ALMOX FROM FOCCO3I.TALMOXARIFADOS ax WHERE ax.id = iest.ALMOX_ID),
-    (SELECT ax.DESCRICAO FROM FOCCO3I.TALMOXARIFADOS ax WHERE ax.id = iest.ALMOX_ID),
     tm.COD_UNID_MED,
-    icon.GRP_INVENT_ID,
-    ti2.COD_GRP_INVENT,
-    ti2.DESCRICAO,
     ipla.LLC,
-    ipla.TANQUE_ID,
-    IPLA.UEP,
-    ipla.TP_PLANEJAM,
     ipla.ESTQ_SEG,
     ipla.CONS_MEDIO,
     ipla.TEMPO_REP,
-    ipla.TEMPO_SEG,
     ipla.COB_SEG,
     ipla.fantasma,
     ipla.lote_mult,
     ipla.lote_max,
     ipla.lote_min,
-    ipla.agrupa_dem,
-    icom.ecommerce,
-    icom.sit,
-    isup.grp_clas_id,
-    ieng.tipo_produto,
-    (select periodo_firme from FOCCO3I.ttanques where id = ipla.TANQUE_ID),
-    ipla.tp_mrp,
     ipla.agrupamento,
-    icus.VLR_CST_MO_TERC,
-    icus.VLR_CST_MAT_DIR,
-    icus.VLR_CST_MO_DIR,
-    icus.VLR_CST_GGF,
-    (select COD_GRP_ITE from FOCCO3I.TGRP_CLAS_ITE g where g.id = icom.GRP_CLAS_ID),
-    (select DESCRICAO from FOCCO3I.TGRP_CLAS_ITE g where g.id = icom.GRP_CLAS_ID),
-    (select COD_GRP_ITE from FOCCO3I.TGRP_CLAS_ITE g where g.id = ieng.GRP_CLAS_ID),
-    (select DESCRICAO from FOCCO3I.TGRP_CLAS_ITE g where g.id = ieng.GRP_CLAS_ID),
-    isup.SIT,
-    ieng.SIT,
-    IPLA.REQUIS_CONSUMOS,
-    ieng.PESO_LIQ,
-    ieng.PESO_BRT,
     ie.SIT,
-    (select max(d.caminho) from FOCCO3I.TDESENHOS_ITEG d where d.iteg_id = ieng.id),
-    IEST.ATU_ESTQ,
-    iest.UNID_MED_ID,
-    (select tf.NBM from FOCCO3I.TCLAS_FISC tf where id = icon.CLAS_FISC_ID),
-    (select tf.ALIQ_IPI from FOCCO3I.TCLAS_FISC tf where id = icon.CLAS_FISC_ID),
-    iest.AC_QTDE_FRAC
+    iest.UNID_MED_ID
   FROM
     FOCCO3I.TITENS i
     JOIN FOCCO3I.TITENS_EMPR ie ON (i.ID = ie.ITEM_ID)
@@ -589,13 +542,9 @@ CLI_ITENS_VW_CTE = """CLI_ITENS_VW (EMPR_ID, ITEM_ID, COD_ITEM, ITEM_DESC_TECNIC
     ie.EMPR_ID in (1,3,5)
 )"""
 
-# CLI_IPDV_VW, CLI_IPDC_VW, CLI_INFS_VW e CLI_CONF_ITENS_VW: views do OTIMIZA
-# sobre tabelas FOCCO3I, copiadas aqui como CTE pelo mesmo motivo de
-# CLI_ITENS_VW - e por mais um: o OTIMIZA le o FOCCO3I via SELECT ANY TABLE
-# (sem grant option), entao não consegue repassar SELECT nessas views pro
-# usuario do app (ORA-01720). Cada CTE traz só as colunas que o app le, mas
-# mantem TODOS os INNER JOINs da view original (eles filtram linha, ex.: item
-# de pedido sem estabelecimento/cidade/UF valido some da view).
+# CLI_IPDV/IPDC/INFS/CONF_ITENS: o app nao pode ler essas views (ORA-01720 no
+# GRANT), entao viram CTE sobre FOCCO3I. Trazem so as colunas lidas, mas mantem
+# todos os INNER JOINs da original, que filtram linhas.
 CLI_IPDV_VW_CTE = """CLI_IPDV_VW (EMPR_ID, ITEMPR_ID, TMASC_ITEM_ID, QTDE_SLDO, DT_ENTREGA_IPDV, NUM_PEDIDO, NUM_ITEM, PDV_SIT_PDV, COD_CLI, DESC_CLI) AS (
   SELECT pv.EMPR_ID, civ.ITEMPR_ID, ipv.TMASC_ITEM_ID, ipv.QTDE_SLDO, ipv.DT_ENTREGA,
          pv.NUM_PEDIDO, ipv.NUM_ITEM, pv.SIT_PDV, c.COD_CLI, c.DESCRICAO
@@ -631,13 +580,8 @@ CLI_INFS_VW_CTE = """CLI_INFS_VW (EMPR_ID, ITEMPR_ID, TMASC_ITEM_ID, QTDE_CORRIG
     JOIN CLI_ITENS_VW civ ON infs.ITCM_ID = civ.ITCM_ID
 )"""
 
-# A view original tambem faz INNER JOIN com TITENS_ESTQ_CONF/SUP_CONF/
-# ENG_CONF/COM_CONF/CTAB_CONF/CUSTOS_CONF (sem grant pro app). Conferido em
-# 2026-09-29 via MINUS nos dois sentidos: esta versao só com TITENS_PLAN_CONF
-# devolve exatamente as mesmas 2345 linhas da view (toda mascara tem linha em
-# todas as tabelas *_CONF - o ERP cria todas juntas). Se um dia divergir, a
-# mascara "a mais" aqui só faria o MPS usar a politica da propria mascara em
-# vez da do item-capa.
+# So TITENS_PLAN_CONF entra no JOIN: as demais *_CONF da view original tem linha
+# para toda mascara (conferido por MINUS em 2026-09-29).
 CLI_CONF_ITENS_VW_CTE = """CLI_CONF_ITENS_VW (TMASC_ITEM_ID, MASCARA, CONS_MEDIO, TEMPO_REP, LOTE_MIN, LOTE_MULT, COB_SEG, ESTQ_SEG) AS (
   SELECT m.ID, m.MASCARA,
          COALESCE(ipla.CONS_MEDIO, ipla2.CONS_MEDIO),
@@ -654,12 +598,8 @@ CLI_CONF_ITENS_VW_CTE = """CLI_CONF_ITENS_VW (TMASC_ITEM_ID, MASCARA, CONS_MEDIO
    WHERE ie.EMPR_ID IN (1, 3, 5)
 )"""
 
-# Igual a CLI_ITENS_VW_CTE acima, mas com uma diferenca importante: a ultima
-# uniao da view real (TIPO='ORD_ENT') referencia FOCCO3I.TMOV_ESTQ, tabela que
-# não existe mais nesse schema - ou seja, aqui o INVALID não e' transitorio,
-# e' definitivo. A saida foi copiar a view sem essa uniao (as outras 7 -
-# PDV_LIB/PDV_BLQ/ORD/DEM/PDC/NFS_MED3M/PV/NFS_MES - continuam validas).
-# Nenhum endpoint deste arquivo usa TIPO='ORD_ENT', entao ninguem sente falta.
+# Sem a uniao TIPO='ORD_ENT' da view real (usa TMOV_ESTQ, que nao existe mais);
+# nenhum endpoint usa esse tipo. Semantica em funcao_MPS_calculos.md.
 MAZ_PLANEJAMENTO_PRODUCAO_VW_CTE = """MAZ_PLANEJAMENTO_PRODUCAO_VW (TIPO, EMPR_ID, ITEMPR_ID, TMASC_ITEM_ID, QTDE, DT_ENTREGA_IPDV, DETALHE1, DETALHE2) AS (
   select 'PDV_LIB' TIPO
        , ipdv.EMPR_ID
@@ -769,18 +709,12 @@ MAZ_PLANEJAMENTO_PRODUCAO_VW_CTE = """MAZ_PLANEJAMENTO_PRODUCAO_VW (TIPO, EMPR_I
   where trunc(pv.ANO_MES,'mm') = trunc(sysdate, 'mm')
 )"""
 
-# Saldo de estoque em CTE (substitui OTIMIZA.MAZ_RET_SLD_ESTQ_FC, que rodava uma
-# consulta por linha). Mesma regra da funcao: por item+almoxarifado+mascara vale
-# a linha do ultimo ANO_MES de TESTQ, saldo zerado é descartado. O ultimo ANO_MES
-# e' calculado sobre TODAS as linhas (inclusive as zeradas), por isso o filtro
-# SLD_ATUAL <> 0 vem depois da janela. EXIGE o bind :empresa_id na query que usar.
-# As colunas tem prefixo S_ de proposito: uma coluna chamada QTDE/ITEM_ID/EMPR_ID
-# viraria ORA-00918 (ambigua) nas queries que juntam com MAZ_PLANEJAMENTO_PRODUCAO_VW
-# e CLI_ITENS_VW.
-#   SLD_ESTQ       - uma linha por item+almox+mascara (qualquer almox)
-#   SLD_ESTQ_TOT   - saldo disponivel (ESTOQUE_DISPONIVEL=1) por item, somando mascaras
-#                    = funcao(empr, item, NULL, NULL, 1)
-#   SLD_ESTQ_MASC  - saldo disponivel por item+mascara = funcao(empr, item, mascara, NULL, 1)
+# Saldo de estoque: por item+almox+mascara vale o ultimo ANO_MES de TESTQ (calculado
+# antes de descartar saldo zero). EXIGE o bind :empresa_id. Colunas com prefixo
+# S_/T_/M_ para evitar ORA-00918 ao juntar com as views de planejamento.
+#   SLD_ESTQ      - item+almox+mascara
+#   SLD_ESTQ_TOT  - saldo disponivel por item
+#   SLD_ESTQ_MASC - saldo disponivel por item+mascara
 SLD_ESTQ_CTE = """SLD_ESTQ AS (
     SELECT /*+ INLINE */ estq.EMPR_ID S_EMPR_ID, iempr.ITEM_ID S_ITEM_ID, estq.TMASC_ITEM_ID S_TMASC_ITEM_ID,
            estq.ALMOX_ID S_ALMOX_ID, ax.ESTOQUE_DISPONIVEL S_DISP, estq.SLD_ATUAL S_QTDE
@@ -806,9 +740,8 @@ SLD_ESTQ_MASC_CTE = """SLD_ESTQ_MASC AS (
      GROUP BY S_EMPR_ID, S_ITEM_ID, S_TMASC_ITEM_ID
 )"""
 
-# Registro das "views" resolvidas como CTE: nome -> (SQL da CTE, dependencias).
-# A ORDEM importa: cada CTE só pode referenciar CTEs declaradas antes dela no
-# mesmo WITH, entao dependencia vem sempre antes de quem depende.
+# Registro nome -> (SQL da CTE, dependencias). Dependencia vem antes de quem
+# depende (ordem do WITH).
 _CTES_VIEWS = {
     "CLI_ITENS_VW": (CLI_ITENS_VW_CTE, ()),
     "CLI_CONF_ITENS_VW": (CLI_CONF_ITENS_VW_CTE, ()),
@@ -826,11 +759,7 @@ _CTES_VIEWS = {
 _CTES_VIEWS_RE = {nome: re.compile(rf"\b{nome}\b", re.IGNORECASE) for nome in _CTES_VIEWS}
 
 def montar_ctes(sql):
-    # Detecta quais das views acima a query menciona, junta as dependencias
-    # delas e prefixa UM unico "WITH a AS (...), b AS (...)" (Oracle não aceita
-    # dois WITH de nivel superior na mesma query). Se não menciona nenhuma,
-    # devolve a query sem mexer. Uma CTE incluida sem uso (ex.: o nome aparece
-    # só num comentario da query) e' inofensiva.
+    # Prefixa um unico WITH com as CTEs que a query menciona e suas dependencias.
     necessarias = set()
     pendentes = [nome for nome, regex in _CTES_VIEWS_RE.items() if regex.search(sql)]
     while pendentes:
@@ -845,12 +774,9 @@ def montar_ctes(sql):
 #endregion
 
 #region Helpers de explosão de estrutura (BOM)
-# ---------------------------------------------------------------------------
-# Helpers de explosao de estrutura (BOM) com netting nivel-a-nivel, usados
-# tanto por /api/ppcp/posicao-estrutura (uma raiz, mostra cada ocorrencia)
-# quanto por /api/ppcp/posicao-itens (varias raizes, consolida por codigo) -
-# ver o comentario de ppcp_posicao_estrutura pra explicacao do algoritmo.
-# ---------------------------------------------------------------------------
+# Explosao de estrutura (BOM) com netting nivel a nivel, usada por
+# /api/ppcp/posicao-estrutura e /api/ppcp/posicao-itens (algoritmo descrito em
+# ppcp_posicao_estrutura). Cada no da arvore e (item_id, tmasc_item_id).
 
 def _montar_estrutura_via_ep(cursor, itempr_id_raiz, tmasc_item_id_raiz):
     cursor.execute(
@@ -877,10 +803,7 @@ def _montar_estrutura_via_ep(cursor, itempr_id_raiz, tmasc_item_id_raiz):
         no = (item_id, tmasc_item_id)
         no_para_cod[no] = cod
         if ind_fantasma:
-            # Vinculo fantasma - não adiciona a aresta, entao a "BFS" (aqui,
-            # a travessia via adjacencia) nunca desce por ele: nem o item
-            # fantasma nem o ramo abaixo dele (por ESSE vinculo especifico)
-            # entram no calculo de necessidade.
+            # Vinculo fantasma: sem aresta, o ramo nao entra no calculo.
             continue
         if id_pai_wk is not None:
             pai_no = id_wk_para_no.get(id_pai_wk)
@@ -889,12 +812,8 @@ def _montar_estrutura_via_ep(cursor, itempr_id_raiz, tmasc_item_id_raiz):
     return adjacencia, no_para_cod
 
 def _buscar_posicoes_e_mascaras_por_par(cursor, empresa_id, pares_cod_mascara):
-    # Posicao (Estoque/OF/OC) e rotulo de mascara pra cada par distinto
-    # (cod_item, tmasc_item_id) - usado agora pra QUALQUER no configuravel da
-    # arvore (não só a raiz), ja que _montar_estrutura_via_ep resolve a
-    # mascara certa em cada nivel. Retorna dois dicts, ambos chaveados por
-    # (cod, tmasc_item_id): posicoes {(cod, tmasc): (estoque, of, oc)} e
-    # mascaras {(cod, tmasc): rotulo}.
+    # Posicao (Estoque/OF/OC) e rotulo de mascara por (cod, tmasc_item_id):
+    # ({par: (estoque, of, oc)}, {par: rotulo}).
     posicoes = {}
     mascaras = {}
     for cod, tmasc_item_id in {p for p in pares_cod_mascara}:
@@ -904,11 +823,8 @@ def _buscar_posicoes_e_mascaras_por_par(cursor, empresa_id, pares_cod_mascara):
     return posicoes, mascaras
 
 def _ordem_topologica_estrutura(adjacencia, raizes_item_ids):
-    # Kahn a partir de uma ou mais raizes - profundidade[item_id] = maior
-    # distancia (em arestas) de QUALQUER raiz ate ele, considerando TODOS os
-    # caminhos (não só o primeiro encontrado). Garante que todo "pai" e'
-    # processado (e a necessidade dele repassada) antes de qualquer filho,
-    # mesmo com varias raizes e/ou um item usado em mais de um lugar.
+    # Kahn a partir das raizes; profundidade = maior distancia de qualquer raiz,
+    # para todo pai ser processado antes dos filhos.
     grau_entrada = {r: 0 for r in raizes_item_ids}
     for pai_id, lista in adjacencia.items():
         grau_entrada.setdefault(pai_id, 0)
@@ -931,11 +847,8 @@ def _ordem_topologica_estrutura(adjacencia, raizes_item_ids):
     return ordem_topologica, profundidade
 
 def _nettar_estrutura(adjacencia, ordem_topologica, necessidade_inicial_por_no, pos_por_no, todos_os_nos):
-    # Necessidade BRUTA de um no = soma do que TODOS os pais dele (na ordem
-    # topologica) ainda precisam depois de proprios nettados. Cada "no" e'
-    # uma chave opaca (desde a migracao pra CLI_AUX_EP_PR, e' a tupla
-    # (item_id, tmasc_item_id) - ver _montar_estrutura_via_ep); esta funcao
-    # não presume nada sobre o formato da chave.
+    # Necessidade bruta de um no = soma do que todos os pais ainda precisam apos
+    # nettar o proprio estoque. A chave do no e opaca para esta funcao.
     necessidade_por_no = dict(necessidade_inicial_por_no)
     saldo_por_no = {}
     for no in ordem_topologica:
@@ -947,9 +860,8 @@ def _nettar_estrutura(adjacencia, ordem_topologica, necessidade_inicial_por_no, 
         if necessidade_producao > 0:
             for filho_no, _filho_cod, qtde_unit in adjacencia.get(no, []):
                 necessidade_por_no[filho_no] = necessidade_por_no.get(filho_no, 0.0) + necessidade_producao * qtde_unit
-    # Nos fora da ordem topologica (participam de um ciclo real, nunca tem o
-    # grau de entrada zerado) - fallback conservador: mostra a necessidade ja
-    # repassada ate ali, sem propagar mais nada alem dele.
+    # Nos de ciclo real (fora da ordem topologica): mostra a necessidade ja
+    # repassada, sem propagar mais.
     for no in todos_os_nos:
         if no not in saldo_por_no:
             necessidade = necessidade_por_no.get(no, 0.0)
@@ -958,10 +870,8 @@ def _nettar_estrutura(adjacencia, ordem_topologica, necessidade_inicial_por_no, 
     return necessidade_por_no, saldo_por_no
 
 def _buscar_llc_tipo_desc(cursor, empresa_id, codigos):
-    # LLC oficial (do ERP), procedencia (Fabricado/Comprado/Terceirizado) e
-    # descricao de cada item - consultado a parte da posicao/estoque pra não
-    # depender do item ter movimento em aberto (senão itens parados/sem
-    # ordem ficariam sem LLC). Retorna {cod: (llc_ou_None, tipo, descricao)}.
+    # LLC oficial do ERP, procedencia e descricao por item, consultados a parte
+    # para itens sem movimento tambem terem LLC: {cod: (llc|None, tipo, desc)}.
     if not codigos:
         return {}
     placeholders = ", ".join(f":c{i}" for i in range(len(codigos)))
@@ -980,10 +890,7 @@ def _buscar_llc_tipo_desc(cursor, empresa_id, codigos):
     return resultado
 
 def _buscar_posicao_agregada(cursor, empresa_id, codigos):
-    # Posicao (Estoque/OF/OC) agregada entre todas as mascaras de cada item -
-    # a estrutura (TCAD_EST_ITE) não guarda mascara do componente, entao pra
-    # quem esta descendo a arvore isso e' o melhor que da pra mostrar. Retorna
-    # {cod: (estoque, of, oc)}.
+    # Posicao (Estoque/OF/OC) somada entre as mascaras: {cod: (estoque, of, oc)}.
     if not codigos:
         return {}
     placeholders = ", ".join(f":c{i}" for i in range(len(codigos)))
@@ -1032,9 +939,7 @@ def _buscar_posicao_agregada(cursor, empresa_id, codigos):
     return resultado
 
 def _buscar_posicao_mascara(cursor, empresa_id, cod_item, tmasc_item_id):
-    # Posicao (Estoque/OF/OC) e nome da mascara de UM item numa configuração
-    # especifica - usado quando o item e' configuravel (ver
-    # /api/estrutura/mascaras-item) e o usuario escolheu uma mascara.
+    # Posicao (Estoque/OF/OC) e nome da mascara de um item numa mascara especifica.
     cursor.execute("SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = :id", {"id": tmasc_item_id})
     r = cursor.fetchone()
     mascara = r[0] if r and r[0] else "-"
@@ -1070,255 +975,50 @@ def _buscar_posicao_mascara(cursor, empresa_id, cod_item, tmasc_item_id):
 #endregion
 
 #region Rotas: PPCP
-# ===========================================================================
-# PPCP - Planejamento e Controle de Producao
-# ===========================================================================
+def _soma_tipos(*tipos):
+    # SUM da QTDE da view de planejamento para os TIPOs dados (NULL se nenhum).
+    lista = ", ".join(f"'{t}'" for t in tipos)
+    return f"SUM(CASE WHEN tipo IN ({lista}) THEN qtde END)"
 
 @app.get("/api/ppcp/mps")
 @rota_api
 def ppcp_mps(empresa_id: int = 1):
+    # Formulas e origem de cada coluna: funcao_MPS_calculos.md. Tres camadas porque
+    # o Oracle nao deixa um SELECT usar alias definido no proprio SELECT:
+    # c (agrega a view) -> d (projecao/necessidade) -> externa (politica de lote).
     with db_cursor() as (conn, cursor):
-        cursor.execute(montar_ctes("""
-            SELECT COD_ITEM,
-                   ITEM_DESC_TECNICA,
-                   MASCARA,
-                   ESTOQUE,
-                   ORDENS,
-                   PEDIDOS_VENDA,
-                   PREVISAO,
-                   MED_VENDA,
-                   TR,
-                   L_MIN,
-                   L_ECON,
-                   DIAS_POLITICA,
-                   ESTOQUE_POLITICA,
-                   PROCEDENCIA,
-
-                   /* Estoque de segurança efetivo:
-                      considera o maior entre:
-                      1) Estoque de segurança informado pelo ERP
-                      2) Consumo médio proporcional aos dias de segurança
-                   */
-                   ESTOQUE_SEG_EFETIVO,
-
-                   PROJ_QTDE,
-
-                   CASE
-                       WHEN MED_VENDA IS NULL OR MED_VENDA <= 0
-                       THEN NULL
-                       ELSE ROUND(PROJ_QTDE / MED_VENDA, 1)
-                   END COBERTURA_MES,
-
+        cursor.execute(montar_ctes(f"""
+            SELECT COD_ITEM, ITEM_DESC_TECNICA, MASCARA, ESTOQUE, ORDENS, PEDIDOS_VENDA,
+                   PREVISAO, MED_VENDA, TR, L_MIN, L_ECON, DIAS_POLITICA, ESTOQUE_POLITICA,
+                   PROCEDENCIA, ESTOQUE_SEG_EFETIVO, PROJ_QTDE,
+                   CASE WHEN MED_VENDA IS NULL OR MED_VENDA <= 0 THEN NULL
+                        ELSE ROUND(PROJ_QTDE / MED_VENDA, 1) END COBERTURA_MES,
                    NEC_PRODUCAO,
-
-                   CASE
-                       WHEN NEC_COM_SEGURANCA <= 0 THEN 0
-
-                       WHEN NEC_COM_SEGURANCA <= NVL(L_MIN, 0)
-                       THEN NVL(L_MIN, 0)
-
-                       WHEN NVL(L_ECON, 0) = 0
-                       THEN CEIL(NEC_COM_SEGURANCA)
-
-                       ELSE NVL(L_MIN, 0)
-                            + CEIL(
-                                (NEC_COM_SEGURANCA - NVL(L_MIN, 0))
-                                / L_ECON
-                              ) * L_ECON
+                   CASE WHEN NEC_COM_SEGURANCA <= 0 THEN 0
+                        WHEN NEC_COM_SEGURANCA <= NVL(L_MIN, 0) THEN NVL(L_MIN, 0)
+                        WHEN NVL(L_ECON, 0) = 0 THEN CEIL(NEC_COM_SEGURANCA)
+                        ELSE NVL(L_MIN, 0) + CEIL((NEC_COM_SEGURANCA - NVL(L_MIN, 0)) / L_ECON) * L_ECON
                    END NEC_PROD_POLITICA,
-
                    TRUNC(SYSDATE) + NVL(TR, 0) LP_SUGERIDO,
-
                    NFS_MED3M
-
               FROM (
                     SELECT d.*,
-
-                           /*
-                            * Necessidade considerando a política:
-                            * precisamos atingir o maior estoque de segurança
-                            * calculado por dias ou informado pelo ERP.
-                            */
-                           GREATEST(
-                               NEC_PRODUCAO,
-                               NVL(ESTOQUE_SEG_EFETIVO, 0) - PROJ_QTDE,
-                               0
-                           ) NEC_COM_SEGURANCA
-
+                           GREATEST(NEC_PRODUCAO, NVL(ESTOQUE_SEG_EFETIVO, 0) - PROJ_QTDE, 0) NEC_COM_SEGURANCA
                       FROM (
                             SELECT c.*,
-
-                                   /*
-                                    * Projeção de estoque:
-                                    * Estoque + Ordens - (maior demanda
-                                    * direta [Previsão/Pedido Venda] +
-                                    * demanda de componente [DEM]).
-                                    * Antes só descontava a demanda direta,
-                                    * o que deixava a projeção/cobertura
-                                    * zeradas (sem sentido) para itens de
-                                    * matéria-prima/componente, cuja demanda
-                                    * real vem de DEM.
-                                    */
-                                   NVL(ESTOQUE, 0)
-                                   + NVL(ORDENS, 0)
-                                   - (
-                                       GREATEST(
-                                           NVL(PREVISAO, 0),
-                                           NVL(PDV_LIB_NET, 0)
-                                       )
-                                       + NVL(DEM, 0)
-                                     ) PROJ_QTDE,
-
-                                   /*
-                                    * Necessidade para simplesmente
-                                    * não ficar com estoque negativo.
-                                    */
-                                   GREATEST(
-                                       0,
-                                       (
-                                           GREATEST(
-                                               NVL(PREVISAO, 0),
-                                               NVL(PDV_LIB_NET, 0)
-                                           )
-                                           + NVL(DEM, 0)
-                                       )
-                                       - (
-                                           NVL(ESTOQUE, 0)
-                                           + NVL(ORDENS, 0)
-                                       )
-                                   ) NEC_PRODUCAO,
-
-                                   /*
-                                    * Segurança efetiva:
-                                    *
-                                    * MAIOR(
-                                    *   Estoque Segurança ERP,
-                                    *   Consumo Médio × Dias Segurança / 30
-                                    * )
-                                    */
-                                   GREATEST(
-                                       NVL(ESTOQUE_POLITICA, 0),
-                                       NVL(MED_VENDA, 0)
-                                       * NVL(DIAS_POLITICA, 0)
-                                       / 30
-                                   ) ESTOQUE_SEG_EFETIVO
-
+                                   NVL(ESTOQUE, 0) + NVL(ORDENS, 0) - DEMANDA_TOTAL PROJ_QTDE,
+                                   GREATEST(0, DEMANDA_TOTAL - (NVL(ESTOQUE, 0) + NVL(ORDENS, 0))) NEC_PRODUCAO,
+                                   GREATEST(NVL(ESTOQUE_POLITICA, 0), NVL(MED_VENDA, 0) * NVL(DIAS_POLITICA, 0) / 30) ESTOQUE_SEG_EFETIVO
                               FROM (
-                                    SELECT civ.COD_ITEM,
-                                           civ.ITEM_DESC_TECNICA,
-
-                                           /*
-                                            * Mascara/variacao (ex.: INT, EXT)
-                                            * quando x.TMASC_ITEM_ID aponta pra
-                                            * um item configurado - NULL pra
-                                            * item "normal" (não configuravel).
-                                            * só exibicao, mas essencial pra
-                                            * não confundir duas variacoes do
-                                            * mesmo COD_ITEM numa unica linha
-                                            * "capa" (ver comentario abaixo
-                                            * sobre MED_VENDA/TR/etc).
-                                            */
-                                           civc.MASCARA MASCARA,
-
-                                           NVL(
-                                               CASE
-                                                   WHEN x.TMASC_ITEM_ID IS NULL
-                                                   THEN sldt.T_QTDE
-                                                   ELSE sldm.M_QTDE
-                                               END,
-                                               0
-                                           ) ESTOQUE,
-
-                                           NVL(
-                                               SUM(
-                                                   CASE
-                                                       WHEN tipo = 'ORD'
-                                                       THEN qtde
-                                                   END
-                                               ),
-                                               0
-                                           )
-                                           +
-                                           NVL(
-                                               SUM(
-                                                   CASE
-                                                       WHEN tipo = 'PDC'
-                                                       THEN qtde
-                                                   END
-                                               ),
-                                               0
-                                           ) ORDENS,
-
-                                           /*
-                                            * Demandas: soma pedido de venda
-                                            * (liberado + bloqueado) e demanda
-                                            * de componente dentro de ordens
-                                            * de fabricação de outros itens
-                                            * (DEM) - só exibicao, os calculos
-                                            * abaixo usam PDV_LIB_NET e DEM
-                                            * separadamente.
-                                            */
-                                           SUM(
-                                               CASE
-                                                   WHEN tipo IN ('PDV_LIB', 'PDV_BLQ', 'DEM')
-                                                   THEN qtde
-                                               END
-                                           ) PEDIDOS_VENDA,
-
-                                           SUM(
-                                               CASE
-                                                   WHEN tipo = 'PDV_LIB'
-                                                   THEN qtde
-                                               END
-                                           ) PDV_LIB_NET,
-
-                                           SUM(
-                                               CASE
-                                                   WHEN tipo = 'PV'
-                                                   THEN qtde
-                                               END
-                                           ) PREVISAO,
-
-                                           SUM(
-                                               CASE
-                                                   WHEN tipo = 'DEM'
-                                                   THEN qtde
-                                               END
-                                           ) DEM,
-
-                                           SUM(
-                                               CASE
-                                                   WHEN tipo = 'NFS_MED3M'
-                                                   THEN qtde
-                                               END
-                                           ) NFS_MED3M,
-
-                                           /*
-                                            * Cons. Medio/TR/L Min/Lt.
-                                            * multiplo/Dias de seguranca/Estq.
-                                            * Seguranca: um item CONFIGURADO
-                                            * (com variacoes/mascara, ex.:
-                                            * ESTM24 INT x EXT) mantem esses
-                                            * parametros por TMASC_ITEM_ID em
-                                            * FOCCO3I.TITENS_PLAN_CONF (via
-                                            * CLI_CONF_ITENS_VW), não no
-                                            * registro do item "capa" (via
-                                            * CLI_ITENS_VW, que só tem uma
-                                            * linha por ITEMPR_ID). Usar só
-                                            * civ.* aqui fazia toda mascara do
-                                            * mesmo item mostrar o mesmo
-                                            * (as vezes zerado/não cadastrado)
-                                            * valor da capa, em vez do
-                                            * valor real de cada variacao.
-                                            * COALESCE prioriza o valor da
-                                            * mascara (civc, quando
-                                            * x.TMASC_ITEM_ID não e' nulo) e
-                                            * cai pro valor do item (civ)
-                                            * quando o item não e' configurado
-                                            * (civc não tem linha correspondente)
-                                            * - preserva o comportamento
-                                            * anterior pra esse caso.
-                                            */
+                                    SELECT civ.COD_ITEM, civ.ITEM_DESC_TECNICA,
+                                           civc.MASCARA,
+                                           NVL(CASE WHEN x.TMASC_ITEM_ID IS NULL THEN sldt.T_QTDE ELSE sldm.M_QTDE END, 0) ESTOQUE,
+                                           NVL({_soma_tipos('ORD', 'PDC')}, 0) ORDENS,
+                                           {_soma_tipos('PDV_LIB', 'PDV_BLQ', 'DEM')} PEDIDOS_VENDA,
+                                           {_soma_tipos('PV')} PREVISAO,
+                                           {_soma_tipos('NFS_MED3M')} NFS_MED3M,
+                                           GREATEST(NVL({_soma_tipos('PV')}, 0), NVL({_soma_tipos('PDV_LIB')}, 0))
+                                               + NVL({_soma_tipos('DEM')}, 0) DEMANDA_TOTAL,
                                            COALESCE(civc.CONS_MEDIO, civ.ITPL_CONS_MEDIO) MED_VENDA,
                                            COALESCE(civc.TEMPO_REP, civ.ITPL_TEMPO_REP) TR,
                                            COALESCE(civc.LOTE_MIN, civ.LOTE_MIN) L_MIN,
@@ -1326,99 +1026,42 @@ def ppcp_mps(empresa_id: int = 1):
                                            COALESCE(civc.COB_SEG, civ.ITPL_COB_SEG) DIAS_POLITICA,
                                            COALESCE(civc.ESTQ_SEG, civ.ITPL_ESTQ_SEG) ESTOQUE_POLITICA,
                                            civ.ITEG_TP_ITEM PROCEDENCIA
-
-                                      /*
-                                       * Base = linhas da view de planejamento
-                                       * UNION itens com saldo disponivel != 0.
-                                       * Antes a base era só a view, entao item
-                                       * com estoque mas sem nenhum movimento em
-                                       * aberto (sem ORD/PDC/PDV/DEM/PV/NF nos
-                                       * ultimos 3 meses - ex.: componente
-                                       * consumido só por requisicao, como o
-                                       * 40.020.1397) sumia do MPS antes de o
-                                       * filtro "ESTOQUE != 0" do final ser
-                                       * avaliado. A linha 'SLD' tem QTDE 0 e
-                                       * não entra em nenhuma soma: só garante
-                                       * a presenca do (item, mascara) no GROUP
-                                       * BY; o saldo continua vindo de
-                                       * SLD_ESTQ_TOT/SLD_ESTQ_MASC. TMASC_ITEM_ID
-                                       * de TESTQ segue a mesma convencao da
-                                       * view (NULL p/ item não configurado).
-                                       */
+                                      -- A linha 'SLD' (QTDE 0) garante que item com saldo mas sem movimento
+                                      -- em aberto entre no GROUP BY; o saldo vem de SLD_ESTQ_TOT/MASC.
                                       FROM (
-                                            SELECT v.TIPO, v.EMPR_ID, v.ITEMPR_ID,
-                                                   v.TMASC_ITEM_ID, v.QTDE
+                                            SELECT v.TIPO, v.EMPR_ID, v.ITEMPR_ID, v.TMASC_ITEM_ID, v.QTDE
                                               FROM MAZ_PLANEJAMENTO_PRODUCAO_VW v
                                             UNION ALL
-                                            SELECT DISTINCT 'SLD', s.S_EMPR_ID, ie.ID,
-                                                   s.S_TMASC_ITEM_ID, 0
+                                            SELECT DISTINCT 'SLD', s.S_EMPR_ID, ie.ID, s.S_TMASC_ITEM_ID, 0
                                               FROM SLD_ESTQ s
                                               JOIN FOCCO3I.TITENS_EMPR ie
-                                                ON ie.ITEM_ID = s.S_ITEM_ID
-                                               AND ie.EMPR_ID = s.S_EMPR_ID
+                                                ON ie.ITEM_ID = s.S_ITEM_ID AND ie.EMPR_ID = s.S_EMPR_ID
                                              WHERE s.S_DISP = 1
                                            ) x
-
-                                      JOIN CLI_ITENS_VW civ
-                                        ON x.ITEMPR_ID = civ.ITEMPR_ID
-
-                                      LEFT JOIN CLI_CONF_ITENS_VW civc
-                                        ON x.TMASC_ITEM_ID = civc.TMASC_ITEM_ID
-
+                                      JOIN CLI_ITENS_VW civ ON x.ITEMPR_ID = civ.ITEMPR_ID
+                                      -- Parametros por mascara (civc) tem prioridade sobre os do item (civ).
+                                      LEFT JOIN CLI_CONF_ITENS_VW civc ON x.TMASC_ITEM_ID = civc.TMASC_ITEM_ID
                                       LEFT JOIN SLD_ESTQ_TOT sldt
-                                        ON sldt.T_EMPR_ID = x.EMPR_ID
-                                       AND sldt.T_ITEM_ID = civ.ITEM_ID
-
+                                        ON sldt.T_EMPR_ID = x.EMPR_ID AND sldt.T_ITEM_ID = civ.ITEM_ID
                                       LEFT JOIN SLD_ESTQ_MASC sldm
-                                        ON sldm.M_EMPR_ID = x.EMPR_ID
-                                       AND sldm.M_ITEM_ID = civ.ITEM_ID
+                                        ON sldm.M_EMPR_ID = x.EMPR_ID AND sldm.M_ITEM_ID = civ.ITEM_ID
                                        AND sldm.M_TMASC_ITEM_ID = x.TMASC_ITEM_ID
-
                                      WHERE x.EMPR_ID = :empresa_id
-
-                                     GROUP BY
-                                           civ.COD_ITEM,
-                                           civ.ITEM_DESC_TECNICA,
-                                           civc.MASCARA,
-                                           x.EMPR_ID,
-                                           civ.ITEM_ID,
-                                           x.TMASC_ITEM_ID,
-                                           civ.ITPL_CONS_MEDIO,
-                                           civ.ITPL_TEMPO_REP,
-                                           civ.LOTE_MIN,
-                                           civ.LOTE_MULT,
-                                           civ.ITPL_COB_SEG,
-                                           civ.ITPL_ESTQ_SEG,
-                                           civ.ITEG_TP_ITEM,
-                                           civc.CONS_MEDIO,
-                                           civc.TEMPO_REP,
-                                           civc.LOTE_MIN,
-                                           civc.LOTE_MULT,
-                                           civc.COB_SEG,
-                                           civc.ESTQ_SEG,
-                                           sldt.T_QTDE,
-                                           sldm.M_QTDE
+                                     GROUP BY civ.COD_ITEM, civ.ITEM_DESC_TECNICA, civc.MASCARA, x.EMPR_ID,
+                                              civ.ITEM_ID, x.TMASC_ITEM_ID,
+                                              civ.ITPL_CONS_MEDIO, civ.ITPL_TEMPO_REP, civ.LOTE_MIN, civ.LOTE_MULT,
+                                              civ.ITPL_COB_SEG, civ.ITPL_ESTQ_SEG, civ.ITEG_TP_ITEM,
+                                              civc.CONS_MEDIO, civc.TEMPO_REP, civc.LOTE_MIN, civc.LOTE_MULT,
+                                              civc.COB_SEG, civc.ESTQ_SEG, sldt.T_QTDE, sldm.M_QTDE
                                    ) c
                            ) d
                    )
-
-             WHERE NVL(ESTOQUE, 0) != 0
-                OR NVL(ORDENS, 0) != 0
-                OR NVL(PEDIDOS_VENDA, 0) != 0
-                OR NVL(PREVISAO, 0) != 0
-                OR NVL(NEC_PRODUCAO, 0) != 0
-
+             WHERE NVL(ESTOQUE, 0) != 0 OR NVL(ORDENS, 0) != 0 OR NVL(PEDIDOS_VENDA, 0) != 0
+                OR NVL(PREVISAO, 0) != 0 OR NVL(NEC_PRODUCAO, 0) != 0
              ORDER BY COD_ITEM
-
         """), {"empresa_id": empresa_id})
-
         columns, rows = _linhas_com_datas_str(cursor)
-
-        return {
-            "columns": columns,
-            "rows": rows,
-            "count": len(rows)
-        }
+        return {"columns": columns, "rows": rows, "count": len(rows)}
 
 @app.get("/api/ppcp/planejadores")
 @rota_api
@@ -2161,19 +1804,11 @@ def ppcp_dados_planejamento(empresa_id: int = 1, cod_item:  str | None = None, d
 #endregion
 
 #region Rotas: Estrutura (BOM)
-# ===========================================================================
-# Estrutura (BOM)
-# ===========================================================================
-
 @app.get("/api/estrutura/itens-sugestao")
 @rota_api
 def estrutura_itens_sugestao(termo: str, empresa_id: int = 1):
     # Autocomplete do campo de busca do relatorio "Posicao de Planejamento por
-    # Estrutura" - so sugere itens que tem estrutura cadastrada (aparecem como
-    # PAI em TCAD_EST_ITE com vinculo vigente - DT_FIM nulo ou >= hoje, mesmo
-    # filtro de estrutura_listar), ja que o relatorio explode a partir do item
-    # digitado. Busca por prefixo (LIKE termo%) e case-insensitive, pra achar
-    # "ESTM24" digitando só "estm".
+    # Estrutura" - so sugere itens que tem estrutura cadastrada.
     termo = (termo or "").strip()
     if len(termo) < 2:
         return {"itens": []}
@@ -2229,33 +1864,19 @@ def estrutura_mascaras_item(cod_item: str, empresa_id: int = 1):
 @app.get("/api/estrutura/listar")
 @rota_api
 def estrutura_listar(empresa_id: int = 1):
-    # Tabela fonte: FOCCO3I.TCAD_EST_ITE (PAI_ID/FILHO_ID referenciam
-    # TITENS.ID, não ITEMPR/mascara - a estrutura e definida no nivel do item
-    # base, sem coluna de mascara). Confirmado pelo relatorio nativo OTM
-    # (consulta_ep.mkq), que usa a mesma tabela como fonte da explosao.
+    # Lista a estrutura CADASTRADA (um produto por pai/mascara, com seus componentes
+    # diretos) para a janela Estrutura. Nao usa CLI_AUX_EP_PR de proposito: aqui se
+    # confere o cadastro, nao se netta necessidade (ver migracao-cli-aux-ep-pr-concluida.md).
     #
-    # Mascara/configuração: como TCAD_EST_ITE não guarda mascara, a lista de
-    # componentes não varia por mascara (validado: so 9 das 11145 linhas da
-    # empresa 1 tem DES_FORMULA preenchida - a formula condicional que
-    # poderia mudar isso por configuração e residual, ~0,08%). Por isso, para
-    # cada produto configuravel (TITENS.CONFIGURADO=1) esse endpoint replica
-    # a MESMA lista de componentes uma vez por mascara cadastrada (TMASC_ITEM),
-    # so pra manter a aba "Ordens" do modal filtrando certo por mascara (que
-    # dependia disso no XML antigo). Os ~9 casos com formula aparecem com a
-    # quantidade "crua" da linha, sem resolver a formula.
+    # Fonte: FOCCO3I.TCAD_EST_ITE. PAI_ID/FILHO_ID sao TITENS.ID (item base), entao a
+    # lista de componentes nao varia por mascara. Para produto configurado
+    # (TITENS.CONFIGURADO=1) a mesma lista e replicada uma vez por mascara ativa
+    # (TMASC_ITEM), para o modal filtrar ordens por mascara. A DES_FORMULA (condicional
+    # por configuracao, ~0,08% dos vinculos) nao e resolvida: vale a quantidade crua.
     #
-    # só considera vinculo VIGENTE (DT_FIM nulo ou >= hoje) - mesma correcao
-    # aplicada (ver "Claude outputs/licoes-auditorias-e-correcoes.md", secao 5) - pra
-    # essa janela ficar consistente com a Posicao de Planejamento por
-    # Estrutura. Essa janela continua lendo TCAD_EST_ITE direto (não usa
-    # CLI_AUX_EP_PR como o calculo de posicao passou a usar - ver
-    # claude/plano-migracao-cli-aux-ep-pr.md) de proposito: aqui o objetivo e'
-    # só listar/conferir a estrutura cadastrada, não nettar necessidade.
-    #
-    # Itens inativos ficam de fora tanto o PAI quanto o FILHO precisam estar ativos.
-    # "Ativo" segue a mesma regra de /api/ppcp/dados-planejamento:
-    # TITENS.SIT = 1 E TITENS_EMPR.SIT = 1 (ITEM_SIT/ITEMPR_ID_SIT na
-    # CLI_ITENS_VW) - se qualquer um for 0, o item e' Inativo.
+    # Filtros (regras em licoes-auditorias-e-correcoes.md):
+    #   - vinculo vigente: DT_FIM nulo ou >= hoje (DT_INI nao e filtrado);
+    #   - pai e filho ativos: ITEM_SIT = 1 e ITEMPR_ID_SIT = 1 na CLI_ITENS_VW.
     with db_cursor() as (conn, cursor):
         cursor.execute(montar_ctes("""
             SELECT pai.ITEMPR_ID, pai.COD_ITEM, pai.ITEM_DESC_TECNICA, pai.COD_UNID_MED, pai.ITEM_CONFIGURADO,
@@ -2268,11 +1889,12 @@ def estrutura_listar(empresa_id: int = 1):
              WHERE t.EMPR_ID = :empresa_id
                AND (t.DT_FIM IS NULL OR t.DT_FIM >= TRUNC(SYSDATE))
                AND pai.ITEM_SIT = 1 AND pai.ITEMPR_ID_SIT = 1
-              AND filho.ITEM_SIT = 1 AND filho.ITEMPR_ID_SIT = 1
+               AND filho.ITEM_SIT = 1 AND filho.ITEMPR_ID_SIT = 1
              ORDER BY pai.COD_ITEM, t.SEQ_ORD
         """), {"empresa_id": empresa_id})
         estrutura_rows = cursor.fetchall()
 
+        # Mascaras ativas dos pais que tem estrutura vigente (mesmos filtros acima).
         cursor.execute("""
             SELECT m.ITEMPR_ID, m.ID, m.MASCARA
               FROM FOCCO3I.TMASC_ITEM m
@@ -2313,14 +1935,14 @@ def estrutura_listar(empresa_id: int = 1):
                 "unidade": filho_um or "",
                 "quantidade": float(qtde or 0),
                 "tipoItem": filho_tp_item,
-                # Fantasma e' atributo do VINCULO pai->filho (TCAD_EST_ITE.TP_ESTRUTURA = 'F'; os
-                # outros valores existentes sao 'N' e 'I'), nao do item: o mesmo filho pode ser fantasma sob
-                # um pai e normal sob outro. Nao confundir com tipoItem ('F' = Fabricado).
+                # Fantasma e atributo do vinculo (TP_ESTRUTURA = 'F'; outros: 'N', 'I'), não
+                # do item. Não confundir com tipoItem ('F' = Fabricado).
                 "fantasma": tp_estrutura == "F",
                 "mascaraIdFilho": "",
                 "seqOrd": seq_ord,
             })
 
+        # Um produto por mascara (ou um so, sem mascara, para item nao configurado).
         mascaras_por_itempr = {}
         for row in mascara_rows:
             itempr_id, masc_id, mascara = row
@@ -2352,32 +1974,13 @@ def estrutura_listar(empresa_id: int = 1):
 #endregion
 
 #region Rotas: Roteiros
-# ===========================================================================
-# Roteiros
-# ===========================================================================
-
 @app.get("/api/roteiros/listar")
 @rota_api
 def roteiros_listar(empresa_id: int = 1):
     # Tabela fonte:
     # FOCCO3I.TROTEIRO - ao contrario do nome, cada LINHA da tabela ja e uma
     # operacao do roteiro (ITEMPR_ID + SEQ + OPERACAO_ID), não um cabecalho.
-    #
-    # Confirmada pela mesma familia MAN_PLA_SEL_OPERACOES_ITEM usada no
-    # consulta_ep.mkq (retorna colunas identicas: SEQ, OPERACAO_ID,
-    # CENTR_TRAB_ID, TEMPO_CORRIGIDO, DT_INICIO/DT_FIM).
-    #
-    # Filtros pra pegar so o roteiro "oficial" vigente hoje (equivalente ao
-    # que o Roteiros.XML continha per item, sem variantes):
-    #   ALTERNATIVO = 0  -> roteiro padrão (existem 1/2/3/99 como alternativos,
-    #                       ~9% das linhas da empresa 1 - não incluidos aqui,
-    #                       igual o app ja fazia so guardando 1 roteiro/codigo)
-    #   INATIVA = 0      -> desconsidera operacao desativada
-    #   hoje entre DT_INICIO e DT_FIM -> desconsidera revisoes historicas/futuras
-    #
-    # Assim como no XML antigo, a chave e so o codigo do item (sem mascara) -
-    # TROTEIRO não guarda mascara na linha; a tela ja assumia 1 roteiro por
-    # codigo (roteirosPorCodigo), entao mantive o mesmo comportamento.
+    # Filtros pra pegar so o roteiro "oficial" vigente hoje
     with db_cursor() as (conn, cursor):
         cursor.execute("""
             SELECT i.COD_ITEM, i.DESC_TECNICA,
@@ -2426,10 +2029,6 @@ def roteiros_listar(empresa_id: int = 1):
 #endregion
 
 #region Rotas: Fiscal
-# ===========================================================================
-# Fiscal
-# ===========================================================================
-
 @app.get("/api/fiscal/notas-entrada")
 @rota_api
 def fiscal_notas_entrada(empresa_id: int = 1, cod_item: str | None = None, descricao:  str | None = None, dt_ini:  str | None = None, dt_fim:  str | None = None, num_nf: str | None = None, fornecedor: str | None = None):
@@ -2503,46 +2102,40 @@ def fiscal_notas_saida(empresa_id: int = 1, cod_item:  str | None = None, descri
         columns, rows = _linhas_com_datas_str(cursor)
         return {"columns": columns, "rows": rows, "count": len(rows)}
 
-# Valor liquido de produto (preco x qtde, liquido de desconto e das reducoes
-# de zona franca) - usado nos rankings por produto/mascara. não bate com o
-# faturamento oficial do ERP porque não inclui frete/IPI (ver
-# claude/diagnostico-divergencia-faturamento-setembro.md no projeto: conferido
-# contra o export "Intermediador de fontes de dados" de set/2026, diferenca de
-# ~R$14,8k no mes veio exatamente disso).
+# Faturamento: duas medidas, ambas por item de NF (TITENS_NFS, alias tn).
+# Detalhes da conferencia contra o ERP em licoes-auditorias-e-correcoes.md.
+#
+# Valor de produtos (liquido de desconto e das reducoes de zona franca): usado nos
+# rankings por produto/mascara. Nao inclui IPI/frete, entao nao bate com o total oficial.
 FATURAMENTO_VALOR_SQL = "(tn.VLR_LIQ - NVL(tn.VLR_DESC, 0) - NVL(tn.VLR_DESC_ZF, 0) - NVL(tn.VLR_PIS_ZF, 0) - NVL(tn.VLR_COFINS_ZF, 0))"
 
-# Valor contabil da nota (TITENS_NFS.VLR_CONTABIL) - este SIM bate, nota a
-# nota, com o "faturamento oficial" que o Otimiza reporta (conferido 1:1 contra
-# o export nativo em set/2026). E o total "oficial" que o dashboard deve
-# mostrar como Faturamento do mes.
+# Total oficial: VLR_CONTABIL bate nota a nota com o faturamento do ERP. E o valor
+# do "Faturamento do mes" no dashboard.
 FATURAMENTO_TOTAL_SQL = "tn.VLR_CONTABIL"
 
-# Componentes que, junto com FATURAMENTO_VALOR_SQL (produtos), reconciliam
-# exatamente com FATURAMENTO_TOTAL_SQL - conferido linha a linha contra o
-# export oficial: VLR_CONTABIL = produtos + IPI + frete + (seguro + despesas
-# acessorias + ICMS-ST + eventuais ajustes de ZF, agrupados aqui em "outras
-# despesas"). ICMS ja vem embutido no valor de produtos (praxe fiscal
-# brasileira - não e somado "por fora"), entao o card de Impostos abaixo e
-# informativo (referencia de carga tributaria), não soma ao total.
+# Quebra do total: VLR_CONTABIL = produtos + IPI + frete + outras despesas (seguro,
+# despesas acessorias, ICMS-ST e ajustes de ZF). O ICMS ja esta embutido em produtos,
+# entao o card de Impostos (IPI + ICMS) e informativo e nao soma ao total.
 FATURAMENTO_IMPOSTO_SQL = "(NVL(tn.VLR_IPI, 0) + NVL(tn.VLR_ICMS, 0))"
 FATURAMENTO_FRETE_SQL = "NVL(tn.VLR_FRETE, 0)"
 FATURAMENTO_OUTRAS_DESPESAS_SQL = (
     f"({FATURAMENTO_TOTAL_SQL} - {FATURAMENTO_VALOR_SQL} - NVL(tn.VLR_IPI, 0) - NVL(tn.VLR_FRETE, 0))"
 )
 
+# Join e filtro comuns: so nota nao cancelada de tipo que gera receita.
 FATURAMENTO_JOIN_TIPO_NF = "JOIN FOCCO3I.TTIPOS_NF tp ON tp.ID = tn.TPNF_ID"
 FATURAMENTO_FILTRO_RECEITA = "ts.SIT_NF <> 'C' AND tp.RECEITA = 1"
 
 def primeiro_dia_meses_atras(quantidade):
+    # Dia 1 do mes (hoje - quantidade meses), como "YYYY-MM-DD": inicio da janela padrao.
     agora = datetime.now()
     mes_total = agora.month - 1 - quantidade
     ano = agora.year + mes_total // 12
     mes = mes_total % 12 + 1
     return datetime(ano, mes, 1).strftime("%Y-%m-%d")
 
-# Senha do grafico "Faturamento - ultimos 12 meses"
-# endpoint abaixo recusa (401) qualquer chamada sem o header correto, entao
-# esconder no HTML nao e a unica barreira.
+# Senha do grafico "Faturamento - ultimos 12 meses": o endpoint recusa (401) chamada
+# sem o header X-Senha-Faturamento correto, nao basta esconder o grafico no HTML.
 SENHA_FATURAMENTO_MENSAL = "197312"
 
 def _exigir_senha_faturamento_mensal(senha: str | None):
@@ -2572,10 +2165,9 @@ def fiscal_faturamento_mensal(empresa_id: int = 1, x_senha_faturamento: str | No
 @rota_api
 def fiscal_faturamento_resumo_mes(empresa_id: int = 1, dt_ini: str | None = None, dt_fim: str | None = None):
     """
-    Quebra do faturamento do periodo (cards acima do grafico mensal) em
-    produtos / impostos (IPI+ICMS, informativo) / frete / outras despesas.
-    produtos + IPI + frete + outras_despesas = total (bate com o oficial do
-    ERP - ver FATURAMENTO_TOTAL_SQL). Default: mes corrente (dia 1 ate hoje).
+    Quebra do faturamento do periodo (cards do grafico mensal): produtos, impostos
+    (IPI+ICMS, informativo), frete e outras despesas. produtos + IPI + frete + outras
+    = total oficial (FATURAMENTO_TOTAL_SQL). Padrao: do dia 1 do mes ate hoje.
     """
     dt_ini_efetivo = dt_ini or datetime.now().strftime("%Y-%m-01")
     dt_fim_efetivo = dt_fim or datetime.now().strftime("%Y-%m-%d")
@@ -2729,10 +2321,6 @@ def fiscal_faturamento_detalhado(empresa_id: int = 1, dt_ini:  str | None = None
 #endregion
 
 #region Rotas: Perfil do Item
-# ===========================================================================
-# Perfil do Item
-# ===========================================================================
-
 @app.get("/api/perfil-item/planos")
 @rota_api
 def perfil_item_planos(empresa_id: int = 1):
@@ -2953,31 +2541,22 @@ def perfil_item_detalhe(
 #endregion
 
 #region Rotas: Estoque
-# ===========================================================================
-# Estoque
-# ===========================================================================
-
 @app.get("/api/estoque/saldo")
 @rota_api
 def estoque_saldo(empresa_id: int = 1):
-    # A logica de "saldo atual" replica
-    # OTIMIZA.MAZ_RET_SLD_ESTQ_FC (validada contra ela item a item): para cada
-    # combinacao item+almoxarifado+mascara, pega a linha do ultimo ANO_MES
-    # existente em TESTQ (fechamentos mensais) e descarta saldo zerado.
-    # TESTQ.CUSTO_MED fica zerado para boa parte dos itens fabricados (o
-    # fechamento de custo desses itens não grava nesse campo); o custo medio
-    # de verdade fica em FOCCO3I.TCUSTO_MEDIO (por item/mascara, sem quebra por
-    # almoxarifado - validado: cobre ~99% das linhas com saldo, contra 0% via
-    # TESTQ.CUSTO_MED nesses casos). Por isso o custo usa o ultimo fechamento
-    # de TCUSTO_ESTQ (custo corrente, igual ao relatório REST0330), arredondado
-    # em 2 casas; sem movimentação, cai pro ultimo fechamento de TCUSTO_MEDIO
-    # e por fim pra TESTQ.CUSTO_MED.
-    # Almoxarifado 900 é ignorado.
+    # Saldo atual por item+almoxarifado+mascara: linha do ultimo ANO_MES de TESTQ,
+    # sem saldo zerado e sem o almoxarifado 900. Mesma regra das CTEs SLD_ESTQ*,
+    # mas aqui com custo e por almoxarifado (por isso nao usa as CTEs).
+    #
+    # Custo: TESTQ.CUSTO_MED vem zerado em boa parte dos itens fabricados, entao
+    # usa-se o ultimo fechamento de FOCCO3I.TCUSTO_MEDIO (por item/mascara, sem
+    # quebra por almoxarifado) e, na falta dele, TESTQ.CUSTO_MED.
     with db_cursor() as (conn, cursor):
         cursor.execute("""
             SELECT ie.COD_ITEM, it.DESC_TECNICA, um.COD_UNID_MED,
                    NVL(tc.CUSTO_MED, estq.CUSTO_MED) CUSTO_MED, estq.SLD_ATUAL,
-                   /* o correto seria a query abaixa, comentada por falta de grant
+                   /* Alternativa nao usada por falta de grant em TCUSTO_ESTQ: custo corrente
+                      (ultimo fechamento, como o relatorio REST0330), arredondado em 2 casas.
                    ROUND(NVL(
                     (SELECT MAX(ce.CUSTO_MED) KEEP (DENSE_RANK LAST ORDER BY ce.DT, ce.ID)
                       FROM FOCCO3I.TCUSTO_ESTQ ce
@@ -3022,20 +2601,14 @@ def estoque_saldo(empresa_id: int = 1):
 #endregion
 
 #region Rotas: Pedidos de Venda
-# ===========================================================================
-# Pedidos de Venda
-# ===========================================================================
-
 @app.get("/api/pedidos-venda/listar")
 @rota_api
 def pedidos_venda_listar(empresa_id: int = 1):
     # TIPO = 'PDV' exclui orcamento ('ORC') e simulacao ('SIM'), que tambem
     # moram nessa tabela com o mesmo NUM_PEDIDO.
-    #
     # SIT_PDV na tabela so guarda 'LIB'/'BLQ'. Como aqui so entram pedidos com
     # saldo pendente, o status "Atendido" que a tela sabe filtrar nunca deve
     # aparecer nesse conjunto - mantido o SIT_PDV cru, sem decode.
-
     with db_cursor() as (conn, cursor):
         cursor.execute("""
             SELECT pv.ID, pv.NUM_PEDIDO, pv.DT_EMIS,
@@ -3123,10 +2696,6 @@ def pedidos_venda_listar(empresa_id: int = 1):
 #endregion
 
 #region Rotas: Pedidos de Compra
-# ===========================================================================
-# Pedidos de Compra
-# ===========================================================================
-
 @app.get("/api/pedidos-compra/listar")
 @rota_api
 def pedidos_compra_listar(empresa_id: int = 1):
@@ -3225,10 +2794,6 @@ def pedidos_compra_listar(empresa_id: int = 1):
 #endregion
 
 #region Rotas: Suprimentos (Lista de Faltas)
-# ===========================================================================
-# Suprimentos - Lista de Faltas
-# ===========================================================================
-
 def _faltas_data_iso(data_str):
     # Datas da Lista de Faltas (sistema externo) vem como texto DD/MM/AA -
     # o frontend generico de relatorios só reconhece ("valorNumericoBruto"/
@@ -3350,8 +2915,6 @@ def suprimentos_faltas_atualizar(
     if qtd_falta is not None:
         if qtd_falta <= 0:
             raise HTTPException(status_code=400, detail="A quantidade em falta deve ser maior que zero.")
-        # A Lista de Faltas guarda qtd_falta como texto ("5", "100") - manda
-        # inteiro sem ".0"; decimal vai com ponto.
         qtd_texto = str(int(qtd_falta)) if float(qtd_falta).is_integer() else str(qtd_falta)
 
     form = {"id": id}
@@ -3377,11 +2940,7 @@ def suprimentos_faltas_atualizar(
     if isinstance(payload, dict) and payload.get("ok") is False:
         raise HTTPException(status_code=400, detail=payload.get("error") or "Falha ao atualizar.")
 
-    # O atualizar.asp responde ok mesmo para campo que ele não conhece (e
-    # simplesmente ignora) - então, quando a quantidade foi alterada, relê a
-    # lista e confere se o valor gravado bate, em vez de dizer "salvo" sem
-    # ter salvo.
-    if qtd_texto is not None:
+    if qtd_falta is not None:
         try:
             url_listar = FALTAS_API_URL + "?company=" + urllib.parse.quote(FALTAS_API_COMPANY)
             with urllib.request.urlopen(url_listar, timeout=15) as resp:
@@ -3408,17 +2967,11 @@ def suprimentos_faltas_atualizar(
 #endregion
 
 #region Rotas: Ordens de Produção
-# ===========================================================================
-# Ordens de Producao
-# ===========================================================================
-
 @app.get("/api/ordens-producao/listar")
 @rota_api
 def ordens_producao_listar(empresa_id: int = 1):
     # Escopo: ordens abertas (FINAL=0), excluindo TIPO_ORDEM='OFE' (ordem de
-    # fabricação externa/terceirizada) - o proprio parser do XML ja descartava
-    # esse tipo no cliente (filtrar() em ordens.js).
-    #
+    # fabricação externa/terceirizada)
     # Lista enxuta (sem roteiro/apontamentos/componentes) - usada so pra montar
     # a tabela agrupada por item. O detalhe completo de cada ordem (roteiro,
     # apontamentos, componentes) e buscado sob demanda ao abrir o modal, em
@@ -3495,14 +3048,6 @@ def ordens_producao_detalhe(num_ordem: str, empresa_id: int = 1):
     # Detalhe completo de UMA ordem (roteiro + apontamentos + motivos de
     # refugo + componentes/demandas), buscado sob demanda quando o modal da
     # ordem e aberto (ver /api/ordens-producao/listar acima).
-    #
-    # Tabelas: TORDENS_ROT (roteiro) -> TOPERACAO/TCENTROS_TRAB (descricoes)
-    # -> TORDENS_MOVTO (apontamentos, 1 linha por lancamento) -> TFUNCIONARIOS
-    # (nome do operador) -> TORDENS_MOVTO_REF + TMOTIVOS_REF (motivos de
-    # refugo, quando houver). Componentes vem de TDEMANDAS (mesma tabela que
-    # /api/ppcp/ordem-demandas ja usa) - aqui como lista simples (não
-    # agrupada por operacao via TORDENS_CON) porque a tela so exibe uma aba
-    # "Componentes" com tudo achatado mesmo, sem quebra por operacao.
     with db_cursor() as (conn, cursor):
         cursor.execute(montar_ctes("""
             SELECT o.ID, o.NUM_ORDEM, o.TIPO_ORDEM, o.SITUACAO,
@@ -3660,10 +3205,6 @@ def ordens_producao_detalhe(num_ordem: str, empresa_id: int = 1):
 #endregion
 
 #region Rotas: Carga Máquina
-# ===========================================================================
-# Carga Maquina
-# ===========================================================================
-
 ORIGEM_OPERACAO_MAP = {"I": "Interno", "T": "Terceiro"}
 
 @app.get("/api/carga-maquina/ordens")
@@ -3834,7 +3375,6 @@ def carga_maquina_config_salvar(body: dict):
 # ===========================================================================
 # Plano-Alvo (agendamento reverso / backward, simulacao)
 # ===========================================================================
-
 def _no_chave(no):
     item_id, tmasc_item_id = no
     return f"{item_id}:{tmasc_item_id or ''}"
@@ -3987,6 +3527,9 @@ def plano_alvo_dados(itens: str, empresa_id: int = 1):
 
         return {"raizes": raizes_out, "naoEncontrados": nao_encontrados, "count": len(raizes_out)}
 
+#endregion
+
+#region Inativada
 # ROTA INATIVADA (2026-09-30): /api/empresas sempre falha porque o usuário do
 # banco não tem GRANT de SELECT em FOCCO3I.TEMPRESAS. Mantida comentada
 # enquanto o grant está em negociação — para reativar, basta descomentar.
