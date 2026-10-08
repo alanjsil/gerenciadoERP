@@ -1138,6 +1138,7 @@ window.Janelas.relatorios = (function () {
   // chegou), nunca criar/excluir/desmarcar chegou (ver comentario no backend
   // em /api/suprimentos/faltas-atualizar).
   var faltaModalId = null;
+  var faltaModalQtdOriginal = "";
 
   function fecharModalFalta() {
     $("relatorios-modalFalta").classList.remove("aberto");
@@ -1155,8 +1156,16 @@ window.Janelas.relatorios = (function () {
     var obs = (idx("SOLICITACAO") !== -1 && linha[idx("SOLICITACAO")]) || "";
     var chegou = idx("CHEGOU") !== -1 && linha[idx("CHEGOU")] === "Sim";
     var dataChegada = (idx("DATA_CHEGADA") !== -1 && linha[idx("DATA_CHEGADA")]) || "";
+    var qtdFalta = idx("QTD_FALTA") !== -1 && linha[idx("QTD_FALTA")] != null ? String(linha[idx("QTD_FALTA")]).replace(",", ".") : "";
+    faltaModalQtdOriginal = qtdFalta;
     $("relatorios-modalFaltaTitulo").innerHTML = '<i class="fa-solid fa-truck-field" style="color:var(--accent)"></i> Atualizar Falta — ' + esc(codItem) + (descItem ? " — " + esc(descItem) : "");
     var html =
+      '<div class="dataline" style="margin-bottom:12px">' +
+      "<label>Qtd. em falta</label>" +
+      '<input type="number" id="relatorios-modalFalta-qtd" min="0" step="any" value="' +
+      esc(qtdFalta) +
+      '" style="width:110px" />' +
+      "</div>" +
       '<div class="dataline" style="margin-bottom:12px">' +
       "<label>Previsão de chegada</label>" +
       '<input type="date" id="relatorios-modalFalta-previsao" value="' +
@@ -1185,6 +1194,17 @@ window.Janelas.relatorios = (function () {
     var chegouInput = $("relatorios-modalFalta-chegou");
     var params = new URLSearchParams();
     params.set("id", faltaModalId);
+    // Quantidade só vai se o usuário mudou - assim salvar só previsão/obs
+    // não depende de o atualizar.asp aceitar qtd_falta.
+    var qtdInput = $("relatorios-modalFalta-qtd");
+    if (qtdInput && qtdInput.value.trim() !== "" && Number(qtdInput.value) !== Number(faltaModalQtdOriginal)) {
+      var novaQtd = Number(qtdInput.value);
+      if (!(novaQtd > 0)) {
+        if (feedbackEl) feedbackEl.textContent = "Informe uma quantidade maior que zero.";
+        return;
+      }
+      params.set("qtd_falta", String(novaQtd));
+    }
     if (previsaoInput && previsaoInput.value) {
       params.set("previsao_chegada", brFromIsoFaltas(previsaoInput.value));
     }
@@ -1855,6 +1875,10 @@ window.Janelas.relatorios = (function () {
   var graficoMensal = null;
   var graficosBarra = {};
   var faturamentoToken = 0;
+  // Senha do grafico mensal: so em memoria (nada em localStorage), e
+  // descartada ao sair da tela de Faturamento - reabrir pede de novo. Quem
+  // valida e o backend (header X-Senha-Faturamento, 401 se errada).
+  var senhaFaturamentoMensal = null;
 
   function corGrafico() {
     return getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#3b82f6";
@@ -1894,8 +1918,16 @@ window.Janelas.relatorios = (function () {
     $("faturamento-resumoPeriodo").textContent = "Período: " + formatarDataBR(dados.dt_ini) + " a " + formatarDataBR(dados.dt_fim);
   }
 
-  async function carregarFaturamentoMensal() {
-    var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/fiscal/faturamento-mensal?empresa_id=" + EMPRESA_ID);
+  async function carregarFaturamentoMensal(senha) {
+    var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/fiscal/faturamento-mensal?empresa_id=" + EMPRESA_ID, {
+      headers: { "X-Senha-Faturamento": senha || "" },
+    });
+    if (res.status === 401) {
+      var erroSenha = new Error("Senha incorreta.");
+      erroSenha.senhaInvalida = true;
+      throw erroSenha;
+    }
+    if (!res.ok) throw new Error("HTTP " + res.status);
     var data = await res.json();
     var porMes = {};
     (data.rows || []).forEach(function (r) {
@@ -1995,9 +2027,16 @@ window.Janelas.relatorios = (function () {
       var resumoMes = await carregarFaturamentoResumoMes();
       if (!aindaValido()) return; // clique/atualizacao mais nova em andamento - descarta esta rodada inteira
       renderizarCardsFaturamento(resumoMes);
-      var mensal = await carregarFaturamentoMensal();
-      if (!aindaValido()) return;
-      renderizarGraficoMensal(mensal);
+      if (senhaFaturamentoMensal) {
+        try {
+          var mensal = await carregarFaturamentoMensal(senhaFaturamentoMensal);
+          if (!aindaValido()) return;
+          renderizarGraficoMensal(mensal);
+        } catch (eMensal) {
+          if (!eMensal.senhaInvalida) throw eMensal;
+          bloquearGraficoMensal("Senha incorreta.");
+        }
+      }
       var porValor = await carregarFaturamentoAgrupado("/api/fiscal/faturamento-por-produto", "valor", dtIni, dtFim);
       if (!aindaValido()) return;
       renderizarGraficoBarra("faturamento-chartValor", porValor, 2, "Top produtos por valor faturado");
@@ -2028,6 +2067,38 @@ window.Janelas.relatorios = (function () {
   function voltarFaturamento() {
     $("relatorios-faturamento").style.display = "none";
     $("relatorios-hub").style.display = "block";
+    bloquearGraficoMensal("");
+  }
+
+  function bloquearGraficoMensal(mensagemErro) {
+    senhaFaturamentoMensal = null;
+    if (graficoMensal) {
+      graficoMensal.destroy();
+      graficoMensal = null;
+    }
+    $("faturamento-chartMensal").style.display = "none";
+    $("faturamento-mensalBloqueado").style.display = "flex";
+    $("faturamento-senhaMensal").value = "";
+    $("faturamento-senhaMensalErro").textContent = mensagemErro || "";
+  }
+
+  async function desbloquearGraficoMensal(ev) {
+    ev.preventDefault();
+    var senha = $("faturamento-senhaMensal").value;
+    if (!senha) return;
+    $("faturamento-senhaMensalErro").textContent = "Verificando...";
+    try {
+      var mensal = await carregarFaturamentoMensal(senha);
+      senhaFaturamentoMensal = senha;
+      $("faturamento-senhaMensal").value = "";
+      $("faturamento-senhaMensalErro").textContent = "";
+      $("faturamento-mensalBloqueado").style.display = "none";
+      $("faturamento-chartMensal").style.display = "block";
+      renderizarGraficoMensal(mensal);
+    } catch (e) {
+      $("faturamento-senhaMensal").value = "";
+      $("faturamento-senhaMensalErro").textContent = e.senhaInvalida ? "Senha incorreta." : "Erro: " + e.message;
+    }
   }
   // Impressao da lista atual (respeitando busca/filtros/ordenacao) - mesmo
   // esquema do "Imprimir estrutura completa" da janela Estrutura (nova aba,
@@ -2179,11 +2250,16 @@ window.Janelas.relatorios = (function () {
       .map(function (item) {
         var temPreco = item.preco_unit !== null && item.preco_unit !== undefined;
         return (
-          "<tr><td>" + esc(item.cod_item) +
-          "</td><td>" + esc(item.descricao) +
-          "</td><td class='num'>" + numeroBR(item.quantidade) +
-          "</td><td class='num'>" + (temPreco ? moedaBR(item.preco_unit) : "&mdash;") +
-          "</td><td class='num'>" + moedaBR(item.valor_total) +
+          "<tr><td>" +
+          esc(item.cod_item) +
+          "</td><td>" +
+          esc(item.descricao) +
+          "</td><td class='num'>" +
+          numeroBR(item.quantidade) +
+          "</td><td class='num'>" +
+          (temPreco ? moedaBR(item.preco_unit) : "&mdash;") +
+          "</td><td class='num'>" +
+          moedaBR(item.valor_total) +
           "</td></tr>"
         );
       })
@@ -2199,18 +2275,27 @@ window.Janelas.relatorios = (function () {
         var subiuPorLote = Number(item.qtde_comprar) > Number(item.qtde_falta);
         // Preco da NF vira referencia quando a unidade de compra difere da de
         // estoque (parafuso cotado por cento, consumido por peca).
-        var refNf =
-          item.um_nf && item.um_nf !== item.um_estoque
-            ? "<div class='ref'>" + moedaBRPrecisa(item.preco_nf) + "/" + esc(item.um_nf) + "</div>"
-            : "";
+        var refNf = item.um_nf && item.um_nf !== item.um_estoque ? "<div class='ref'>" + moedaBRPrecisa(item.preco_nf) + "/" + esc(item.um_nf) + "</div>" : "";
         return (
-          "<tr><td>" + esc(item.cod_item) +
-          "</td><td>" + esc(item.descricao) +
-          "</td><td class='num'>" + numeroBR(item.qtde_falta) + um +
-          "</td><td class='num'>" + (Number(item.lote_min) > 0 ? numeroBR(item.lote_min) : "&mdash;") +
-          "</td><td class='num" + (subiuPorLote ? " destaque" : "") + "'>" + numeroBR(item.qtde_comprar) + um +
-          "</td><td class='num'>" + moedaBRPrecisa(item.preco_unit) + refNf +
-          "</td><td class='num'>" + moedaBR(item.valor_total) +
+          "<tr><td>" +
+          esc(item.cod_item) +
+          "</td><td>" +
+          esc(item.descricao) +
+          "</td><td class='num'>" +
+          numeroBR(item.qtde_falta) +
+          um +
+          "</td><td class='num'>" +
+          (Number(item.lote_min) > 0 ? numeroBR(item.lote_min) : "&mdash;") +
+          "</td><td class='num" +
+          (subiuPorLote ? " destaque" : "") +
+          "'>" +
+          numeroBR(item.qtde_comprar) +
+          um +
+          "</td><td class='num'>" +
+          moedaBRPrecisa(item.preco_unit) +
+          refNf +
+          "</td><td class='num'>" +
+          moedaBR(item.valor_total) +
           "</td></tr>"
         );
       })
@@ -2226,15 +2311,16 @@ window.Janelas.relatorios = (function () {
 
     // Sem largura fixa cada tabela se auto-dimensiona pelo proprio conteudo e as
     // colunas numericas caem em posicoes diferentes de um fornecedor pro outro.
-    var COLS_MAQ =
-      "<colgroup><col style='width:15%'><col style='width:43%'><col style='width:12%'><col style='width:15%'><col style='width:15%'></colgroup>";
+    var COLS_MAQ = "<colgroup><col style='width:15%'><col style='width:43%'><col style='width:12%'><col style='width:15%'><col style='width:15%'></colgroup>";
     var COLS_MP =
       "<colgroup><col style='width:13%'><col style='width:31%'><col style='width:11%'><col style='width:9%'><col style='width:12%'><col style='width:12%'><col style='width:12%'></colgroup>";
     var CABECALHO_MP =
       "<thead><tr><th>Código</th><th>Descrição</th><th class='num'>Falta</th><th class='num'>Lote mín.</th><th class='num'>A Comprar</th><th class='num'>Preço unit.</th><th class='num'>Total</th></tr></thead>";
 
     var htmlMaquinas =
-      "<table>" + COLS_MAQ + "<thead><tr><th>Código</th><th>Descrição</th><th class='num'>Qtde</th><th class='num'>Preço unit.</th><th class='num'>Total</th></tr></thead><tbody>" +
+      "<table>" +
+      COLS_MAQ +
+      "<thead><tr><th>Código</th><th>Descrição</th><th class='num'>Qtde</th><th class='num'>Preço unit.</th><th class='num'>Total</th></tr></thead><tbody>" +
       linhasMaquinas(maquinas) +
       "</tbody><tfoot><tr><td colspan='4'>Faturamento total</td><td class='num'>" +
       moedaBR(faturamento) +
@@ -2246,7 +2332,10 @@ window.Janelas.relatorios = (function () {
             return (
               "<div class='bloco'><h3>" +
               esc(forn.fornecedor) +
-              "</h3><table>" + COLS_MP + CABECALHO_MP + "<tbody>" +
+              "</h3><table>" +
+              COLS_MP +
+              CABECALHO_MP +
+              "<tbody>" +
               linhasMateriaPrima(forn.itens || []) +
               "</tbody><tfoot><tr><td colspan='6'>Subtotal do fornecedor</td><td class='num'>" +
               moedaBR(forn.subtotal) +
@@ -2261,16 +2350,26 @@ window.Janelas.relatorios = (function () {
 
     var htmlSemPreco = semPreco.length
       ? "<h2>Sem preço cadastrado</h2><p class='nota'>Não há nota fiscal de entrada histórica para estes itens — o custo abaixo não entra no total.</p>" +
-        "<table>" + COLS_MP + CABECALHO_MP + "<tbody>" +
+        "<table>" +
+        COLS_MP +
+        CABECALHO_MP +
+        "<tbody>" +
         semPreco
           .map(function (item) {
             var um = item.um_estoque ? " " + esc(item.um_estoque) : "";
             return (
-              "<tr><td>" + esc(item.cod_item) +
-              "</td><td>" + esc(item.descricao) +
-              "</td><td class='num'>" + numeroBR(item.qtde_falta) + um +
-              "</td><td class='num'>" + (Number(item.lote_min) > 0 ? numeroBR(item.lote_min) : "&mdash;") +
-              "</td><td class='num'>" + numeroBR(item.qtde_comprar) + um +
+              "<tr><td>" +
+              esc(item.cod_item) +
+              "</td><td>" +
+              esc(item.descricao) +
+              "</td><td class='num'>" +
+              numeroBR(item.qtde_falta) +
+              um +
+              "</td><td class='num'>" +
+              (Number(item.lote_min) > 0 ? numeroBR(item.lote_min) : "&mdash;") +
+              "</td><td class='num'>" +
+              numeroBR(item.qtde_comprar) +
+              um +
               "</td><td class='num'>&mdash;</td><td class='num'>&mdash;</td></tr>"
             );
           })
@@ -2329,7 +2428,9 @@ window.Janelas.relatorios = (function () {
       feedback("O navegador bloqueou a janela do relatório. Permita pop-ups pra este site e tente novamente.");
       return;
     }
-    janela.document.write("<!DOCTYPE html><html><head><meta charset='utf-8'><title>Relatório Financeiro</title></head><body style='font-family:sans-serif;padding:24px'>Gerando relatório financeiro...</body></html>");
+    janela.document.write(
+      "<!DOCTYPE html><html><head><meta charset='utf-8'><title>Relatório Financeiro</title></head><body style='font-family:sans-serif;padding:24px'>Gerando relatório financeiro...</body></html>",
+    );
     M.showLoading("Gerando relatório financeiro...");
     try {
       var qs = new URLSearchParams({
@@ -2374,6 +2475,7 @@ window.Janelas.relatorios = (function () {
     $("relatorios-btnFinanceiro").addEventListener("click", gerarRelatorioFinanceiro);
     $("faturamento-btnVoltar").addEventListener("click", voltarFaturamento);
     $("faturamento-btnAtualizar").addEventListener("click", atualizarFaturamento);
+    $("faturamento-formSenhaMensal").addEventListener("submit", desbloquearGraficoMensal);
     $("relatorios-fecharModalDemandas").addEventListener("click", function () {
       $("relatorios-modalDemandas").classList.remove("aberto");
     });

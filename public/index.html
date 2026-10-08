@@ -242,7 +242,10 @@
                       <option value="todos">Centro: Todos</option>
                     </select>
                     <div class="dataline">
-                      <button type="button" id="ordens-toggleAtrasado" class="atalho" title="Mostrar somente ordens atrasadas"><i class="fa-solid fa-triangle-exclamation"></i> Atrasadas</button>
+                      <button type="button" id="ordens-toggleAtrasado" class="atalho" title="Mostrar somente ordens atrasadas">
+                        <i class="fa-solid fa-triangle-exclamation"></i>
+                        Atrasadas
+                      </button>
                       <button class="btn-limpar" id="ordens-btnLimpar" type="button"><i class="fa-solid fa-xmark"></i> Limpar</button>
                       <button type="button" id="ordens-chkSoVistas" class="atalho" title="Mostrar somente encontradas">Encontradas</button>
                     </div>
@@ -465,18 +468,30 @@
                   <div class="cm-gantt-sidebar" id="cargamaquina-sidebarOrdens">
                     <div class="cm-sidebar-header">
                       <input id="cargamaquina-sidebarBusca" placeholder="Buscar ordem..." />
-                      <button id="cargamaquina-toggleSidebar" type="button" title="Recolher/expandir"><i class="fa-solid fa-angles-left"></i></button>
+                      <button id="cargamaquina-toggleSidebar" type="button" title="Recolher/expandir">
+                        <i class="fa-solid fa-angles-left"></i>
+                      </button>
                     </div>
                     <div id="cargamaquina-sidebarLista" class="cm-sidebar-lista"></div>
                   </div>
                   <div class="cm-gantt-main">
                     <div class="cm-gantt-toolbar">
-                      <button type="button" id="cargamaquina-zoomOut" title="Menos zoom"><i class="fa-solid fa-magnifying-glass-minus"></i></button>
+                      <button type="button" id="cargamaquina-zoomOut" title="Menos zoom">
+                        <i class="fa-solid fa-magnifying-glass-minus"></i>
+                      </button>
                       <span id="cargamaquina-zoomLabel">100%</span>
-                      <button type="button" id="cargamaquina-zoomIn" title="Mais zoom"><i class="fa-solid fa-magnifying-glass-plus"></i></button>
-                      <button type="button" id="cargamaquina-ganttAjustar" title="Ajustar zoom aos dados"><i class="fa-solid fa-expand"></i></button>
-                      <button type="button" id="cargamaquina-ganttHoje" title="Ir para hoje"><i class="fa-regular fa-calendar"></i></button>
-                      <button type="button" id="cargamaquina-ganttFullscreen" title="Tela cheia"><i class="fa-solid fa-expand"></i></button>
+                      <button type="button" id="cargamaquina-zoomIn" title="Mais zoom">
+                        <i class="fa-solid fa-magnifying-glass-plus"></i>
+                      </button>
+                      <button type="button" id="cargamaquina-ganttAjustar" title="Ajustar zoom aos dados">
+                        <i class="fa-solid fa-expand"></i>
+                      </button>
+                      <button type="button" id="cargamaquina-ganttHoje" title="Ir para hoje">
+                        <i class="fa-regular fa-calendar"></i>
+                      </button>
+                      <button type="button" id="cargamaquina-ganttFullscreen" title="Tela cheia">
+                        <i class="fa-solid fa-expand"></i>
+                      </button>
                       <div class="legenda-gantt">
                         <span class="legenda-item"><span class="legenda-swatch legenda-cor-item"></span> Cor do bloco = item</span>
                         <span class="legenda-item"><span class="legenda-swatch legenda-borda-interno"></span> Interno</span>
@@ -736,7 +751,8 @@
                     </select>
                     <div class="dataline">
                       <button type="button" id="pdcompra-toggleAtrasado" class="atalho" title="Mostrar somente itens com entrega atrasada">
-                        <i class="fa-solid fa-triangle-exclamation"></i> Atrasado
+                        <i class="fa-solid fa-triangle-exclamation"></i>
+                        Atrasado
                       </button>
                       <button class="btn-limpar" id="pdcompra-btnLimpar" type="button"><i class="fa-solid fa-xmark"></i> Limpar</button>
                     </div>
@@ -874,7 +890,16 @@
                 <span>Faturamento total (oficial): <strong id="faturamento-resumoTotal">—</strong></span>
               </div>
               <div class="faturamento-card">
-                <canvas id="faturamento-chartMensal"></canvas>
+                <div id="faturamento-mensalBloqueado" style="height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center">
+                  <i class="fa-solid fa-lock" style="font-size: 28px; opacity: 0.6"></i>
+                  <span>Faturamento dos últimos 12 meses — protegido por senha</span>
+                  <form id="faturamento-formSenhaMensal" style="display: flex; gap: 8px" autocomplete="off">
+                    <input type="password" id="faturamento-senhaMensal" placeholder="Senha" autocomplete="new-password" />
+                    <button class="btn-limpar" type="submit"><i class="fa-solid fa-unlock"></i> Desbloquear</button>
+                  </form>
+                  <span id="faturamento-senhaMensalErro" style="color: #ef4444; min-height: 1em"></span>
+                </div>
+                <canvas id="faturamento-chartMensal" style="display: none"></canvas>
               </div>
               <div class="filtros">
                 <div class="filtros-esq">

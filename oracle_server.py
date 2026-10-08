@@ -7,6 +7,7 @@ import json
 import math
 import time
 import uuid
+import secrets
 import uvicorn
 import oracledb
 import threading
@@ -21,8 +22,8 @@ from collections import deque
 from datetime import datetime
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi import FastAPI, HTTPException, Request
 from contextlib import contextmanager, asynccontextmanager
+from fastapi import FastAPI, HTTPException, Request, Header
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -1326,7 +1327,37 @@ def ppcp_mps(empresa_id: int = 1):
                                            COALESCE(civc.ESTQ_SEG, civ.ITPL_ESTQ_SEG) ESTOQUE_POLITICA,
                                            civ.ITEG_TP_ITEM PROCEDENCIA
 
-                                      FROM MAZ_PLANEJAMENTO_PRODUCAO_VW x
+                                      /*
+                                       * Base = linhas da view de planejamento
+                                       * UNION itens com saldo disponivel != 0.
+                                       * Antes a base era só a view, entao item
+                                       * com estoque mas sem nenhum movimento em
+                                       * aberto (sem ORD/PDC/PDV/DEM/PV/NF nos
+                                       * ultimos 3 meses - ex.: componente
+                                       * consumido só por requisicao, como o
+                                       * 40.020.1397) sumia do MPS antes de o
+                                       * filtro "ESTOQUE != 0" do final ser
+                                       * avaliado. A linha 'SLD' tem QTDE 0 e
+                                       * não entra em nenhuma soma: só garante
+                                       * a presenca do (item, mascara) no GROUP
+                                       * BY; o saldo continua vindo de
+                                       * SLD_ESTQ_TOT/SLD_ESTQ_MASC. TMASC_ITEM_ID
+                                       * de TESTQ segue a mesma convencao da
+                                       * view (NULL p/ item não configurado).
+                                       */
+                                      FROM (
+                                            SELECT v.TIPO, v.EMPR_ID, v.ITEMPR_ID,
+                                                   v.TMASC_ITEM_ID, v.QTDE
+                                              FROM MAZ_PLANEJAMENTO_PRODUCAO_VW v
+                                            UNION ALL
+                                            SELECT DISTINCT 'SLD', s.S_EMPR_ID, ie.ID,
+                                                   s.S_TMASC_ITEM_ID, 0
+                                              FROM SLD_ESTQ s
+                                              JOIN FOCCO3I.TITENS_EMPR ie
+                                                ON ie.ITEM_ID = s.S_ITEM_ID
+                                               AND ie.EMPR_ID = s.S_EMPR_ID
+                                             WHERE s.S_DISP = 1
+                                           ) x
 
                                       JOIN CLI_ITENS_VW civ
                                         ON x.ITEMPR_ID = civ.ITEMPR_ID
@@ -2509,9 +2540,19 @@ def primeiro_dia_meses_atras(quantidade):
     mes = mes_total % 12 + 1
     return datetime(ano, mes, 1).strftime("%Y-%m-%d")
 
+# Senha do grafico "Faturamento - ultimos 12 meses"
+# endpoint abaixo recusa (401) qualquer chamada sem o header correto, entao
+# esconder no HTML nao e a unica barreira.
+SENHA_FATURAMENTO_MENSAL = "197312"
+
+def _exigir_senha_faturamento_mensal(senha: str | None):
+    if not senha or not secrets.compare_digest(senha.encode("utf-8"), SENHA_FATURAMENTO_MENSAL.encode("utf-8")):
+        raise HTTPException(status_code=401, detail="Senha incorreta.")
+
 @app.get("/api/fiscal/faturamento-mensal")
 @rota_api
-def fiscal_faturamento_mensal(empresa_id: int = 1):
+def fiscal_faturamento_mensal(empresa_id: int = 1, x_senha_faturamento: str | None = Header(default=None)):
+    _exigir_senha_faturamento_mensal(x_senha_faturamento)
     with db_cursor() as (conn, cursor):
         cursor.execute(f"""
             SELECT TO_CHAR(ts.DT_EMIS, 'YYYY-MM') MES, SUM({FATURAMENTO_TOTAL_SQL}) VLR_TOTAL
@@ -3293,14 +3334,9 @@ def suprimentos_faltas_atualizar(
     previsao_chegada: str | None = None,
     solicitacao: str | None = None,
     chegou: bool | None = None,
+    qtd_falta: float | None = None,
 ):
-    # Atualiza uma falta existente no sistema externo (mesmo endpoint
-    # atualizar.asp que o app original da Lista de Faltas usa - ver
-    # server.py, do_POST). só cobre "atualizar" (definir previsao, editar
-    # observacao, marcar como chegou); NUNCA cria, exclui, ou desmarca
-    # "chegou" - o app original exige usuario/senha protegidos pra desmarcar
-    # (ver toggleChegou em js/app.js) e essa credencial não foi replicada
-    # aqui de proposito.
+
     if chegou is False:
         raise HTTPException(
             status_code=400,
@@ -3310,7 +3346,17 @@ def suprimentos_faltas_atualizar(
             ),
         )
 
+    qtd_texto = None
+    if qtd_falta is not None:
+        if qtd_falta <= 0:
+            raise HTTPException(status_code=400, detail="A quantidade em falta deve ser maior que zero.")
+        # A Lista de Faltas guarda qtd_falta como texto ("5", "100") - manda
+        # inteiro sem ".0"; decimal vai com ponto.
+        qtd_texto = str(int(qtd_falta)) if float(qtd_falta).is_integer() else str(qtd_falta)
+
     form = {"id": id}
+    if qtd_texto is not None:
+        form["qtd_falta"] = qtd_texto
     if previsao_chegada is not None:
         form["previsao_chegada"] = previsao_chegada
     if solicitacao is not None:
@@ -3330,6 +3376,34 @@ def suprimentos_faltas_atualizar(
 
     if isinstance(payload, dict) and payload.get("ok") is False:
         raise HTTPException(status_code=400, detail=payload.get("error") or "Falha ao atualizar.")
+
+    # O atualizar.asp responde ok mesmo para campo que ele não conhece (e
+    # simplesmente ignora) - então, quando a quantidade foi alterada, relê a
+    # lista e confere se o valor gravado bate, em vez de dizer "salvo" sem
+    # ter salvo.
+    if qtd_texto is not None:
+        try:
+            url_listar = FALTAS_API_URL + "?company=" + urllib.parse.quote(FALTAS_API_COMPANY)
+            with urllib.request.urlopen(url_listar, timeout=15) as resp:
+                lista = json.loads(resp.read().decode("utf-8"))
+            linhas_raw = lista if isinstance(lista, list) else (lista.get("rows") or lista.get("data") or [])
+            reg = next((r for r in linhas_raw if str(r.get("id")) == str(id)), None)
+        except Exception:
+            reg = None  # não deu pra conferir - não bloqueia, o resto já foi gravado
+        if reg is not None:
+            try:
+                gravado = float(str(reg.get("qtd_falta")).replace(",", "."))
+            except (TypeError, ValueError):
+                gravado = None
+            if gravado != float(qtd_falta):
+                raise HTTPException(
+                    status_code=502,
+                    detail=(
+                        "A Lista de Faltas não gravou a nova quantidade (continua "
+                        f"{reg.get('qtd_falta')}). O atualizar.asp provavelmente não "
+                        "aceita o campo qtd_falta - os demais campos foram salvos."
+                    ),
+                )
     return {"ok": True}
 #endregion
 
@@ -3435,7 +3509,7 @@ def ordens_producao_detalhe(num_ordem: str, empresa_id: int = 1):
                    z.COD_ITEM, z.ITEM_DESC_TECNICA, z.COD_UNID_MED,
                    o.TMASC_ITEM_ID,
                    o.QTDE, o.QTDE_ENTREGUE, o.QTDE_PENDENTE, o.QTDE_REFUGO,
-                   o.DT_INICIAL, o.DT_FINAL
+                   o.DT_INICIAL, o.DT_FINAL, o.DT_EMISSAO, o.DT_LIBERACAO
               FROM FOCCO3I.TORDENS o
               JOIN CLI_ITENS_VW z ON z.ITPL_ID = o.ITPL_ID
              WHERE o.NUM_ORDEM = :num_ordem
@@ -3447,7 +3521,7 @@ def ordens_producao_detalhe(num_ordem: str, empresa_id: int = 1):
             raise HTTPException(status_code=404, detail="Ordem aberta não encontrada para essa empresa/número.")
         (oid, num_ordem_v, tipo_ordem, situacao, cod_item, desc_tecnica, cod_unid_med,
          tmasc_item_id, qtde, qtde_entregue, qtde_pendente, qtde_refugo,
-         dt_inicial, dt_final) = cab
+         dt_inicial, dt_final, dt_emissao, dt_liberacao) = cab
         ordem_id = oid
 
         cursor.execute("""
@@ -3575,6 +3649,8 @@ def ordens_producao_detalhe(num_ordem: str, empresa_id: int = 1):
             "dtFinal": _fmt_data_br(dt_final),
             "dtInicialTs": _ts_ms(dt_inicial),
             "dtFinalTs": _ts_ms(dt_final),
+            "dtEmissao": _fmt_data_br(dt_emissao),
+            "dtLiberacao": _fmt_data_br(dt_liberacao),
             "percentualConcluido": round(qtde_entregue_f / qtde_f * 100) if qtde_f > 0 else 0,
             "totalComponentes": len(componentes),
             "totalApontamentos": total_apontamentos,

@@ -652,6 +652,11 @@ window.Janelas.ordens = (function () {
       " &rarr; " +
       esc(ordem.dtFinal) +
       "</div>" +
+      '<div class="linha"><b>Emissão:</b> ' +
+      esc(ordem.dtEmissao || "—") +
+      " &middot; <b>Liberação:</b> " +
+      (ordem.dtLiberacao ? esc(ordem.dtLiberacao) : "Não liberada") +
+      "</div>" +
       '<div class="progresso-wrap"><div class="progresso-bar"><div class="progresso-fill" style="width:' +
       pctBar +
       '%"></div></div><div style="font-size:12px;margin-top:4px">' +

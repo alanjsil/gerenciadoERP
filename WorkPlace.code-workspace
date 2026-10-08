@@ -13,7 +13,7 @@
       // Arquivos
       ".env": true,
       "logs": true,
-      //  "servico": true,
+      "servico": true,
       ".claude": true,
       ".vscode": true,
       "backups": true,
