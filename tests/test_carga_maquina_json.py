@@ -17,7 +17,8 @@ OUTRA_EMPRESA = 3
 @pytest.fixture(autouse=True)
 def pasta_isolada(tmp_path, monkeypatch):
     monkeypatch.setattr(oracle_server, "CARGA_DADOS_DIR", tmp_path / "carga-maquina")
-    monkeypatch.setattr(oracle_server, "CONFIG_PATH", tmp_path / "config.json")
+    monkeypatch.setattr(oracle_server, "CONFIG_PATH", tmp_path / "carga-maquina" / "config.json")
+    monkeypatch.setattr(oracle_server, "CONFIG_PATH_LEGADO", tmp_path / "config_legado.json")
     monkeypatch.setattr(oracle_server, "_config_cache", {})
     return tmp_path
 
@@ -230,7 +231,7 @@ def test_config_tempos_senha_correta_grava(client, pasta_isolada):
     )
     assert r.status_code == 200
     assert client.get("/api/carga-maquina/config").json()["temposPadrao"] == {"X": 1}
-    assert (pasta_isolada / "config.json").exists()
+    assert (pasta_isolada / "carga-maquina" / "config.json").exists()
 
 
 def test_config_outras_chaves_continuam_sem_senha(client):
@@ -241,3 +242,19 @@ def test_config_outras_chaves_continuam_sem_senha(client):
 
 def test_config_sem_chave_400(client):
     assert client.put("/api/carga-maquina/config", json={"valor": 1}).status_code == 400
+
+
+def test_config_migra_arquivo_legado_da_raiz(pasta_isolada):
+    import json
+    oracle_server.CONFIG_PATH_LEGADO.write_text(json.dumps({"turnos": [1, 2]}), encoding="utf-8")
+    assert not oracle_server.CONFIG_PATH.exists()
+    assert oracle_server._load_config() == {"turnos": [1, 2]}
+    assert json.loads(oracle_server.CONFIG_PATH.read_text(encoding="utf-8")) == {"turnos": [1, 2]}
+    assert oracle_server.CONFIG_PATH_LEGADO.exists()  # nao apaga o antigo
+
+
+def test_config_novo_local_tem_prioridade_sobre_legado(pasta_isolada):
+    import json
+    oracle_server.CONFIG_PATH_LEGADO.write_text(json.dumps({"a": 1}), encoding="utf-8")
+    oracle_server._save_config({"b": 2})
+    assert oracle_server._load_config() == {"b": 2}

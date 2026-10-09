@@ -100,11 +100,20 @@ FALTAS_API_COMPANY = os.environ.get("FALTAS_API_COMPANY", "maquinas")
 #region Config operacional (config.json)
 # Persistencia de configuração operacional (Só Carga Maquina: turnos,
 # feriados, tempospadrão, recursosCentros)
-CONFIG_PATH = Path(__file__).resolve().parent / "config.json"
+CONFIG_PATH = Path(__file__).resolve().parent / "data" / "carga-maquina" / "config.json"
+# Local antigo (raiz do projeto): migrado para CONFIG_PATH na primeira subida.
+CONFIG_PATH_LEGADO = Path(__file__).resolve().parent / "config.json"
 _config_lock = threading.Lock()
 
 def _load_config():
     if not CONFIG_PATH.exists():
+        if CONFIG_PATH_LEGADO.exists():
+            try:
+                legado = json.loads(CONFIG_PATH_LEGADO.read_text(encoding="utf-8"))
+                _save_config(legado)  # o arquivo antigo fica intacto
+                return legado
+            except (json.JSONDecodeError, OSError):
+                pass
         return {}
     try:
         return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
@@ -114,6 +123,7 @@ def _load_config():
 def _save_config(config):
     # Escrita atomica (arquivo temporario + replace) para não corromper o
     # config.json se o processo morrer no meio de uma gravacao.
+    CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = CONFIG_PATH.with_suffix(".json.tmp")
     tmp_path.write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp_path.replace(CONFIG_PATH)

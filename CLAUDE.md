@@ -163,7 +163,7 @@ vai também para `stderr` e para `logs/erros.log`. `_ip_atual`/`_req_id` são `c
 quando várias abas disparam ao mesmo tempo. `logs/` não é versionado.
 
 **Escrita**: o app é quase todo somente-leitura, com quatro exceções conhecidas — `PUT
-/api/carga-maquina/config` (grava o `config.json` em disco, escrita atômica via arquivo temporário +
+/api/carga-maquina/config` (grava `data/carga-maquina/config.json` em disco; migrado do `config.json` da raiz em 2026-10-08, escrita atômica via arquivo temporário +
 `replace`, protegida por `_config_lock`; cache em memória `_config_cache`), as rotas de **resultado
 do cálculo da Carga Máquina** (ver parágrafo abaixo), `POST
 /api/suprimentos/faltas-atualizar` (grava no portal externo da Lista de Faltas, fora do Oracle) e os
@@ -328,7 +328,7 @@ cacheado numa promise).
   apagá-la exigiria subir a versão) — é um cache local do que a janela correspondente carregou
   por último do backend, não é fonte de verdade (o snapshot da Carga Máquina só é lido do cache se o
   servidor estiver fora do ar). Turnos/feriados/temposPadrao/recursosCentros de
-  Carga Máquina **não** moram mais só aqui: são compartilhados entre usuários via `config.json` no
+  Carga Máquina **não** moram mais só aqui: são compartilhados entre usuários via `data/carga-maquina/config.json` no
   backend (`GET`/`PUT /api/carga-maquina/config`).
 - `window.MaziIndex` — `Map`s em memória montados a partir dessas stores (`construirIndices`) pra
   uma janela conseguir referenciar dado de outra sem buscar de novo (ex.: o modal da Estrutura
