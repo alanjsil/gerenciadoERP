@@ -82,11 +82,11 @@ pytest tests -q
 - **`tests/test_endpoints.py`**: um `test_*` por endpoint GET relevante. `POST
 /api/suprimentos/faltas-atualizar` fica de fora de propósito — grava num sistema externo, não é
   seguro disparar automaticamente. Até 2026-09-21, `test_ppcp_posicao_estrutura`,
-  `test_ppcp_posicao_itens` e `test_plano_alvo_dados` ficaram marcados `xfail` por uma falha
+  `test_ppcp_posicao_itens` e o antigo `test_plano_alvo_dados` ficaram marcados `xfail` por uma falha
   pré-existente do próprio banco (centenas de objetos `INVALID` no schema Oracle, na cadeia
   `CLI_AUX_EP_PR` → `FOCCO3I.BR_MAN_ENG_ESTRUTURA` → `FOCCO3I.FOCCO3I_UTIL`); rodar
   `DBMS_UTILITY.COMPILE_SCHEMA` nos schemas `FOCCO3I` e `OTIMIZA` resolveu a cadeia e os três
-  voltaram a ser testes normais (sem `xfail`). Se algum desses três voltar a falhar depois de um
+  voltaram a ser testes normais (sem `xfail`; o terceiro foi removido junto com o Plano-Alvo). Se algum desses voltar a falhar depois de um
   restore/clone de banco, suspeite de objetos `INVALID` de novo antes de investigar o código.
 
 Fora dessa suíte, continue validando mudanças pontuais batendo no endpoint com curl/navegador e,
@@ -182,9 +182,8 @@ servidor **não interpreta** o payload — guarda e devolve o mesmo JSON que o f
 (`serializarOperacoes`). `DELETE` move o arquivo para `cenarios/_excluidos/` em vez de apagar. O
 `id` do cenário é validado por regex (`[A-Za-z0-9_-]{1,64}`) contra path traversal. **Ainda sem
 controle de quem pode salvar** (qualquer um que abra a aba e salve sobrescreve o snapshot de todos;
-só o cálculo em si exige a senha) e sem histórico além dos cenários nomeados. O Plano-Alvo
-(`planoAlvoLinhas`/`planoAlvoResultado`) continua só no IndexedDB. Sem teste `pytest` para essas
-rotas ainda.
+só o cálculo em si exige a senha) e sem histórico além dos cenários nomeados. Há testes `pytest`
+em `tests/test_carga_maquina_json.py` (snapshot, cenários e senha dos tempos padrão). 
 
 Coisas importantes que não ficam óbvias lendo um endpoint isolado:
 
@@ -228,7 +227,7 @@ TABLE` (sem grant option), então o `GRANT SELECT` nelas falha com ORA-01720 —
 - **BOM/estrutura** — a explosão de estrutura usada pelos relatórios de posição
   (`/api/ppcp/posicao-estrutura`, `/api/ppcp/posicao-itens`) chama a procedure
   `OTIMIZA.CLI_AUX_EP_PR` (a mesma que o relatório nativo "Consulta Estrutura de Produtos" do ERP
-  usa) — e também por `/api/plano-alvo/dados`, o terceiro consumidor do motor —, que povoa a Global
+  usa) —, que povoa a Global
   Temporary Table `OTIMIZA.CLI_AUX_EP_WK` com a árvore já explodida —
   `_montar_estrutura_via_ep`, ver `migracao-cli-aux-ep-pr-concluida.md` para o histórico completo
   da migração (substituiu uma BFS manual em Python sobre `FOCCO3I.TCAD_EST_ITE`). A procedure já
@@ -279,7 +278,7 @@ CLI_PERFIL_WK'`; `CLI_AUX_EP_PR` idem com `CLI_AUX_EP_WK`). **Regra para rota no
 
 `public/index.html` carrega `main-logic.js`, `window-manager.js`, depois um script por
 `public/js/janelas/*.js` (mais `public/js/carga-comum.js`, utilitário compartilhado carregado antes
-de `cargamaquina.js`/`planoalvo.js`, e `js/init.js` por último). Cada janela é uma IIFE autocontida
+de `cargamaquina.js`, e `js/init.js` por último). Cada janela é uma IIFE autocontida
 atribuída a `window.Janelas.<nome>`, expondo `{ montar, ativar, desativar }`:
 
 - `montar()` roda uma única vez, na primeira vez que a aba é aberta (liga os listeners do DOM,
@@ -288,16 +287,12 @@ atribuída a `window.Janelas.<nome>`, expondo `{ montar, ativar, desativar }`:
 
 `window-manager.js` controla a troca de aba (`WindowManager.ativarJanela(nome)`), alterna a
 visibilidade de `.janela`, e persiste a última aba aberta em `localStorage`. Janelas (o array
-`JANELAS_VALIDAS` é a lista canônica): `estoque`, `ordens`, `estrutura`, `cargamaquina`, `planoalvo`,
+`JANELAS_VALIDAS` é a lista canônica): `estoque`, `ordens`, `estrutura`, `cargamaquina`,
 `pdvenda`, `pdcompra`, `relatorios`, `config`.
 
-Duas janelas compartilham motor: **`cargamaquina`** agenda _forward_ (fill-forward) as ordens
-abertas reais do ERP, e **`planoalvo`** é o espelho _backward_ — não existe ordem no ERP, o usuário
-digita linhas de `{item, máscara, quantidade, data-alvo}` e o motor recua no tempo a partir da
-data-alvo (`GET /api/plano-alvo/dados`, que explode a BOM via `CLI_AUX_EP_PR` e lê o **roteiro-mestre
-`FOCCO3I.TROTEIRO`** filtrando `ALTERNATIVO=0`, `INATIVA=0` e vigência, não `TORDENS_ROT`). O
-Plano-Alvo usa uma checagem de material simplificada e agenda numa pista própria, sem misturar com a
-carga real. As primitivas puras de calendário/capacidade/material que os dois usam moram em
+A janela **`cargamaquina`** agenda _forward_ (fill-forward) as ordens abertas reais do ERP. (Existiu uma
+janela `planoalvo`, agendamento _backward_ por data-alvo, removida em 2026-10-09 por ser tentativa não
+validada.) As primitivas puras de calendário/capacidade/material moram em
 `public/js/carga-comum.js` (`window.CargaComum`, carregado antes das janelas): elas recebem
 `turnos`/`feriados`/`recursosCentros` por parâmetro e nunca leem estado de módulo — em
 `cargamaquina.js` os nomes antigos (`ehDiaUtil`, `avancarHorasUteis`) sobrevivem só como wrappers de
@@ -311,7 +306,7 @@ cacheado numa promise).
   (`mazi_empresa_id`). **Sempre leia a empresa atual por aqui** (`window.Mazi.empresaId()`,
   normalmente cacheado uma vez por carregamento de módulo numa variável local `EMPRESA_ID`) em vez
   de assumir um default — toda chamada de fetch precisa passar isso como `empresa_id`. Trocar de
-  empresa esvazia as stores listadas no array `STORES` (as 10 que guardam dado de uma empresa
+  empresa esvazia as stores listadas no array `STORES` (as 8 que guardam dado de uma empresa
   específica) e recarrega a página — `ordensVistas` fica **de fora de propósito** (preferência do
   usuário, não dado de empresa). Ao criar uma store
   nova, decida em qual dos dois grupos ela entra.
@@ -323,7 +318,7 @@ cacheado numa promise).
 - Um wrapper de IndexedDB (`dbGet`/`dbPut`/`dbGetAll`/`dbSubstituirStore`/`dbCount`) sobre um banco
   chamado `MaziMRP` (versão 6 hoje), com uma object store por domínio de dado (`estoque`,
   `estrutura`, `ordens`, `pedidosCompra`, `pedidosVenda`, `roteiros`, `ordensVistas`, mais
-  `cargaMaquinaSnapshot` (agora só cache do snapshot do servidor; `cargaMaquinaCenarios` não é mais usada — cenários vivem no servidor) e `planoAlvoLinhas`/`planoAlvoResultado`; a antiga
+  `cargaMaquinaSnapshot` (agora só cache do snapshot do servidor; `cargaMaquinaCenarios` não é mais usada — cenários vivem no servidor) (as antigas `planoAlvoLinhas`/`planoAlvoResultado` deixaram de ser criadas em 2026-10-09 com a remoção do Plano-Alvo; bancos existentes as mantêm vazias); a antiga
   `cargaMaquinaConfig` deixou de ser criada em 2026-10-02, e bancos existentes a mantêm vazia, porque
   apagá-la exigiria subir a versão) — é um cache local do que a janela correspondente carregou
   por último do backend, não é fonte de verdade (o snapshot da Carga Máquina só é lido do cache se o

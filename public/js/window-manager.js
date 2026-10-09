@@ -7,7 +7,6 @@
     pdvenda: "Pedidos de Venda",
     estrutura: "Estrutura",
     cargamaquina: "Carga Máquina",
-    planoalvo: "Plano-Alvo (Simulação)",
     relatorios: "Relatórios",
     config: "Configurações",
   };
@@ -54,7 +53,6 @@
       pdvenda: "pedidosVenda",
       pdcompra: "pedidosCompra",
       cargamaquina: "cargaMaquinaSnapshot",
-      planoalvo: "planoAlvoResultado",
     };
     for (var nomeJanela in tipos) {
       var dot = document.getElementById("dot-" + nomeJanela);
@@ -148,7 +146,7 @@
     });
   })();
   function iniciarShell() {
-    var JANELAS_VALIDAS = ["estoque", "ordens", "estrutura", "cargamaquina", "planoalvo", "pdvenda", "pdcompra", "relatorios", "config"];
+    var JANELAS_VALIDAS = ["estoque", "ordens", "estrutura", "cargamaquina", "pdvenda", "pdcompra", "relatorios", "config"];
     var salva = localStorage.getItem("mazi_janela_atual");
     var inicial = salva && JANELAS_VALIDAS.indexOf(salva) !== -1 ? salva : "estoque";
     WindowManager.ativarJanela(inicial);

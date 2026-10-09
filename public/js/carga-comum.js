@@ -1,8 +1,6 @@
-// Primitivas de calendario/capacidade/material compartilhadas entre os
-// motores de agendamento do projeto: Carga Maquina (fill-forward,
-// public/js/janelas/cargamaquina.js) e Plano-Alvo (backward,
-// public/js/janelas/planoalvo.js). Extraido de cargamaquina.js pra nao
-// duplicar essa logica entre os dois - cargamaquina.js continua chamando as
+// Primitivas de calendario/capacidade/material usadas pela Carga Maquina
+// (fill-forward, public/js/janelas/cargamaquina.js). Extraido de cargamaquina.js pra nao
+// inchar o arquivo da janela - cargamaquina.js continua chamando as
 // mesmas funcoes locais de sempre (obterTurnosConfig(), ehDiaUtil(date)...),
 // so que a DEFINICAO delas virou um wrapper de uma linha delegando pra
 // CargaComum.*, injetando o estado do proprio modulo (ver comentario em
@@ -223,7 +221,7 @@ window.CargaComum = (function () {
 
   // Persistencia de configuracao (turnos/feriados/temposPadrao/recursosCentros)
   // no /api/carga-maquina/config do servidor - GET carrega o dict inteiro UMA
-  // vez (cacheado em _configApiPromise; qualquer modulo, incluindo Plano-Alvo,
+  // vez (cacheado em _configApiPromise; qualquer modulo,
   // reaproveita a MESMA config, sem duplicar cadastro), PUT grava uma chave
   // por vez e atualiza o cache com o retorno do servidor.
   var _configApiPromise = null;
@@ -302,7 +300,7 @@ window.CargaComum = (function () {
 
   // producaoPendente: { porExato: Map<"cod|mascaraId", entrada[]>, porCodigo:
   // Map<cod, entrada[]> } - passe Maps vazios pra ignorar producao propria
-  // (ex.: Plano-Alvo v1, que nao mistura com carga real de ordens abertas).
+  // (ex.: simulacao que nao mistura com carga real de ordens abertas).
   // avisosSet (opcional): Set mutavel pra deduplicar o warning de ambiguidade
   // de mascara entre chamadas - sem ele, avisa a cada chamada ambigua.
   function resolverProducao(producaoPendente, codItem, mascaraId, avisosSet) {

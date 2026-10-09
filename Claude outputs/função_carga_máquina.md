@@ -9,10 +9,10 @@
 >
 > 1. **As primitivas de calendário/capacidade/material saíram deste módulo** para
 >    [`../public/js/carga-comum.js`](../public/js/carga-comum.js) (`window.CargaComum`),
->    compartilhadas com a janela nova **Plano-Alvo** (agendamento reverso). Em
+>    antes compartilhadas com a janela Plano-Alvo (removida em 2026-10-09). Em
 >    `cargamaquina.js` os nomes antigos sobrevivem como wrappers de uma linha (ver §4).
 > 2. **A configuração não mora mais no IndexedDB** — foi para um JSON no servidor, via
->    `GET`/`PUT /api/carga-maquina/config`, e é compartilhada com o Plano-Alvo (ver §3).
+>    `GET`/`PUT /api/carga-maquina/config`. (ver §3).
 > 3. **A cor do bloco no Gantt agora é por item**, não por origem; Interno/Terceiro virou uma
 >    faixa lateral (`border-left`) — ver §9.
 > 4. O arquivo cresceu para ~2258 linhas.
@@ -28,11 +28,8 @@ Portado de um protótipo anterior (`_Pica/public/janela-cargamaquina.js`, projet
 upload de XML) para este projeto (dados ao vivo via Oracle, sem upload). Ler este documento antes
 de mexer em qualquer coisa relacionada a agendamento, disponibilidade de material ou no Gantt.
 
-**Módulo irmão:** [`../public/js/janelas/planoalvo.js`](../public/js/janelas/planoalvo.js) (janela
-"Plano-Alvo", endpoint `GET /api/plano-alvo/dados`) é o espelho **backward** deste motor — o
-usuário digita item + máscara + quantidade + data-alvo (sem ordem real no ERP) e o cálculo recua
-no tempo. Os dois compartilham as primitivas de `carga-comum.js` e a **mesma** configuração de
-turnos/feriados/recursos por centro. Mexer numa primitiva mexe nos dois.
+**Módulo irmão removido:** a janela Plano-Alvo (agendamento _backward_ por data-alvo, `planoalvo.js` e
+`GET /api/plano-alvo/dados`) foi uma tentativa não validada e foi removida por completo em 2026-10-09.
 
 ## Índice
 
@@ -434,7 +431,10 @@ snapshot ativo. Carregar um cenário salvo sobrescreve o snapshot ativo e re-ren
 
 ---
 
-## 11. Primitivas compartilhadas (`carga-comum.js`) e o módulo irmão Plano-Alvo
+## 11. Primitivas compartilhadas (`carga-comum.js`)
+
+> **2026-10-09:** o Plano-Alvo foi removido. Esta seção é histórica quanto a ele; as primitivas _backward_
+> (`instanteUtilAnterior`, `recuarHorasUteis`, `ultimoSlotLivreAntes`) continuam em `carga-comum.js`, hoje sem consumidor.
 
 Seção acrescentada na auditoria de 30/09/2026.
 
@@ -451,21 +451,5 @@ por parâmetro, nunca leem `estado.*` de um módulo.
 | Config               | `configGet`, `configSet` (falam com `/api/carga-maquina/config`, ver §3)                                                                      | os dois                 |
 | Material             | `construirSaldoEstoquePorItem`, `construirComprasPendentesPorCodigo`, `resolverProducao`, `construirTimelineItem`, `saldoNoInstante`          | os dois                 |
 
-**Plano-Alvo** ([`../public/js/janelas/planoalvo.js`](../public/js/janelas/planoalvo.js), ~817
-linhas, janela `planoalvo`, endpoint `GET /api/plano-alvo/dados`) é o espelho **backward**: não
-existe ordem no ERP: o usuário monta linhas de `{item, máscara, quantidade, data-alvo}` e o motor
-(`executarPassoBackward`) recua no tempo a partir da data-alvo, operação a operação do **item
-raiz**, usando `ultimoSlotLivreAntes` em vez de `primeiroSlotLivre`. Diferenças de escopo
-deliberadas em relação a este módulo:
-
-- **Agenda própria e limpa** — não mistura com a carga real das ordens abertas (cada cálculo parte
-  de intervalos vazios por centro).
-- **Só o item raiz é agendado por capacidade**; a árvore BOM abaixo dele vira uma checagem de
-  material simplificada (`avaliarMaterialSimplificado`): um único evento de consumo, na data
-  calculada de início da 1ª operação do raiz, **sem** loop de ponto-fixo.
-- **Roteiro vem de `FOCCO3I.TROTEIRO`** (roteiro-mestre do item, filtrando `ALTERNATIVO = 0`,
-  `INATIVA = 0` e vigência `DT_INICIO..DT_FIM`), não de `TORDENS_ROT` — não há ordem de onde tirar
-  roteiro.
-- Compartilha com este módulo **a mesma config** de turnos/feriados/recursos por centro (§3) e
-  os mesmos `MaziIndex.estoquePorChave`/`pedidosCompraPorId` para material.
-- Persiste em IndexedDB nas stores próprias `planoAlvoLinhas` / `planoAlvoResultado`.
+**Plano-Alvo (removido em 2026-10-09):** era o espelho _backward_ do motor, sem ordem real no ERP. Não foi
+validado e saiu do projeto (janela, rota `/api/plano-alvo/dados`, stores IndexedDB e testes).

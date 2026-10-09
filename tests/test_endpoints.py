@@ -287,7 +287,7 @@ def test_carga_maquina_config(client):
     # So' o GET: e' leitura pura (nao bate no Oracle, le config.json em disco).
     # O PUT fica de fora de proposito, como o POST de faltas-atualizar - rodar
     # a suite gravaria dado de teste por cima da config real compartilhada
-    # que o time usa na Carga Maquina/Plano-Alvo.
+    # que o time usa na Carga Maquina.
     dados = assert_ok(client.get("/api/carga-maquina/config"))
     assert isinstance(dados, dict)
 
@@ -306,26 +306,3 @@ def test_roteiros_listar(client):
     salvar_snapshot("roteiros_listar", dados)
 
 
-def test_plano_alvo_dados(client, amostra):
-    if "cod_item_com_estrutura" not in amostra:
-        pytest.skip("nenhum item com estrutura cadastrada encontrado")
-    itens = json.dumps([{"cod_item": amostra["cod_item_com_estrutura"]}])
-    dados = assert_ok(client.get(
-        "/api/plano-alvo/dados",
-        params={"empresa_id": EMPRESA_ID, "itens": itens},
-    ))
-    assert "raizes" in dados and isinstance(dados["raizes"], list)
-    assert dados["count"] == len(dados["raizes"])
-    assert "naoEncontrados" in dados
-    if dados["raizes"]:
-        raiz = dados["raizes"][0]
-        assert set(["chave", "codItem", "itemId", "itemprId", "tmascItemId", "descricao", "roteiro", "arvore"]) <= set(raiz.keys())
-        assert isinstance(raiz["roteiro"], list)
-        assert set(["nos", "arestas"]) <= set(raiz["arvore"].keys())
-    salvar_snapshot("plano_alvo_dados", dados)
-
-
-def test_plano_alvo_dados_item_invalido(client):
-    itens = json.dumps([{"cod_item": "XPTO-INEXISTENTE-9999"}])
-    resp = client.get("/api/plano-alvo/dados", params={"empresa_id": EMPRESA_ID, "itens": itens})
-    assert resp.status_code == 404
