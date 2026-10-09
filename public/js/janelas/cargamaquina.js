@@ -208,8 +208,8 @@ window.Janelas.cargamaquina = (function () {
     return CC.configGet(M, chave, padrao);
   }
 
-  async function configSet(chave, valor) {
-    await CC.configSet(M, chave, valor);
+  async function configSet(chave, valor, senha) {
+    await CC.configSet(M, chave, valor, senha);
   }
 
   function garantirConfigCarregada() {
@@ -1898,7 +1898,7 @@ window.Janelas.cargamaquina = (function () {
     });
   }
 
-  async function salvarTemposPadrao() {
+  async function salvarTemposPadrao(senha) {
     var inputs = document.querySelectorAll("#cargamaquina-temposPadrao input[data-chave]");
     var novo = Object.assign({}, estado.temposPadrao);
     inputs.forEach(function (input) {
@@ -1907,8 +1907,8 @@ window.Janelas.cargamaquina = (function () {
       if (valor > 0) novo[chave] = valor;
       else delete novo[chave];
     });
+    await configSet(CHAVE_TEMPOS_PADRAO, novo, senha);
     estado.temposPadrao = novo;
-    await configSet(CHAVE_TEMPOS_PADRAO, novo);
     feedbackConfig("cargamaquina-feedbackTempos", 'Tempos padrão salvos — clique em "Calcular Carga Máquina" para aplicar.');
   }
 
@@ -2133,7 +2133,17 @@ window.Janelas.cargamaquina = (function () {
   // Gerar um calculo novo exige senha (validada no backend - header
   // X-Senha-Faturamento, 401 se errada). Ver o calculo salvo (snapshot) e
   // abrir cenarios continua livre. A senha nao e guardada: cada calculo pede.
-  function abrirModalSenhaCalculo(mensagemErro) {
+  // O mesmo modal serve a duas acoes: "calcular" (padrao) e "tempos"
+  // (salvar tempos padrao, que tambem altera o resultado de todos).
+  var acaoSenha = "calcular";
+
+  function abrirModalSenhaCalculo(mensagemErro, acao) {
+    // Reabertura por senha errada repete a acao atual (mensagemErro preenchida).
+    acaoSenha = acao || (mensagemErro ? acaoSenha : "calcular");
+    var ehTempos = acaoSenha === "tempos";
+    $("cargamaquina-senhaTitulo").textContent = ehTempos ? "Salvar Tempos Padrão" : "Calcular Carga Máquina";
+    $("cargamaquina-senhaTexto").textContent = ehTempos ? "Alterar os tempos padrão exige senha." : "Gerar um novo cálculo exige senha.";
+    $("cargamaquina-senhaBtn").innerHTML = ehTempos ? '<i class="fa-solid fa-floppy-disk"></i> Salvar' : '<i class="fa-solid fa-calculator"></i> Calcular';
     $("cargamaquina-senhaCalculo").value = "";
     $("cargamaquina-senhaCalculoErro").textContent = mensagemErro || "";
     $("cargamaquina-modalSenhaCalculo").classList.add("show");
@@ -2156,6 +2166,19 @@ window.Janelas.cargamaquina = (function () {
       e.preventDefault();
       var senha = $("cargamaquina-senhaCalculo").value;
       if (!senha) return;
+      if (acaoSenha === "tempos") {
+        try {
+          await salvarTemposPadrao(senha);
+          fecharModalSenhaCalculo();
+        } catch (err) {
+          if (err.senhaInvalida) abrirModalSenhaCalculo("Senha incorreta.");
+          else {
+            fecharModalSenhaCalculo();
+            toast(err.message || "Erro ao salvar tempos padrão.", "erro");
+          }
+        }
+        return;
+      }
       fecharModalSenhaCalculo();
       var resultado = await calcularCargaMaquina(senha);
       if (resultado === "senhaInvalida") abrirModalSenhaCalculo("Senha incorreta.");
@@ -2414,7 +2437,9 @@ window.Janelas.cargamaquina = (function () {
     $("cargamaquina-btnCalcularInicial").addEventListener("click", function () {
       abrirModalSenhaCalculo("");
     });
-    $("cargamaquina-btnSalvarTempos").addEventListener("click", salvarTemposPadrao);
+    $("cargamaquina-btnSalvarTempos").addEventListener("click", function () {
+      abrirModalSenhaCalculo("", "tempos");
+    });
   }
 
   async function ativar() {

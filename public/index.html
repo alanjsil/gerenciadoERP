@@ -425,19 +425,15 @@
           </div>
 
           <div class="modal-overlay" id="cargamaquina-modalSenhaCalculo">
-            <div class="modal-box">
+            <div class="modal-box modal-senha">
               <button class="modal-close" id="cargamaquina-fecharModalSenhaCalculo" type="button">&times;</button>
-              <h2><i class="fa-solid fa-lock"></i> Calcular Carga Máquina</h2>
-              <p style="color: var(--text2); margin-bottom: 12px">Gerar um novo cálculo exige senha.</p>
+              <div class="modal-senha-icone"><i class="fa-solid fa-lock"></i></div>
+              <h2 id="cargamaquina-senhaTitulo">Calcular Carga Máquina</h2>
+              <p class="modal-senha-texto" id="cargamaquina-senhaTexto">Gerar um novo cálculo exige senha.</p>
               <form id="cargamaquina-formSenhaCalculo" autocomplete="off">
-                <div class="dataline">
-                  <label for="cargamaquina-senhaCalculo">Senha</label>
-                  <input type="password" id="cargamaquina-senhaCalculo" autocomplete="new-password" style="flex: 1" />
-                </div>
-                <span id="cargamaquina-senhaCalculoErro" style="display: block; color: #ef4444; min-height: 1em; margin-top: 8px"></span>
-                <div style="margin-top: 16px; display: flex; justify-content: flex-end; gap: 10px">
-                  <button class="btn-salvar" type="submit"><i class="fa-solid fa-calculator"></i> Calcular</button>
-                </div>
+                <input type="password" id="cargamaquina-senhaCalculo" class="modal-senha-input" placeholder="Digite a senha" autocomplete="new-password" />
+                <span id="cargamaquina-senhaCalculoErro" class="modal-senha-erro"></span>
+                <button class="btn-salvar modal-senha-btn" id="cargamaquina-senhaBtn" type="submit"><i class="fa-solid fa-calculator"></i> Calcular</button>
               </form>
             </div>
           </div>

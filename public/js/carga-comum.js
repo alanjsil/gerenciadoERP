@@ -232,8 +232,12 @@ window.CargaComum = (function () {
     var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
     if (!_configApiPromise) {
       _configApiPromise = M.fetchComTimeout(API_BASE + "/api/carga-maquina/config")
-        .then(function (res) { return res.json(); })
-        .catch(function () { return {}; });
+        .then(function (res) {
+          return res.json();
+        })
+        .catch(function () {
+          return {};
+        });
     }
     return _configApiPromise;
   }
@@ -243,14 +247,21 @@ window.CargaComum = (function () {
     return config && config[chave] !== undefined ? config[chave] : padrao;
   }
 
-  async function configSet(M, chave, valor) {
+  async function configSet(M, chave, valor, senha) {
     var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
+    var headers = { "Content-Type": "application/json" };
+    if (senha) headers["X-Senha-Faturamento"] = senha;
     var res = await M.fetchComTimeout(API_BASE + "/api/carga-maquina/config", {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      headers: headers,
       body: JSON.stringify({ chave: chave, valor: valor }),
     });
     var config = await res.json();
+    if (res.status === 401) {
+      var e401 = new Error("Senha incorreta.");
+      e401.senhaInvalida = true;
+      throw e401;
+    }
     if (!res.ok) throw new Error((config && config.detail) || "Erro ao salvar configuração.");
     _configApiPromise = Promise.resolve(config);
   }

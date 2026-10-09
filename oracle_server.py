@@ -3363,13 +3363,16 @@ def carga_maquina_config_obter():
 
 @app.put("/api/carga-maquina/config")
 @rota_api
-def carga_maquina_config_salvar(body: dict):
+def carga_maquina_config_salvar(body: dict, x_senha_faturamento: str | None = Header(default=None)):
     # Grava UMA chave por vez (corpo {"chave": ..., "valor": ...}), espelhando
     # a assinatura de CC.configSet no frontend - evita que uma aba sobrescreva
     # com um payload parcial/desatualizado as outras chaves salvas por outra aba.
     chave = body.get("chave")
     if not chave:
         raise HTTPException(status_code=400, detail="Campo 'chave' é obrigatório.")
+    # Tempos padrão alteram o cálculo de todos: exigem a mesma senha do cálculo.
+    if chave == "temposPadrao":
+        _exigir_senha_faturamento_mensal(x_senha_faturamento)
     with _config_lock:
         _config_cache[chave] = body.get("valor")
         _save_config(_config_cache)
