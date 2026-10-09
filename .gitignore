@@ -1,7 +1,6 @@
 
 # Env
 .env
-config.json
 
 # Log de sessao por IP (oracle_server.py, gerado em runtime)
 logs/
@@ -24,6 +23,7 @@ OTM/
 _Pica/
 backups/
 .vscode/
+META-INF/
 .mcp.json
 Versão */
 sqlnet.log
@@ -38,3 +38,6 @@ instantclient-oracle/
 .claude/worktrees/
 .claude/skills/*-workspace/
 
+# Dados gravados pelo servidor (calculo da Carga Maquina)
+data/
+config.json

@@ -13,9 +13,8 @@ tests
 *.mcp.json
 *eslint.config.js
 *opencode.json
-*package.json
-*package-lock.json
-
+*package*
+*iniciar.bat
 backups
 .venv
 venv

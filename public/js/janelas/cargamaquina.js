@@ -11,7 +11,6 @@ window.Janelas.cargamaquina = (function () {
   var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
   var EMPRESA_ID = window.Mazi.empresaId();
   var STORE_SNAPSHOT = "cargaMaquinaSnapshot";
-  var STORE_CENARIOS = "cargaMaquinaCenarios";
   var CHAVE_TURNOS = "turnos";
   var CHAVE_FERIADOS = "feriados";
   var CHAVE_TEMPOS_PADRAO = "temposPadrao";
@@ -26,10 +25,7 @@ window.Janelas.cargamaquina = (function () {
   var turnosConfigCacheRef = { value: null };
 
   // Feriados nacionais fixos + moveis (Carnaval/Sexta Santa/Corpus Christi)
-  // para 2026/2027 - valor inicial editavel na aba "Carga Maquina" de
-  // Configuracoes, nao uma fonte de verdade fixa.
   var FERIADOS_PADRAO = [
-    { data: "2026-09-07", nome: "Independência" },
     { data: "2026-10-12", nome: "Nossa Senhora Aparecida" },
     { data: "2026-11-02", nome: "Finados" },
     { data: "2026-11-15", nome: "Proclamação da República" },
@@ -716,7 +712,13 @@ window.Janelas.cargamaquina = (function () {
   function agregarPorOrdem(ops) {
     var mapa = new Map();
     ops.forEach(function (op) {
-      if (!mapa.has(op.numOrdem)) mapa.set(op.numOrdem, { numOrdem: op.numOrdem, codItem: op.codItem, descricao: op.descricao, operacoes: [] });
+      if (!mapa.has(op.numOrdem))
+        mapa.set(op.numOrdem, {
+          numOrdem: op.numOrdem,
+          codItem: op.codItem,
+          descricao: op.descricao,
+          operacoes: [],
+        });
       mapa.get(op.numOrdem).operacoes.push(op);
     });
     return Array.from(mapa.values());
@@ -809,8 +811,18 @@ window.Janelas.cargamaquina = (function () {
       data: {
         labels: labels,
         datasets: [
-          { label: "Produção (h)", data: dadosProducao, backgroundColor: "#3b82f6", stack: "s" },
-          { label: "Preparo (h)", data: dadosPreparo, backgroundColor: "#eab308", stack: "s" },
+          {
+            label: "Produção (h)",
+            data: dadosProducao,
+            backgroundColor: "#3b82f6",
+            stack: "s",
+          },
+          {
+            label: "Preparo (h)",
+            data: dadosPreparo,
+            backgroundColor: "#eab308",
+            stack: "s",
+          },
         ],
       },
       options: {
@@ -818,8 +830,16 @@ window.Janelas.cargamaquina = (function () {
         responsive: true,
         maintainAspectRatio: false,
         scales: {
-          x: { stacked: true, ticks: { color: corTexto }, grid: { color: corGrid } },
-          y: { stacked: true, ticks: { color: corTexto }, grid: { color: corGrid } },
+          x: {
+            stacked: true,
+            ticks: { color: corTexto },
+            grid: { color: corGrid },
+          },
+          y: {
+            stacked: true,
+            ticks: { color: corTexto },
+            grid: { color: corGrid },
+          },
         },
         plugins: { legend: { labels: { color: corTexto } } },
       },
@@ -1005,10 +1025,21 @@ window.Janelas.cargamaquina = (function () {
     var porCentro = new Map();
     estado.operacoes.forEach(function (op) {
       var cod = op.codCentro || "(sem centro)";
-      if (!porCentro.has(cod)) porCentro.set(cod, { descCentro: op.descCentro || "", itens: new Map(), semTempo: 0, estimado: 0 });
+      if (!porCentro.has(cod))
+        porCentro.set(cod, {
+          descCentro: op.descCentro || "",
+          itens: new Map(),
+          semTempo: 0,
+          estimado: 0,
+        });
       var g = porCentro.get(cod);
       var chaveOp = op.codOperacao + "::" + op.descOperacao;
-      if (!g.itens.has(chaveOp)) g.itens.set(chaveOp, { codOperacao: op.codOperacao, descOperacao: op.descOperacao, codCentro: op.codCentro });
+      if (!g.itens.has(chaveOp))
+        g.itens.set(chaveOp, {
+          codOperacao: op.codOperacao,
+          descOperacao: op.descOperacao,
+          codCentro: op.codCentro,
+        });
       if (op.semTempo) g.semTempo++;
       if (op.tempoEstimado) g.estimado++;
     });
@@ -1068,7 +1099,13 @@ window.Janelas.cargamaquina = (function () {
     }
     function bg(ini, f, cls) {
       if (f.getTime() <= ini.getTime()) return;
-      itens.push({ id: "bg" + idc++, start: ini, end: f, type: "background", className: cls });
+      itens.push({
+        id: "bg" + idc++,
+        start: ini,
+        end: f,
+        type: "background",
+        className: cls,
+      });
     }
     var atual = new Date(inicio.getFullYear(), inicio.getMonth(), inicio.getDate());
     var limite = new Date(fim.getFullYear(), fim.getMonth(), fim.getDate() + 1);
@@ -1133,7 +1170,11 @@ window.Janelas.cargamaquina = (function () {
     });
     var groups = new vis.DataSet(
       codsOrdenados.map(function (cod, i) {
-        return { id: cod, content: M.esc(cod) + (infoCentro[cod] ? " - " + M.esc(infoCentro[cod]) : ""), order: i };
+        return {
+          id: cod,
+          content: M.esc(cod) + (infoCentro[cod] ? " - " + M.esc(infoCentro[cod]) : ""),
+          order: i,
+        };
       }),
     );
 
@@ -1159,7 +1200,10 @@ window.Janelas.cargamaquina = (function () {
       // dar pra distinguir Interno/Terceiro so' de bater o olho.
       var classes = ["gantt-op-" + itemId, op.origem === "Terceiro" ? "op-origem-terceiro" : "op-origem-interno"];
       if (!itemIdsPorOrdem[op.numOrdem]) itemIdsPorOrdem[op.numOrdem] = [];
-      itemIdsPorOrdem[op.numOrdem].push({ itemId: itemId, seq: Number(op.seq) || 0 });
+      itemIdsPorOrdem[op.numOrdem].push({
+        itemId: itemId,
+        seq: Number(op.seq) || 0,
+      });
       var atrasada = estado._numsAtrasados && estado._numsAtrasados.has(op.numOrdem);
       if (atrasada) classes.push("op-atraso");
       if (op.agMaterialOk === false) classes.push("op-material-sem-previsao");
@@ -1359,7 +1403,11 @@ window.Janelas.cargamaquina = (function () {
     var cadeia = mapaOrdem[op.numOrdem] || [];
     var pares = [];
     for (var i = 1; i < cadeia.length; i++) {
-      pares.push({ deId: cadeia[i - 1].itemId, paraId: cadeia[i].itemId, tipo: "sequencia" });
+      pares.push({
+        deId: cadeia[i - 1].itemId,
+        paraId: cadeia[i].itemId,
+        tipo: "sequencia",
+      });
     }
     (estado.operacoesAgendadas || []).forEach(function (opAtual) {
       if (opAtual.numOrdem !== op.numOrdem || !opAtual.agOrdensFornecedoras || !opAtual.agOrdensFornecedoras.length) return;
@@ -1371,7 +1419,11 @@ window.Janelas.cargamaquina = (function () {
         var cadeiaFornecedora = mapaOrdem[numOrdemFornecedora];
         if (!cadeiaFornecedora || !cadeiaFornecedora.length) return;
         var ultimaOp = cadeiaFornecedora[cadeiaFornecedora.length - 1];
-        pares.push({ deId: ultimaOp.itemId, paraId: itemAtual.itemId, tipo: "material" });
+        pares.push({
+          deId: ultimaOp.itemId,
+          paraId: itemAtual.itemId,
+          tipo: "material",
+        });
       });
     });
     var atrasada = estado._numsAtrasados && estado._numsAtrasados.has(op.numOrdem);
@@ -1552,7 +1604,9 @@ window.Janelas.cargamaquina = (function () {
       });
     }
     ordens.sort(function (a, b) {
-      return String(a.numOrdem).localeCompare(String(b.numOrdem), undefined, { numeric: true });
+      return String(a.numOrdem).localeCompare(String(b.numOrdem), undefined, {
+        numeric: true,
+      });
     });
     var html = "";
     ordens.forEach(function (o) {
@@ -1671,10 +1725,17 @@ window.Janelas.cargamaquina = (function () {
   function centrosPadraoUniao() {
     var mapa = new Map();
     CENTROS_PADRAO.forEach(function (c) {
-      mapa.set(c.codCentro, { codCentro: c.codCentro, descCentro: c.descCentro });
+      mapa.set(c.codCentro, {
+        codCentro: c.codCentro,
+        descCentro: c.descCentro,
+      });
     });
     agruparCentrosOperacoes(estado.operacoes || []).forEach(function (c) {
-      if (!mapa.has(c.codCentro)) mapa.set(c.codCentro, { codCentro: c.codCentro, descCentro: c.descCentro });
+      if (!mapa.has(c.codCentro))
+        mapa.set(c.codCentro, {
+          codCentro: c.codCentro,
+          descCentro: c.descCentro,
+        });
     });
     return Array.from(mapa.values());
   }
@@ -1812,7 +1873,9 @@ window.Janelas.cargamaquina = (function () {
       var cod = btn.dataset.remover;
       estado.recursosCentros = estado.recursosCentros || {};
       var atual = estado.recursosCentros[cod] || {};
-      estado.recursosCentros[cod] = Object.assign({}, atual, { excluido: true });
+      estado.recursosCentros[cod] = Object.assign({}, atual, {
+        excluido: true,
+      });
       renderRecursosCentros();
     });
     $("cargamaquina-btnRestaurarCentros").addEventListener("click", function () {
@@ -1862,7 +1925,9 @@ window.Janelas.cargamaquina = (function () {
       });
       if (clone.agMaterialItensFaltantes) {
         clone.agMaterialItensFaltantes = clone.agMaterialItensFaltantes.map(function (i) {
-          return Object.assign({}, i, { dataDisponivel: i.dataDisponivel ? i.dataDisponivel.getTime() : null });
+          return Object.assign({}, i, {
+            dataDisponivel: i.dataDisponivel ? i.dataDisponivel.getTime() : null,
+          });
         });
       }
       return clone;
@@ -1877,11 +1942,36 @@ window.Janelas.cargamaquina = (function () {
       });
       if (clone.agMaterialItensFaltantes) {
         clone.agMaterialItensFaltantes = clone.agMaterialItensFaltantes.map(function (i) {
-          return Object.assign({}, i, { dataDisponivel: i.dataDisponivel ? new Date(i.dataDisponivel) : null });
+          return Object.assign({}, i, {
+            dataDisponivel: i.dataDisponivel ? new Date(i.dataDisponivel) : null,
+          });
         });
       }
       return clone;
     });
+  }
+
+  // Persistencia do calculo: a fonte de verdade e' o servidor (JSON em
+  // data/carga-maquina/<empresa>/, ver oracle_server.py).
+  async function apiCarga(caminho, opcoes) {
+    var sep = caminho.indexOf("?") >= 0 ? "&" : "?";
+    var res = await M.fetchComTimeout(API_BASE + "/api/carga-maquina/" + caminho + sep + "empresa_id=" + EMPRESA_ID, Object.assign({ timeoutMs: 120000 }, opcoes || {}));
+    var data = null;
+    try {
+      data = await res.json();
+    } catch (e) {
+      data = null;
+    }
+    if (!res.ok) throw new Error((data && data.detail) || "Erro " + res.status + " no servidor.");
+    return data;
+  }
+
+  function enviarJson(metodo, corpo) {
+    return {
+      method: metodo,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(corpo),
+    };
   }
 
   async function salvarEstadoAtivo() {
@@ -1895,13 +1985,40 @@ window.Janelas.cargamaquina = (function () {
         salvoEm: estado.salvoEm.getTime(),
       },
     };
-    await M.dbPut(STORE_SNAPSHOT, registro);
+    try {
+      await M.dbPut(STORE_SNAPSHOT, registro);
+    } catch (e) {
+      console.warn("Cache local do snapshot indisponível:", e);
+    }
+    try {
+      await apiCarga("snapshot", enviarJson("PUT", registro));
+    } catch (e) {
+      console.error(e);
+      estado.salvoEm = null;
+      toast("Não foi possível salvar no servidor: " + (e && e.message ? e.message : e) + " (ficou só neste navegador).", "erro", 8000);
+    }
     window.atualizarBadgesSidebar && window.atualizarBadgesSidebar();
     atualizarStatusSnapshot();
   }
 
   async function carregarEstadoAtivo() {
-    var registro = await M.dbGet(STORE_SNAPSHOT, "atual");
+    var registro = null;
+    try {
+      registro = await apiCarga("snapshot");
+      // Servidor respondeu: ele manda, mesmo que esteja vazio (evita mostrar
+      // a copia antiga do navegador como se fosse o calculo oficial).
+      if (registro && registro.operacoes && registro.operacoes.length) {
+        try {
+          await M.dbPut(STORE_SNAPSHOT, registro);
+        } catch (e) {
+          console.warn("Cache local do snapshot indisponível:", e);
+        }
+      }
+    } catch (e) {
+      console.error(e);
+      toast("Servidor indisponível; mostrando a cópia salva neste navegador (pode estar desatualizada).", "erro", 8000);
+      registro = await M.dbGet(STORE_SNAPSHOT, "atual");
+    }
     if (!registro || !registro.operacoes || !registro.operacoes.length) return false;
     estado.operacoesAgendadasCompleto = desserializarOperacoes(registro.operacoes);
     estado.operacoes = estado.operacoesAgendadasCompleto;
@@ -1938,23 +2055,20 @@ window.Janelas.cargamaquina = (function () {
         calculadoEm: estado.calculadoEm ? estado.calculadoEm.getTime() : null,
       },
     };
-    await M.dbPut(STORE_CENARIOS, registro);
+    await apiCarga("cenarios/" + encodeURIComponent(registro.id), enviarJson("PUT", registro));
     await salvarEstadoAtivo();
     return registro;
   }
 
   async function listarCenarios() {
-    var lista = await M.dbGetAll(STORE_CENARIOS);
+    var lista = await apiCarga("cenarios");
     return (lista || []).sort(function (a, b) {
       return (b.criadoEm || 0) - (a.criadoEm || 0);
     });
   }
 
   async function carregarCenario(id) {
-    var lista = await M.dbGetAll(STORE_CENARIOS);
-    var cenario = (lista || []).find(function (c) {
-      return c.id === id;
-    });
+    var cenario = await apiCarga("cenarios/" + encodeURIComponent(id));
     if (!cenario) return;
     estado.operacoesAgendadasCompleto = desserializarOperacoes(cenario.operacoes);
     estado.operacoes = estado.operacoesAgendadasCompleto;
@@ -1967,16 +2081,18 @@ window.Janelas.cargamaquina = (function () {
   }
 
   async function excluirCenario(id) {
-    var lista = await M.dbGetAll(STORE_CENARIOS);
-    var restante = (lista || []).filter(function (c) {
-      return c.id !== id;
-    });
-    await M.dbSubstituirStore(STORE_CENARIOS, restante);
+    await apiCarga("cenarios/" + encodeURIComponent(id), { method: "DELETE" });
   }
 
   async function renderCenarios() {
     var el = $("cargamaquina-listaCenarios");
-    var lista = await listarCenarios();
+    var lista;
+    try {
+      lista = await listarCenarios();
+    } catch (e) {
+      el.innerHTML = '<div class="vazio-aviso">Não foi possível listar os cenários: ' + M.esc(e && e.message ? e.message : String(e)) + "</div>";
+      return;
+    }
     if (!lista.length) {
       el.innerHTML = '<div class="vazio-aviso">Nenhum cenário salvo.</div>';
       return;
@@ -2014,10 +2130,45 @@ window.Janelas.cargamaquina = (function () {
     $("cargamaquina-conteudo").style.display = "flex";
   }
 
-  async function calcularCargaMaquina() {
+  // Gerar um calculo novo exige senha (validada no backend - header
+  // X-Senha-Faturamento, 401 se errada). Ver o calculo salvo (snapshot) e
+  // abrir cenarios continua livre. A senha nao e guardada: cada calculo pede.
+  function abrirModalSenhaCalculo(mensagemErro) {
+    $("cargamaquina-senhaCalculo").value = "";
+    $("cargamaquina-senhaCalculoErro").textContent = mensagemErro || "";
+    $("cargamaquina-modalSenhaCalculo").classList.add("show");
+    setTimeout(function () {
+      $("cargamaquina-senhaCalculo").focus();
+    }, 50);
+  }
+
+  function fecharModalSenhaCalculo() {
+    $("cargamaquina-senhaCalculo").value = "";
+    $("cargamaquina-modalSenhaCalculo").classList.remove("show");
+  }
+
+  function wireModalSenhaCalculo() {
+    $("cargamaquina-fecharModalSenhaCalculo").addEventListener("click", fecharModalSenhaCalculo);
+    $("cargamaquina-modalSenhaCalculo").addEventListener("click", function (e) {
+      if (e.target === this) fecharModalSenhaCalculo();
+    });
+    $("cargamaquina-formSenhaCalculo").addEventListener("submit", async function (e) {
+      e.preventDefault();
+      var senha = $("cargamaquina-senhaCalculo").value;
+      if (!senha) return;
+      fecharModalSenhaCalculo();
+      var resultado = await calcularCargaMaquina(senha);
+      if (resultado === "senhaInvalida") abrirModalSenhaCalculo("Senha incorreta.");
+    });
+  }
+
+  async function calcularCargaMaquina(senha) {
     M.showLoading("Consultando ordens de produção...");
     try {
-      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/carga-maquina/ordens?empresa_id=" + EMPRESA_ID);
+      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/carga-maquina/ordens?empresa_id=" + EMPRESA_ID, {
+        headers: { "X-Senha-Faturamento": senha || "" },
+      });
+      if (res.status === 401) return "senhaInvalida";
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
       if (!data.ordens || !data.ordens.length) {
@@ -2121,7 +2272,7 @@ window.Janelas.cargamaquina = (function () {
     });
     $("cargamaquina-btnCalcular").addEventListener("click", function () {
       fecharMenuGestao();
-      calcularCargaMaquina();
+      abrirModalSenhaCalculo("");
     });
     $("cargamaquina-btnAbrirSalvarCenario").addEventListener("click", function () {
       fecharMenuGestao();
@@ -2145,7 +2296,13 @@ window.Janelas.cargamaquina = (function () {
     $("cargamaquina-confirmarSalvarCenario").addEventListener("click", async function () {
       var nome = $("cargamaquina-nomeCenario").value.trim();
       if (!nome) return;
-      await salvarCenario(nome);
+      try {
+        await salvarCenario(nome);
+      } catch (e) {
+        console.error(e);
+        toast("Erro ao salvar o cenário: " + (e && e.message ? e.message : e), "erro", 8000);
+        return;
+      }
       $("cargamaquina-modalSalvarCenario").classList.remove("show");
       toast('Cenário "' + nome + '" salvo.', "sucesso");
     });
@@ -2159,13 +2316,24 @@ window.Janelas.cargamaquina = (function () {
       var btnExcluir = e.target.closest("[data-excluir]");
       if (btnExcluir) {
         if (!confirm("Excluir este cenário?")) return;
-        await excluirCenario(btnExcluir.dataset.excluir);
+        try {
+          await excluirCenario(btnExcluir.dataset.excluir);
+        } catch (err) {
+          console.error(err);
+          toast("Erro ao excluir o cenário: " + (err && err.message ? err.message : err), "erro", 8000);
+        }
         await renderCenarios();
         return;
       }
       var celCarregar = e.target.closest("[data-carregar]");
       if (celCarregar) {
-        await carregarCenario(celCarregar.dataset.carregar);
+        try {
+          await carregarCenario(celCarregar.dataset.carregar);
+        } catch (err) {
+          console.error(err);
+          toast("Erro ao carregar o cenário: " + (err && err.message ? err.message : err), "erro", 8000);
+          return;
+        }
         $("cargamaquina-modalCenarios").classList.remove("show");
       }
     });
@@ -2242,7 +2410,10 @@ window.Janelas.cargamaquina = (function () {
     wireModalOperacao();
     wireScenarioModals();
     wireSidebar();
-    $("cargamaquina-btnCalcularInicial").addEventListener("click", calcularCargaMaquina);
+    wireModalSenhaCalculo();
+    $("cargamaquina-btnCalcularInicial").addEventListener("click", function () {
+      abrirModalSenhaCalculo("");
+    });
     $("cargamaquina-btnSalvarTempos").addEventListener("click", salvarTemposPadrao);
   }
 
@@ -2263,6 +2434,7 @@ window.Janelas.cargamaquina = (function () {
     fecharMenuGestao();
     var modalOp = $("cargamaquina-modalOperacao");
     if (modalOp) modalOp.classList.remove("show");
+    fecharModalSenhaCalculo();
   }
 
   return {

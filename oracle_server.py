@@ -1935,7 +1935,7 @@ def estrutura_listar(empresa_id: int = 1):
                 "unidade": filho_um or "",
                 "quantidade": float(qtde or 0),
                 "tipoItem": filho_tp_item,
-                # Fantasma e atributo do vinculo (TP_ESTRUTURA = 'F'; outros: 'N', 'I'), não
+                # Fantasma é atributo do vinculo (TP_ESTRUTURA = 'F'; outros: 'N', 'I'), não
                 # do item. Não confundir com tipoItem ('F' = Fabricado).
                 "fantasma": tp_estrutura == "F",
                 "mascaraIdFilho": "",
@@ -2163,12 +2163,15 @@ def fiscal_faturamento_mensal(empresa_id: int = 1, x_senha_faturamento: str | No
 
 @app.get("/api/fiscal/faturamento-resumo-mes")
 @rota_api
-def fiscal_faturamento_resumo_mes(empresa_id: int = 1, dt_ini: str | None = None, dt_fim: str | None = None):
+def fiscal_faturamento_resumo_mes(empresa_id: int = 1, dt_ini: str | None = None, dt_fim: str | None = None, x_senha_faturamento: str | None = Header(default=None)):
     """
     Quebra do faturamento do periodo (cards do grafico mensal): produtos, impostos
     (IPI+ICMS, informativo), frete e outras despesas. produtos + IPI + frete + outras
     = total oficial (FATURAMENTO_TOTAL_SQL). Padrao: do dia 1 do mes ate hoje.
     """
+    # Mesma senha do grafico mensal (2026-10-08): os 4 cards + total tambem
+    # ficam ocultos no frontend ate a senha ser digitada.
+    _exigir_senha_faturamento_mensal(x_senha_faturamento)
     dt_ini_efetivo = dt_ini or datetime.now().strftime("%Y-%m-01")
     dt_fim_efetivo = dt_fim or datetime.now().strftime("%Y-%m-%d")
     with db_cursor() as (conn, cursor):
@@ -3209,7 +3212,9 @@ ORIGEM_OPERACAO_MAP = {"I": "Interno", "T": "Terceiro"}
 
 @app.get("/api/carga-maquina/ordens")
 @rota_api
-def carga_maquina_ordens(empresa_id: int = 1):
+def carga_maquina_ordens(empresa_id: int = 1, x_senha_faturamento: str | None = Header(default=None)):
+    # Gerar (calcular) a Carga Maquina exige a mesma senha do Faturamento
+    _exigir_senha_faturamento_mensal(x_senha_faturamento)
     # Fonte de dados do modulo Carga Maquina (agendamento fill-forward por
     # centro de trabalho): todas as ordens de producao abertas da empresa,
     # cada uma com seu roteiro completo (TORDENS_ROT) e, por operacao, os
@@ -3369,6 +3374,108 @@ def carga_maquina_config_salvar(body: dict):
         _config_cache[chave] = body.get("valor")
         _save_config(_config_cache)
         return dict(_config_cache)
+
+# ---------------------------------------------------------------------------
+# Resultado do calculo da Carga Maquina (snapshot "atual" + cenarios)
+# ---------------------------------------------------------------------------
+CARGA_DADOS_DIR = Path(__file__).resolve().parent / "data" / "carga-maquina"
+_dados_carga_lock = threading.Lock()
+_ID_CENARIO_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+def _dir_carga_empresa(empresa_id: int) -> Path:
+    return CARGA_DADOS_DIR / str(int(empresa_id))
+
+def _gravar_json_atomico(caminho: Path, dado):
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    tmp = caminho.with_suffix(caminho.suffix + ".tmp")
+    # separators compactos: o snapshot pode ter milhares de operacoes.
+    tmp.write_text(json.dumps(dado, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    tmp.replace(caminho)
+
+def _ler_json(caminho: Path, padrao=None):
+    if not caminho.exists():
+        return padrao
+    try:
+        return json.loads(caminho.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return padrao
+
+def _validar_id_cenario(cenario_id: str):
+    if not _ID_CENARIO_RE.match(cenario_id or "") or cenario_id == "_indice":
+        raise HTTPException(status_code=400, detail="Id de cenário inválido.")
+
+@app.get("/api/carga-maquina/snapshot")
+@rota_api
+def carga_maquina_snapshot_obter(empresa_id: int = 1):
+    # Devolve o registro salvo ({id, operacoes, meta}) ou null se ainda nao ha.
+    with _dados_carga_lock:
+        return _ler_json(_dir_carga_empresa(empresa_id) / "snapshot.json", None)
+
+@app.put("/api/carga-maquina/snapshot")
+@rota_api
+def carga_maquina_snapshot_salvar(body: dict, empresa_id: int = 1):
+    if not isinstance(body.get("operacoes"), list):
+        raise HTTPException(status_code=400, detail="Campo 'operacoes' (lista) é obrigatório.")
+    body["id"] = "atual"
+    body["salvoNoServidorEm"] = int(time.time() * 1000)
+    with _dados_carga_lock:
+        _gravar_json_atomico(_dir_carga_empresa(empresa_id) / "snapshot.json", body)
+    return {"ok": True, "salvoNoServidorEm": body["salvoNoServidorEm"]}
+
+@app.get("/api/carga-maquina/cenarios")
+@rota_api
+def carga_maquina_cenarios_listar(empresa_id: int = 1):
+    # So metadados (id, nome, criadoEm, totalOperacoes), mais novo primeiro.
+    with _dados_carga_lock:
+        indice = _ler_json(_dir_carga_empresa(empresa_id) / "cenarios" / "_indice.json", {})
+    return sorted(indice.values(), key=lambda c: c.get("criadoEm") or 0, reverse=True)
+
+@app.get("/api/carga-maquina/cenarios/{cenario_id}")
+@rota_api
+def carga_maquina_cenario_obter(cenario_id: str, empresa_id: int = 1):
+    _validar_id_cenario(cenario_id)
+    with _dados_carga_lock:
+        cenario = _ler_json(_dir_carga_empresa(empresa_id) / "cenarios" / f"{cenario_id}.json", None)
+    if cenario is None:
+        raise HTTPException(status_code=404, detail="Cenário não encontrado.")
+    return cenario
+
+@app.put("/api/carga-maquina/cenarios/{cenario_id}")
+@rota_api
+def carga_maquina_cenario_salvar(cenario_id: str, body: dict, empresa_id: int = 1):
+    _validar_id_cenario(cenario_id)
+    if not isinstance(body.get("operacoes"), list) or not body.get("nome"):
+        raise HTTPException(status_code=400, detail="Campos 'nome' e 'operacoes' são obrigatórios.")
+    body["id"] = cenario_id
+    pasta = _dir_carga_empresa(empresa_id) / "cenarios"
+    with _dados_carga_lock:
+        _gravar_json_atomico(pasta / f"{cenario_id}.json", body)
+        indice = _ler_json(pasta / "_indice.json", {})
+        indice[cenario_id] = {
+            "id": cenario_id,
+            "nome": body.get("nome"),
+            "criadoEm": body.get("criadoEm"),
+            "totalOperacoes": body.get("totalOperacoes", len(body["operacoes"])),
+        }
+        _gravar_json_atomico(pasta / "_indice.json", indice)
+    return {"ok": True}
+
+@app.delete("/api/carga-maquina/cenarios/{cenario_id}")
+@rota_api
+def carga_maquina_cenario_excluir(cenario_id: str, empresa_id: int = 1):
+    _validar_id_cenario(cenario_id)
+    pasta = _dir_carga_empresa(empresa_id) / "cenarios"
+    with _dados_carga_lock:
+        arq = pasta / f"{cenario_id}.json"
+        if arq.exists():
+            # Move em vez de apagar: protege contra exclusao acidental.
+            lixeira = pasta / "_excluidos"
+            lixeira.mkdir(parents=True, exist_ok=True)
+            arq.replace(lixeira / f"{cenario_id}_{int(time.time())}.json")
+        indice = _ler_json(pasta / "_indice.json", {})
+        if indice.pop(cenario_id, None) is not None:
+            _gravar_json_atomico(pasta / "_indice.json", indice)
+    return {"ok": True}
 #endregion
 
 #region Rotas: Plano-Alvo

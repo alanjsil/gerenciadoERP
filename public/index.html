@@ -424,6 +424,24 @@
             </div>
           </div>
 
+          <div class="modal-overlay" id="cargamaquina-modalSenhaCalculo">
+            <div class="modal-box">
+              <button class="modal-close" id="cargamaquina-fecharModalSenhaCalculo" type="button">&times;</button>
+              <h2><i class="fa-solid fa-lock"></i> Calcular Carga Máquina</h2>
+              <p style="color: var(--text2); margin-bottom: 12px">Gerar um novo cálculo exige senha.</p>
+              <form id="cargamaquina-formSenhaCalculo" autocomplete="off">
+                <div class="dataline">
+                  <label for="cargamaquina-senhaCalculo">Senha</label>
+                  <input type="password" id="cargamaquina-senhaCalculo" autocomplete="new-password" style="flex: 1" />
+                </div>
+                <span id="cargamaquina-senhaCalculoErro" style="display: block; color: #ef4444; min-height: 1em; margin-top: 8px"></span>
+                <div style="margin-top: 16px; display: flex; justify-content: flex-end; gap: 10px">
+                  <button class="btn-salvar" type="submit"><i class="fa-solid fa-calculator"></i> Calcular</button>
+                </div>
+              </form>
+            </div>
+          </div>
+
           <div class="modal-overlay" id="cargamaquina-modalCenarios">
             <div class="modal-card">
               <div class="modal-header">
@@ -867,32 +885,34 @@
                 <button class="btn-secundario" id="faturamento-btnVoltar" type="button"><i class="fa-solid fa-arrow-left"></i> Voltar</button>
                 <h2>Faturamento</h2>
               </div>
-              <div class="faturamento-resumo-grid" id="faturamento-resumoGrid">
-                <div class="faturamento-resumo-card produtos">
-                  <span class="faturamento-resumo-label">Faturamento (produtos)</span>
-                  <span class="faturamento-resumo-valor" id="faturamento-resumoProdutos">—</span>
+              <div id="faturamento-resumoProtegido" style="display: none">
+                <div class="faturamento-resumo-grid" id="faturamento-resumoGrid">
+                  <div class="faturamento-resumo-card produtos">
+                    <span class="faturamento-resumo-label">Faturamento (produtos)</span>
+                    <span class="faturamento-resumo-valor" id="faturamento-resumoProdutos">—</span>
+                  </div>
+                  <div class="faturamento-resumo-card impostos">
+                    <span class="faturamento-resumo-label">Impostos (IPI + ICMS)</span>
+                    <span class="faturamento-resumo-valor" id="faturamento-resumoImpostos">—</span>
+                  </div>
+                  <div class="faturamento-resumo-card frete">
+                    <span class="faturamento-resumo-label">Frete</span>
+                    <span class="faturamento-resumo-valor" id="faturamento-resumoFrete">—</span>
+                  </div>
+                  <div class="faturamento-resumo-card outras">
+                    <span class="faturamento-resumo-label">Outras despesas</span>
+                    <span class="faturamento-resumo-valor" id="faturamento-resumoOutras">—</span>
+                  </div>
                 </div>
-                <div class="faturamento-resumo-card impostos">
-                  <span class="faturamento-resumo-label">Impostos (IPI + ICMS)</span>
-                  <span class="faturamento-resumo-valor" id="faturamento-resumoImpostos">—</span>
+                <div class="faturamento-resumo-rodape">
+                  <span id="faturamento-resumoPeriodo"></span>
+                  <span>Faturamento total (oficial): <strong id="faturamento-resumoTotal">—</strong></span>
                 </div>
-                <div class="faturamento-resumo-card frete">
-                  <span class="faturamento-resumo-label">Frete</span>
-                  <span class="faturamento-resumo-valor" id="faturamento-resumoFrete">—</span>
-                </div>
-                <div class="faturamento-resumo-card outras">
-                  <span class="faturamento-resumo-label">Outras despesas</span>
-                  <span class="faturamento-resumo-valor" id="faturamento-resumoOutras">—</span>
-                </div>
-              </div>
-              <div class="faturamento-resumo-rodape">
-                <span id="faturamento-resumoPeriodo"></span>
-                <span>Faturamento total (oficial): <strong id="faturamento-resumoTotal">—</strong></span>
               </div>
               <div class="faturamento-card">
                 <div id="faturamento-mensalBloqueado" style="height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center">
                   <i class="fa-solid fa-lock" style="font-size: 28px; opacity: 0.6"></i>
-                  <span>Faturamento dos últimos 12 meses — protegido por senha</span>
+                  <span>Resumo do mês e faturamento dos últimos 12 meses — protegidos por senha</span>
                   <form id="faturamento-formSenhaMensal" style="display: flex; gap: 8px" autocomplete="off">
                     <input type="password" id="faturamento-senhaMensal" placeholder="Senha" autocomplete="new-password" />
                     <button class="btn-limpar" type="submit"><i class="fa-solid fa-unlock"></i> Desbloquear</button>

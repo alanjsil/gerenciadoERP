@@ -162,13 +162,29 @@ vai também para `stderr` e para `logs/erros.log`. `_ip_atual`/`_req_id` são `c
 `_req_id` (6 hex por requisição) que permite casar "Conexao Oracle aberta"/"ERRO" com a rota certa
 quando várias abas disparam ao mesmo tempo. `logs/` não é versionado.
 
-**Escrita**: o app é quase todo somente-leitura, com três exceções conhecidas — `PUT
+**Escrita**: o app é quase todo somente-leitura, com quatro exceções conhecidas — `PUT
 /api/carga-maquina/config` (grava o `config.json` em disco, escrita atômica via arquivo temporário +
-`replace`, protegida por `_config_lock`; cache em memória `_config_cache`), `POST
+`replace`, protegida por `_config_lock`; cache em memória `_config_cache`), as rotas de **resultado
+do cálculo da Carga Máquina** (ver parágrafo abaixo), `POST
 /api/suprimentos/faltas-atualizar` (grava no portal externo da Lista de Faltas, fora do Oracle) e os
 dois `conn.commit()` de `/api/perfil-item/listar` e `/api/perfil-item/detalhe`, que existem porque a
 procedure `CLI_PERFIL_PR` insere/apaga em `OTIMIZA.OTM_MENSAGEM` (tabela permanente). Não há outra
 gravação no Oracle.
+
+**Resultado da Carga Máquina em JSON (desde 2026-10-08)**: o PCP calcula e os demais usuários só
+consultam, então o cálculo não vive mais só no IndexedDB de cada navegador. Rotas (todas `def`,
+com `empresa_id`): `GET`/`PUT /api/carga-maquina/snapshot` (o cálculo "atual", devolve `null` se
+ainda não há), `GET /api/carga-maquina/cenarios` (só metadados: id, nome, criadoEm, totalOperacoes),
+`GET`/`PUT`/`DELETE /api/carga-maquina/cenarios/{id}`. Arquivos em
+`data/carga-maquina/<empresa_id>/snapshot.json` e `.../cenarios/<id>.json` + `_indice.json`
+(`data/` está no `.gitignore`); escrita atômica (tmp + `replace`) sob `_dados_carga_lock`. O
+servidor **não interpreta** o payload — guarda e devolve o mesmo JSON que o frontend serializa
+(`serializarOperacoes`). `DELETE` move o arquivo para `cenarios/_excluidos/` em vez de apagar. O
+`id` do cenário é validado por regex (`[A-Za-z0-9_-]{1,64}`) contra path traversal. **Ainda sem
+controle de quem pode salvar** (qualquer um que abra a aba e salve sobrescreve o snapshot de todos;
+só o cálculo em si exige a senha) e sem histórico além dos cenários nomeados. O Plano-Alvo
+(`planoAlvoLinhas`/`planoAlvoResultado`) continua só no IndexedDB. Sem teste `pytest` para essas
+rotas ainda.
 
 Coisas importantes que não ficam óbvias lendo um endpoint isolado:
 
@@ -307,10 +323,11 @@ cacheado numa promise).
 - Um wrapper de IndexedDB (`dbGet`/`dbPut`/`dbGetAll`/`dbSubstituirStore`/`dbCount`) sobre um banco
   chamado `MaziMRP` (versão 6 hoje), com uma object store por domínio de dado (`estoque`,
   `estrutura`, `ordens`, `pedidosCompra`, `pedidosVenda`, `roteiros`, `ordensVistas`, mais
-  `cargaMaquinaSnapshot`/`cargaMaquinaCenarios` e `planoAlvoLinhas`/`planoAlvoResultado`; a antiga
+  `cargaMaquinaSnapshot` (agora só cache do snapshot do servidor; `cargaMaquinaCenarios` não é mais usada — cenários vivem no servidor) e `planoAlvoLinhas`/`planoAlvoResultado`; a antiga
   `cargaMaquinaConfig` deixou de ser criada em 2026-10-02, e bancos existentes a mantêm vazia, porque
   apagá-la exigiria subir a versão) — é um cache local do que a janela correspondente carregou
-  por último do backend, não é fonte de verdade. Turnos/feriados/temposPadrao/recursosCentros de
+  por último do backend, não é fonte de verdade (o snapshot da Carga Máquina só é lido do cache se o
+  servidor estiver fora do ar). Turnos/feriados/temposPadrao/recursosCentros de
   Carga Máquina **não** moram mais só aqui: são compartilhados entre usuários via `config.json` no
   backend (`GET`/`PUT /api/carga-maquina/config`).
 - `window.MaziIndex` — `Map`s em memória montados a partir dessas stores (`construirIndices`) pra
