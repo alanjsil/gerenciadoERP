@@ -101,19 +101,10 @@ FALTAS_API_COMPANY = os.environ.get("FALTAS_API_COMPANY", "maquinas")
 # Persistencia de configuração operacional (Só Carga Maquina: turnos,
 # feriados, tempospadrão, recursosCentros)
 CONFIG_PATH = Path(__file__).resolve().parent / "data" / "carga-maquina" / "config.json"
-# Local antigo (raiz do projeto): migrado para CONFIG_PATH na primeira subida.
-CONFIG_PATH_LEGADO = Path(__file__).resolve().parent / "config.json"
 _config_lock = threading.Lock()
 
 def _load_config():
     if not CONFIG_PATH.exists():
-        if CONFIG_PATH_LEGADO.exists():
-            try:
-                legado = json.loads(CONFIG_PATH_LEGADO.read_text(encoding="utf-8"))
-                _save_config(legado)  # o arquivo antigo fica intacto
-                return legado
-            except (json.JSONDecodeError, OSError):
-                pass
         return {}
     try:
         return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
@@ -2561,15 +2552,12 @@ def estoque_saldo(empresa_id: int = 1):
     # sem saldo zerado e sem o almoxarifado 900. Mesma regra das CTEs SLD_ESTQ*,
     # mas aqui com custo e por almoxarifado (por isso nao usa as CTEs).
     #
-    # Custo: TESTQ.CUSTO_MED vem zerado em boa parte dos itens fabricados, entao
-    # usa-se o ultimo fechamento de FOCCO3I.TCUSTO_MEDIO (por item/mascara, sem
-    # quebra por almoxarifado) e, na falta dele, TESTQ.CUSTO_MED.
+    # Custo: custo corrente = ultimo movimento de FOCCO3I.TCUSTO_ESTQ, arredondado em 2 casas. Na falta
+    # dele, o ultimo fechamento de FOCCO3I.TCUSTO_MEDIO e, por fim, TESTQ.CUSTO_MED
+    # (que vem zerado em boa parte dos itens fabricados).
     with db_cursor() as (conn, cursor):
         cursor.execute("""
             SELECT ie.COD_ITEM, it.DESC_TECNICA, um.COD_UNID_MED,
-                   NVL(tc.CUSTO_MED, estq.CUSTO_MED) CUSTO_MED, estq.SLD_ATUAL,
-                   /* Alternativa nao usada por falta de grant em TCUSTO_ESTQ: custo corrente
-                      (ultimo fechamento, como o relatorio REST0330), arredondado em 2 casas.
                    ROUND(NVL(
                     (SELECT MAX(ce.CUSTO_MED) KEEP (DENSE_RANK LAST ORDER BY ce.DT, ce.ID)
                       FROM FOCCO3I.TCUSTO_ESTQ ce
@@ -2577,7 +2565,7 @@ def estoque_saldo(empresa_id: int = 1):
                         AND ce.EMPR_ID = estq.EMPR_ID
                         AND NVL(ce.TMASC_ITEM_ID, 0) = NVL(estq.TMASC_ITEM_ID, 0)),
                     NVL(tc.CUSTO_MED, estq.CUSTO_MED)
-                  ), 2) CUSTO_MED, estq.SLD_ATUAL,*/
+                  ), 2) CUSTO_MED, estq.SLD_ATUAL,
                    ax.COD_ALMOX, ax.DESCRICAO DES_ALMOX,
                    estq.TMASC_ITEM_ID, tm.MASCARA
               FROM FOCCO3I.TESTQ estq
@@ -3441,6 +3429,7 @@ def carga_maquina_cenarios_listar(empresa_id: int = 1):
     # So metadados (id, nome, criadoEm, totalOperacoes), mais novo primeiro.
     with _dados_carga_lock:
         indice = _ler_json(_dir_carga_empresa(empresa_id) / "cenarios" / "_indice.json", {})
+    assert indice is not None
     return sorted(indice.values(), key=lambda c: c.get("criadoEm") or 0, reverse=True)
 
 @app.get("/api/carga-maquina/cenarios/{cenario_id}")
@@ -3464,6 +3453,8 @@ def carga_maquina_cenario_salvar(cenario_id: str, body: dict, empresa_id: int = 
     with _dados_carga_lock:
         _gravar_json_atomico(pasta / f"{cenario_id}.json", body)
         indice = _ler_json(pasta / "_indice.json", {})
+        if not isinstance(indice, dict):
+            indice = {}
         indice[cenario_id] = {
             "id": cenario_id,
             "nome": body.get("nome"),
@@ -3486,28 +3477,26 @@ def carga_maquina_cenario_excluir(cenario_id: str, empresa_id: int = 1):
             lixeira.mkdir(parents=True, exist_ok=True)
             arq.replace(lixeira / f"{cenario_id}_{int(time.time())}.json")
         indice = _ler_json(pasta / "_indice.json", {})
+        assert indice is not None
         if indice.pop(cenario_id, None) is not None:
             _gravar_json_atomico(pasta / "_indice.json", indice)
     return {"ok": True}
 #endregion
 
-#region Inativada
-# ROTA INATIVADA (2026-09-30): /api/empresas sempre falha porque o usuário do
-# banco não tem GRANT de SELECT em FOCCO3I.TEMPRESAS. Mantida comentada
-# enquanto o grant está em negociação — para reativar, basta descomentar.
-# @app.get("/api/empresas")
-# @rota_api
-# def listar_empresas():
-#     with db_cursor() as (conn, cursor):
-#         cursor.execute("""
-#             SELECT COD_EMP AS id,
-#                    COALESCE(NOME_FAN, RAZAO_SOCIAL) AS nome
-#             FROM FOCCO3I.TEMPRESAS
-#             WHERE COD_EMP IN (1, 3, 5)
-#             ORDER BY COD_EMP
-#         """)
-#         rows = [{"id": int(r[0]), "nome": r[1]} for r in cursor.fetchall()]
-#     return rows
+#region Nome empresas
+@app.get("/api/empresas")
+@rota_api
+def listar_empresas():
+    with db_cursor() as (conn, cursor):
+        cursor.execute("""
+            SELECT COD_EMP AS id,
+                  COALESCE(NOME_FAN, RAZAO_SOCIAL) AS nome
+            FROM FOCCO3I.TEMPRESAS
+            WHERE COD_EMP IN (1, 3, 5)
+            ORDER BY COD_EMP
+        """)
+        rows = [{"id": int(r[0]), "nome": r[1]} for r in cursor.fetchall()]
+    return rows
 #endregion
 
 if __name__ == "__main__":

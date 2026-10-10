@@ -40,4 +40,3 @@ instantclient-oracle/
 
 # Dados gravados pelo servidor (calculo da Carga Maquina)
 data/
-config.json

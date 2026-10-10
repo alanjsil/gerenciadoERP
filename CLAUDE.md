@@ -163,7 +163,7 @@ vai também para `stderr` e para `logs/erros.log`. `_ip_atual`/`_req_id` são `c
 quando várias abas disparam ao mesmo tempo. `logs/` não é versionado.
 
 **Escrita**: o app é quase todo somente-leitura, com quatro exceções conhecidas — `PUT
-/api/carga-maquina/config` (grava `data/carga-maquina/config.json` em disco; migrado do `config.json` da raiz em 2026-10-08, escrita atômica via arquivo temporário +
+/api/carga-maquina/config` (grava `data/carga-maquina/config.json` em disco; até 2026-10-08 ficava no `config.json` da raiz — a migração automática já rodou e foi removida em 2026-10-09; escrita atômica via arquivo temporário +
 `replace`, protegida por `_config_lock`; cache em memória `_config_cache`), as rotas de **resultado
 do cálculo da Carga Máquina** (ver parágrafo abaixo), `POST
 /api/suprimentos/faltas-atualizar` (grava no portal externo da Lista de Faltas, fora do Oracle) e os

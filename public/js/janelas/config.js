@@ -34,11 +34,48 @@ window.Janelas.config = (function () {
         feedback("config-feedbackExportar", gerou ? "Exportado: " + nomeTipo + "." : "Nenhum dado de " + nomeTipo + " carregado para exportar.");
       } catch (e) {
         console.error(e);
-        feedback("config-feedbackExportar", "Erro ao exportar " + nomeTipo + ".");
+        feedback("config-feedbackExportar", e && e.amigavel ? e.message : "Erro ao exportar " + nomeTipo + ".");
       } finally {
         if (botao) botao.disabled = false;
       }
     };
+  }
+
+  // Período único da seção "Exportar dados" (config-exportDtIni/DtFim), no
+  // formato "YYYY-MM-DD" do <input type="date">; vazio = sem limite naquele lado.
+  // Vale para toda exportação que tem data: Faturamento e NF de Entrada/Saída
+  // filtram no backend (dt_ini/dt_fim); Ordens e Pedidos filtram aqui no cFliente,
+  // porque as rotas de listagem não recebem período. Estoque, Estrutura e MPS
+  // são posição atual e ignoram o período.
+  function lerPeriodo() {
+    var ini = $("config-exportDtIni").value || "";
+    var fim = $("config-exportDtFim").value || "";
+    if (ini && fim && ini > fim) {
+      var erro = new Error("Período inválido: a data inicial é maior que a final.");
+      erro.amigavel = true;
+      throw erro;
+    }
+    return { ini: ini, fim: fim, ativo: !!(ini || fim) };
+  }
+
+  // Acrescenta dt_ini/dt_fim à query string das rotas que filtram no backend.
+  function qsComPeriodo(periodo) {
+    var qs = new URLSearchParams({ empresa_id: String(EMPRESA_ID) });
+    if (periodo.ini) qs.set("dt_ini", periodo.ini);
+    if (periodo.fim) qs.set("dt_fim", periodo.fim);
+    return qs.toString();
+  }
+
+  // Filtro no cliente: a data vem da API como "dd/mm/aaaa". Com período ativo,
+  // registro sem data fica de fora (não dá para saber se está no intervalo).
+  function dentroDoPeriodo(dataBr, periodo) {
+    if (!periodo.ativo) return true;
+    var m = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(dataBr || "");
+    if (!m) return false;
+    var iso = m[3] + "-" + m[2] + "-" + m[1];
+    if (periodo.ini && iso < periodo.ini) return false;
+    if (periodo.fim && iso > periodo.fim) return false;
+    return true;
   }
 
   // As funções exportarX abaixo seguem sempre o mesmo padrão: buscam os dados
@@ -90,10 +127,13 @@ window.Janelas.config = (function () {
   }
 
   async function exportarOrdens() {
+    var periodo = lerPeriodo();
     var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/ordens-producao/listar?empresa_id=" + EMPRESA_ID);
     var data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
-    var registros = data.ordens || [];
+    var registros = (data.ordens || []).filter(function (r) {
+      return dentroDoPeriodo(r.dtInicial, periodo);
+    });
 
     if (!registros.length) return false;
 
@@ -165,10 +205,13 @@ window.Janelas.config = (function () {
   }
 
   async function exportarPdvenda() {
+    var periodo = lerPeriodo();
     var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/pedidos-venda/listar?empresa_id=" + EMPRESA_ID);
     var data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
-    var pedidos = data.pedidos || [];
+    var pedidos = (data.pedidos || []).filter(function (p) {
+      return dentroDoPeriodo(p.dtEmissao, periodo);
+    });
 
     if (!pedidos.length) return false;
 
@@ -221,10 +264,13 @@ window.Janelas.config = (function () {
   }
 
   async function exportarPdcompra() {
+    var periodo = lerPeriodo();
     var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/pedidos-compra/listar?empresa_id=" + EMPRESA_ID);
     var data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
-    var pedidos = data.pedidos || [];
+    var pedidos = (data.pedidos || []).filter(function (p) {
+      return dentroDoPeriodo(p.dtEmissao, periodo);
+    });
 
     if (!pedidos.length) return false;
 
@@ -278,17 +324,12 @@ window.Janelas.config = (function () {
     return true;
   }
 
-  // Única exportação com filtro de período: usa as datas dos campos
-  // config-faturamentoDtIni/DtFim, se preenchidas, na query string.
+  // Sem período informado, o backend usa os últimos 12 meses.
   async function exportarFaturamento() {
+    var periodo = lerPeriodo();
     M.showLoading("Consultando faturamento...");
     try {
-      var dtIni = $("config-faturamentoDtIni").value;
-      var dtFim = $("config-faturamentoDtFim").value;
-      var qs = new URLSearchParams({ empresa_id: String(EMPRESA_ID) });
-      if (dtIni) qs.set("dt_ini", dtIni);
-      if (dtFim) qs.set("dt_fim", dtFim);
-      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/fiscal/faturamento-detalhado?" + qs.toString());
+      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/fiscal/faturamento-detalhado?" + qsComPeriodo(periodo));
       var data = await res.json();
       var linhas = data.rows || [];
       if (!linhas.length) return false;
@@ -319,10 +360,12 @@ window.Janelas.config = (function () {
     }
   }
 
+  // Período pela data de entrada (DT_ENT); sem período, traz o histórico todo.
   async function exportarNfEntrada() {
+    var periodo = lerPeriodo();
     M.showLoading("Consultando notas de entrada...");
     try {
-      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/fiscal/notas-entrada?empresa_id=" + EMPRESA_ID);
+      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/fiscal/notas-entrada?" + qsComPeriodo(periodo));
       var data = await res.json();
       var linhas = data.rows || [];
       if (!linhas.length) return false;
@@ -343,10 +386,12 @@ window.Janelas.config = (function () {
     }
   }
 
+  // Período pela data de emissão (DT_EMIS); sem período, traz o histórico todo.
   async function exportarNfSaida() {
+    var periodo = lerPeriodo();
     M.showLoading("Consultando notas de saída...");
     try {
-      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/fiscal/notas-saida?empresa_id=" + EMPRESA_ID);
+      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/fiscal/notas-saida?" + qsComPeriodo(periodo));
       var data = await res.json();
       var linhas = data.rows || [];
       if (!linhas.length) return false;
@@ -511,6 +556,10 @@ window.Janelas.config = (function () {
     $("config-btnExportarNfEntrada").addEventListener("click", exportarComFeedback("NF de Entrada", exportarNfEntrada));
     $("config-btnExportarNfSaida").addEventListener("click", exportarComFeedback("NF de Saída", exportarNfSaida));
     $("config-btnExportarMps").addEventListener("click", exportarComFeedback("MPS", exportarMps));
+    $("config-btnLimparPeriodo").addEventListener("click", function () {
+      $("config-exportDtIni").value = "";
+      $("config-exportDtFim").value = "";
+    });
   }
 
   function ativar() {}

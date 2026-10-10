@@ -2474,10 +2474,25 @@ tbody tr:last-child td {
   flex-direction: column;
   transition: width 0.15s;
 }
+/* Recolhida: sobra só uma faixa fina com o botão de expandir (se sumisse
+   junto, não haveria como reabrir a lista). */
 .cm-gantt-sidebar.recolhida {
-  width: 0;
+  width: 48px;
   overflow: hidden;
-  border-right: none;
+}
+.cm-gantt-sidebar.recolhida .cm-sidebar-header {
+  padding: 10px 8px;
+  border-bottom: none;
+}
+.cm-gantt-sidebar.recolhida .cm-sidebar-header input,
+.cm-gantt-sidebar.recolhida .cm-sidebar-lista {
+  display: none;
+}
+.cm-gantt-sidebar.recolhida .cm-sidebar-header button {
+  height: 30px;
+}
+.cm-gantt-sidebar.recolhida .cm-sidebar-header button i {
+  transform: rotate(180deg);
 }
 .cm-sidebar-header {
   display: flex;

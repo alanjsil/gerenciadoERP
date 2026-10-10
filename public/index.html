@@ -476,7 +476,7 @@
 
               <div class="cm-view" id="cargamaquina-viewGantt">
                 <div class="cm-gantt-shell">
-                  <div class="cm-gantt-sidebar" id="cargamaquina-sidebarOrdens">
+                  <div class="cm-gantt-sidebar recolhida" id="cargamaquina-sidebarOrdens">
                     <div class="cm-sidebar-header">
                       <input id="cargamaquina-sidebarBusca" placeholder="Buscar ordem..." />
                       <button id="cargamaquina-toggleSidebar" type="button" title="Recolher/expandir">
@@ -935,7 +935,17 @@
             <div class="modal-painel" id="config-painelStore">
               <div class="config-secao">
                 <div class="config-secao-titulo"><i class="fa-solid fa-file-csv"></i> Exportar dados</div>
-                <p class="config-secao-desc">Exporta para CSV (separador ";", compatível com Excel) — não depende de filtros ativos em nenhuma janela.</p>
+                <p class="config-secao-desc">
+                  Exporta para CSV (separador ";", compatível com Excel) — não depende de filtros ativos em nenhuma janela. O período vale para todas as exportações com data; Estoque, Estrutura e MPS
+                  são posição atual e ignoram o período.
+                </p>
+                <div class="dataline" style="margin-bottom: 12px">
+                  <label for="config-exportDtIni">Período — De</label>
+                  <input type="date" id="config-exportDtIni" />
+                  <label for="config-exportDtFim">Até</label>
+                  <input type="date" id="config-exportDtFim" />
+                  <button class="btn-secundario" id="config-btnLimparPeriodo" type="button" title="Limpar período"><i class="fa-solid fa-eraser"></i></button>
+                </div>
                 <div class="config-export-lista">
                   <button class="btn-secundario" id="config-btnExportarEstoque" type="button"><i class="fa-solid fa-warehouse"></i> Estoque</button>
                   <button class="btn-secundario" id="config-btnExportarOrdens" type="button"><i class="fa-solid fa-clipboard-list"></i> Ordens</button>
@@ -945,13 +955,7 @@
                   <button class="btn-secundario" id="config-btnExportarNfEntrada" type="button"><i class="fa-solid fa-file-invoice"></i> NF de Entrada</button>
                   <button class="btn-secundario" id="config-btnExportarNfSaida" type="button"><i class="fa-solid fa-file-invoice-dollar"></i> NF de Saída</button>
                   <button class="btn-secundario" id="config-btnExportarMps" type="button"><i class="fa-solid fa-industry"></i> MPS</button>
-                </div>
-                <div class="dataline" style="margin-top: 12px">
-                  <label>Faturamento — De</label>
-                  <input type="date" id="config-faturamentoDtIni" />
-                  <label>Até</label>
-                  <input type="date" id="config-faturamentoDtFim" />
-                  <button class="btn-secundario" id="config-btnExportarFaturamento" type="button"><i class="fa-solid fa-chart-column"></i> Exportar Faturamento</button>
+                  <button class="btn-secundario" id="config-btnExportarFaturamento" type="button"><i class="fa-solid fa-chart-column"></i> Faturamento</button>
                 </div>
                 <span class="config-feedback" id="config-feedbackExportar"></span>
               </div>
