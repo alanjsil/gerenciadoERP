@@ -44,7 +44,7 @@ window.Janelas.config = (function () {
   // Período único da seção "Exportar dados" (config-exportDtIni/DtFim), no
   // formato "YYYY-MM-DD" do <input type="date">; vazio = sem limite naquele lado.
   // Vale para toda exportação que tem data: Faturamento e NF de Entrada/Saída
-  // filtram no backend (dt_ini/dt_fim); Ordens e Pedidos filtram aqui no cFliente,
+  // filtram no backend (dt_ini/dt_fim); Ordens e Pedidos filtram aqui no cliente,
   // porque as rotas de listagem não recebem período. Estoque, Estrutura e MPS
   // são posição atual e ignoram o período.
   function lerPeriodo() {

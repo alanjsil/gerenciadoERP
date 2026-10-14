@@ -415,7 +415,14 @@ def _ts_ms(dt):
     if dt is None:
         return None
 
-    return int(datetime(dt.year, dt.month, dt.day).timestamp() * 1000)
+    d = datetime(dt.year, dt.month, dt.day)
+    try:
+        return int(d.timestamp() * 1000)
+    except (OSError, OverflowError, ValueError):
+        # No Windows, timestamp() falha para datas antes de 1970 (ex.: 01/01/1900 do ERP).
+        # Calcula pela diferença ao epoch, aplicando o fuso local atual.
+        offset = datetime.now().astimezone().utcoffset()
+        return int((d - datetime(1970, 1, 1) - offset).total_seconds() * 1000)
 #endregion
 
 #region Rotas: raiz, mobile, health e pg404
