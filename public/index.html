@@ -230,10 +230,13 @@
                       <input id="ordens-busca" />
                     </div>
                     <button type="button" id="ordens-toggleSoCodigo" class="atalho" title="Buscar somente no campo código (parcial)">Só código</button>
-                    <select id="ordens-selectStatus">
-                      <option value="todos">Status: Todos</option>
-                      <option value="iniciadas">Iniciadas</option>
-                      <option value="pendentes">Pendentes</option>
+                    <select id="ordens-selectMrp" title="Sugestão do último cálculo de MRP (plano oficial)">
+                      <option value="todos">MRP: Todas</option>
+                      <option value="com">Com mensagem</option>
+                      <option value="cancelar">Cancelar</option>
+                      <option value="antecipar">Antecipar</option>
+                      <option value="postergar">Postergar</option>
+                      <option value="sem">Sem mensagem</option>
                     </select>
                     <select id="ordens-selectCentro">
                       <option value="todos">Centro: Todos</option>
@@ -424,7 +427,9 @@
           <div class="modal-overlay" id="cargamaquina-modalSenhaCalculo">
             <div class="modal-box modal-senha">
               <button class="modal-close" id="cargamaquina-fecharModalSenhaCalculo" type="button">&times;</button>
-              <div class="modal-senha-icone"><i class="fa-solid fa-lock"></i></div>
+              <div class="modal-senha-icone">
+                <i class="fa-solid fa-lock"></i>
+              </div>
               <h2 id="cargamaquina-senhaTitulo">Calcular Carga Máquina</h2>
               <p class="modal-senha-texto" id="cargamaquina-senhaTexto">Gerar um novo cálculo exige senha.</p>
               <form id="cargamaquina-formSenhaCalculo" autocomplete="off">
@@ -715,12 +720,6 @@
                       <input id="pdcompra-busca" />
                     </div>
                     <button type="button" id="pdcompra-toggleSoCodigo" class="atalho" title="Buscar somente no campo código (parcial)">Só código</button>
-                    <select id="pdcompra-utilizacaoFilter">
-                      <option value="todos">Todas as Utilizações</option>
-                      <option value="Consumo">Consumo</option>
-                      <option value="Imobilizado">Imobilizado</option>
-                      <option value="Industrialização">Industrialização</option>
-                    </select>
                     <div class="dataline">
                       <button type="button" id="pdcompra-toggleAtrasado" class="atalho" title="Mostrar somente itens com entrega atrasada">
                         <i class="fa-solid fa-triangle-exclamation"></i>
@@ -944,7 +943,9 @@
                   <input type="date" id="config-exportDtIni" />
                   <label for="config-exportDtFim">Até</label>
                   <input type="date" id="config-exportDtFim" />
-                  <button class="btn-secundario" id="config-btnLimparPeriodo" type="button" title="Limpar período"><i class="fa-solid fa-eraser"></i></button>
+                  <button class="btn-secundario" id="config-btnLimparPeriodo" type="button" title="Limpar período">
+                    <i class="fa-solid fa-eraser"></i>
+                  </button>
                 </div>
                 <div class="config-export-lista">
                   <button class="btn-secundario" id="config-btnExportarEstoque" type="button"><i class="fa-solid fa-warehouse"></i> Estoque</button>

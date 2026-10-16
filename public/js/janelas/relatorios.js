@@ -2203,11 +2203,16 @@ window.Janelas.relatorios = (function () {
   }
 
   function moedaBR(valor) {
-    return (Number(valor) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+    return (Number(valor) || 0).toLocaleString("pt-BR", {
+      style: "currency",
+      currency: "BRL",
+    });
   }
 
   function numeroBR(valor) {
-    return (Number(valor) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 4 });
+    return (Number(valor) || 0).toLocaleString("pt-BR", {
+      maximumFractionDigits: 4,
+    });
   }
 
   // Item barato (parafuso a R$ 0,4209) arredondado pra 2 casas nao fecha com o
@@ -2215,7 +2220,13 @@ window.Janelas.relatorios = (function () {
   function moedaBRPrecisa(valor) {
     var n = Number(valor) || 0;
     if (n !== 0 && Math.abs(n) < 1) {
-      return "R$ " + n.toLocaleString("pt-BR", { minimumFractionDigits: 4, maximumFractionDigits: 4 });
+      return (
+        "R$ " +
+        n.toLocaleString("pt-BR", {
+          minimumFractionDigits: 4,
+          maximumFractionDigits: 4,
+        })
+      );
     }
     return moedaBR(n);
   }

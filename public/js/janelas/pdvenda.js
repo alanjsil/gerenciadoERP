@@ -547,5 +547,10 @@ window.Janelas.pdvenda = (function () {
     $("pdvenda-modalInfo").classList.remove("aberto");
   }
 
-  return { montar: montar, ativar: ativar, desativar: desativar };
+  return {
+    montar: montar,
+    ativar: ativar,
+    desativar: desativar,
+    recarregar: carregarDoBanco,
+  };
 })();

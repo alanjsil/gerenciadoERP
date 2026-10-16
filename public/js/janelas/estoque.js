@@ -577,5 +577,10 @@ window.Janelas.estoque = (function () {
     fecharModalItem();
   }
 
-  return { montar: montar, ativar: ativar, desativar: desativar };
+  return {
+    montar: montar,
+    ativar: ativar,
+    desativar: desativar,
+    recarregar: carregarDoBanco,
+  };
 })();

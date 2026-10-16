@@ -138,7 +138,13 @@
           var dbc = e.target.result;
           var tx = req.transaction;
           if (!dbc.objectStoreNames.contains("estoque")) dbc.createObjectStore("estoque", { keyPath: "chave" });
-          if (!dbc.objectStoreNames.contains("estrutura")) dbc.createObjectStore("estrutura", { keyPath: "id", autoIncrement: true }).createIndex("codigo", "codigo", { unique: false });
+          if (!dbc.objectStoreNames.contains("estrutura"))
+            dbc
+              .createObjectStore("estrutura", {
+                keyPath: "id",
+                autoIncrement: true,
+              })
+              .createIndex("codigo", "codigo", { unique: false });
           if (!dbc.objectStoreNames.contains("ordens")) dbc.createObjectStore("ordens", { keyPath: "numOrdem" });
           if (!dbc.objectStoreNames.contains("pedidosCompra")) dbc.createObjectStore("pedidosCompra", { keyPath: "numPedido" });
           if (!dbc.objectStoreNames.contains("pedidosVenda")) dbc.createObjectStore("pedidosVenda", { keyPath: "numPedido" });
@@ -162,7 +168,10 @@
               var registro = getReq.result;
               var mapa = (registro && registro.valor) || {};
               Object.keys(mapa).forEach(function (numOrdem) {
-                storeVistas.put({ numOrdem: numOrdem, vistoEm: mapa[numOrdem] });
+                storeVistas.put({
+                  numOrdem: numOrdem,
+                  vistoEm: mapa[numOrdem],
+                });
               });
               dbc.deleteObjectStore("configuracoes");
             };

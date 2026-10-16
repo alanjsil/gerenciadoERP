@@ -44,6 +44,7 @@ def load_env(filename=".env"):
         key, value = line.split("=", 1)
         os.environ.setdefault(key.strip(), value.strip())
 
+os.system("")
 load_env()
 
 #region Variáveis globais
@@ -86,7 +87,6 @@ DB_CALL_TIMEOUT_MS = int(os.environ.get("DB_CALL_TIMEOUT_MS", "180000"))
 
 SITUACAO_ORDEM_MAP = {"L": "Liberada", "F": "Firme", "P": "Planejada"} # Rotulo de exibição da situacao de uma ordem de fabricação (TORDENS.SITUACAO)
 COD_ITEM_EXCLUIDO_FATURAMENTO = "30.010.0737"
-TP_UTILIZACAO_MAP = {"C": "Consumo", "M": "Imobilizado", "I": "Industrialização"}
 
 FALTAS_API_URL = os.environ.get(
     # Lista de Faltas: sistema externo, portal corporativo. Configuravel via .env.
@@ -2715,9 +2715,10 @@ def pedidos_compra_listar(empresa_id: int = 1):
     # por TESTABELECIMENTOS que pedidos de venda precisou - aqui e o proprio
     # cadastro do fornecedor que tem CID_ID).
     #
-    # TP_UTILIZACAO na tabela e codigo de 1 letra (C/I/M) - o filtro da tela
-    # (dropdown "Consumo"/"Imobilizado"/"Industrializacao") compara com o
-    # texto por extenso, entao o decode abaixo e obrigatorio (não so estetico).
+    # Mensagem do MRP por item de pedido ("Cancelar.", "Antecipar para ..."):
+    # mesma fonte e mesmo plano fixo de /api/ordens-producao/listar
+    # TODO: Implementar futuramente nas configurações a seleção de plano por empresa.
+    plano_mrp_id = 10
     with db_cursor() as (conn, cursor):
         cursor.execute("""
             SELECT pc.ID, pc.COD_PEDC, pc.DT_EMIS, pc.OBSERVACAO,
@@ -2727,7 +2728,13 @@ def pedidos_compra_listar(empresa_id: int = 1):
                    ip.SEQ_IT, i.COD_ITEM, i.DESC_TECNICA, um.COD_UNID_MED,
                    ip.OBS, ip.QTDE, ip.QTDE_ATENDIDA, ip.QTDE_CANC,
                    ip.DT_ENTREGA, ip.PRECO_UNITARIO,
-                   ip.TOT_BRUTO, ip.TOT_LIQUIDO, ip.TOT_LIQUIDO_IPI, ip.POSICAO, ip.TP_UTILIZACAO
+                   ip.TOT_BRUTO, ip.TOT_LIQUIDO, ip.TOT_LIQUIDO_IPI, ip.POSICAO,
+                   (SELECT MAX(REPLACE(p.MENSAGEM, ' para', ''))
+                      FROM FOCCO3I.TPERFIL_ITENS p
+                     WHERE p.PLANO_ID = :plano_mrp_id
+                       AND p.EMPR_ID = pc.EMPR_ID
+                       AND p.REFERENCIA_ID = ip.ID
+                       AND p.TIPO_ORD_DEM LIKE 'OC%') MENSAGEM_MRP
               FROM FOCCO3I.TPED_COMPRA pc
               JOIN FOCCO3I.TFORNECEDORES f ON f.ID = pc.TFOR_ID
               LEFT JOIN FOCCO3I.TCIDADES cid ON cid.ID = f.CID_ID
@@ -2740,7 +2747,7 @@ def pedidos_compra_listar(empresa_id: int = 1):
              WHERE pc.EMPR_ID = :empresa_id
                AND (ip.QTDE - NVL(ip.QTDE_ATENDIDA, 0) - NVL(ip.QTDE_CANC, 0)) > 0
              ORDER BY pc.ID, ip.SEQ_IT
-        """, {"empresa_id": empresa_id})
+        """, {"empresa_id": empresa_id, "plano_mrp_id": plano_mrp_id})
         rows = cursor.fetchall()
 
         pedidos = {}
@@ -2751,7 +2758,7 @@ def pedidos_compra_listar(empresa_id: int = 1):
              seq_it, cod_item, desc_tecnica, cod_unid_med,
              it_obs, it_qtde, it_qtde_atend, it_qtde_canc,
              it_dt_entrega, it_preco_unit, it_vlr_bruto, it_vlr_liquido, it_vlr_liquido_ipi, it_posicao,
-             it_tp_utilizacao) = row
+             it_mensagem_mrp) = row
             ped = pedidos.get(pc_id)
             if ped is None:
                 ped = {
@@ -2794,7 +2801,7 @@ def pedidos_compra_listar(empresa_id: int = 1):
                 "qtdAtendida": float(it_qtde_atend or 0),
                 "qtdCancelada": float(it_qtde_canc or 0),
                 "posicao": it_posicao,
-                "tpUtilizacao": TP_UTILIZACAO_MAP.get(it_tp_utilizacao, it_tp_utilizacao),
+                "mensagemMrp": (it_mensagem_mrp or "").strip(),
             })
         for ped in ordem:
             ped["totalItens"] = len(ped["itens"])
@@ -2985,20 +2992,36 @@ def ordens_producao_listar(empresa_id: int = 1):
     # apontamentos, componentes) e buscado sob demanda ao abrir o modal, em
     # /api/ordens-producao/detalhe, pra não carregar centenas de ordens com
     # historico de apontamento inteiro de uma vez so.
+    #
+    # Mensagem do MRP ("Cancelar.", "Antecipar para dd/mm/aaaa." etc.): vem de
+    # FOCCO3I.TPERFIL_ITENS, o ultimo calculo de MRP gravado pro plano - a mesma
+    # fonte da coluna MENSAGEM do relatorio "Perfil do Item (por Plano)". Como e'
+    # o ultimo calculo, pode estar defasada se a ordem mudou depois dele.
+    # Ligacao com a ordem: REFERENCIA = numero da ordem (texto) + TIPO_ORD_DEM =
+    # TIPO_ORDEM + ITPL_ID (REFERENCIA_ID vem nulo nessas linhas, nao serve).
+    # TODO: Implementar futuramente nas configurações a seleção de plano por empresa.
+    plano_mrp_id = 10
     with db_cursor() as (conn, cursor):
         cursor.execute(montar_ctes("""
             SELECT o.ID, o.NUM_ORDEM, o.TIPO_ORDEM, o.SITUACAO,
                    z.COD_ITEM, z.ITEM_DESC_TECNICA, z.COD_UNID_MED,
                    o.TMASC_ITEM_ID,
                    o.QTDE, o.QTDE_ENTREGUE, o.QTDE_PENDENTE, o.QTDE_REFUGO,
-                   o.DT_INICIAL, o.DT_FINAL
+                   o.DT_INICIAL, o.DT_FINAL,
+                   REPLACE(p.MENSAGEM, ' para', '') MENSAGEM_MRP
               FROM FOCCO3I.TORDENS o
               JOIN CLI_ITENS_VW z ON z.ITPL_ID = o.ITPL_ID
+              LEFT JOIN FOCCO3I.TPERFIL_ITENS p
+                ON p.PLANO_ID = :plano_mrp_id
+               AND p.EMPR_ID = o.EMPR_ID
+               AND p.ITPL_ID = o.ITPL_ID
+               AND p.TIPO_ORD_DEM = o.TIPO_ORDEM
+               AND p.REFERENCIA = TO_CHAR(o.NUM_ORDEM)
              WHERE o.EMPR_ID = :empresa_id
                AND o.FINAL = 0
                AND o.TIPO_ORDEM <> 'OFE'
              ORDER BY o.DT_INICIAL
-        """), {"empresa_id": empresa_id})
+        """), {"empresa_id": empresa_id, "plano_mrp_id": plano_mrp_id})
         rows = cursor.fetchall()
 
         # Centros de trabalho de cada ordem: todos os centros distintos que
@@ -3027,7 +3050,7 @@ def ordens_producao_listar(empresa_id: int = 1):
         for row in rows:
             (oid, num_ordem, tipo_ordem, situacao, cod_item, desc_tecnica, cod_unid_med,
              tmasc_item_id, qtde, qtde_entregue, qtde_pendente, qtde_refugo,
-             dt_inicial, dt_final) = row
+             dt_inicial, dt_final, mensagem_mrp) = row
             centros = centros_por_ordem.get(oid, {})
             ordens.append({
                 "id": str(oid),
@@ -3047,6 +3070,7 @@ def ordens_producao_listar(empresa_id: int = 1):
                 "dtInicialTs": _ts_ms(dt_inicial),
                 "dtFinalTs": _ts_ms(dt_final),
                 "centrosTrabalho": [{"cod": cod, "desc": desc} for cod, desc in centros.items()],
+                "mensagemMrp": (mensagem_mrp or "").strip(),
             })
         return {"ordens": ordens, "count": len(ordens)}
 
@@ -3436,7 +3460,6 @@ def carga_maquina_cenarios_listar(empresa_id: int = 1):
     # So metadados (id, nome, criadoEm, totalOperacoes), mais novo primeiro.
     with _dados_carga_lock:
         indice = _ler_json(_dir_carga_empresa(empresa_id) / "cenarios" / "_indice.json", {})
-    assert indice is not None
     return sorted(indice.values(), key=lambda c: c.get("criadoEm") or 0, reverse=True)
 
 @app.get("/api/carga-maquina/cenarios/{cenario_id}")
@@ -3460,8 +3483,6 @@ def carga_maquina_cenario_salvar(cenario_id: str, body: dict, empresa_id: int = 
     with _dados_carga_lock:
         _gravar_json_atomico(pasta / f"{cenario_id}.json", body)
         indice = _ler_json(pasta / "_indice.json", {})
-        if not isinstance(indice, dict):
-            indice = {}
         indice[cenario_id] = {
             "id": cenario_id,
             "nome": body.get("nome"),
@@ -3484,7 +3505,6 @@ def carga_maquina_cenario_excluir(cenario_id: str, empresa_id: int = 1):
             lixeira.mkdir(parents=True, exist_ok=True)
             arq.replace(lixeira / f"{cenario_id}_{int(time.time())}.json")
         indice = _ler_json(pasta / "_indice.json", {})
-        assert indice is not None
         if indice.pop(cenario_id, None) is not None:
             _gravar_json_atomico(pasta / "_indice.json", indice)
     return {"ok": True}

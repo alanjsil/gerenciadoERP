@@ -196,9 +196,7 @@ window.Janelas.estrutura = (function () {
 
   // Fantasma e' do vinculo pai->filho (TCAD_EST_ITE.TP_ESTRUTURA = 'F'), nao do item.
   function badgeFantasmaHtml(fantasma) {
-    return fantasma
-      ? ' <span class="badge badge-fant" title="Fantasma neste vínculo: não gera necessidade nem desce na explosão do MRP"><i class="fa-solid fa-ghost"></i> Fantasma</span>'
-      : "";
+    return fantasma ? ' <span class="badge badge-fant" title="Fantasma neste vínculo: não gera necessidade nem desce na explosão do MRP"><i class="fa-solid fa-ghost"></i> Fantasma</span>' : "";
   }
 
   function renderTabelaGrupos(pagina) {
@@ -774,5 +772,10 @@ window.Janelas.estrutura = (function () {
     $("estrutura-modalInfo").classList.remove("aberto");
   }
 
-  return { montar: montar, ativar: ativar, desativar: desativar };
+  return {
+    montar: montar,
+    ativar: ativar,
+    desativar: desativar,
+    recarregar: carregarDoBanco,
+  };
 })();

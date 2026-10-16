@@ -72,7 +72,7 @@ window.Janelas.pdcompra = (function () {
           qtdePendente: pendente,
           dtEntrega: it.dtEntrega,
           dtEntregaTs: it.dtEntregaTs,
-          tpUtilizacao: it.tpUtilizacao,
+          mensagemMrp: it.mensagemMrp || "",
           busca: (p.numPedido + " " + p.cliente + " " + it.codigo + " " + it.descricao).toLowerCase(),
         });
       });
@@ -220,7 +220,6 @@ window.Janelas.pdcompra = (function () {
       return;
     }
     var busca = $("pdcompra-busca").value.trim().toLowerCase();
-    var utilizacao = $("pdcompra-utilizacaoFilter").value;
     var filtrados = state.itens.filter(function (it) {
       if (busca) {
         if (state.buscaSoCodigo) {
@@ -231,7 +230,6 @@ window.Janelas.pdcompra = (function () {
       }
       if (state.filtroStatus === "A" && it.sitPdv !== "A") return false;
       if (state.filtroStatus === "P" && it.sitPdv !== "P") return false;
-      if (utilizacao !== "todos" && it.tpUtilizacao !== utilizacao) return false;
       if (state.filtroAtrasado && !itemAtrasado(it)) return false;
       return true;
     });
@@ -253,7 +251,6 @@ window.Janelas.pdcompra = (function () {
     $("pdcompra-busca").placeholder = "";
     state.buscaSoCodigo = false;
     $("pdcompra-toggleSoCodigo").classList.remove("ativo");
-    $("pdcompra-utilizacaoFilter").value = "todos";
     state.filtroStatus = "todos";
     state.filtroAtrasado = false;
     $("pdcompra-toggleAtrasado").classList.remove("ativo");
@@ -261,11 +258,22 @@ window.Janelas.pdcompra = (function () {
     filtrar();
   }
 
+  // Mensagem de sugestao do ultimo calculo de MRP por item de pedido (plano
+  // fixo no backend, ver /api/pedidos-compra/listar). Mesma regra/cores da
+  // janela Ordens (ordens.js): a cor vem da primeira palavra.
+  function badgeMensagemMrpHtml(msg) {
+    if (!msg) return "&mdash;";
+    var texto = String(msg).replace(/\.$/, "");
+    var tipo = texto.split(" ")[0].toLowerCase();
+    var classe = { cancelar: "cancelar", antecipar: "antecipar", postergar: "postergar" }[tipo] || "outra";
+    return '<span class="badge-mrp badge-mrp-' + classe + '" title="Sugestão do MRP (plano oficial): ' + esc(msg) + '">' + esc(texto) + "</span>";
+  }
+
   function renderDrillHtml(g) {
     var html =
       '<div class="drill-lista">' +
       '<div class="drill-cols drill-cabecalho">' +
-      '<span>Pedido</span><span>Fornecedor</span><span>Emissão</span><span class="drill-col-num">Total</span><span class="drill-col-num">Pendente</span><span>Entrega</span><span>Utilização</span>' +
+      '<span>Pedido</span><span>Fornecedor</span><span>Emissão</span><span class="drill-col-num">Total</span><span class="drill-col-num">Pendente</span><span>Entrega</span><span>MRP</span>' +
       "</div>";
     g.itens.forEach(function (it) {
       html +=
@@ -290,8 +298,8 @@ window.Janelas.pdcompra = (function () {
         '<span class="drill-periodo">' +
         (it.dtEntrega ? esc(it.dtEntrega) : "&mdash;") +
         "</span>" +
-        '<span class="badge-mini"><i class="fa-solid fa-tag"></i> ' +
-        (it.tpUtilizacao ? esc(it.tpUtilizacao) : "&mdash;") +
+        '<span class="drill-msg">' +
+        badgeMensagemMrpHtml(it.mensagemMrp) +
         "</span>" +
         "</div>";
     });
@@ -442,10 +450,6 @@ window.Janelas.pdcompra = (function () {
       state.paginaAtual = 1;
       filtrar();
     });
-    $("pdcompra-utilizacaoFilter").addEventListener("change", function () {
-      state.paginaAtual = 1;
-      filtrar();
-    });
     $("pdcompra-toggleAtrasado").addEventListener("click", function () {
       state.filtroAtrasado = !state.filtroAtrasado;
       this.classList.toggle("ativo", state.filtroAtrasado);
@@ -533,5 +537,10 @@ window.Janelas.pdcompra = (function () {
     $("pdcompra-modalInfo").classList.remove("aberto");
   }
 
-  return { montar: montar, ativar: ativar, desativar: desativar };
+  return {
+    montar: montar,
+    ativar: ativar,
+    desativar: desativar,
+    recarregar: carregarDoBanco,
+  };
 })();

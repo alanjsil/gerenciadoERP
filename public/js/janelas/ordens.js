@@ -14,7 +14,7 @@ window.Janelas.ordens = (function () {
     paginaAtual: 1,
     itensPorPagina: 20,
     ordenacao: "recente",
-    filtroStatus: "todos",
+    filtroMrp: "todos",
     filtroCentro: "todos",
     filtroAtrasado: false,
     processando: false,
@@ -192,8 +192,16 @@ window.Janelas.ordens = (function () {
         return false;
       }
     }
-    if (state.filtroStatus === "iniciadas" && o.qtdeEntregue === 0) return false;
-    if (state.filtroStatus === "pendentes" && o.qtdeEntregue > 0) return false;
+    if (state.filtroMrp !== "todos") {
+      var tipoMrp = tipoMensagemMrp(o.mensagemMrp);
+      if (state.filtroMrp === "com") {
+        if (!tipoMrp) return false;
+      } else if (state.filtroMrp === "sem") {
+        if (tipoMrp) return false;
+      } else if (tipoMrp !== state.filtroMrp) {
+        return false;
+      }
+    }
     if (
       state.filtroCentro !== "todos" &&
       !(o.centrosTrabalho || []).some(function (c) {
@@ -331,6 +339,25 @@ window.Janelas.ordens = (function () {
     return '<span class="badge-risco badge-risco-' + risco.tipo + '"><i class="fa-solid ' + risco.icone + '"></i> ' + risco.label + "</span>";
   }
 
+  // Mensagem de sugestao do ultimo calculo de MRP (plano fixo no backend, ver
+  // /api/ordens-producao/listar): "Cancelar.", "Antecipar dd/mm/aaaa.",
+  // "Postergar dd/mm/aaaa.".
+  // Tipo da mensagem do MRP pela primeira palavra: "cancelar" | "antecipar" |
+  // "postergar" | "outra"; "" quando a ordem nao tem mensagem. Usado pelo
+  // badge do drill e pelo filtro "MRP" (ordens-selectMrp).
+  function tipoMensagemMrp(msg) {
+    if (!msg) return "";
+    var tipo = String(msg).split(" ")[0].replace(/\.$/, "").toLowerCase();
+    return { cancelar: "cancelar", antecipar: "antecipar", postergar: "postergar" }[tipo] || "outra";
+  }
+
+  function badgeMensagemMrpHtml(msg) {
+    if (!msg) return "&mdash;";
+    var texto = String(msg).replace(/\.$/, "");
+    var classe = tipoMensagemMrp(msg);
+    return '<span class="badge-mrp badge-mrp-' + classe + '" title="Sugestão do MRP (plano oficial): ' + esc(msg) + '">' + esc(texto) + "</span>";
+  }
+
   function agruparPorCodigo(lista) {
     var mapa = new Map();
     var ordemCodigos = [];
@@ -425,7 +452,7 @@ window.Janelas.ordens = (function () {
     var html =
       '<div class="drill-lista">' +
       '<div class="drill-cols drill-cabecalho">' +
-      "<span>Ordem</span><span>Máscara</span><span>Visto</span><span>Datas</span>" +
+      "<span>Ordem</span><span>Máscara</span><span>MRP</span><span>Visto</span><span>Datas</span>" +
       '<span class="drill-col-num">Total</span><span class="drill-col-pend">Pendente</span><span></span>' +
       "</div>";
     grupo.ordens.forEach(function (o) {
@@ -439,6 +466,9 @@ window.Janelas.ordens = (function () {
         "</span>" +
         '<span class="drill-mascara">' +
         (mascaraTxt ? esc(mascaraTxt) : "&mdash;") +
+        "</span>" +
+        '<span class="drill-msg">' +
+        badgeMensagemMrpHtml(o.mensagemMrp) +
         "</span>" +
         '<span class="drill-visto">' +
         '<button type="button" class="btn-visto' +
@@ -532,13 +562,13 @@ window.Janelas.ordens = (function () {
       state.buscaSoCodigo = false;
       $("ordens-toggleSoCodigo").classList.remove("ativo");
       state.ordenacao = "recente";
-      state.filtroStatus = "todos";
+      state.filtroMrp = "todos";
       state.filtroCentro = "todos";
       state.filtroVisto = false;
       $("ordens-chkSoVistas").classList.remove("ativo");
       state.filtroAtrasado = false;
       $("ordens-toggleAtrasado").classList.remove("ativo");
-      $("ordens-selectStatus").value = "todos";
+      $("ordens-selectMrp").value = "todos";
       $("ordens-selectCentro").value = "todos";
       state.paginaAtual = 1;
       filtrar();
@@ -970,8 +1000,8 @@ window.Janelas.ordens = (function () {
       state.paginaAtual = 1;
       filtrar();
     });
-    $("ordens-selectStatus").addEventListener("change", function () {
-      state.filtroStatus = this.value;
+    $("ordens-selectMrp").addEventListener("change", function () {
+      state.filtroMrp = this.value;
       state.paginaAtual = 1;
       filtrar();
     });
@@ -1024,5 +1054,10 @@ window.Janelas.ordens = (function () {
   function ativar() {}
   function desativar() {}
 
-  return { montar: montar, ativar: ativar, desativar: desativar };
+  return {
+    montar: montar,
+    ativar: ativar,
+    desativar: desativar,
+    recarregar: carregarDoBanco,
+  };
 })();

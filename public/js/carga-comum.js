@@ -21,7 +21,15 @@ window.CargaComum = (function () {
   }
 
   function turnosPadrao() {
-    return { turno1Inicio: "07:30", turno1Fim: "11:40", turno2Inicio: "12:40", turno2Fim: "17:30", agendamento: true, pisoDtInicial: false, verificarMaterial: true };
+    return {
+      turno1Inicio: "07:30",
+      turno1Fim: "11:40",
+      turno2Inicio: "12:40",
+      turno2Fim: "17:30",
+      agendamento: true,
+      pisoDtInicial: false,
+      verificarMaterial: true,
+    };
   }
 
   // cacheRef: objeto mutavel { value } mantido pelo chamador (um por modulo),
@@ -37,9 +45,21 @@ window.CargaComum = (function () {
       t1fim = paraMin(t.turno1Fim);
     var t2ini = paraMin(t.turno2Inicio),
       t2fim = paraMin(t.turno2Fim);
-    var turno1 = { iniMin: t1ini, fimMin: t1fim, duracao: Math.max(0, (t1fim - t1ini) / 60) };
-    var turno2 = { iniMin: t2ini, fimMin: t2fim, duracao: Math.max(0, (t2fim - t2ini) / 60) };
-    var cfg = { turno1: turno1, turno2: turno2, totalTurnos: turno1.duracao + turno2.duracao };
+    var turno1 = {
+      iniMin: t1ini,
+      fimMin: t1fim,
+      duracao: Math.max(0, (t1fim - t1ini) / 60),
+    };
+    var turno2 = {
+      iniMin: t2ini,
+      fimMin: t2fim,
+      duracao: Math.max(0, (t2fim - t2ini) / 60),
+    };
+    var cfg = {
+      turno1: turno1,
+      turno2: turno2,
+      totalTurnos: turno1.duracao + turno2.duracao,
+    };
     if (cacheRef) cacheRef.value = cfg;
     return cfg;
   }
@@ -181,7 +201,11 @@ window.CargaComum = (function () {
     var r = (recursosCentros || {})[codCentro] || {};
     var quantidade = Number(r.quantidade) > 0 ? Math.round(Number(r.quantidade)) : 1;
     var eficiencia = r.eficiencia != null && Number(r.eficiencia) > 0 ? Number(r.eficiencia) : 100;
-    return { quantidade: quantidade, eficiencia: eficiencia, fatorEficiencia: eficiencia / 100 };
+    return {
+      quantidade: quantidade,
+      eficiencia: eficiencia,
+      fatorEficiencia: eficiencia / 100,
+    };
   }
 
   function capacidadeCentroHoraria(codCentro, cfgTurnos, recursosCentros) {
@@ -200,7 +224,10 @@ window.CargaComum = (function () {
       if (fimCandidato.getTime() <= iv.inicio.getTime()) return { inicio: candidato, fim: fimCandidato };
       candidato = iv.fim;
     }
-    return { inicio: candidato, fim: avancarHorasUteis(candidato, horas, cfgTurnos, feriados) };
+    return {
+      inicio: candidato,
+      fim: avancarHorasUteis(candidato, horas, cfgTurnos, feriados),
+    };
   }
 
   // Last-fit: espelho de primeiroSlotLivre andando pra TRAS a partir de um
@@ -216,7 +243,10 @@ window.CargaComum = (function () {
       if (inicioCandidato.getTime() >= iv.fim.getTime()) return { inicio: inicioCandidato, fim: candidato };
       candidato = iv.inicio;
     }
-    return { inicio: recuarHorasUteis(candidato, horas, cfgTurnos, feriados), fim: candidato };
+    return {
+      inicio: recuarHorasUteis(candidato, horas, cfgTurnos, feriados),
+      fim: candidato,
+    };
   }
 
   // Persistencia de configuracao (turnos/feriados/temposPadrao/recursosCentros)

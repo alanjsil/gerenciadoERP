@@ -145,12 +145,50 @@
       });
     });
   })();
+  // Auto-atualizacao: a cada 30 min recarrega do banco (mesmo efeito do botao
+  // "Atualizar") as janelas de carga em massa que ja foram abertas nesta
+  // sessao. As que ainda nao foram abertas nao precisam: o montar() delas ja
+  // busca do banco na primeira abertura. Roda uma janela por vez (await), pra
+  // nao disparar as 5 consultas pesadas juntas no Oracle. Com a aba do
+  // navegador escondida, adia ate o usuario voltar (uma unica vez, mesmo que
+  // varios ciclos tenham passado). Cada carregarDoBanco ja ignora a chamada se
+  // aquela janela estiver no meio de uma carga (flag "carregando").
+  var AUTO_REFRESH_MS = 30 * 60 * 1000;
+  var JANELAS_AUTO_REFRESH = ["estoque", "ordens", "estrutura", "pdvenda", "pdcompra"];
+  var autoRefreshPendente = false;
+  var autoRefreshRodando = false;
+  async function autoRefresh() {
+    if (document.hidden) {
+      autoRefreshPendente = true;
+      return;
+    }
+    if (autoRefreshRodando) return;
+    autoRefreshRodando = true;
+    autoRefreshPendente = false;
+    try {
+      for (var i = 0; i < JANELAS_AUTO_REFRESH.length; i++) {
+        var mod = window.Janelas[JANELAS_AUTO_REFRESH[i]];
+        if (!mod || !mod._montado || typeof mod.recarregar !== "function") continue;
+        try {
+          await mod.recarregar();
+        } catch (e) {
+          console.error("[auto-refresh] " + JANELAS_AUTO_REFRESH[i], e);
+        }
+      }
+    } finally {
+      autoRefreshRodando = false;
+    }
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden && autoRefreshPendente) autoRefresh();
+  });
   function iniciarShell() {
     var JANELAS_VALIDAS = ["estoque", "ordens", "estrutura", "cargamaquina", "pdvenda", "pdcompra", "relatorios", "config"];
     var salva = localStorage.getItem("mazi_janela_atual");
     var inicial = salva && JANELAS_VALIDAS.indexOf(salva) !== -1 ? salva : "estoque";
     WindowManager.ativarJanela(inicial);
     atualizarBadges();
+    setInterval(autoRefresh, AUTO_REFRESH_MS);
   }
   window.iniciarShell = iniciarShell;
 })();

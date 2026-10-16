@@ -106,7 +106,10 @@ window.Janelas.cargamaquina = (function () {
   }
 
   function fmtN(v) {
-    return Number(v || 0).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    return Number(v || 0).toLocaleString("pt-BR", {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    });
   }
 
   function fmtData(d) {
@@ -161,7 +164,15 @@ window.Janelas.cargamaquina = (function () {
     // (limitado so por "agora" + disponibilidade real + sequencia da propria
     // ordem) - marcar preserva o comportamento antigo, nunca comecar antes
     // da data inicial cadastrada no ERP.
-    return { turno1Inicio: "07:30", turno1Fim: "11:40", turno2Inicio: "12:40", turno2Fim: "17:30", agendamento: true, pisoDtInicial: false, verificarMaterial: true };
+    return {
+      turno1Inicio: "07:30",
+      turno1Fim: "11:40",
+      turno2Inicio: "12:40",
+      turno2Fim: "17:30",
+      agendamento: true,
+      pisoDtInicial: false,
+      verificarMaterial: true,
+    };
   }
 
   function paraSegundos(valor, unidMed) {
@@ -324,11 +335,20 @@ window.Janelas.cargamaquina = (function () {
       // numOrdem viaja junto com o evento de producao - e' o que permite
       // desenhar a seta "ordem fornecedora -> ordem que faltou material"
       // depois (ver avaliarMaterialOperacoes / desenharSetasPrecedencia).
-      var entrada = { data: fimMax, qtde: op0.qtdePendente, numOrdem: op0.numOrdem };
+      var entrada = {
+        data: fimMax,
+        qtde: op0.qtdePendente,
+        numOrdem: op0.numOrdem,
+      };
       if (!porExato.has(chaveExata)) porExato.set(chaveExata, []);
       porExato.get(chaveExata).push(entrada);
       if (!porCodigo.has(op0.codItem)) porCodigo.set(op0.codItem, []);
-      porCodigo.get(op0.codItem).push({ mascaraId: op0.mascaraId || "", data: fimMax, qtde: op0.qtdePendente, numOrdem: op0.numOrdem });
+      porCodigo.get(op0.codItem).push({
+        mascaraId: op0.mascaraId || "",
+        data: fimMax,
+        qtde: op0.qtdePendente,
+        numOrdem: op0.numOrdem,
+      });
     });
     return { porExato: porExato, porCodigo: porCodigo };
   }
@@ -346,7 +366,12 @@ window.Janelas.cargamaquina = (function () {
       op.componentes.forEach(function (c) {
         var qtd = c.qtdePendenteNecessidade != null ? c.qtdePendenteNecessidade : c.qtdeNecessaria;
         if (!(qtd > 0)) return;
-        eventos.push({ codItem: c.codItem, mascaraId: c.mascaraId || "", data: op.agInicioDate, delta: -qtd });
+        eventos.push({
+          codItem: c.codItem,
+          mascaraId: c.mascaraId || "",
+          data: op.agInicioDate,
+          delta: -qtd,
+        });
       });
     });
     return eventos;
@@ -509,7 +534,10 @@ window.Janelas.cargamaquina = (function () {
 
         var dataInicio = melhorSlot.inicio,
           dataFim = melhorSlot.fim;
-        centroIntervalos[centro][indiceRecurso].push({ inicio: dataInicio, fim: new Date(dataFim.getTime() + 1000) });
+        centroIntervalos[centro][indiceRecurso].push({
+          inicio: dataInicio,
+          fim: new Date(dataFim.getTime() + 1000),
+        });
         centroIntervalos[centro][indiceRecurso].sort(function (a, b) {
           return a.inicio.getTime() - b.inicio.getTime();
         });
@@ -700,7 +728,14 @@ window.Janelas.cargamaquina = (function () {
     var mapa = new Map();
     ops.forEach(function (op) {
       var centro = op.codCentro || "(sem centro)";
-      if (!mapa.has(centro)) mapa.set(centro, { codCentro: centro, descCentro: op.descCentro || "", horasProducao: 0, horasPreparo: 0, operacoes: [] });
+      if (!mapa.has(centro))
+        mapa.set(centro, {
+          codCentro: centro,
+          descCentro: op.descCentro || "",
+          horasProducao: 0,
+          horasPreparo: 0,
+          operacoes: [],
+        });
       var g = mapa.get(centro);
       g.horasProducao += op.horasProducao || 0;
       g.horasPreparo += op.horasPreparo || 0;
