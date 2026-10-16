@@ -14,7 +14,7 @@
       ".env": true,
       "logs": true,
       "data": true,
-      "servico": true,
+      //"servico": true,
       ".claude": true,
       ".vscode": true,
       "backups": true,
@@ -91,7 +91,7 @@
     // =========================================================
     // FORMATAÇÃO
     // =========================================================
-    "editor.formatOnSave": true,
+    //"editor.formatOnSave": true,
 
     // Formatter padrão global
     "editor.defaultFormatter": "esbenp.prettier-vscode",
@@ -178,7 +178,7 @@
     // =========================================================
     "[html]": {
       "editor.defaultFormatter": "esbenp.prettier-vscode",
-      "editor.formatOnSave": true,
+      //"editor.formatOnSave": true,
     },
 
     // =========================================================
@@ -186,7 +186,7 @@
     // =========================================================
     "[css]": {
       "editor.defaultFormatter": "esbenp.prettier-vscode",
-      "editor.formatOnSave": true,
+      //"editor.formatOnSave": true,
     },
 
     // =========================================================
@@ -215,7 +215,7 @@
     // =========================================================
     "[sql]": {
       "editor.defaultFormatter": "ReneSaarsoo.sql-formatter-vsc",
-      "editor.formatOnSave": true,
+      //"editor.formatOnSave": true,
     },
   },
 }

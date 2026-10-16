@@ -8,7 +8,8 @@ window.Janelas.cargamaquina = (function () {
   // sem montar() ter rodado ainda).
   var M = window.Mazi;
   var CC = window.CargaComum;
-  var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
+  var API_BASE =
+    window.location.protocol === "file:" ? "http://localhost:8000" : "";
   var EMPRESA_ID = window.Mazi.empresaId();
   var STORE_SNAPSHOT = "cargaMaquinaSnapshot";
   var CHAVE_TURNOS = "turnos";
@@ -114,7 +115,11 @@ window.Janelas.cargamaquina = (function () {
 
   function fmtData(d) {
     if (!d) return "";
-    return d.toLocaleDateString("pt-BR") + " " + d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+    return (
+      d.toLocaleDateString("pt-BR") +
+      " " +
+      d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
+    );
   }
 
   function fmtDataHora(d) {
@@ -148,7 +153,13 @@ window.Janelas.cargamaquina = (function () {
   }
 
   function campoModal(label, valor) {
-    return '<div class="det-campo"><div class="det-label">' + M.esc(label) + '</div><div class="det-valor">' + M.esc(valor) + "</div></div>";
+    return (
+      '<div class="det-campo"><div class="det-label">' +
+      M.esc(label) +
+      '</div><div class="det-valor">' +
+      M.esc(valor) +
+      "</div></div>"
+    );
   }
 
   function fmtDataSimples(d) {
@@ -188,11 +199,18 @@ window.Janelas.cargamaquina = (function () {
   }
 
   function obterTurnosConfig() {
-    return CC.obterTurnosConfig(estado.turnos || turnosPadrao(), turnosConfigCacheRef);
+    return CC.obterTurnosConfig(
+      estado.turnos || turnosPadrao(),
+      turnosConfigCacheRef,
+    );
   }
 
   function proximoInstanteUtil(date) {
-    return CC.proximoInstanteUtil(date, obterTurnosConfig(), estado.feriados || []);
+    return CC.proximoInstanteUtil(
+      date,
+      obterTurnosConfig(),
+      estado.feriados || [],
+    );
   }
 
   function clampFuturo(date, agora) {
@@ -207,7 +225,11 @@ window.Janelas.cargamaquina = (function () {
     return CC.recursoCentro(codCentro, estado.recursosCentros);
   }
   function capacidadeCentroHoraria(codCentro) {
-    return CC.capacidadeCentroHoraria(codCentro, obterTurnosConfig(), estado.recursosCentros);
+    return CC.capacidadeCentroHoraria(
+      codCentro,
+      obterTurnosConfig(),
+      estado.recursosCentros,
+    );
   }
 
   // =====================================================================
@@ -227,7 +249,10 @@ window.Janelas.cargamaquina = (function () {
     if (estado._configPromise) return estado._configPromise;
     estado._configPromise = (async function () {
       estado.turnos = await configGet(CHAVE_TURNOS, turnosPadrao());
-      estado.feriados = await configGet(CHAVE_FERIADOS, FERIADOS_PADRAO.slice());
+      estado.feriados = await configGet(
+        CHAVE_FERIADOS,
+        FERIADOS_PADRAO.slice(),
+      );
       estado.temposPadrao = await configGet(CHAVE_TEMPOS_PADRAO, {});
       estado.recursosCentros = await configGet(CHAVE_RECURSOS_CENTROS, {});
       invalidarTurnosConfigCache();
@@ -244,7 +269,9 @@ window.Janelas.cargamaquina = (function () {
     var temposPadrao = estado.temposPadrao || {};
     var lista = [];
     ordens.forEach(function (ordem) {
-      var dtInicialDate = ordem.dtInicialTs ? new Date(ordem.dtInicialTs) : null;
+      var dtInicialDate = ordem.dtInicialTs
+        ? new Date(ordem.dtInicialTs)
+        : null;
       var dtFinalDate = ordem.dtFinalTs ? new Date(ordem.dtFinalTs) : null;
       (ordem.roteiro || []).forEach(function (rot) {
         var segUnidade = paraSegundos(rot.tempo, rot.unidMed);
@@ -293,7 +320,17 @@ window.Janelas.cargamaquina = (function () {
           horasPreparo: horasPreparo,
           horasTotal: horasProducao + horasPreparo,
           componentes: rot.componentes || [],
-          _busca: (ordem.numOrdem + " " + ordem.codItem + " " + (ordem.descricao || "") + " " + (rot.codCentro || "") + " " + (rot.descCentro || "")).toLowerCase(),
+          _busca: (
+            ordem.numOrdem +
+            " " +
+            ordem.codItem +
+            " " +
+            (ordem.descricao || "") +
+            " " +
+            (rot.codCentro || "") +
+            " " +
+            (rot.descCentro || "")
+          ).toLowerCase(),
         });
       });
     });
@@ -343,19 +380,27 @@ window.Janelas.cargamaquina = (function () {
       if (!porExato.has(chaveExata)) porExato.set(chaveExata, []);
       porExato.get(chaveExata).push(entrada);
       if (!porCodigo.has(op0.codItem)) porCodigo.set(op0.codItem, []);
-      porCodigo.get(op0.codItem).push({
-        mascaraId: op0.mascaraId || "",
-        data: fimMax,
-        qtde: op0.qtdePendente,
-        numOrdem: op0.numOrdem,
-      });
+      porCodigo
+        .get(op0.codItem)
+        .push({
+          mascaraId: op0.mascaraId || "",
+          data: fimMax,
+          qtde: op0.qtdePendente,
+          numOrdem: op0.numOrdem,
+        });
     });
     return { porExato: porExato, porCodigo: porCodigo };
   }
 
   function resolverProducao(producaoPendente, codItem, mascaraId) {
-    estado._alertasMascaraMaterial = estado._alertasMascaraMaterial || new Set();
-    return CC.resolverProducao(producaoPendente, codItem, mascaraId, estado._alertasMascaraMaterial);
+    estado._alertasMascaraMaterial =
+      estado._alertasMascaraMaterial || new Set();
+    return CC.resolverProducao(
+      producaoPendente,
+      codItem,
+      mascaraId,
+      estado._alertasMascaraMaterial,
+    );
   }
 
   function construirEventosConsumo(opsAgendadas, excluirOpId) {
@@ -364,7 +409,10 @@ window.Janelas.cargamaquina = (function () {
       if (excluirOpId && op.opId === excluirOpId) return;
       if (!op.agInicioDate || !op.componentes || !op.componentes.length) return;
       op.componentes.forEach(function (c) {
-        var qtd = c.qtdePendenteNecessidade != null ? c.qtdePendenteNecessidade : c.qtdeNecessaria;
+        var qtd =
+          c.qtdePendenteNecessidade != null
+            ? c.qtdePendenteNecessidade
+            : c.qtdeNecessaria;
         if (!(qtd > 0)) return;
         eventos.push({
           codItem: c.codItem,
@@ -377,9 +425,25 @@ window.Janelas.cargamaquina = (function () {
     return eventos;
   }
 
-  function construirTimelineItem(codItem, mascaraId, saldoInicial, compras, producaoPendente, eventosConsumo) {
-    estado._alertasMascaraMaterial = estado._alertasMascaraMaterial || new Set();
-    return CC.construirTimelineItem(codItem, mascaraId, saldoInicial, compras, producaoPendente, eventosConsumo, estado._alertasMascaraMaterial);
+  function construirTimelineItem(
+    codItem,
+    mascaraId,
+    saldoInicial,
+    compras,
+    producaoPendente,
+    eventosConsumo,
+  ) {
+    estado._alertasMascaraMaterial =
+      estado._alertasMascaraMaterial || new Set();
+    return CC.construirTimelineItem(
+      codItem,
+      mascaraId,
+      saldoInicial,
+      compras,
+      producaoPendente,
+      eventosConsumo,
+      estado._alertasMascaraMaterial,
+    );
   }
 
   function saldoNoInstante(timelineArr, instante) {
@@ -394,11 +458,24 @@ window.Janelas.cargamaquina = (function () {
     var timelineCache = new Map();
 
     function obterTimeline(codItem, mascaraId, excluirOpId) {
-      var chaveCache = codItem + "|" + (mascaraId || "") + (excluirOpId ? "|x" + excluirOpId : "");
+      var chaveCache =
+        codItem +
+        "|" +
+        (mascaraId || "") +
+        (excluirOpId ? "|x" + excluirOpId : "");
       if (timelineCache.has(chaveCache)) return timelineCache.get(chaveCache);
-      var eventos = excluirOpId ? construirEventosConsumo(opsAgendadas, excluirOpId) : eventosConsumo;
+      var eventos = excluirOpId
+        ? construirEventosConsumo(opsAgendadas, excluirOpId)
+        : eventosConsumo;
       var chaveSaldo = codItem + "|" + (mascaraId || "");
-      var tl = construirTimelineItem(codItem, mascaraId, saldoInicial.get(chaveSaldo) || 0, compras, producaoPendente, eventos);
+      var tl = construirTimelineItem(
+        codItem,
+        mascaraId,
+        saldoInicial.get(chaveSaldo) || 0,
+        compras,
+        producaoPendente,
+        eventos,
+      );
       timelineCache.set(chaveCache, tl);
       return tl;
     }
@@ -408,7 +485,10 @@ window.Janelas.cargamaquina = (function () {
       if (!op.agInicioDate || !op.componentes || !op.componentes.length) return;
       var itensFaltantes = [];
       op.componentes.forEach(function (c) {
-        var qtdNecessaria = c.qtdePendenteNecessidade != null ? c.qtdePendenteNecessidade : c.qtdeNecessaria;
+        var qtdNecessaria =
+          c.qtdePendenteNecessidade != null
+            ? c.qtdePendenteNecessidade
+            : c.qtdeNecessaria;
         if (!(qtdNecessaria > 0)) return;
         var tl = obterTimeline(c.codItem, c.mascaraId);
         var saldo = saldoNoInstante(tl, op.agInicioDate);
@@ -430,11 +510,17 @@ window.Janelas.cargamaquina = (function () {
         // de estoque/pedido de compra (sem ordem pra apontar a seta).
         var ordemFornecedora = null;
         if (dataOk) {
-          resolverProducao(producaoPendente, c.codItem, c.mascaraId).forEach(function (p) {
-            if (p.data.getTime() <= dataOk.getTime() && (!ordemFornecedora || p.data.getTime() > ordemFornecedora.data.getTime())) {
-              ordemFornecedora = p;
-            }
-          });
+          resolverProducao(producaoPendente, c.codItem, c.mascaraId).forEach(
+            function (p) {
+              if (
+                p.data.getTime() <= dataOk.getTime() &&
+                (!ordemFornecedora ||
+                  p.data.getTime() > ordemFornecedora.data.getTime())
+              ) {
+                ordemFornecedora = p;
+              }
+            },
+          );
         }
         itensFaltantes.push({
           codigo: c.codItem,
@@ -451,7 +537,12 @@ window.Janelas.cargamaquina = (function () {
         });
         var dataDisponivel = null;
         itensFaltantes.forEach(function (i) {
-          if (i.dataDisponivel && (!dataDisponivel || i.dataDisponivel.getTime() > dataDisponivel.getTime())) dataDisponivel = i.dataDisponivel;
+          if (
+            i.dataDisponivel &&
+            (!dataDisponivel ||
+              i.dataDisponivel.getTime() > dataDisponivel.getTime())
+          )
+            dataDisponivel = i.dataDisponivel;
         });
         problemas.set(op.numOrdem + "§" + op.seq, {
           opId: op.opId,
@@ -475,10 +566,21 @@ window.Janelas.cargamaquina = (function () {
   // loop de ponto-fixo pra respeitar disponibilidade de material.
   // =====================================================================
   function primeiroSlotLivre(intervalos, inicioMinimo, horas) {
-    return CC.primeiroSlotLivre(intervalos, inicioMinimo, horas, obterTurnosConfig(), estado.feriados || []);
+    return CC.primeiroSlotLivre(
+      intervalos,
+      inicioMinimo,
+      horas,
+      obterTurnosConfig(),
+      estado.feriados || [],
+    );
   }
 
-  function executarPasseAgendamento(ops, agora, respeitarPisoErp, pisosMateriais) {
+  function executarPasseAgendamento(
+    ops,
+    agora,
+    respeitarPisoErp,
+    pisosMateriais,
+  ) {
     var porOrdem = new Map();
     ops.forEach(function (op) {
       if (!porOrdem.has(op.numOrdem)) porOrdem.set(op.numOrdem, []);
@@ -506,26 +608,41 @@ window.Janelas.cargamaquina = (function () {
       var lista = porOrdem.get(numOrdem);
       var primeiraOp = lista[0];
       var prevFimOrdem = agora;
-      if (respeitarPisoErp) prevFimOrdem = clampFuturo(primeiraOp.dtInicialDate, agora);
+      if (respeitarPisoErp)
+        prevFimOrdem = clampFuturo(primeiraOp.dtInicialDate, agora);
       var pisoMaterial = pisosMateriais && pisosMateriais[numOrdem];
-      if (pisoMaterial && pisoMaterial.getTime() > prevFimOrdem.getTime()) prevFimOrdem = pisoMaterial;
+      if (pisoMaterial && pisoMaterial.getTime() > prevFimOrdem.getTime())
+        prevFimOrdem = pisoMaterial;
 
       lista.forEach(function (op) {
         var centro = op.codCentro || "_sem_centro";
         var recurso = recursoCentro(centro);
         if (!centroIntervalos[centro]) {
           centroIntervalos[centro] = [];
-          for (var i = 0; i < recurso.quantidade; i++) centroIntervalos[centro].push([]);
-          centroProntoDesde[centro] = respeitarPisoErp ? clampFuturo(op.dtInicialDate, agora) : agora;
+          for (var i = 0; i < recurso.quantidade; i++)
+            centroIntervalos[centro].push([]);
+          centroProntoDesde[centro] = respeitarPisoErp
+            ? clampFuturo(op.dtInicialDate, agora)
+            : agora;
         }
-        var horasBrutas = recurso.fatorEficiencia > 0 ? op.horasTotal / recurso.fatorEficiencia : op.horasTotal;
-        var horasAgendamento = horasBrutas > 0 ? horasBrutas : PISO_DURACAO_OPERACAO_HORAS;
-        var inicioMinimo = new Date(Math.max(prevFimOrdem.getTime(), centroProntoDesde[centro].getTime()));
+        var horasBrutas =
+          recurso.fatorEficiencia > 0
+            ? op.horasTotal / recurso.fatorEficiencia
+            : op.horasTotal;
+        var horasAgendamento =
+          horasBrutas > 0 ? horasBrutas : PISO_DURACAO_OPERACAO_HORAS;
+        var inicioMinimo = new Date(
+          Math.max(prevFimOrdem.getTime(), centroProntoDesde[centro].getTime()),
+        );
 
         var melhorSlot = null,
           indiceRecurso = -1;
         centroIntervalos[centro].forEach(function (intervalos, idx) {
-          var slot = primeiroSlotLivre(intervalos, inicioMinimo, horasAgendamento);
+          var slot = primeiroSlotLivre(
+            intervalos,
+            inicioMinimo,
+            horasAgendamento,
+          );
           if (!melhorSlot || slot.fim.getTime() < melhorSlot.fim.getTime()) {
             melhorSlot = slot;
             indiceRecurso = idx;
@@ -570,7 +687,12 @@ window.Janelas.cargamaquina = (function () {
     var agora = new Date();
     estado.agendamentoAgora = agora;
     var respeitarPisoErp = !!estado.turnos.pisoDtInicial;
-    var resultado = executarPasseAgendamento(ops, agora, respeitarPisoErp, null);
+    var resultado = executarPasseAgendamento(
+      ops,
+      agora,
+      respeitarPisoErp,
+      null,
+    );
 
     if (!estado.turnos.verificarMaterial) {
       resultado.forEach(function (op) {
@@ -595,7 +717,12 @@ window.Janelas.cargamaquina = (function () {
         }
       });
       if (!mudou) break;
-      resultado = executarPasseAgendamento(ops, agora, respeitarPisoErp, pisosMateriais);
+      resultado = executarPasseAgendamento(
+        ops,
+        agora,
+        respeitarPisoErp,
+        pisosMateriais,
+      );
     }
 
     var problemasFinais = avaliarMaterialOperacoes(resultado);
@@ -643,7 +770,8 @@ window.Janelas.cargamaquina = (function () {
       var fimReal = null;
       lista.forEach(function (op) {
         var fim = op.agFimDate || op.dtFinalDate;
-        if (fim && (!fimReal || fim.getTime() > fimReal.getTime())) fimReal = fim;
+        if (fim && (!fimReal || fim.getTime() > fimReal.getTime()))
+          fimReal = fim;
       });
       var entrega = lista[0].dtFinalDate;
       if (fimReal && entrega && fimReal.getTime() > entrega.getTime()) {
@@ -654,7 +782,9 @@ window.Janelas.cargamaquina = (function () {
           fimCalculado: fimReal,
           prazoOriginal: entrega,
           atrasoHoras: (fimReal.getTime() - entrega.getTime()) / 3600000,
-          atrasoDias: Math.ceil((fimReal.getTime() - entrega.getTime()) / 86400000),
+          atrasoDias: Math.ceil(
+            (fimReal.getTime() - entrega.getTime()) / 86400000,
+          ),
         });
       }
     });
@@ -692,20 +822,25 @@ window.Janelas.cargamaquina = (function () {
     var buscaEl = $("cargamaquina-busca");
     var busca = ((buscaEl && buscaEl.value) || "").toLowerCase().trim();
     var dataDe = $("cargamaquina-dataDe") ? $("cargamaquina-dataDe").value : "";
-    var dataAte = $("cargamaquina-dataAte") ? $("cargamaquina-dataAte").value : "";
+    var dataAte = $("cargamaquina-dataAte")
+      ? $("cargamaquina-dataAte").value
+      : "";
     var dataDeTs = dataDe ? new Date(dataDe + "T00:00:00").getTime() : null;
     var dataAteTs = dataAte ? new Date(dataAte + "T23:59:59").getTime() : null;
 
-    estado.operacoesAgendadas = estado.operacoesAgendadasCompleto.filter(function (op) {
-      if (op.origem === "Interno" && !estado.filtroInterno) return false;
-      if (op.origem === "Terceiro" && !estado.filtroTerceiro) return false;
-      var inicio = op.agInicioDate || op.dtInicialDate;
-      var fim = op.agFimDate || op.dtFinalDate;
-      if (dataDeTs != null && fim && fim.getTime() < dataDeTs) return false;
-      if (dataAteTs != null && inicio && inicio.getTime() > dataAteTs) return false;
-      if (busca && op._busca.indexOf(busca) === -1) return false;
-      return true;
-    });
+    estado.operacoesAgendadas = estado.operacoesAgendadasCompleto.filter(
+      function (op) {
+        if (op.origem === "Interno" && !estado.filtroInterno) return false;
+        if (op.origem === "Terceiro" && !estado.filtroTerceiro) return false;
+        var inicio = op.agInicioDate || op.dtInicialDate;
+        var fim = op.agFimDate || op.dtFinalDate;
+        if (dataDeTs != null && fim && fim.getTime() < dataDeTs) return false;
+        if (dataAteTs != null && inicio && inicio.getTime() > dataAteTs)
+          return false;
+        if (busca && op._busca.indexOf(busca) === -1) return false;
+        return true;
+      },
+    );
 
     renderTudo();
   }
@@ -763,7 +898,9 @@ window.Janelas.cargamaquina = (function () {
     var min = null,
       max = null;
     ops.forEach(function (op) {
-      var inicio = usarAgendado ? op.agInicioDate || op.dtInicialDate : op.dtInicialDate;
+      var inicio = usarAgendado
+        ? op.agInicioDate || op.dtInicialDate
+        : op.dtInicialDate;
       var fim = usarAgendado ? op.agFimDate || op.dtFinalDate : op.dtFinalDate;
       if (inicio && (!min || inicio.getTime() < min.getTime())) min = inicio;
       if (fim && (!max || fim.getTime() > max.getTime())) max = fim;
@@ -786,7 +923,8 @@ window.Janelas.cargamaquina = (function () {
     ops.forEach(function (op) {
       var cod = op.codCentro || "";
       if (!cod) return;
-      if (!mapa.has(cod)) mapa.set(cod, { codCentro: cod, descCentro: op.descCentro || "" });
+      if (!mapa.has(cod))
+        mapa.set(cod, { codCentro: cod, descCentro: op.descCentro || "" });
     });
     return Array.from(mapa.values());
   }
@@ -813,18 +951,35 @@ window.Janelas.cargamaquina = (function () {
       return Object.assign({}, c, { pctOcupacao: pctOcupacaoCentro(c) });
     });
     var gargalo = identificarGargalo(centros);
-    if ($("cargamaquina-kpiHoras")) $("cargamaquina-kpiHoras").textContent = fmtN(horasTotal);
-    if ($("cargamaquina-kpiOrdens")) $("cargamaquina-kpiOrdens").textContent = ordens;
-    if ($("cargamaquina-kpiOperacoes")) $("cargamaquina-kpiOperacoes").textContent = ops.length;
-    if ($("cargamaquina-kpiGargalo")) $("cargamaquina-kpiGargalo").textContent = gargalo ? gargalo.codCentro + " — " + fmtN(gargalo.pctOcupacao) + "%" : "—";
+    if ($("cargamaquina-kpiHoras"))
+      $("cargamaquina-kpiHoras").textContent = fmtN(horasTotal);
+    if ($("cargamaquina-kpiOrdens"))
+      $("cargamaquina-kpiOrdens").textContent = ordens;
+    if ($("cargamaquina-kpiOperacoes"))
+      $("cargamaquina-kpiOperacoes").textContent = ops.length;
+    if ($("cargamaquina-kpiGargalo"))
+      $("cargamaquina-kpiGargalo").textContent = gargalo
+        ? gargalo.codCentro + " — " + fmtN(gargalo.pctOcupacao) + "%"
+        : "—";
   }
 
   function renderChart() {
     var canvas = $("cargamaquina-chart");
-    if (!canvas || !window.Chart) return;
-    var centros = agregarPorCentro(estado.operacoesAgendadas).sort(function (a, b) {
-      return b.horasProducao + b.horasPreparo - (a.horasProducao + a.horasPreparo);
-    });
+    if (!canvas) return;
+    if (!window.Chart) {
+      // Chart.js e carregado sob demanda: desenha assim que chegar.
+      M.carregarScript(M.LIBS.chart).then(renderChart, function (e) {
+        console.error(e);
+      });
+      return;
+    }
+    var centros = agregarPorCentro(estado.operacoesAgendadas).sort(
+      function (a, b) {
+        return (
+          b.horasProducao + b.horasPreparo - (a.horasProducao + a.horasPreparo)
+        );
+      },
+    );
     var labels = centros.map(function (c) {
       return c.codCentro + (c.descCentro ? " - " + c.descCentro : "");
     });
@@ -903,7 +1058,12 @@ window.Janelas.cargamaquina = (function () {
         return b.pctOcupacao - a.pctOcupacao;
       })
       .forEach(function (c) {
-        var classe = c.pctOcupacao > 90 ? "cm-oc-vermelho" : c.pctOcupacao >= 70 ? "cm-oc-amarelo" : "cm-oc-verde";
+        var classe =
+          c.pctOcupacao > 90
+            ? "cm-oc-vermelho"
+            : c.pctOcupacao >= 70
+              ? "cm-oc-amarelo"
+              : "cm-oc-verde";
         var ehGargalo = gargalo && gargalo.codCentro === c.codCentro;
         html +=
           '<div class="cm-ocupacao-card ' +
@@ -914,7 +1074,9 @@ window.Janelas.cargamaquina = (function () {
           M.esc(c.codCentro) +
           (c.descCentro ? " - " + M.esc(c.descCentro) : "") +
           "</span>" +
-          (ehGargalo ? '<i class="fa-solid fa-triangle-exclamation" title="Gargalo" style="color:var(--red)"></i>' : "") +
+          (ehGargalo
+            ? '<i class="fa-solid fa-triangle-exclamation" title="Gargalo" style="color:var(--red)"></i>'
+            : "") +
           "</div>" +
           '<div class="cm-oc-pct">' +
           fmtN(c.pctOcupacao) +
@@ -974,7 +1136,9 @@ window.Janelas.cargamaquina = (function () {
     var el = $("cargamaquina-violacoesMaterial");
     if (!el) return;
     var lista = extrairViolacoesMaterial(estado.operacoesAgendadasCompleto);
-    var ambiguos = estado._alertasMascaraMaterial ? Array.from(estado._alertasMascaraMaterial).sort() : [];
+    var ambiguos = estado._alertasMascaraMaterial
+      ? Array.from(estado._alertasMascaraMaterial).sort()
+      : [];
     var htmlAmbiguos = "";
     if (ambiguos.length) {
       htmlAmbiguos =
@@ -1003,10 +1167,24 @@ window.Janelas.cargamaquina = (function () {
     lista.forEach(function (op) {
       var itens = (op.agMaterialItensFaltantes || [])
         .map(function (i) {
-          return M.esc(i.codigo) + (i.dataDisponivel ? " (disp. " + fmtData(i.dataDisponivel) + ")" : " (sem previsão)");
+          return (
+            M.esc(i.codigo) +
+            (i.dataDisponivel
+              ? " (disp. " + fmtData(i.dataDisponivel) + ")"
+              : " (sem previsão)")
+          );
         })
         .join(", ");
-      html += "<tr><td>" + M.esc(op.numOrdem) + "</td><td>" + M.esc(op.descOperacao) + "</td><td>" + M.esc(op.codCentro) + "</td><td>" + itens + "</td></tr>";
+      html +=
+        "<tr><td>" +
+        M.esc(op.numOrdem) +
+        "</td><td>" +
+        M.esc(op.descOperacao) +
+        "</td><td>" +
+        M.esc(op.codCentro) +
+        "</td><td>" +
+        itens +
+        "</td></tr>";
     });
     html += "</tbody></table></div></details>";
     el.innerHTML = html;
@@ -1015,9 +1193,11 @@ window.Janelas.cargamaquina = (function () {
   function renderListaCentros() {
     var el = $("cargamaquina-listaCentros");
     if (!el) return;
-    var centros = agregarPorCentro(estado.operacoesAgendadas).sort(function (a, b) {
-      return String(a.codCentro).localeCompare(String(b.codCentro));
-    });
+    var centros = agregarPorCentro(estado.operacoesAgendadas).sort(
+      function (a, b) {
+        return String(a.codCentro).localeCompare(String(b.codCentro));
+      },
+    );
     var html = "";
     centros.forEach(function (c) {
       var ops = c.operacoes.slice().sort(function (a, b) {
@@ -1051,7 +1231,9 @@ window.Janelas.cargamaquina = (function () {
       });
       html += "</tbody></table></div></details>";
     });
-    el.innerHTML = html || '<div class="vazio-aviso">Nenhuma operação para os filtros atuais.</div>';
+    el.innerHTML =
+      html ||
+      '<div class="vazio-aviso">Nenhuma operação para os filtros atuais.</div>';
   }
 
   function renderTemposPadrao() {
@@ -1079,7 +1261,8 @@ window.Janelas.cargamaquina = (function () {
       if (op.tempoEstimado) g.estimado++;
     });
     if (!porCentro.size) {
-      el.innerHTML = '<div class="vazio-aviso">Calcule a Carga Máquina ao menos uma vez para ver os centros/operações.</div>';
+      el.innerHTML =
+        '<div class="vazio-aviso">Calcule a Carga Máquina ao menos uma vez para ver os centros/operações.</div>';
       return;
     }
     var html = "";
@@ -1091,8 +1274,16 @@ window.Janelas.cargamaquina = (function () {
           '<details class="cm-tempos-centro"><summary>' +
           M.esc(cod) +
           (g.descCentro ? " - " + M.esc(g.descCentro) : "") +
-          (g.semTempo ? ' <span class="contagem-chip" style="background:rgba(239,68,68,.15);color:var(--red)">' + g.semTempo + " sem tempo</span>" : "") +
-          (g.estimado ? ' <span class="contagem-chip" style="background:rgba(234,179,8,.15);color:var(--yellow)">' + g.estimado + " estimado</span>" : "") +
+          (g.semTempo
+            ? ' <span class="contagem-chip" style="background:rgba(239,68,68,.15);color:var(--red)">' +
+              g.semTempo +
+              " sem tempo</span>"
+            : "") +
+          (g.estimado
+            ? ' <span class="contagem-chip" style="background:rgba(234,179,8,.15);color:var(--yellow)">' +
+              g.estimado +
+              " estimado</span>"
+            : "") +
           "</summary>";
         Array.from(g.itens.values()).forEach(function (it) {
           var chave = chaveTempoPadrao(it.codCentro, it.codOperacao);
@@ -1130,7 +1321,15 @@ window.Janelas.cargamaquina = (function () {
     var itens = [];
     var idc = 1;
     function addMin(base, min) {
-      return new Date(base.getFullYear(), base.getMonth(), base.getDate(), 0, min, 0, 0);
+      return new Date(
+        base.getFullYear(),
+        base.getMonth(),
+        base.getDate(),
+        0,
+        min,
+        0,
+        0,
+      );
     }
     function bg(ini, f, cls) {
       if (f.getTime() <= ini.getTime()) return;
@@ -1142,19 +1341,43 @@ window.Janelas.cargamaquina = (function () {
         className: cls,
       });
     }
-    var atual = new Date(inicio.getFullYear(), inicio.getMonth(), inicio.getDate());
+    var atual = new Date(
+      inicio.getFullYear(),
+      inicio.getMonth(),
+      inicio.getDate(),
+    );
     var limite = new Date(fim.getFullYear(), fim.getMonth(), fim.getDate() + 1);
     var guarda = 0;
     while (atual.getTime() < limite.getTime() && guarda++ < 3660) {
       var diaSemana = atual.getDay();
       var feriado = feriadoDoDia(atual);
       if (diaSemana === 0 || diaSemana === 6 || feriado) {
-        bg(new Date(atual), addMin(atual, 1440), feriado ? "cm-bg-feriado" : "cm-bg-inativo");
+        bg(
+          new Date(atual),
+          addMin(atual, 1440),
+          feriado ? "cm-bg-feriado" : "cm-bg-inativo",
+        );
       } else {
-        if (cfg.turno1.iniMin > 0) bg(addMin(atual, 0), addMin(atual, cfg.turno1.iniMin), "cm-bg-inativo");
-        if (cfg.turno2.duracao > 0 && cfg.turno2.iniMin > cfg.turno1.fimMin) bg(addMin(atual, cfg.turno1.fimMin), addMin(atual, cfg.turno2.iniMin), "cm-bg-inativo");
-        var fimUltimoTurno = cfg.turno2.duracao > 0 ? cfg.turno2.fimMin : cfg.turno1.fimMin;
-        if (fimUltimoTurno < 1440) bg(addMin(atual, fimUltimoTurno), addMin(atual, 1440), "cm-bg-inativo");
+        if (cfg.turno1.iniMin > 0)
+          bg(
+            addMin(atual, 0),
+            addMin(atual, cfg.turno1.iniMin),
+            "cm-bg-inativo",
+          );
+        if (cfg.turno2.duracao > 0 && cfg.turno2.iniMin > cfg.turno1.fimMin)
+          bg(
+            addMin(atual, cfg.turno1.fimMin),
+            addMin(atual, cfg.turno2.iniMin),
+            "cm-bg-inativo",
+          );
+        var fimUltimoTurno =
+          cfg.turno2.duracao > 0 ? cfg.turno2.fimMin : cfg.turno1.fimMin;
+        if (fimUltimoTurno < 1440)
+          bg(
+            addMin(atual, fimUltimoTurno),
+            addMin(atual, 1440),
+            "cm-bg-inativo",
+          );
       }
       atual.setDate(atual.getDate() + 1);
     }
@@ -1178,7 +1401,8 @@ window.Janelas.cargamaquina = (function () {
     var chave = codItem || "";
     if (_corItemCache.has(chave)) return _corItemCache.get(chave);
     var hash = 0;
-    for (var i = 0; i < chave.length; i++) hash = (hash * 31 + chave.charCodeAt(i)) >>> 0;
+    for (var i = 0; i < chave.length; i++)
+      hash = (hash * 31 + chave.charCodeAt(i)) >>> 0;
     var cor = "hsl(" + (hash % 360) + ", 58%, 42%)";
     _corItemCache.set(chave, cor);
     return cor;
@@ -1186,7 +1410,15 @@ window.Janelas.cargamaquina = (function () {
 
   function renderTimeline() {
     var container = $("cargamaquina-gantt");
-    if (!container || !window.vis) return;
+    if (!container) return;
+    if (!window.vis) {
+      // vis-timeline e carregado sob demanda: desenha assim que chegar.
+      M.carregarCSS(M.LIBS.visCss);
+      M.carregarScript(M.LIBS.vis).then(renderTimeline, function (e) {
+        console.error(e);
+      });
+      return;
+    }
     var ops = estado.operacoesAgendadas;
 
     var infoCentro = {};
@@ -1207,7 +1439,9 @@ window.Janelas.cargamaquina = (function () {
       codsOrdenados.map(function (cod, i) {
         return {
           id: cod,
-          content: M.esc(cod) + (infoCentro[cod] ? " - " + M.esc(infoCentro[cod]) : ""),
+          content:
+            M.esc(cod) +
+            (infoCentro[cod] ? " - " + M.esc(infoCentro[cod]) : ""),
           order: i,
         };
       }),
@@ -1226,20 +1460,27 @@ window.Janelas.cargamaquina = (function () {
       var inicio = op.agInicioDate || op.dtInicialDate;
       var fim = op.agFimDate || op.dtFinalDate;
       if (!inicio || !fim) return;
-      if (fim.getTime() <= inicio.getTime()) fim = new Date(inicio.getTime() + PISO_DURACAO_OPERACAO_HORAS * 3600000);
+      if (fim.getTime() <= inicio.getTime())
+        fim = new Date(
+          inicio.getTime() + PISO_DURACAO_OPERACAO_HORAS * 3600000,
+        );
       if (!minD || inicio.getTime() < minD.getTime()) minD = inicio;
       if (!maxD || fim.getTime() > maxD.getTime()) maxD = fim;
       var itemId = idCounter++;
       // op-origem-* nao pinta mais o fundo do bloco (isso agora e' por item,
       // ver corPorItem) - vira so uma faixa lateral (border-left) pra ainda
       // dar pra distinguir Interno/Terceiro so' de bater o olho.
-      var classes = ["gantt-op-" + itemId, op.origem === "Terceiro" ? "op-origem-terceiro" : "op-origem-interno"];
+      var classes = [
+        "gantt-op-" + itemId,
+        op.origem === "Terceiro" ? "op-origem-terceiro" : "op-origem-interno",
+      ];
       if (!itemIdsPorOrdem[op.numOrdem]) itemIdsPorOrdem[op.numOrdem] = [];
       itemIdsPorOrdem[op.numOrdem].push({
         itemId: itemId,
         seq: Number(op.seq) || 0,
       });
-      var atrasada = estado._numsAtrasados && estado._numsAtrasados.has(op.numOrdem);
+      var atrasada =
+        estado._numsAtrasados && estado._numsAtrasados.has(op.numOrdem);
       if (atrasada) classes.push("op-atraso");
       if (op.agMaterialOk === false) classes.push("op-material-sem-previsao");
       else if (op.agEmpurradaPorMaterial) classes.push("op-material-empurrada");
@@ -1254,10 +1495,24 @@ window.Janelas.cargamaquina = (function () {
         "Origem: " + (op.origem || "—"),
         "Recurso " + (op.agRecurso || 1) + " de " + recurso.quantidade,
       ];
-      if (op.tempoEstimado) linhasTitle.push("⏱ Tempo estimado (padrão cadastrado, sem tempo no ERP)");
+      if (op.tempoEstimado)
+        linhasTitle.push(
+          "⏱ Tempo estimado (padrão cadastrado, sem tempo no ERP)",
+        );
       if (atrasada) {
-        var v = estado._violacoesPorOrdem && estado._violacoesPorOrdem.get(op.numOrdem);
-        linhasTitle.push("⚠ Atraso previsto" + (v ? ": " + v.atrasoDias + "d (prazo " + fmtDataSimples(v.prazoOriginal) + ")" : ""));
+        var v =
+          estado._violacoesPorOrdem &&
+          estado._violacoesPorOrdem.get(op.numOrdem);
+        linhasTitle.push(
+          "⚠ Atraso previsto" +
+            (v
+              ? ": " +
+                v.atrasoDias +
+                "d (prazo " +
+                fmtDataSimples(v.prazoOriginal) +
+                ")"
+              : ""),
+        );
       }
       if (op.agMaterialOk === false) {
         var faltantes = (op.agMaterialItensFaltantes || [])
@@ -1266,7 +1521,9 @@ window.Janelas.cargamaquina = (function () {
               i.codigo +
               " (" +
               fmtN(i.faltaQtd) +
-              (i.dataDisponivel ? ", disp. " + fmtDataSimples(i.dataDisponivel) : ", sem previsão de recebimento") +
+              (i.dataDisponivel
+                ? ", disp. " + fmtDataSimples(i.dataDisponivel)
+                : ", sem previsão de recebimento") +
               (i.ordemFornecedora ? ", ordem " + i.ordemFornecedora : "") +
               ")"
             );
@@ -1302,7 +1559,8 @@ window.Janelas.cargamaquina = (function () {
       var padIni = new Date(minD.getTime() - 21 * 86400000);
       var padFim = new Date(maxD.getTime() + 21 * 86400000);
       var maxSpanMs = 400 * 86400000;
-      if (padFim.getTime() - padIni.getTime() > maxSpanMs) padFim = new Date(padIni.getTime() + maxSpanMs);
+      if (padFim.getTime() - padIni.getTime() > maxSpanMs)
+        padFim = new Date(padIni.getTime() + maxSpanMs);
       construirItensInativos(padIni, padFim).forEach(function (bgItem) {
         items.add(bgItem);
       });
@@ -1393,7 +1651,10 @@ window.Janelas.cargamaquina = (function () {
     // muda o pan/zoom (evento "changed") ou o container muda de tamanho
     // (ResizeObserver, ex: recolher a sidebar/redimensionar a janela).
     timeline.on("changed", function () {
-      desenharSetasPrecedencia(estado._setasAtuais, estado._setasAtuaisAtrasada);
+      desenharSetasPrecedencia(
+        estado._setasAtuais,
+        estado._setasAtuaisAtrasada,
+      );
     });
     if (typeof ResizeObserver !== "undefined") {
       if (estado._resizeObs) estado._resizeObs.disconnect();
@@ -1401,7 +1662,10 @@ window.Janelas.cargamaquina = (function () {
         if (!timeline) return;
         try {
           timeline.redraw();
-          desenharSetasPrecedencia(estado._setasAtuais, estado._setasAtuaisAtrasada);
+          desenharSetasPrecedencia(
+            estado._setasAtuais,
+            estado._setasAtuaisAtrasada,
+          );
         } catch (e) {}
       });
       estado._resizeObs.observe(container);
@@ -1445,7 +1709,12 @@ window.Janelas.cargamaquina = (function () {
       });
     }
     (estado.operacoesAgendadas || []).forEach(function (opAtual) {
-      if (opAtual.numOrdem !== op.numOrdem || !opAtual.agOrdensFornecedoras || !opAtual.agOrdensFornecedoras.length) return;
+      if (
+        opAtual.numOrdem !== op.numOrdem ||
+        !opAtual.agOrdensFornecedoras ||
+        !opAtual.agOrdensFornecedoras.length
+      )
+        return;
       var itemAtual = cadeia.find(function (c) {
         return c.seq === (Number(opAtual.seq) || 0);
       });
@@ -1461,7 +1730,8 @@ window.Janelas.cargamaquina = (function () {
         });
       });
     });
-    var atrasada = estado._numsAtrasados && estado._numsAtrasados.has(op.numOrdem);
+    var atrasada =
+      estado._numsAtrasados && estado._numsAtrasados.has(op.numOrdem);
     desenharSetasPrecedencia(pares, atrasada);
   }
 
@@ -1496,12 +1766,40 @@ window.Janelas.cargamaquina = (function () {
       var x2 = rPara.left + rPara.width / 2 - containerRect.left;
       var y2 = rPara.top + rPara.height / 2 - containerRect.top;
       var midX = (x1 + x2) / 2;
-      var d = "M" + x1 + "," + y1 + " C" + midX + "," + y1 + " " + midX + "," + y2 + " " + x2 + "," + y2;
+      var d =
+        "M" +
+        x1 +
+        "," +
+        y1 +
+        " C" +
+        midX +
+        "," +
+        y1 +
+        " " +
+        midX +
+        "," +
+        y2 +
+        " " +
+        x2 +
+        "," +
+        y2;
       var path = document.createElementNS("http://www.w3.org/2000/svg", "path");
       path.setAttribute("d", d);
       var ehMaterial = par.tipo === "material";
-      path.setAttribute("class", "gantt-seta-path" + (ehMaterial ? " material" : "") + (atrasada && !ehMaterial ? " atraso" : ""));
-      path.setAttribute("marker-end", ehMaterial ? "url(#cmSetaPontaMaterial)" : atrasada ? "url(#cmSetaPontaAtraso)" : "url(#cmSetaPonta)");
+      path.setAttribute(
+        "class",
+        "gantt-seta-path" +
+          (ehMaterial ? " material" : "") +
+          (atrasada && !ehMaterial ? " atraso" : ""),
+      );
+      path.setAttribute(
+        "marker-end",
+        ehMaterial
+          ? "url(#cmSetaPontaMaterial)"
+          : atrasada
+            ? "url(#cmSetaPontaAtraso)"
+            : "url(#cmSetaPonta)",
+      );
       svg.appendChild(path);
     });
   }
@@ -1512,16 +1810,21 @@ window.Janelas.cargamaquina = (function () {
     var centro = (range.start.getTime() + range.end.getTime()) / 2;
     var duracaoAtual = range.end.getTime() - range.start.getTime();
     var novaDuracao = duracaoAtual / fator;
-    timeline.setWindow(new Date(centro - novaDuracao / 2), new Date(centro + novaDuracao / 2));
+    timeline.setWindow(
+      new Date(centro - novaDuracao / 2),
+      new Date(centro + novaDuracao / 2),
+    );
     zoomPercent = Math.max(10, Math.round(zoomPercent * fator));
-    if ($("cargamaquina-zoomLabel")) $("cargamaquina-zoomLabel").textContent = zoomPercent + "%";
+    if ($("cargamaquina-zoomLabel"))
+      $("cargamaquina-zoomLabel").textContent = zoomPercent + "%";
   }
 
   function ganttAjustar() {
     if (!timeline) return;
     timeline.fit();
     zoomPercent = 100;
-    if ($("cargamaquina-zoomLabel")) $("cargamaquina-zoomLabel").textContent = "100%";
+    if ($("cargamaquina-zoomLabel"))
+      $("cargamaquina-zoomLabel").textContent = "100%";
   }
 
   function ganttIrParaHoje() {
@@ -1549,34 +1852,66 @@ window.Janelas.cargamaquina = (function () {
   function abrirModalOperacao(op) {
     var body = $("cargamaquina-modalOperacaoBody");
     if (!body) return;
-    var violacao = estado._violacoesPorOrdem && estado._violacoesPorOrdem.get(op.numOrdem);
+    var violacao =
+      estado._violacoesPorOrdem && estado._violacoesPorOrdem.get(op.numOrdem);
     var recurso = recursoCentro(op.codCentro);
-    $("cargamaquina-modalOperacaoTitulo").innerHTML = '<i class="fa-solid fa-diagram-project" style="color: var(--accent)"></i> Ordem ' + M.esc(op.numOrdem) + " — " + M.esc(op.codItem);
+    $("cargamaquina-modalOperacaoTitulo").innerHTML =
+      '<i class="fa-solid fa-diagram-project" style="color: var(--accent)"></i> Ordem ' +
+      M.esc(op.numOrdem) +
+      " — " +
+      M.esc(op.codItem);
 
     var h = "";
-    h += '<div class="modal-section-title"><i class="fa-solid fa-box-open"></i> Ordem</div>';
+    h +=
+      '<div class="modal-section-title"><i class="fa-solid fa-box-open"></i> Ordem</div>';
     h += campoModal("Item", op.codItem + " — " + (op.descricao || ""));
-    h += campoModal("Quantidade pendente", fmtN(op.qtdePendente) + " " + (op.unidMed || ""));
-    h += campoModal("Prazo original (ERP)", fmtDataSimples(op.dtInicialDate) + " → " + fmtDataSimples(op.dtFinalDate));
+    h += campoModal(
+      "Quantidade pendente",
+      fmtN(op.qtdePendente) + " " + (op.unidMed || ""),
+    );
+    h += campoModal(
+      "Prazo original (ERP)",
+      fmtDataSimples(op.dtInicialDate) + " → " + fmtDataSimples(op.dtFinalDate),
+    );
 
-    h += '<div class="modal-section-title"><i class="fa-solid fa-gear"></i> Operação</div>';
+    h +=
+      '<div class="modal-section-title"><i class="fa-solid fa-gear"></i> Operação</div>';
     h += campoModal("Sequência", op.seq);
-    h += campoModal("Operação", (op.descOperacao || "") + " (" + op.codOperacao + ")");
-    h += campoModal("Centro de trabalho", (op.descCentro || "") + " (" + op.codCentro + ")");
+    h += campoModal(
+      "Operação",
+      (op.descOperacao || "") + " (" + op.codOperacao + ")",
+    );
+    h += campoModal(
+      "Centro de trabalho",
+      (op.descCentro || "") + " (" + op.codCentro + ")",
+    );
     h += campoModal("Origem", op.origem || "—");
-    h += campoModal("Recurso", (op.agRecurso || 1) + " de " + recurso.quantidade);
+    h += campoModal(
+      "Recurso",
+      (op.agRecurso || 1) + " de " + recurso.quantidade,
+    );
     h +=
       '<div class="det-campo"><div class="det-label">Tempo padrão</div><div class="det-valor">' +
       (op.tempoEstimado
-        ? M.esc((op.tempoPadraoSeg || 0) + " s / un.") + ' <span class="badge" style="background:rgba(234,179,8,.18);color:var(--yellow-soft-text)">estimado</span>'
+        ? M.esc((op.tempoPadraoSeg || 0) + " s / un.") +
+          ' <span class="badge" style="background:rgba(234,179,8,.18);color:var(--yellow-soft-text)">estimado</span>'
         : M.esc((op.tempo || 0) + " " + (op.unidMedTempo || "") + " / un.")) +
       "</div></div>";
     h += campoModal("Tempo de preparo", (op.tempoPreparo || 0) + " s");
     h += campoModal("Carga total", fmtN(op.horasTotal) + " h");
 
-    h += '<div class="modal-section-title"><i class="fa-solid fa-timeline"></i> ' + (op.agInicioDate ? "Agendamento calculado" : "Datas da ordem (ERP)") + "</div>";
-    h += campoModal("Início" + (op.agInicioDate ? " calculado" : ""), fmtData(op.agInicioDate || op.dtInicialDate));
-    h += campoModal("Fim" + (op.agFimDate ? " calculado" : ""), fmtData(op.agFimDate || op.dtFinalDate));
+    h +=
+      '<div class="modal-section-title"><i class="fa-solid fa-timeline"></i> ' +
+      (op.agInicioDate ? "Agendamento calculado" : "Datas da ordem (ERP)") +
+      "</div>";
+    h += campoModal(
+      "Início" + (op.agInicioDate ? " calculado" : ""),
+      fmtData(op.agInicioDate || op.dtInicialDate),
+    );
+    h += campoModal(
+      "Fim" + (op.agFimDate ? " calculado" : ""),
+      fmtData(op.agFimDate || op.dtFinalDate),
+    );
     if (violacao) {
       h +=
         '<div class="det-campo"><div class="det-label">Situação</div><div class="det-valor" style="color:var(--red)"><i class="fa-solid fa-triangle-exclamation"></i> Atraso previsto de ' +
@@ -1585,23 +1920,46 @@ window.Janelas.cargamaquina = (function () {
         M.esc(fmtDataSimples(violacao.prazoOriginal)) +
         "</div></div>";
     } else {
-      h += '<div class="det-campo"><div class="det-label">Situação</div><div class="det-valor" style="color:var(--green)">Dentro do prazo</div></div>';
+      h +=
+        '<div class="det-campo"><div class="det-label">Situação</div><div class="det-valor" style="color:var(--green)">Dentro do prazo</div></div>';
     }
     if (op.agMaterialOk === false) {
       var itens = (op.agMaterialItensFaltantes || [])
         .map(function (i) {
-          return M.esc(i.codigo) + (i.dataDisponivel ? " (disp. " + fmtDataSimples(i.dataDisponivel) : " (sem previsão") + (i.ordemFornecedora ? " — ordem " + M.esc(i.ordemFornecedora) : "") + ")";
+          return (
+            M.esc(i.codigo) +
+            (i.dataDisponivel
+              ? " (disp. " + fmtDataSimples(i.dataDisponivel)
+              : " (sem previsão") +
+            (i.ordemFornecedora
+              ? " — ordem " + M.esc(i.ordemFornecedora)
+              : "") +
+            ")"
+          );
         })
         .join(", ");
-      h += '<div class="det-campo"><div class="det-label">Material</div><div class="det-valor" style="color:var(--red)"><i class="fa-solid fa-boxes-packing"></i> Faltando: ' + itens + "</div></div>";
+      h +=
+        '<div class="det-campo"><div class="det-label">Material</div><div class="det-valor" style="color:var(--red)"><i class="fa-solid fa-boxes-packing"></i> Faltando: ' +
+        itens +
+        "</div></div>";
     } else if (op.agEmpurradaPorMaterial) {
       h +=
         '<div class="det-campo"><div class="det-label">Material</div><div class="det-valor" style="color:var(--yellow-soft-text)"><i class="fa-solid fa-boxes-packing"></i> Ordem empurrada por disponibilidade de material (já resolvido)</div></div>';
     }
     if (op.componentes && op.componentes.length) {
-      h += '<div class="modal-section-title"><i class="fa-solid fa-cubes"></i> Componentes</div>';
+      h +=
+        '<div class="modal-section-title"><i class="fa-solid fa-cubes"></i> Componentes</div>';
       op.componentes.forEach(function (c) {
-        h += campoModal(c.codItem + " — " + (c.descItem || ""), fmtN(c.qtdePendenteNecessidade != null ? c.qtdePendenteNecessidade : c.qtdeNecessaria) + " " + (c.unidMed || ""));
+        h += campoModal(
+          c.codItem + " — " + (c.descItem || ""),
+          fmtN(
+            c.qtdePendenteNecessidade != null
+              ? c.qtdePendenteNecessidade
+              : c.qtdeNecessaria,
+          ) +
+            " " +
+            (c.unidMed || ""),
+        );
       });
     }
     h +=
@@ -1620,7 +1978,9 @@ window.Janelas.cargamaquina = (function () {
     renderSidebarOrdens();
     destacarOrdemNoGantt(numOrdem);
     $("cargamaquina-modalOperacao").classList.remove("show");
-    var el = document.querySelector('.cm-sidebar-item[data-num-ordem="' + CSS.escape(String(numOrdem)) + '"]');
+    var el = document.querySelector(
+      '.cm-sidebar-item[data-num-ordem="' + CSS.escape(String(numOrdem)) + '"]',
+    );
     if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
   }
 
@@ -1635,7 +1995,11 @@ window.Janelas.cargamaquina = (function () {
     var ordens = agregarPorOrdem(estado.operacoesAgendadasCompleto);
     if (busca) {
       ordens = ordens.filter(function (o) {
-        return (o.numOrdem + " " + o.codItem + " " + o.descricao).toLowerCase().indexOf(busca) !== -1;
+        return (
+          (o.numOrdem + " " + o.codItem + " " + o.descricao)
+            .toLowerCase()
+            .indexOf(busca) !== -1
+        );
       });
     }
     ordens.sort(function (a, b) {
@@ -1671,29 +2035,42 @@ window.Janelas.cargamaquina = (function () {
   async function prepararConfigTurnos() {
     await garantirConfigCarregada();
     var t = estado.turnos;
-    if ($("cargamaquina-turno1Inicio")) $("cargamaquina-turno1Inicio").value = t.turno1Inicio;
-    if ($("cargamaquina-turno1Fim")) $("cargamaquina-turno1Fim").value = t.turno1Fim;
-    if ($("cargamaquina-turno2Inicio")) $("cargamaquina-turno2Inicio").value = t.turno2Inicio;
-    if ($("cargamaquina-turno2Fim")) $("cargamaquina-turno2Fim").value = t.turno2Fim;
-    if ($("cargamaquina-schedToggleInput")) $("cargamaquina-schedToggleInput").checked = !!t.agendamento;
-    if ($("cargamaquina-pisoDtInicialInput")) $("cargamaquina-pisoDtInicialInput").checked = !!t.pisoDtInicial;
-    if ($("cargamaquina-verificarMaterialInput")) $("cargamaquina-verificarMaterialInput").checked = !!t.verificarMaterial;
+    if ($("cargamaquina-turno1Inicio"))
+      $("cargamaquina-turno1Inicio").value = t.turno1Inicio;
+    if ($("cargamaquina-turno1Fim"))
+      $("cargamaquina-turno1Fim").value = t.turno1Fim;
+    if ($("cargamaquina-turno2Inicio"))
+      $("cargamaquina-turno2Inicio").value = t.turno2Inicio;
+    if ($("cargamaquina-turno2Fim"))
+      $("cargamaquina-turno2Fim").value = t.turno2Fim;
+    if ($("cargamaquina-schedToggleInput"))
+      $("cargamaquina-schedToggleInput").checked = !!t.agendamento;
+    if ($("cargamaquina-pisoDtInicialInput"))
+      $("cargamaquina-pisoDtInicialInput").checked = !!t.pisoDtInicial;
+    if ($("cargamaquina-verificarMaterialInput"))
+      $("cargamaquina-verificarMaterialInput").checked = !!t.verificarMaterial;
     if (estado._turnosWired) return;
     estado._turnosWired = true;
-    $("cargamaquina-btnSalvarTurnos").addEventListener("click", async function () {
-      estado.turnos = {
-        turno1Inicio: $("cargamaquina-turno1Inicio").value || "07:30",
-        turno1Fim: $("cargamaquina-turno1Fim").value || "11:40",
-        turno2Inicio: $("cargamaquina-turno2Inicio").value || "12:40",
-        turno2Fim: $("cargamaquina-turno2Fim").value || "17:30",
-        agendamento: $("cargamaquina-schedToggleInput").checked,
-        pisoDtInicial: $("cargamaquina-pisoDtInicialInput").checked,
-        verificarMaterial: $("cargamaquina-verificarMaterialInput").checked,
-      };
-      await configSet(CHAVE_TURNOS, estado.turnos);
-      invalidarTurnosConfigCache();
-      feedbackConfig("cargamaquina-feedbackTurnos", 'Configurações salvas — clique em "Calcular Carga Máquina" para aplicar.');
-    });
+    $("cargamaquina-btnSalvarTurnos").addEventListener(
+      "click",
+      async function () {
+        estado.turnos = {
+          turno1Inicio: $("cargamaquina-turno1Inicio").value || "07:30",
+          turno1Fim: $("cargamaquina-turno1Fim").value || "11:40",
+          turno2Inicio: $("cargamaquina-turno2Inicio").value || "12:40",
+          turno2Fim: $("cargamaquina-turno2Fim").value || "17:30",
+          agendamento: $("cargamaquina-schedToggleInput").checked,
+          pisoDtInicial: $("cargamaquina-pisoDtInicialInput").checked,
+          verificarMaterial: $("cargamaquina-verificarMaterialInput").checked,
+        };
+        await configSet(CHAVE_TURNOS, estado.turnos);
+        invalidarTurnosConfigCache();
+        feedbackConfig(
+          "cargamaquina-feedbackTurnos",
+          'Configurações salvas — clique em "Calcular Carga Máquina" para aplicar.',
+        );
+      },
+    );
   }
 
   function renderFeriadosUI() {
@@ -1710,7 +2087,8 @@ window.Janelas.cargamaquina = (function () {
         idx +
         '"><i class="fa-solid fa-xmark"></i></button></div>';
     });
-    el.innerHTML = html || '<div class="config-vazio">Nenhum feriado cadastrado.</div>';
+    el.innerHTML =
+      html || '<div class="config-vazio">Nenhum feriado cadastrado.</div>';
   }
 
   async function prepararConfigFeriados() {
@@ -1746,15 +2124,24 @@ window.Janelas.cargamaquina = (function () {
       estado.feriados.splice(Number(btn.dataset.idx), 1);
       renderFeriadosUI();
     });
-    $("cargamaquina-btnRestaurarFeriados").addEventListener("click", function () {
-      estado.feriados = FERIADOS_PADRAO.slice();
-      renderFeriadosUI();
-    });
-    $("cargamaquina-btnSalvarFeriados").addEventListener("click", async function () {
-      await configSet(CHAVE_FERIADOS, estado.feriados);
-      invalidarTurnosConfigCache();
-      feedbackConfig("cargamaquina-feedbackFeriados", 'Feriados salvos — clique em "Calcular Carga Máquina" para aplicar.');
-    });
+    $("cargamaquina-btnRestaurarFeriados").addEventListener(
+      "click",
+      function () {
+        estado.feriados = FERIADOS_PADRAO.slice();
+        renderFeriadosUI();
+      },
+    );
+    $("cargamaquina-btnSalvarFeriados").addEventListener(
+      "click",
+      async function () {
+        await configSet(CHAVE_FERIADOS, estado.feriados);
+        invalidarTurnosConfigCache();
+        feedbackConfig(
+          "cargamaquina-feedbackFeriados",
+          'Feriados salvos — clique em "Calcular Carga Máquina" para aplicar.',
+        );
+      },
+    );
   }
 
   function centrosPadraoUniao() {
@@ -1782,7 +2169,8 @@ window.Janelas.cargamaquina = (function () {
     });
     Object.keys(estado.recursosCentros || {}).forEach(function (cod) {
       var r = estado.recursosCentros[cod];
-      if (r && r.nome && !mapa.has(cod)) mapa.set(cod, { codCentro: cod, descCentro: r.nome });
+      if (r && r.nome && !mapa.has(cod))
+        mapa.set(cod, { codCentro: cod, descCentro: r.nome });
     });
     return Array.from(mapa.values())
       .filter(function (c) {
@@ -1795,7 +2183,11 @@ window.Janelas.cargamaquina = (function () {
         var oa = ra && ra.ordem != null ? ra.ordem : Infinity;
         var ob = rb && rb.ordem != null ? rb.ordem : Infinity;
         if (oa !== ob) return oa - ob;
-        return String(a.codCentro).localeCompare(String(b.codCentro), undefined, { numeric: true });
+        return String(a.codCentro).localeCompare(
+          String(b.codCentro),
+          undefined,
+          { numeric: true },
+        );
       });
   }
 
@@ -1837,7 +2229,8 @@ window.Janelas.cargamaquina = (function () {
     if (!el) return;
     var centros = listarCentrosRecursos();
     if (!centros.length) {
-      el.innerHTML = '<div class="config-vazio">Nenhum centro de trabalho carregado ainda.</div>';
+      el.innerHTML =
+        '<div class="config-vazio">Nenhum centro de trabalho carregado ainda.</div>';
       return;
     }
     var html = "";
@@ -1897,44 +2290,61 @@ window.Janelas.cargamaquina = (function () {
       $("cargamaquina-novoCentroNome").value = "";
       renderRecursosCentros();
     });
-    $("cargamaquina-recursosCentrosLista").addEventListener("click", function (e) {
-      var btnMover = e.target.closest("[data-mover]");
-      if (btnMover) {
-        moverCentro(btnMover.dataset.mover, Number(btnMover.dataset.dir));
-        return;
-      }
-      var btn = e.target.closest("[data-remover]");
-      if (!btn) return;
-      var cod = btn.dataset.remover;
-      estado.recursosCentros = estado.recursosCentros || {};
-      var atual = estado.recursosCentros[cod] || {};
-      estado.recursosCentros[cod] = Object.assign({}, atual, {
-        excluido: true,
-      });
-      renderRecursosCentros();
-    });
-    $("cargamaquina-btnRestaurarCentros").addEventListener("click", function () {
-      estado.recursosCentros = {};
-      renderRecursosCentros();
-    });
-    $("cargamaquina-btnSalvarRecursos").addEventListener("click", async function () {
-      var inputs = document.querySelectorAll("#cargamaquina-recursosCentrosLista input[data-cod]");
-      var novo = Object.assign({}, estado.recursosCentros);
-      inputs.forEach(function (input) {
-        var cod = input.dataset.cod,
-          campo = input.dataset.campo;
-        var atual = novo[cod] || {};
-        atual[campo] = Number(input.value) || (campo === "eficiencia" ? 100 : 1);
-        novo[cod] = atual;
-      });
-      estado.recursosCentros = novo;
-      await configSet(CHAVE_RECURSOS_CENTROS, estado.recursosCentros);
-      feedbackConfig("cargamaquina-feedbackRecursos", 'Capacidade dos centros salva — clique em "Calcular Carga Máquina" para aplicar.');
-    });
+    $("cargamaquina-recursosCentrosLista").addEventListener(
+      "click",
+      function (e) {
+        var btnMover = e.target.closest("[data-mover]");
+        if (btnMover) {
+          moverCentro(btnMover.dataset.mover, Number(btnMover.dataset.dir));
+          return;
+        }
+        var btn = e.target.closest("[data-remover]");
+        if (!btn) return;
+        var cod = btn.dataset.remover;
+        estado.recursosCentros = estado.recursosCentros || {};
+        var atual = estado.recursosCentros[cod] || {};
+        estado.recursosCentros[cod] = Object.assign({}, atual, {
+          excluido: true,
+        });
+        renderRecursosCentros();
+      },
+    );
+    $("cargamaquina-btnRestaurarCentros").addEventListener(
+      "click",
+      function () {
+        estado.recursosCentros = {};
+        renderRecursosCentros();
+      },
+    );
+    $("cargamaquina-btnSalvarRecursos").addEventListener(
+      "click",
+      async function () {
+        var inputs = document.querySelectorAll(
+          "#cargamaquina-recursosCentrosLista input[data-cod]",
+        );
+        var novo = Object.assign({}, estado.recursosCentros);
+        inputs.forEach(function (input) {
+          var cod = input.dataset.cod,
+            campo = input.dataset.campo;
+          var atual = novo[cod] || {};
+          atual[campo] =
+            Number(input.value) || (campo === "eficiencia" ? 100 : 1);
+          novo[cod] = atual;
+        });
+        estado.recursosCentros = novo;
+        await configSet(CHAVE_RECURSOS_CENTROS, estado.recursosCentros);
+        feedbackConfig(
+          "cargamaquina-feedbackRecursos",
+          'Capacidade dos centros salva — clique em "Calcular Carga Máquina" para aplicar.',
+        );
+      },
+    );
   }
 
   async function salvarTemposPadrao(senha) {
-    var inputs = document.querySelectorAll("#cargamaquina-temposPadrao input[data-chave]");
+    var inputs = document.querySelectorAll(
+      "#cargamaquina-temposPadrao input[data-chave]",
+    );
     var novo = Object.assign({}, estado.temposPadrao);
     inputs.forEach(function (input) {
       var chave = input.dataset.chave;
@@ -1944,7 +2354,10 @@ window.Janelas.cargamaquina = (function () {
     });
     await configSet(CHAVE_TEMPOS_PADRAO, novo, senha);
     estado.temposPadrao = novo;
-    feedbackConfig("cargamaquina-feedbackTempos", 'Tempos padrão salvos — clique em "Calcular Carga Máquina" para aplicar.');
+    feedbackConfig(
+      "cargamaquina-feedbackTempos",
+      'Tempos padrão salvos — clique em "Calcular Carga Máquina" para aplicar.',
+    );
   }
 
   // =====================================================================
@@ -1955,15 +2368,21 @@ window.Janelas.cargamaquina = (function () {
   function serializarOperacoes(ops) {
     return ops.map(function (op) {
       var clone = Object.assign({}, op);
-      ["dtInicialDate", "dtFinalDate", "agInicioDate", "agFimDate"].forEach(function (campo) {
-        clone[campo] = clone[campo] ? clone[campo].getTime() : null;
-      });
+      ["dtInicialDate", "dtFinalDate", "agInicioDate", "agFimDate"].forEach(
+        function (campo) {
+          clone[campo] = clone[campo] ? clone[campo].getTime() : null;
+        },
+      );
       if (clone.agMaterialItensFaltantes) {
-        clone.agMaterialItensFaltantes = clone.agMaterialItensFaltantes.map(function (i) {
-          return Object.assign({}, i, {
-            dataDisponivel: i.dataDisponivel ? i.dataDisponivel.getTime() : null,
-          });
-        });
+        clone.agMaterialItensFaltantes = clone.agMaterialItensFaltantes.map(
+          function (i) {
+            return Object.assign({}, i, {
+              dataDisponivel: i.dataDisponivel
+                ? i.dataDisponivel.getTime()
+                : null,
+            });
+          },
+        );
       }
       return clone;
     });
@@ -1972,15 +2391,21 @@ window.Janelas.cargamaquina = (function () {
   function desserializarOperacoes(ops) {
     return (ops || []).map(function (op) {
       var clone = Object.assign({}, op);
-      ["dtInicialDate", "dtFinalDate", "agInicioDate", "agFimDate"].forEach(function (campo) {
-        clone[campo] = clone[campo] ? new Date(clone[campo]) : null;
-      });
+      ["dtInicialDate", "dtFinalDate", "agInicioDate", "agFimDate"].forEach(
+        function (campo) {
+          clone[campo] = clone[campo] ? new Date(clone[campo]) : null;
+        },
+      );
       if (clone.agMaterialItensFaltantes) {
-        clone.agMaterialItensFaltantes = clone.agMaterialItensFaltantes.map(function (i) {
-          return Object.assign({}, i, {
-            dataDisponivel: i.dataDisponivel ? new Date(i.dataDisponivel) : null,
-          });
-        });
+        clone.agMaterialItensFaltantes = clone.agMaterialItensFaltantes.map(
+          function (i) {
+            return Object.assign({}, i, {
+              dataDisponivel: i.dataDisponivel
+                ? new Date(i.dataDisponivel)
+                : null,
+            });
+          },
+        );
       }
       return clone;
     });
@@ -1990,14 +2415,25 @@ window.Janelas.cargamaquina = (function () {
   // data/carga-maquina/<empresa>/, ver oracle_server.py).
   async function apiCarga(caminho, opcoes) {
     var sep = caminho.indexOf("?") >= 0 ? "&" : "?";
-    var res = await M.fetchComTimeout(API_BASE + "/api/carga-maquina/" + caminho + sep + "empresa_id=" + EMPRESA_ID, Object.assign({ timeoutMs: 120000 }, opcoes || {}));
+    var res = await M.fetchComTimeout(
+      API_BASE +
+        "/api/carga-maquina/" +
+        caminho +
+        sep +
+        "empresa_id=" +
+        EMPRESA_ID,
+      Object.assign({ timeoutMs: 120000 }, opcoes || {}),
+    );
     var data = null;
     try {
       data = await res.json();
     } catch (e) {
       data = null;
     }
-    if (!res.ok) throw new Error((data && data.detail) || "Erro " + res.status + " no servidor.");
+    if (!res.ok)
+      throw new Error(
+        (data && data.detail) || "Erro " + res.status + " no servidor.",
+      );
     return data;
   }
 
@@ -2015,7 +2451,9 @@ window.Janelas.cargamaquina = (function () {
       id: "atual",
       operacoes: serializarOperacoes(estado.operacoesAgendadasCompleto),
       meta: {
-        agendamentoAgora: estado.agendamentoAgora ? estado.agendamentoAgora.getTime() : null,
+        agendamentoAgora: estado.agendamentoAgora
+          ? estado.agendamentoAgora.getTime()
+          : null,
         calculadoEm: estado.calculadoEm ? estado.calculadoEm.getTime() : null,
         salvoEm: estado.salvoEm.getTime(),
       },
@@ -2030,7 +2468,13 @@ window.Janelas.cargamaquina = (function () {
     } catch (e) {
       console.error(e);
       estado.salvoEm = null;
-      toast("Não foi possível salvar no servidor: " + (e && e.message ? e.message : e) + " (ficou só neste navegador).", "erro", 8000);
+      toast(
+        "Não foi possível salvar no servidor: " +
+          (e && e.message ? e.message : e) +
+          " (ficou só neste navegador).",
+        "erro",
+        8000,
+      );
     }
     window.atualizarBadgesSidebar && window.atualizarBadgesSidebar();
     atualizarStatusSnapshot();
@@ -2051,15 +2495,31 @@ window.Janelas.cargamaquina = (function () {
       }
     } catch (e) {
       console.error(e);
-      toast("Servidor indisponível; mostrando a cópia salva neste navegador (pode estar desatualizada).", "erro", 8000);
+      toast(
+        "Servidor indisponível; mostrando a cópia salva neste navegador (pode estar desatualizada).",
+        "erro",
+        8000,
+      );
       registro = await M.dbGet(STORE_SNAPSHOT, "atual");
     }
-    if (!registro || !registro.operacoes || !registro.operacoes.length) return false;
-    estado.operacoesAgendadasCompleto = desserializarOperacoes(registro.operacoes);
+    if (!registro || !registro.operacoes || !registro.operacoes.length)
+      return false;
+    estado.operacoesAgendadasCompleto = desserializarOperacoes(
+      registro.operacoes,
+    );
     estado.operacoes = estado.operacoesAgendadasCompleto;
-    estado.agendamentoAgora = registro.meta && registro.meta.agendamentoAgora ? new Date(registro.meta.agendamentoAgora) : null;
-    estado.calculadoEm = registro.meta && registro.meta.calculadoEm ? new Date(registro.meta.calculadoEm) : null;
-    estado.salvoEm = registro.meta && registro.meta.salvoEm ? new Date(registro.meta.salvoEm) : null;
+    estado.agendamentoAgora =
+      registro.meta && registro.meta.agendamentoAgora
+        ? new Date(registro.meta.agendamentoAgora)
+        : null;
+    estado.calculadoEm =
+      registro.meta && registro.meta.calculadoEm
+        ? new Date(registro.meta.calculadoEm)
+        : null;
+    estado.salvoEm =
+      registro.meta && registro.meta.salvoEm
+        ? new Date(registro.meta.salvoEm)
+        : null;
     aplicarFiltros();
     return true;
   }
@@ -2072,9 +2532,17 @@ window.Janelas.cargamaquina = (function () {
       return;
     }
     if (estado.salvoEm) {
-      el.textContent = "Snapshot salvo em " + fmtDataHora(estado.salvoEm) + " (calculado em " + fmtDataHora(estado.calculadoEm) + ").";
+      el.textContent =
+        "Snapshot salvo em " +
+        fmtDataHora(estado.salvoEm) +
+        " (calculado em " +
+        fmtDataHora(estado.calculadoEm) +
+        ").";
     } else {
-      el.textContent = "Calculado em " + fmtDataHora(estado.calculadoEm) + " — ainda não salvo.";
+      el.textContent =
+        "Calculado em " +
+        fmtDataHora(estado.calculadoEm) +
+        " — ainda não salvo.";
     }
   }
 
@@ -2086,11 +2554,16 @@ window.Janelas.cargamaquina = (function () {
       totalOperacoes: estado.operacoesAgendadasCompleto.length,
       operacoes: serializarOperacoes(estado.operacoesAgendadasCompleto),
       meta: {
-        agendamentoAgora: estado.agendamentoAgora ? estado.agendamentoAgora.getTime() : null,
+        agendamentoAgora: estado.agendamentoAgora
+          ? estado.agendamentoAgora.getTime()
+          : null,
         calculadoEm: estado.calculadoEm ? estado.calculadoEm.getTime() : null,
       },
     };
-    await apiCarga("cenarios/" + encodeURIComponent(registro.id), enviarJson("PUT", registro));
+    await apiCarga(
+      "cenarios/" + encodeURIComponent(registro.id),
+      enviarJson("PUT", registro),
+    );
     await salvarEstadoAtivo();
     return registro;
   }
@@ -2105,10 +2578,18 @@ window.Janelas.cargamaquina = (function () {
   async function carregarCenario(id) {
     var cenario = await apiCarga("cenarios/" + encodeURIComponent(id));
     if (!cenario) return;
-    estado.operacoesAgendadasCompleto = desserializarOperacoes(cenario.operacoes);
+    estado.operacoesAgendadasCompleto = desserializarOperacoes(
+      cenario.operacoes,
+    );
     estado.operacoes = estado.operacoesAgendadasCompleto;
-    estado.agendamentoAgora = cenario.meta && cenario.meta.agendamentoAgora ? new Date(cenario.meta.agendamentoAgora) : null;
-    estado.calculadoEm = cenario.meta && cenario.meta.calculadoEm ? new Date(cenario.meta.calculadoEm) : null;
+    estado.agendamentoAgora =
+      cenario.meta && cenario.meta.agendamentoAgora
+        ? new Date(cenario.meta.agendamentoAgora)
+        : null;
+    estado.calculadoEm =
+      cenario.meta && cenario.meta.calculadoEm
+        ? new Date(cenario.meta.calculadoEm)
+        : null;
     await salvarEstadoAtivo();
     aplicarFiltros();
     mostrarConteudoPrincipal();
@@ -2125,14 +2606,18 @@ window.Janelas.cargamaquina = (function () {
     try {
       lista = await listarCenarios();
     } catch (e) {
-      el.innerHTML = '<div class="vazio-aviso">Não foi possível listar os cenários: ' + M.esc(e && e.message ? e.message : String(e)) + "</div>";
+      el.innerHTML =
+        '<div class="vazio-aviso">Não foi possível listar os cenários: ' +
+        M.esc(e && e.message ? e.message : String(e)) +
+        "</div>";
       return;
     }
     if (!lista.length) {
       el.innerHTML = '<div class="vazio-aviso">Nenhum cenário salvo.</div>';
       return;
     }
-    var html = '<div class="tabela-grupos-wrap" style="margin:0;border:none"><table class="comp-tabela"><thead><tr><th>Nome</th><th>Operações</th><th>Criado em</th><th></th></tr></thead><tbody>';
+    var html =
+      '<div class="tabela-grupos-wrap" style="margin:0;border:none"><table class="comp-tabela"><thead><tr><th>Nome</th><th>Operações</th><th>Criado em</th><th></th></tr></thead><tbody>';
     lista.forEach(function (c) {
       html +=
         '<tr><td class="linha-clicavel" data-carregar="' +
@@ -2176,9 +2661,15 @@ window.Janelas.cargamaquina = (function () {
     // Reabertura por senha errada repete a acao atual (mensagemErro preenchida).
     acaoSenha = acao || (mensagemErro ? acaoSenha : "calcular");
     var ehTempos = acaoSenha === "tempos";
-    $("cargamaquina-senhaTitulo").textContent = ehTempos ? "Salvar Tempos Padrão" : "Calcular Carga Máquina";
-    $("cargamaquina-senhaTexto").textContent = ehTempos ? "Alterar os tempos padrão exige senha." : "Gerar um novo cálculo exige senha.";
-    $("cargamaquina-senhaBtn").innerHTML = ehTempos ? '<i class="fa-solid fa-floppy-disk"></i> Salvar' : '<i class="fa-solid fa-calculator"></i> Calcular';
+    $("cargamaquina-senhaTitulo").textContent = ehTempos
+      ? "Salvar Tempos Padrão"
+      : "Calcular Carga Máquina";
+    $("cargamaquina-senhaTexto").textContent = ehTempos
+      ? "Alterar os tempos padrão exige senha."
+      : "Gerar um novo cálculo exige senha.";
+    $("cargamaquina-senhaBtn").innerHTML = ehTempos
+      ? '<i class="fa-solid fa-floppy-disk"></i> Salvar'
+      : '<i class="fa-solid fa-calculator"></i> Calcular';
     $("cargamaquina-senhaCalculo").value = "";
     $("cargamaquina-senhaCalculoErro").textContent = mensagemErro || "";
     $("cargamaquina-modalSenhaCalculo").classList.add("show");
@@ -2193,39 +2684,49 @@ window.Janelas.cargamaquina = (function () {
   }
 
   function wireModalSenhaCalculo() {
-    $("cargamaquina-fecharModalSenhaCalculo").addEventListener("click", fecharModalSenhaCalculo);
+    $("cargamaquina-fecharModalSenhaCalculo").addEventListener(
+      "click",
+      fecharModalSenhaCalculo,
+    );
     $("cargamaquina-modalSenhaCalculo").addEventListener("click", function (e) {
       if (e.target === this) fecharModalSenhaCalculo();
     });
-    $("cargamaquina-formSenhaCalculo").addEventListener("submit", async function (e) {
-      e.preventDefault();
-      var senha = $("cargamaquina-senhaCalculo").value;
-      if (!senha) return;
-      if (acaoSenha === "tempos") {
-        try {
-          await salvarTemposPadrao(senha);
-          fecharModalSenhaCalculo();
-        } catch (err) {
-          if (err.senhaInvalida) abrirModalSenhaCalculo("Senha incorreta.");
-          else {
+    $("cargamaquina-formSenhaCalculo").addEventListener(
+      "submit",
+      async function (e) {
+        e.preventDefault();
+        var senha = $("cargamaquina-senhaCalculo").value;
+        if (!senha) return;
+        if (acaoSenha === "tempos") {
+          try {
+            await salvarTemposPadrao(senha);
             fecharModalSenhaCalculo();
-            toast(err.message || "Erro ao salvar tempos padrão.", "erro");
+          } catch (err) {
+            if (err.senhaInvalida) abrirModalSenhaCalculo("Senha incorreta.");
+            else {
+              fecharModalSenhaCalculo();
+              toast(err.message || "Erro ao salvar tempos padrão.", "erro");
+            }
           }
+          return;
         }
-        return;
-      }
-      fecharModalSenhaCalculo();
-      var resultado = await calcularCargaMaquina(senha);
-      if (resultado === "senhaInvalida") abrirModalSenhaCalculo("Senha incorreta.");
-    });
+        fecharModalSenhaCalculo();
+        var resultado = await calcularCargaMaquina(senha);
+        if (resultado === "senhaInvalida")
+          abrirModalSenhaCalculo("Senha incorreta.");
+      },
+    );
   }
 
   async function calcularCargaMaquina(senha) {
     M.showLoading("Consultando ordens de produção...");
     try {
-      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/carga-maquina/ordens?empresa_id=" + EMPRESA_ID, {
-        headers: { "X-Senha-Faturamento": senha || "" },
-      });
+      var res = await window.Mazi.fetchComTimeout(
+        API_BASE + "/api/carga-maquina/ordens?empresa_id=" + EMPRESA_ID,
+        {
+          headers: { "X-Senha-Faturamento": senha || "" },
+        },
+      );
       if (res.status === 401) return "senhaInvalida";
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
@@ -2248,7 +2749,14 @@ window.Janelas.cargamaquina = (function () {
           return o.numOrdem;
         }),
       ).size;
-      toast("Carga Máquina calculada: " + estado.operacoes.length + " operações em " + totalOrdens + " ordens.", "sucesso");
+      toast(
+        "Carga Máquina calculada: " +
+          estado.operacoes.length +
+          " operações em " +
+          totalOrdens +
+          " ordens.",
+        "sucesso",
+      );
     } catch (e) {
       console.error(e);
       toast("Erro ao calcular: " + (e && e.message ? e.message : e), "erro");
@@ -2261,7 +2769,10 @@ window.Janelas.cargamaquina = (function () {
   // Wiring de DOM (montar) e ciclo de vida (ativar/desativar).
   // =====================================================================
   function wireFiltros() {
-    $("cargamaquina-busca").addEventListener("input", debounce(aplicarFiltros, 250));
+    $("cargamaquina-busca").addEventListener(
+      "input",
+      debounce(aplicarFiltros, 250),
+    );
     $("cargamaquina-dataDe").addEventListener("change", aplicarFiltros);
     $("cargamaquina-dataAte").addEventListener("change", aplicarFiltros);
     $("cargamaquina-toggleInterno").addEventListener("click", function () {
@@ -2287,29 +2798,37 @@ window.Janelas.cargamaquina = (function () {
   }
 
   function wireTabs() {
-    document.querySelectorAll("#janela-cargamaquina .cm-tabs .tab-btn").forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        document.querySelectorAll("#janela-cargamaquina .cm-tabs .tab-btn").forEach(function (b) {
-          b.classList.remove("ativo");
+    document
+      .querySelectorAll("#janela-cargamaquina .cm-tabs .tab-btn")
+      .forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          document
+            .querySelectorAll("#janela-cargamaquina .cm-tabs .tab-btn")
+            .forEach(function (b) {
+              b.classList.remove("ativo");
+            });
+          btn.classList.add("ativo");
+          document
+            .querySelectorAll("#janela-cargamaquina .cm-view")
+            .forEach(function (v) {
+              v.style.display = "none";
+            });
+          var view = btn.dataset.view;
+          var alvo = $(
+            "cargamaquina-view" + view.charAt(0).toUpperCase() + view.slice(1),
+          );
+          // "flex" (nao "block"): cada .cm-view eh uma coluna flex que ocupa o
+          // resto da altura disponivel (ver CSS) - a do Gantt esticando a
+          // .cm-gantt-shell, as outras duas so ganhando scroll interno proprio.
+          if (alvo) alvo.style.display = "flex";
+          if (view === "gantt" && timeline)
+            setTimeout(function () {
+              timeline.redraw();
+            }, 50);
+          if (view === "carga") renderChart();
+          if (view === "tempos") renderTemposPadrao();
         });
-        btn.classList.add("ativo");
-        document.querySelectorAll("#janela-cargamaquina .cm-view").forEach(function (v) {
-          v.style.display = "none";
-        });
-        var view = btn.dataset.view;
-        var alvo = $("cargamaquina-view" + view.charAt(0).toUpperCase() + view.slice(1));
-        // "flex" (nao "block"): cada .cm-view eh uma coluna flex que ocupa o
-        // resto da altura disponivel (ver CSS) - a do Gantt esticando a
-        // .cm-gantt-shell, as outras duas so ganhando scroll interno proprio.
-        if (alvo) alvo.style.display = "flex";
-        if (view === "gantt" && timeline)
-          setTimeout(function () {
-            timeline.redraw();
-          }, 50);
-        if (view === "carga") renderChart();
-        if (view === "tempos") renderTemposPadrao();
       });
-    });
   }
 
   function fecharMenuGestao() {
@@ -2326,75 +2845,111 @@ window.Janelas.cargamaquina = (function () {
     document.addEventListener("click", function (e) {
       var menu = $("cargamaquina-menuGestao");
       if (!menu || menu.hidden) return;
-      if (!menu.contains(e.target) && e.target !== $("cargamaquina-btnGestao")) menu.hidden = true;
+      if (!menu.contains(e.target) && e.target !== $("cargamaquina-btnGestao"))
+        menu.hidden = true;
     });
     $("cargamaquina-btnCalcular").addEventListener("click", function () {
       fecharMenuGestao();
       abrirModalSenhaCalculo("");
     });
-    $("cargamaquina-btnAbrirSalvarCenario").addEventListener("click", function () {
-      fecharMenuGestao();
-      $("cargamaquina-nomeCenario").value = "";
-      $("cargamaquina-modalSalvarCenario").classList.add("show");
-    });
-    $("cargamaquina-btnAbrirCenarios").addEventListener("click", async function () {
-      fecharMenuGestao();
-      await renderCenarios();
-      $("cargamaquina-modalCenarios").classList.add("show");
-    });
+    $("cargamaquina-btnAbrirSalvarCenario").addEventListener(
+      "click",
+      function () {
+        fecharMenuGestao();
+        $("cargamaquina-nomeCenario").value = "";
+        $("cargamaquina-modalSalvarCenario").classList.add("show");
+      },
+    );
+    $("cargamaquina-btnAbrirCenarios").addEventListener(
+      "click",
+      async function () {
+        fecharMenuGestao();
+        await renderCenarios();
+        $("cargamaquina-modalCenarios").classList.add("show");
+      },
+    );
   }
 
   function wireScenarioModals() {
-    $("cargamaquina-fecharModalSalvarCenario").addEventListener("click", function () {
-      $("cargamaquina-modalSalvarCenario").classList.remove("show");
-    });
-    $("cargamaquina-modalSalvarCenario").addEventListener("click", function (e) {
-      if (e.target === this) this.classList.remove("show");
-    });
-    $("cargamaquina-confirmarSalvarCenario").addEventListener("click", async function () {
-      var nome = $("cargamaquina-nomeCenario").value.trim();
-      if (!nome) return;
-      try {
-        await salvarCenario(nome);
-      } catch (e) {
-        console.error(e);
-        toast("Erro ao salvar o cenário: " + (e && e.message ? e.message : e), "erro", 8000);
-        return;
-      }
-      $("cargamaquina-modalSalvarCenario").classList.remove("show");
-      toast('Cenário "' + nome + '" salvo.', "sucesso");
-    });
-    $("cargamaquina-fecharModalCenarios").addEventListener("click", function () {
-      $("cargamaquina-modalCenarios").classList.remove("show");
-    });
+    $("cargamaquina-fecharModalSalvarCenario").addEventListener(
+      "click",
+      function () {
+        $("cargamaquina-modalSalvarCenario").classList.remove("show");
+      },
+    );
+    $("cargamaquina-modalSalvarCenario").addEventListener(
+      "click",
+      function (e) {
+        if (e.target === this) this.classList.remove("show");
+      },
+    );
+    $("cargamaquina-confirmarSalvarCenario").addEventListener(
+      "click",
+      async function () {
+        var nome = $("cargamaquina-nomeCenario").value.trim();
+        if (!nome) return;
+        try {
+          await salvarCenario(nome);
+        } catch (e) {
+          console.error(e);
+          toast(
+            "Erro ao salvar o cenário: " + (e && e.message ? e.message : e),
+            "erro",
+            8000,
+          );
+          return;
+        }
+        $("cargamaquina-modalSalvarCenario").classList.remove("show");
+        toast('Cenário "' + nome + '" salvo.', "sucesso");
+      },
+    );
+    $("cargamaquina-fecharModalCenarios").addEventListener(
+      "click",
+      function () {
+        $("cargamaquina-modalCenarios").classList.remove("show");
+      },
+    );
     $("cargamaquina-modalCenarios").addEventListener("click", function (e) {
       if (e.target === this) this.classList.remove("show");
     });
-    $("cargamaquina-listaCenarios").addEventListener("click", async function (e) {
-      var btnExcluir = e.target.closest("[data-excluir]");
-      if (btnExcluir) {
-        if (!confirm("Excluir este cenário?")) return;
-        try {
-          await excluirCenario(btnExcluir.dataset.excluir);
-        } catch (err) {
-          console.error(err);
-          toast("Erro ao excluir o cenário: " + (err && err.message ? err.message : err), "erro", 8000);
-        }
-        await renderCenarios();
-        return;
-      }
-      var celCarregar = e.target.closest("[data-carregar]");
-      if (celCarregar) {
-        try {
-          await carregarCenario(celCarregar.dataset.carregar);
-        } catch (err) {
-          console.error(err);
-          toast("Erro ao carregar o cenário: " + (err && err.message ? err.message : err), "erro", 8000);
+    $("cargamaquina-listaCenarios").addEventListener(
+      "click",
+      async function (e) {
+        var btnExcluir = e.target.closest("[data-excluir]");
+        if (btnExcluir) {
+          if (!confirm("Excluir este cenário?")) return;
+          try {
+            await excluirCenario(btnExcluir.dataset.excluir);
+          } catch (err) {
+            console.error(err);
+            toast(
+              "Erro ao excluir o cenário: " +
+                (err && err.message ? err.message : err),
+              "erro",
+              8000,
+            );
+          }
+          await renderCenarios();
           return;
         }
-        $("cargamaquina-modalCenarios").classList.remove("show");
-      }
-    });
+        var celCarregar = e.target.closest("[data-carregar]");
+        if (celCarregar) {
+          try {
+            await carregarCenario(celCarregar.dataset.carregar);
+          } catch (err) {
+            console.error(err);
+            toast(
+              "Erro ao carregar o cenário: " +
+                (err && err.message ? err.message : err),
+              "erro",
+              8000,
+            );
+            return;
+          }
+          $("cargamaquina-modalCenarios").classList.remove("show");
+        }
+      },
+    );
   }
 
   // Tela cheia do Gantt: oculta o menu lateral/cabecalho/abas via classe no
@@ -2425,7 +2980,10 @@ window.Janelas.cargamaquina = (function () {
     });
     $("cargamaquina-ganttAjustar").addEventListener("click", ganttAjustar);
     $("cargamaquina-ganttHoje").addEventListener("click", ganttIrParaHoje);
-    $("cargamaquina-ganttFullscreen").addEventListener("click", toggleGanttFullscreen);
+    $("cargamaquina-ganttFullscreen").addEventListener(
+      "click",
+      toggleGanttFullscreen,
+    );
     document.addEventListener("keydown", function (e) {
       if (e.key === "Escape" && ganttFullscreenAtivo()) toggleGanttFullscreen();
     });
@@ -2435,9 +2993,12 @@ window.Janelas.cargamaquina = (function () {
   }
 
   function wireModalOperacao() {
-    $("cargamaquina-fecharModalOperacao").addEventListener("click", function () {
-      $("cargamaquina-modalOperacao").classList.remove("show");
-    });
+    $("cargamaquina-fecharModalOperacao").addEventListener(
+      "click",
+      function () {
+        $("cargamaquina-modalOperacao").classList.remove("show");
+      },
+    );
     $("cargamaquina-modalOperacao").addEventListener("click", function (e) {
       if (e.target === this) this.classList.remove("show");
     });
@@ -2448,7 +3009,10 @@ window.Janelas.cargamaquina = (function () {
   }
 
   function wireSidebar() {
-    $("cargamaquina-sidebarBusca").addEventListener("input", debounce(renderSidebarOrdens, 200));
+    $("cargamaquina-sidebarBusca").addEventListener(
+      "input",
+      debounce(renderSidebarOrdens, 200),
+    );
     $("cargamaquina-sidebarLista").addEventListener("click", function (e) {
       var item = e.target.closest(".cm-sidebar-item");
       if (!item) return;
@@ -2461,6 +3025,10 @@ window.Janelas.cargamaquina = (function () {
 
   function montar() {
     M = window.Mazi;
+    // Bibliotecas pesadas so desta janela: comeca a baixar ja na abertura.
+    M.carregarCSS(M.LIBS.visCss);
+    M.carregarScript(M.LIBS.vis).catch(function () {});
+    M.carregarScript(M.LIBS.chart).catch(function () {});
     wireFiltros();
     wireTabs();
     wireGestaoMenu();

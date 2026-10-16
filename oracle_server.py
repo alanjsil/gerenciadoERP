@@ -23,6 +23,7 @@ from collections import deque
 from datetime import datetime
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from contextlib import contextmanager, asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request, Header
 from fastapi.exception_handlers import http_exception_handler
@@ -302,6 +303,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Compressao gzip de toda resposta acima de 1 KB (HTML/JS/CSS e o JSON da API).
+# Com internet lenta e' o que mais pesa: o JSON de estoque/estrutura e o
+# index.html caem para ~20-30% do tamanho original.
+app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=6)
+
 @app.middleware("http")
 async def _log_requisicoes(request: Request, call_next):
     # Registra cada requisição HTTP no log da sessão, se o processo cair
@@ -367,9 +373,59 @@ def pwa_service_worker():
 def favicon():
     return FileResponse("public/favicon.png")
 
-app.mount("/icons", StaticFiles(directory="public/icons"), name="icons")
-app.mount("/css", StaticFiles(directory="public/css"), name="css")
-app.mount("/js", StaticFiles(directory="public/js"), name="js")
+# Cache dos arquivos estaticos no navegador:
+# - /vendor (bibliotecas de terceiros, com a versao no nome da pasta) e
+#   qualquer arquivo pedido com "?v=..." -> cache de 1 ano, "immutable": o
+#   navegador nem pergunta ao servidor se mudou.
+# - o resto -> "no-cache" (o navegador revalida via ETag/Last-Modified).
+# O "?v=<mtime>" e' colocado automaticamente nas tags <script>/<link> do HTML
+# por _html_versionado() - editar um .js/.css muda o mtime, muda a URL e o
+# navegador baixa a versao nova sozinho. Nao ha numero de versao para manter
+# a mao.
+_CACHE_IMUTAVEL = "public, max-age=31536000, immutable"
+
+class _StaticComCache(StaticFiles):
+    def __init__(self, *args, imutavel: bool = False, **kwargs):
+        self._imutavel = imutavel
+        super().__init__(*args, **kwargs)
+
+    def file_response(self, *args, **kwargs):
+        resp = super().file_response(*args, **kwargs)
+        scope = kwargs.get("scope") if "scope" in kwargs else (args[2] if len(args) > 2 else {})
+        qs = (scope or {}).get("query_string", b"") or b""
+        if self._imutavel or b"v=" in qs:
+            resp.headers["Cache-Control"] = _CACHE_IMUTAVEL
+        else:
+            resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
+_RE_ASSET_HTML = re.compile(r'((?:src|href)=")(/?(?:js|css)/[^"?#]+)(")')
+
+def _html_versionado(caminho: str) -> str:
+    # Le o HTML e acrescenta "?v=<mtime>" em cada js/... e css/... local.
+    # Custa ~1 ms por chamada (um regex + um stat por arquivo), por isso nao
+    # tem cache em memoria: assim uma edicao vale no proximo F5, sem reiniciar.
+    html = Path(caminho).read_text(encoding="utf-8")
+
+    def _trocar(m):
+        rel = m.group(2).lstrip("/")
+        try:
+            v = int(os.path.getmtime(os.path.join("public", rel)))
+        except OSError:
+            return m.group(0)
+        return f"{m.group(1)}{m.group(2)}?v={v}{m.group(3)}"
+
+    return _RE_ASSET_HTML.sub(_trocar, html)
+
+def _pagina(caminho: str) -> HTMLResponse:
+    # HTML sempre revalidado (no-cache): e' ele que aponta para as versoes
+    # novas dos .js/.css.
+    return HTMLResponse(_html_versionado(caminho), headers={"Cache-Control": "no-cache"})
+
+app.mount("/icons", _StaticComCache(directory="public/icons"), name="icons")
+app.mount("/css", _StaticComCache(directory="public/css"), name="css")
+app.mount("/js", _StaticComCache(directory="public/js"), name="js")
+app.mount("/vendor", _StaticComCache(directory="public/vendor", imutavel=True), name="vendor")
 #endregion
 
 #region Helpers
@@ -437,18 +493,18 @@ def root(request: Request, desktop: int = 0):
     # Celular cai na versao mobile (public/mobile.html.
     # Desktop/tablet nunca passam pelo ramo mobile.
     if desktop:
-        resp = FileResponse("public/index.html")
+        resp = _pagina("public/index.html")
         resp.set_cookie("mazi_forcar_desktop", "1", max_age=60 * 60 * 24 * 365)
         return resp
     if _eh_celular(request) and request.cookies.get("mazi_forcar_desktop") != "1":
-        return FileResponse("public/mobile.html")
-    return FileResponse("public/index.html")
+        return _pagina("public/mobile.html")
+    return _pagina("public/index.html")
 
 @app.get("/m", response_class=HTMLResponse)
 def root_mobile():
     # Versao mobile (Lista de Faltas + Estoque), acessivel direto por URL de
     # qualquer aparelho. Apaga a preferencia "forcar desktop" do cookie.
-    resp = FileResponse("public/mobile.html")
+    resp = _pagina("public/mobile.html")
     resp.delete_cookie("mazi_forcar_desktop")
     return resp
 
@@ -1859,12 +1915,18 @@ def estrutura_mascaras_item(cod_item: str, empresa_id: int = 1):
         itempr_id, configurado = row
         mascaras = []
         if configurado:
+            # Exige TITENS_PLAN_CONF, como o ERP: mascara sem configuracao de
+            # planejamento e' resto de erro de configurador ("*** ERRO
+            # CARACTERISTICA ... SEM RESPOSTA ***") e nao aparece no Focco
+            # (3 em toda a base em 2026-10-16, nenhuma com estoque/ordem).
             cursor.execute("""
-                SELECT ID, MASCARA
-                  FROM FOCCO3I.TMASC_ITEM
-                 WHERE ITEMPR_ID = :itempr_id
-                   AND SIT = 1
-                 ORDER BY MASCARA
+                SELECT m.ID, m.MASCARA
+                  FROM FOCCO3I.TMASC_ITEM m
+                 WHERE m.ITEMPR_ID = :itempr_id
+                   AND m.SIT = 1
+                   AND EXISTS (SELECT 1 FROM FOCCO3I.TITENS_PLAN_CONF p
+                                WHERE p.TMASC_ITEM_ID = m.ID)
+                 ORDER BY m.MASCARA
             """, {"itempr_id": itempr_id})
             mascaras = [{"id": r[0], "mascara": r[1]} for r in cursor.fetchall()]
         return {"mascaras": mascaras}
@@ -1907,6 +1969,9 @@ def estrutura_listar(empresa_id: int = 1):
             SELECT m.ITEMPR_ID, m.ID, m.MASCARA
               FROM FOCCO3I.TMASC_ITEM m
              WHERE m.SIT = 1
+               -- mesma regra de /api/estrutura/mascaras-item: sem TITENS_PLAN_CONF
+               -- e' mascara de erro do configurador, que o ERP nao mostra
+               AND EXISTS (SELECT 1 FROM FOCCO3I.TITENS_PLAN_CONF p WHERE p.TMASC_ITEM_ID = m.ID)
                AND EXISTS (
                      SELECT 1 FROM FOCCO3I.TCAD_EST_ITE t
                        JOIN FOCCO3I.TITENS_EMPR ie ON ie.ITEM_ID = t.PAI_ID AND ie.EMPR_ID = t.EMPR_ID

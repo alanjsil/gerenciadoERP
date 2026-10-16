@@ -10,7 +10,13 @@
 // parametro em vez de ler `estado.*` de um modulo especifico.
 window.CargaComum = (function () {
   function fmtDataIso(date) {
-    return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
+    return (
+      date.getFullYear() +
+      "-" +
+      String(date.getMonth() + 1).padStart(2, "0") +
+      "-" +
+      String(date.getDate()).padStart(2, "0")
+    );
   }
 
   function paraSegundos(valor, unidMed) {
@@ -78,7 +84,15 @@ window.CargaComum = (function () {
     var guarda = 0;
     while (guarda++ < 3650) {
       if (!ehDiaUtil(atual, feriados)) {
-        atual = new Date(atual.getFullYear(), atual.getMonth(), atual.getDate() + 1, 0, 0, 0, 0);
+        atual = new Date(
+          atual.getFullYear(),
+          atual.getMonth(),
+          atual.getDate() + 1,
+          0,
+          0,
+          0,
+          0,
+        );
         continue;
       }
       var minutoAtual = atual.getHours() * 60 + atual.getMinutes();
@@ -86,17 +100,36 @@ window.CargaComum = (function () {
         atual.setHours(0, cfgTurnos.turno1.iniMin, 0, 0);
         return atual;
       }
-      if (minutoAtual >= cfgTurnos.turno1.iniMin && minutoAtual < cfgTurnos.turno1.fimMin) {
+      if (
+        minutoAtual >= cfgTurnos.turno1.iniMin &&
+        minutoAtual < cfgTurnos.turno1.fimMin
+      ) {
         return atual;
       }
-      if (cfgTurnos.turno2.duracao > 0 && minutoAtual >= cfgTurnos.turno1.fimMin && minutoAtual < cfgTurnos.turno2.iniMin) {
+      if (
+        cfgTurnos.turno2.duracao > 0 &&
+        minutoAtual >= cfgTurnos.turno1.fimMin &&
+        minutoAtual < cfgTurnos.turno2.iniMin
+      ) {
         atual.setHours(0, cfgTurnos.turno2.iniMin, 0, 0);
         return atual;
       }
-      if (cfgTurnos.turno2.duracao > 0 && minutoAtual >= cfgTurnos.turno2.iniMin && minutoAtual < cfgTurnos.turno2.fimMin) {
+      if (
+        cfgTurnos.turno2.duracao > 0 &&
+        minutoAtual >= cfgTurnos.turno2.iniMin &&
+        minutoAtual < cfgTurnos.turno2.fimMin
+      ) {
         return atual;
       }
-      atual = new Date(atual.getFullYear(), atual.getMonth(), atual.getDate() + 1, 0, 0, 0, 0);
+      atual = new Date(
+        atual.getFullYear(),
+        atual.getMonth(),
+        atual.getDate() + 1,
+        0,
+        0,
+        0,
+        0,
+      );
     }
     return atual;
   }
@@ -112,27 +145,53 @@ window.CargaComum = (function () {
     var guarda = 0;
     while (guarda++ < 3650) {
       if (!ehDiaUtil(atual, feriados)) {
-        atual = new Date(atual.getFullYear(), atual.getMonth(), atual.getDate() - 1, 23, 59, 59, 999);
+        atual = new Date(
+          atual.getFullYear(),
+          atual.getMonth(),
+          atual.getDate() - 1,
+          23,
+          59,
+          59,
+          999,
+        );
         continue;
       }
       var minutoAtual = atual.getHours() * 60 + atual.getMinutes();
-      if (cfgTurnos.turno2.duracao > 0 && minutoAtual > cfgTurnos.turno2.fimMin) {
+      if (
+        cfgTurnos.turno2.duracao > 0 &&
+        minutoAtual > cfgTurnos.turno2.fimMin
+      ) {
         atual.setHours(0, cfgTurnos.turno2.fimMin, 0, 0);
         return atual;
       }
-      if (cfgTurnos.turno2.duracao > 0 && minutoAtual >= cfgTurnos.turno2.iniMin && minutoAtual <= cfgTurnos.turno2.fimMin) {
+      if (
+        cfgTurnos.turno2.duracao > 0 &&
+        minutoAtual >= cfgTurnos.turno2.iniMin &&
+        minutoAtual <= cfgTurnos.turno2.fimMin
+      ) {
         return atual;
       }
       if (minutoAtual > cfgTurnos.turno1.fimMin) {
         atual.setHours(0, cfgTurnos.turno1.fimMin, 0, 0);
         return atual;
       }
-      if (minutoAtual >= cfgTurnos.turno1.iniMin && minutoAtual <= cfgTurnos.turno1.fimMin) {
+      if (
+        minutoAtual >= cfgTurnos.turno1.iniMin &&
+        minutoAtual <= cfgTurnos.turno1.fimMin
+      ) {
         return atual;
       }
       // antes do turno1 do proprio dia - nao ha nada util neste dia ainda,
       // volta pro fim do turno2 (ou turno1) do dia util anterior.
-      atual = new Date(atual.getFullYear(), atual.getMonth(), atual.getDate() - 1, 23, 59, 59, 999);
+      atual = new Date(
+        atual.getFullYear(),
+        atual.getMonth(),
+        atual.getDate() - 1,
+        23,
+        59,
+        59,
+        999,
+      );
     }
     return atual;
   }
@@ -143,14 +202,25 @@ window.CargaComum = (function () {
     var guarda = 0;
     while (restante > 0.0001 && guarda++ < 20000) {
       var minutoAtual = atual.getHours() * 60 + atual.getMinutes();
-      var fimTurno = minutoAtual < cfgTurnos.turno1.fimMin ? cfgTurnos.turno1.fimMin : cfgTurnos.turno2.fimMin;
+      var fimTurno =
+        minutoAtual < cfgTurnos.turno1.fimMin
+          ? cfgTurnos.turno1.fimMin
+          : cfgTurnos.turno2.fimMin;
       var minutosDisponiveis = fimTurno - minutoAtual;
       if (restante <= minutosDisponiveis) {
         atual = new Date(atual.getTime() + restante * 60000);
         break;
       }
       restante -= minutosDisponiveis;
-      atual = new Date(atual.getFullYear(), atual.getMonth(), atual.getDate(), 0, fimTurno, 0, 0);
+      atual = new Date(
+        atual.getFullYear(),
+        atual.getMonth(),
+        atual.getDate(),
+        0,
+        fimTurno,
+        0,
+        0,
+      );
       atual = proximoInstanteUtil(atual, cfgTurnos, feriados);
     }
     return atual;
@@ -165,14 +235,25 @@ window.CargaComum = (function () {
     var guarda = 0;
     while (restante > 0.0001 && guarda++ < 20000) {
       var minutoAtual = atual.getHours() * 60 + atual.getMinutes();
-      var inicioTurno = minutoAtual > cfgTurnos.turno2.iniMin ? cfgTurnos.turno2.iniMin : cfgTurnos.turno1.iniMin;
+      var inicioTurno =
+        minutoAtual > cfgTurnos.turno2.iniMin
+          ? cfgTurnos.turno2.iniMin
+          : cfgTurnos.turno1.iniMin;
       var minutosDisponiveis = minutoAtual - inicioTurno;
       if (restante <= minutosDisponiveis) {
         atual = new Date(atual.getTime() - restante * 60000);
         break;
       }
       restante -= minutosDisponiveis;
-      atual = new Date(atual.getFullYear(), atual.getMonth(), atual.getDate(), 0, inicioTurno, 0, 0);
+      atual = new Date(
+        atual.getFullYear(),
+        atual.getMonth(),
+        atual.getDate(),
+        0,
+        inicioTurno,
+        0,
+        0,
+      );
       atual = new Date(atual.getTime() - 1000);
       atual = instanteUtilAnterior(atual, cfgTurnos, feriados);
     }
@@ -187,7 +268,11 @@ window.CargaComum = (function () {
   function contarDiasUteis(inicio, fim, feriados) {
     if (!inicio || !fim) return 0;
     var count = 0;
-    var atual = new Date(inicio.getFullYear(), inicio.getMonth(), inicio.getDate());
+    var atual = new Date(
+      inicio.getFullYear(),
+      inicio.getMonth(),
+      inicio.getDate(),
+    );
     var limite = new Date(fim.getFullYear(), fim.getMonth(), fim.getDate());
     var guarda = 0;
     while (atual.getTime() <= limite.getTime() && guarda++ < 3650) {
@@ -199,8 +284,12 @@ window.CargaComum = (function () {
 
   function recursoCentro(codCentro, recursosCentros) {
     var r = (recursosCentros || {})[codCentro] || {};
-    var quantidade = Number(r.quantidade) > 0 ? Math.round(Number(r.quantidade)) : 1;
-    var eficiencia = r.eficiencia != null && Number(r.eficiencia) > 0 ? Number(r.eficiencia) : 100;
+    var quantidade =
+      Number(r.quantidade) > 0 ? Math.round(Number(r.quantidade)) : 1;
+    var eficiencia =
+      r.eficiencia != null && Number(r.eficiencia) > 0
+        ? Number(r.eficiencia)
+        : 100;
     return {
       quantidade: quantidade,
       eficiencia: eficiencia,
@@ -215,13 +304,25 @@ window.CargaComum = (function () {
 
   // First-fit: primeiro buraco (numa lista de intervalos ocupados, ordenada
   // crescente por inicio) onde a operacao cabe inteira a partir de um minimo.
-  function primeiroSlotLivre(intervalos, inicioMinimo, horas, cfgTurnos, feriados) {
+  function primeiroSlotLivre(
+    intervalos,
+    inicioMinimo,
+    horas,
+    cfgTurnos,
+    feriados,
+  ) {
     var candidato = inicioMinimo;
     for (var i = 0; i < intervalos.length; i++) {
       var iv = intervalos[i];
       if (iv.fim.getTime() <= candidato.getTime()) continue;
-      var fimCandidato = avancarHorasUteis(candidato, horas, cfgTurnos, feriados);
-      if (fimCandidato.getTime() <= iv.inicio.getTime()) return { inicio: candidato, fim: fimCandidato };
+      var fimCandidato = avancarHorasUteis(
+        candidato,
+        horas,
+        cfgTurnos,
+        feriados,
+      );
+      if (fimCandidato.getTime() <= iv.inicio.getTime())
+        return { inicio: candidato, fim: fimCandidato };
       candidato = iv.fim;
     }
     return {
@@ -234,13 +335,25 @@ window.CargaComum = (function () {
   // fim maximo desejado - acha o ULTIMO buraco antes dele onde a operacao
   // cabe inteira. `intervalos` continua ordenado CRESCENTE por inicio (mesma
   // lista mantida por quem chama); percorremos de tras pra frente aqui.
-  function ultimoSlotLivreAntes(intervalos, fimMaximo, horas, cfgTurnos, feriados) {
+  function ultimoSlotLivreAntes(
+    intervalos,
+    fimMaximo,
+    horas,
+    cfgTurnos,
+    feriados,
+  ) {
     var candidato = fimMaximo;
     for (var i = intervalos.length - 1; i >= 0; i--) {
       var iv = intervalos[i];
       if (iv.inicio.getTime() >= candidato.getTime()) continue;
-      var inicioCandidato = recuarHorasUteis(candidato, horas, cfgTurnos, feriados);
-      if (inicioCandidato.getTime() >= iv.fim.getTime()) return { inicio: inicioCandidato, fim: candidato };
+      var inicioCandidato = recuarHorasUteis(
+        candidato,
+        horas,
+        cfgTurnos,
+        feriados,
+      );
+      if (inicioCandidato.getTime() >= iv.fim.getTime())
+        return { inicio: inicioCandidato, fim: candidato };
       candidato = iv.inicio;
     }
     return {
@@ -257,9 +370,12 @@ window.CargaComum = (function () {
   var _configApiPromise = null;
 
   function _configApiCarregar(M) {
-    var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
+    var API_BASE =
+      window.location.protocol === "file:" ? "http://localhost:8000" : "";
     if (!_configApiPromise) {
-      _configApiPromise = M.fetchComTimeout(API_BASE + "/api/carga-maquina/config")
+      _configApiPromise = M.fetchComTimeout(
+        API_BASE + "/api/carga-maquina/config",
+      )
         .then(function (res) {
           return res.json();
         })
@@ -276,7 +392,8 @@ window.CargaComum = (function () {
   }
 
   async function configSet(M, chave, valor, senha) {
-    var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
+    var API_BASE =
+      window.location.protocol === "file:" ? "http://localhost:8000" : "";
     var headers = { "Content-Type": "application/json" };
     if (senha) headers["X-Senha-Faturamento"] = senha;
     var res = await M.fetchComTimeout(API_BASE + "/api/carga-maquina/config", {
@@ -290,7 +407,10 @@ window.CargaComum = (function () {
       e401.senhaInvalida = true;
       throw e401;
     }
-    if (!res.ok) throw new Error((config && config.detail) || "Erro ao salvar configuração.");
+    if (!res.ok)
+      throw new Error(
+        (config && config.detail) || "Erro ao salvar configuração.",
+      );
     _configApiPromise = Promise.resolve(config);
   }
 
@@ -318,10 +438,15 @@ window.CargaComum = (function () {
       M.MaziIndex.pedidosCompraPorId.forEach(function (pedido) {
         (pedido.itens || []).forEach(function (it) {
           if (!it.dtEntregaTs) return;
-          var pendente = Number(it.qtde || 0) - Number(it.qtdAtendida || 0) - Number(it.qtdCancelada || 0);
+          var pendente =
+            Number(it.qtde || 0) -
+            Number(it.qtdAtendida || 0) -
+            Number(it.qtdCancelada || 0);
           if (pendente <= 0) return;
           if (!mapa.has(it.codigo)) mapa.set(it.codigo, []);
-          mapa.get(it.codigo).push({ data: new Date(it.dtEntregaTs), qtde: pendente });
+          mapa
+            .get(it.codigo)
+            .push({ data: new Date(it.dtEntregaTs), qtde: pendente });
         });
       });
     }
@@ -335,7 +460,8 @@ window.CargaComum = (function () {
   // de mascara entre chamadas - sem ele, avisa a cada chamada ambigua.
   function resolverProducao(producaoPendente, codItem, mascaraId, avisosSet) {
     var chaveExata = codItem + "|" + (mascaraId || "");
-    if (producaoPendente.porExato.has(chaveExata)) return producaoPendente.porExato.get(chaveExata);
+    if (producaoPendente.porExato.has(chaveExata))
+      return producaoPendente.porExato.get(chaveExata);
     var candidatos = producaoPendente.porCodigo.get(codItem) || [];
     var mascaras = new Set(
       candidatos.map(function (c) {
@@ -346,22 +472,37 @@ window.CargaComum = (function () {
     if (mascaras.size > 1 && candidatos.length) {
       if (!avisosSet || !avisosSet.has(codItem)) {
         if (avisosSet) avisosSet.add(codItem);
-        console.warn('CargaComum: multiplas mascaras produzidas para "' + codItem + '" - ignorando producao propria na checagem de material (ambiguo).');
+        console.warn(
+          'CargaComum: multiplas mascaras produzidas para "' +
+            codItem +
+            '" - ignorando producao propria na checagem de material (ambiguo).',
+        );
       }
     }
     return [];
   }
 
-  function construirTimelineItem(codItem, mascaraId, saldoInicial, compras, producaoPendente, eventosConsumo, avisosSet) {
+  function construirTimelineItem(
+    codItem,
+    mascaraId,
+    saldoInicial,
+    compras,
+    producaoPendente,
+    eventosConsumo,
+    avisosSet,
+  ) {
     var pontos = [{ data: new Date(0), delta: Number(saldoInicial || 0) }];
     (compras.get(codItem) || []).forEach(function (c) {
       pontos.push({ data: c.data, delta: c.qtde });
     });
-    resolverProducao(producaoPendente, codItem, mascaraId, avisosSet).forEach(function (p) {
-      pontos.push({ data: p.data, delta: p.qtde });
-    });
+    resolverProducao(producaoPendente, codItem, mascaraId, avisosSet).forEach(
+      function (p) {
+        pontos.push({ data: p.data, delta: p.qtde });
+      },
+    );
     eventosConsumo.forEach(function (e) {
-      if (e.codItem === codItem && (e.mascaraId || "") === (mascaraId || "")) pontos.push(e);
+      if (e.codItem === codItem && (e.mascaraId || "") === (mascaraId || ""))
+        pontos.push(e);
     });
     pontos.sort(function (a, b) {
       return a.data.getTime() - b.data.getTime();
@@ -377,7 +518,8 @@ window.CargaComum = (function () {
   function saldoNoInstante(timelineArr, instante) {
     var saldo = 0;
     for (var i = 0; i < timelineArr.length; i++) {
-      if (timelineArr[i].data.getTime() <= instante.getTime()) saldo = timelineArr[i].saldoAcumulado;
+      if (timelineArr[i].data.getTime() <= instante.getTime())
+        saldo = timelineArr[i].saldoAcumulado;
       else break;
     }
     return saldo;

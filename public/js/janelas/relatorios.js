@@ -1966,7 +1966,22 @@ window.Janelas.relatorios = (function () {
     return data.rows || [];
   }
 
+  // Chart.js e carregado sob demanda (so quando um relatorio com grafico abre).
+  function comChart(fn) {
+    if (window.Chart) return true;
+    window.Mazi.carregarScript(window.Mazi.LIBS.chart).then(fn, function (e) {
+      console.error(e);
+    });
+    return false;
+  }
+
   function renderizarGraficoMensal(dados) {
+    if (
+      !comChart(function () {
+        renderizarGraficoMensal(dados);
+      })
+    )
+      return;
     if (graficoMensal) graficoMensal.destroy();
     graficoMensal = new Chart($("faturamento-chartMensal").getContext("2d"), {
       type: "bar",
@@ -1993,6 +2008,12 @@ window.Janelas.relatorios = (function () {
   }
 
   function renderizarGraficoBarra(canvasId, rows, valorIdx, titulo) {
+    if (
+      !comChart(function () {
+        renderizarGraficoBarra(canvasId, rows, valorIdx, titulo);
+      })
+    )
+      return;
     if (graficosBarra[canvasId]) graficosBarra[canvasId].destroy();
     graficosBarra[canvasId] = new Chart($(canvasId).getContext("2d"), {
       type: "bar",

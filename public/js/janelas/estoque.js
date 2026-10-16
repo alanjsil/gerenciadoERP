@@ -2,7 +2,8 @@ window.Janelas = window.Janelas || {};
 
 window.Janelas.estoque = (function () {
   var M = null;
-  var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
+  var API_BASE =
+    window.location.protocol === "file:" ? "http://localhost:8000" : "";
   var EMPRESA_ID = window.Mazi.empresaId();
   var carregando = false;
   var debouncedFilter = debounce(filterTable, 300);
@@ -193,35 +194,75 @@ window.Janelas.estoque = (function () {
     $("estoque-uploadScreen").style.display = "flex";
     $("estoque-statusMsg").textContent = msg;
     $("estoque-progressWrap").style.display = erro ? "none" : "flex";
-    $("estoque-btnTentarNovamente").style.display = erro ? "inline-block" : "none";
+    $("estoque-btnTentarNovamente").style.display = erro
+      ? "inline-block"
+      : "none";
+  }
+
+  // Cache primeiro: montar() dispara a consulta ao banco e, em paralelo,
+  // desenha o que estiver no IndexedDB. Quando o banco responde, a tela e
+  // redesenhada. "tsDados" e o horario dos dados que estao na tela;
+  // "dadosDoBanco" impede o cache (mais lento que o esperado) de sobrescrever
+  // um resultado novo que ja chegou.
+  var tsDados = null;
+  var dadosDoBanco = false;
+
+  function exibirItens(items, ts) {
+    var repInfo = [
+      "Empresa: " + window.Mazi.empresaNome(),
+      "Itens carregados: " + items.length,
+      "Atualizado em: " +
+        (ts ? new Date(ts).toLocaleString("pt-BR") : "(cache local)"),
+    ];
+    aplicarItensCarregados(items, repInfo);
+    tsDados = ts;
+    $("estoque-uploadScreen").style.display = "none";
+    $("estoque-dashboard").style.display = "block";
+    renderDashboard();
+    window.atualizarBadgesSidebar && window.atualizarBadgesSidebar();
+  }
+
+  async function carregarDoCache() {
+    var c = await window.Mazi.cacheLer("estoque");
+    if (!c || dadosDoBanco || state.allItems.length) return;
+    exibirItens(c.registros, c.ts);
+    window.Mazi.cacheStatus(
+      "estoque-headerDate",
+      c.ts,
+      carregando ? "atualizando" : "ok",
+    );
   }
 
   async function carregarDoBanco() {
     if (carregando) return;
     carregando = true;
-    mostrarStatus("Consultando saldo de estoque no banco...", false);
+    if (state.allItems.length)
+      window.Mazi.cacheStatus("estoque-headerDate", tsDados, "atualizando");
+    else mostrarStatus("Consultando saldo de estoque no banco...", false);
     try {
-      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/estoque/saldo?empresa_id=" + EMPRESA_ID);
+      var res = await window.Mazi.fetchComTimeout(
+        API_BASE + "/api/estoque/saldo?empresa_id=" + EMPRESA_ID,
+      );
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
       var items = itemsFromApi(data.columns, data.rows);
       var agora = Date.now();
-      var repInfo = ["Empresa: " + window.Mazi.empresaNome(), "Itens carregados: " + items.length, "Atualizado em: " + new Date(agora).toLocaleString("pt-BR")];
-      aplicarItensCarregados(items, repInfo);
+      dadosDoBanco = true;
+      exibirItens(items, agora);
+      window.Mazi.cacheStatus("estoque-headerDate", agora, "ok");
       if (window.Mazi) {
         try {
           await window.Mazi.dbSubstituirStore("estoque", items);
+          window.Mazi.cacheMarcar("estoque", agora);
         } catch (e) {}
         window.Mazi.construirIndices("estoque", items);
       }
-      $("estoque-uploadScreen").style.display = "none";
-      $("estoque-dashboard").style.display = "block";
-      $("estoque-headerDate").textContent = "Atualizado em: " + new Date(agora).toLocaleString("pt-BR");
-      renderDashboard();
-      window.atualizarBadgesSidebar && window.atualizarBadgesSidebar();
     } catch (e) {
       console.error(e);
-      mostrarStatus("Erro ao consultar o banco: " + (e && e.message ? e.message : e), true);
+      var msg = e && e.message ? e.message : String(e);
+      if (state.allItems.length)
+        window.Mazi.cacheStatus("estoque-headerDate", tsDados, "erro", msg);
+      else mostrarStatus("Erro ao consultar o banco: " + msg, true);
     } finally {
       carregando = false;
     }
@@ -230,7 +271,9 @@ window.Janelas.estoque = (function () {
   function atualizarDisplayRows() {
     var almoxSelecionado = $("estoque-almoxFilter").value;
     state.grouped = !almoxSelecionado;
-    state.displayRows = state.grouped ? agruparPorCod(state.filteredData) : state.filteredData;
+    state.displayRows = state.grouped
+      ? agruparPorCod(state.filteredData)
+      : state.filteredData;
   }
 
   async function renderDashboard() {
@@ -304,9 +347,11 @@ window.Janelas.estoque = (function () {
     });
     atualizarDisplayRows();
     state.currentPage = 1;
-    document.querySelectorAll("#estoque-mainTable thead th").forEach(function (h) {
-      h.classList.remove("sorted-asc", "sorted-desc");
-    });
+    document
+      .querySelectorAll("#estoque-mainTable thead th")
+      .forEach(function (h) {
+        h.classList.remove("sorted-asc", "sorted-desc");
+      });
     state.sortCol = -1;
     state.sortAsc = true;
     renderMainTable();
@@ -319,17 +364,24 @@ window.Janelas.estoque = (function () {
       state.sortCol = col;
       state.sortAsc = true;
     }
-    document.querySelectorAll("#estoque-mainTable thead th").forEach(function (h) {
-      h.classList.remove("sorted-asc", "sorted-desc");
-    });
-    var th = document.querySelector('#estoque-mainTable thead th[data-col="' + col + '"]');
+    document
+      .querySelectorAll("#estoque-mainTable thead th")
+      .forEach(function (h) {
+        h.classList.remove("sorted-asc", "sorted-desc");
+      });
+    var th = document.querySelector(
+      '#estoque-mainTable thead th[data-col="' + col + '"]',
+    );
     th.classList.add(state.sortAsc ? "sorted-asc" : "sorted-desc");
     var keys = ["cod", "desc", "unid", "custo", "sld", "sld", "valor"];
     var key = keys[col];
     state.displayRows.sort(function (a, b) {
       var va = a[key],
         vb = b[key];
-      if (typeof va === "string") return state.sortAsc ? va.localeCompare(vb, "pt-BR") : vb.localeCompare(va, "pt-BR");
+      if (typeof va === "string")
+        return state.sortAsc
+          ? va.localeCompare(vb, "pt-BR")
+          : vb.localeCompare(va, "pt-BR");
       return state.sortAsc ? va - vb : vb - va;
     });
     renderMainTable();
@@ -385,7 +437,14 @@ window.Janelas.estoque = (function () {
   }
 
   function renderPaginacao(total, totalPages) {
-    $("estoque-pagInfo").textContent = "Página " + state.currentPage + " de " + totalPages + " (" + total + " itens)";
+    $("estoque-pagInfo").textContent =
+      "Página " +
+      state.currentPage +
+      " de " +
+      totalPages +
+      " (" +
+      total +
+      " itens)";
     $("estoque-btnPagAnterior").disabled = state.currentPage <= 1;
     $("estoque-btnPagProxima").disabled = state.currentPage >= totalPages;
   }
@@ -393,11 +452,15 @@ window.Janelas.estoque = (function () {
   function openModal() {
     var c = $("estoque-modalContent");
     if (!state.reportInfo.length) {
-      c.innerHTML = '<p style="color:var(--text2)">Nenhuma informação disponível. Atualize os dados primeiro.</p>';
+      c.innerHTML =
+        '<p style="color:var(--text2)">Nenhuma informação disponível. Atualize os dados primeiro.</p>';
     } else {
       var h = "";
       state.reportInfo.forEach(function (line) {
-        h += '<div class="modal-row"><span class="mr-value">' + M.esc(line) + "</span></div>";
+        h +=
+          '<div class="modal-row"><span class="mr-value">' +
+          M.esc(line) +
+          "</span></div>";
       });
       c.innerHTML = h;
     }
@@ -418,7 +481,11 @@ window.Janelas.estoque = (function () {
     });
     if (!linhasItem.length) return;
     var grupo = agruparPorCod(linhasItem)[0];
-    $("estoque-modalItemTitulo").innerHTML = '<i class="fa-solid fa-box" style="color:var(--accent)"></i> ' + M.esc(cod) + " — " + M.esc(grupo.desc);
+    $("estoque-modalItemTitulo").innerHTML =
+      '<i class="fa-solid fa-box" style="color:var(--accent)"></i> ' +
+      M.esc(cod) +
+      " — " +
+      M.esc(grupo.desc);
     var htmlAlmox =
       '<div class="resumo-grid">' +
       '<div class="box"><div>Saldo Total</div><h2>' +
@@ -438,7 +505,11 @@ window.Janelas.estoque = (function () {
       htmlAlmox +=
         "<tr><td>" +
         M.esc(a.almoxD) +
-        (a.mascaraDesc ? ' <span class="badge" title="Máscara/configuração" style="background:var(--bg);color:var(--text2);border:1px solid var(--border)">' + M.esc(a.mascaraDesc) + "</span>" : "") +
+        (a.mascaraDesc
+          ? ' <span class="badge" title="Máscara/configuração" style="background:var(--bg);color:var(--text2);border:1px solid var(--border)">' +
+            M.esc(a.mascaraDesc) +
+            "</span>"
+          : "") +
         '</td><td class="text-right">' +
         fmtN(a.sld) +
         '</td><td class="text-right">' +
@@ -449,17 +520,29 @@ window.Janelas.estoque = (function () {
     });
     htmlAlmox += "</tbody></table></div>";
     $("estoque-painelAlmox").innerHTML = htmlAlmox;
-    var ordensItem = (M.MaziIndex.ordensPorItem.get(cod) || []).slice().sort(function (a, b) {
-      return (b.dtFinalTs || 0) - (a.dtFinalTs || 0);
-    });
+    var ordensItem = (M.MaziIndex.ordensPorItem.get(cod) || [])
+      .slice()
+      .sort(function (a, b) {
+        return (b.dtFinalTs || 0) - (a.dtFinalTs || 0);
+      });
     var htmlOps = "";
     if (!ordensItem.length) {
-      htmlOps = '<div class="vazio-aviso">Nenhuma ordem de produção em aberto para este item.</div>';
+      htmlOps =
+        '<div class="vazio-aviso">Nenhuma ordem de produção em aberto para este item.</div>';
     } else {
       htmlOps =
         '<div class="tabela-grupos-wrap"><table class="comp-tabela" style="border:none;border-radius:0;margin:0"><thead><tr><th>Nº Ordem</th><th>Situação</th><th class="text-right">Qtd. Pendente</th><th>Previsão</th></tr></thead><tbody>';
       ordensItem.forEach(function (o) {
-        htmlOps += "<tr><td>" + M.esc(o.numOrdem) + "</td><td>" + M.esc(o.situacao) + '</td><td class="text-right">' + fmtN(o.qtdePendente) + "</td><td>" + M.esc(o.dtFinal) + "</td></tr>";
+        htmlOps +=
+          "<tr><td>" +
+          M.esc(o.numOrdem) +
+          "</td><td>" +
+          M.esc(o.situacao) +
+          '</td><td class="text-right">' +
+          fmtN(o.qtdePendente) +
+          "</td><td>" +
+          M.esc(o.dtFinal) +
+          "</td></tr>";
       });
       htmlOps += "</tbody></table></div>";
     }
@@ -472,29 +555,53 @@ window.Janelas.estoque = (function () {
           numPedido: pedido.numPedido,
           fornecedor: pedido.cliente,
           dtEntrega: it.dtEntrega,
-          pendente: Math.round((Number(it.qtde || 0) - Number(it.qtdAtendida || 0) - Number(it.qtdCancelada || 0)) * 10000) / 10000,
+          pendente:
+            Math.round(
+              (Number(it.qtde || 0) -
+                Number(it.qtdAtendida || 0) -
+                Number(it.qtdCancelada || 0)) *
+                10000,
+            ) / 10000,
         });
       });
     });
     var htmlCompras = "";
     if (!comprasAbertas.length) {
-      htmlCompras = '<div class="vazio-aviso">Nenhum pedido de compra em aberto para este item.</div>';
+      htmlCompras =
+        '<div class="vazio-aviso">Nenhum pedido de compra em aberto para este item.</div>';
     } else {
       htmlCompras =
         '<div class="tabela-grupos-wrap"><table class="comp-tabela" style="border:none;border-radius:0;margin:0"><thead><tr><th>Nº Pedido</th><th>Fornecedor</th><th class="text-right">Qtd. Pendente</th><th>Entrega</th></tr></thead><tbody>';
       comprasAbertas.forEach(function (c) {
-        htmlCompras += "<tr><td>" + M.esc(c.numPedido) + "</td><td>" + M.esc(c.fornecedor) + '</td><td class="text-right">' + fmtN(c.pendente) + "</td><td>" + M.esc(c.dtEntrega) + "</td></tr>";
+        htmlCompras +=
+          "<tr><td>" +
+          M.esc(c.numPedido) +
+          "</td><td>" +
+          M.esc(c.fornecedor) +
+          '</td><td class="text-right">' +
+          fmtN(c.pendente) +
+          "</td><td>" +
+          M.esc(c.dtEntrega) +
+          "</td></tr>";
       });
       htmlCompras += "</tbody></table></div>";
     }
     $("estoque-painelCompras").innerHTML = htmlCompras;
-    document.querySelectorAll("#estoque-modalItemTabs .modal-tab").forEach(function (t) {
-      t.classList.remove("ativo");
-    });
-    document.querySelector('#estoque-modalItemTabs .modal-tab[data-painel="estoque-painelAlmox"]').classList.add("ativo");
-    document.querySelectorAll("#estoque-modalItem .modal-painel").forEach(function (p) {
-      p.classList.remove("ativo");
-    });
+    document
+      .querySelectorAll("#estoque-modalItemTabs .modal-tab")
+      .forEach(function (t) {
+        t.classList.remove("ativo");
+      });
+    document
+      .querySelector(
+        '#estoque-modalItemTabs .modal-tab[data-painel="estoque-painelAlmox"]',
+      )
+      .classList.add("ativo");
+    document
+      .querySelectorAll("#estoque-modalItem .modal-painel")
+      .forEach(function (p) {
+        p.classList.remove("ativo");
+      });
     $("estoque-painelAlmox").classList.add("ativo");
     $("estoque-modalItem").classList.add("aberto");
   }
@@ -512,7 +619,9 @@ window.Janelas.estoque = (function () {
     $("estoque-toggleCodExato").addEventListener("click", function () {
       state.buscaSoCodigo = !state.buscaSoCodigo;
       this.classList.toggle("ativo", state.buscaSoCodigo);
-      $("estoque-searchInput").placeholder = state.buscaSoCodigo ? "Buscar só no código..." : "";
+      $("estoque-searchInput").placeholder = state.buscaSoCodigo
+        ? "Buscar só no código..."
+        : "";
       filterTable();
     });
     $("estoque-catFilter").addEventListener("change", onCategoryChange);
@@ -538,32 +647,41 @@ window.Janelas.estoque = (function () {
       state.currentPage = 1;
       renderMainTable();
     });
-    document.querySelectorAll("#janela-estoque thead th[data-col]").forEach(function (th) {
-      th.addEventListener("click", function () {
-        sortTable(Number(th.dataset.col));
+    document
+      .querySelectorAll("#janela-estoque thead th[data-col]")
+      .forEach(function (th) {
+        th.addEventListener("click", function () {
+          sortTable(Number(th.dataset.col));
+        });
       });
-    });
     $("estoque-tbodyMain").addEventListener("click", function (e) {
       var tr = e.target.closest("tr[data-cod]");
       if (tr) abrirModalItem(tr.dataset.cod);
     });
-    document.querySelectorAll("#estoque-modalItemTabs .modal-tab").forEach(function (tab) {
-      tab.addEventListener("click", function () {
-        document.querySelectorAll("#estoque-modalItemTabs .modal-tab").forEach(function (t) {
-          t.classList.remove("ativo");
+    document
+      .querySelectorAll("#estoque-modalItemTabs .modal-tab")
+      .forEach(function (tab) {
+        tab.addEventListener("click", function () {
+          document
+            .querySelectorAll("#estoque-modalItemTabs .modal-tab")
+            .forEach(function (t) {
+              t.classList.remove("ativo");
+            });
+          tab.classList.add("ativo");
+          document
+            .querySelectorAll("#estoque-modalItem .modal-painel")
+            .forEach(function (p) {
+              p.classList.remove("ativo");
+            });
+          $(tab.dataset.painel).classList.add("ativo");
         });
-        tab.classList.add("ativo");
-        document.querySelectorAll("#estoque-modalItem .modal-painel").forEach(function (p) {
-          p.classList.remove("ativo");
-        });
-        $(tab.dataset.painel).classList.add("ativo");
       });
-    });
     $("estoque-fecharModalItem").addEventListener("click", fecharModalItem);
     $("estoque-modalItem").addEventListener("click", function (e) {
       if (e.target === e.currentTarget) fecharModalItem();
     });
     carregarDoBanco();
+    carregarDoCache();
   }
 
   function ativar() {

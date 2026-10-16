@@ -1,5 +1,14 @@
 !(function () {
-  var STORES = ["estoque", "estrutura", "ordens", "pedidosCompra", "pedidosVenda", "roteiros", "cargaMaquinaSnapshot", "cargaMaquinaCenarios"];
+  var STORES = [
+    "estoque",
+    "estrutura",
+    "ordens",
+    "pedidosCompra",
+    "pedidosVenda",
+    "roteiros",
+    "cargaMaquinaSnapshot",
+    "cargaMaquinaCenarios",
+  ];
   var EMPRESA_KEY = "mazi_empresa_id";
   var EMPRESA_PADRAO = 1;
   var EMPRESAS_DISPONIVEIS = [
@@ -53,7 +62,11 @@
       return await fetch(url, opcoesFinais);
     } catch (e) {
       if (e && e.name === "AbortError") {
-        var erroTimeout = new Error("Tempo limite excedido ao consultar o servidor (" + Math.round(timeoutMs / 1000) + "s).");
+        var erroTimeout = new Error(
+          "Tempo limite excedido ao consultar o servidor (" +
+            Math.round(timeoutMs / 1000) +
+            "s).",
+        );
         erroTimeout.isTimeout = true;
         throw erroTimeout;
       }
@@ -67,7 +80,8 @@
     if (!dataBr) return null;
     var partes = dataBr.split("/");
     if (partes.length !== 3) return null;
-    var ano = partes[2].length === 4 ? Number(partes[2]) : Number("20" + partes[2]);
+    var ano =
+      partes[2].length === 4 ? Number(partes[2]) : Number("20" + partes[2]);
     var ts = new Date(ano, Number(partes[1]) - 1, Number(partes[0])).getTime();
     return isNaN(ts) ? null : ts;
   }
@@ -90,7 +104,8 @@
       registros.forEach(function (o) {
         if (o.tipoOrdem === "OFE") return;
         idx.ordensPorId.set(o.id, o);
-        if (!idx.ordensPorItem.has(o.codItem)) idx.ordensPorItem.set(o.codItem, []);
+        if (!idx.ordensPorItem.has(o.codItem))
+          idx.ordensPorItem.set(o.codItem, []);
         idx.ordensPorItem.get(o.codItem).push(o);
       });
     } else if (tipo === "estrutura") {
@@ -132,12 +147,14 @@
     return (
       dbPromise ||
       (dbPromise = new Promise(function (resolve, reject) {
-        if (!("indexedDB" in window)) return reject(new Error("IndexedDB indisponivel."));
+        if (!("indexedDB" in window))
+          return reject(new Error("IndexedDB indisponivel."));
         var req = indexedDB.open("MaziMRP", 6);
         req.onupgradeneeded = function (e) {
           var dbc = e.target.result;
           var tx = req.transaction;
-          if (!dbc.objectStoreNames.contains("estoque")) dbc.createObjectStore("estoque", { keyPath: "chave" });
+          if (!dbc.objectStoreNames.contains("estoque"))
+            dbc.createObjectStore("estoque", { keyPath: "chave" });
           if (!dbc.objectStoreNames.contains("estrutura"))
             dbc
               .createObjectStore("estrutura", {
@@ -145,18 +162,25 @@
                 autoIncrement: true,
               })
               .createIndex("codigo", "codigo", { unique: false });
-          if (!dbc.objectStoreNames.contains("ordens")) dbc.createObjectStore("ordens", { keyPath: "numOrdem" });
-          if (!dbc.objectStoreNames.contains("pedidosCompra")) dbc.createObjectStore("pedidosCompra", { keyPath: "numPedido" });
-          if (!dbc.objectStoreNames.contains("pedidosVenda")) dbc.createObjectStore("pedidosVenda", { keyPath: "numPedido" });
-          if (!dbc.objectStoreNames.contains("roteiros")) dbc.createObjectStore("roteiros", { keyPath: "codigo" });
-          if (!dbc.objectStoreNames.contains("ordensVistas")) dbc.createObjectStore("ordensVistas", { keyPath: "numOrdem" });
+          if (!dbc.objectStoreNames.contains("ordens"))
+            dbc.createObjectStore("ordens", { keyPath: "numOrdem" });
+          if (!dbc.objectStoreNames.contains("pedidosCompra"))
+            dbc.createObjectStore("pedidosCompra", { keyPath: "numPedido" });
+          if (!dbc.objectStoreNames.contains("pedidosVenda"))
+            dbc.createObjectStore("pedidosVenda", { keyPath: "numPedido" });
+          if (!dbc.objectStoreNames.contains("roteiros"))
+            dbc.createObjectStore("roteiros", { keyPath: "codigo" });
+          if (!dbc.objectStoreNames.contains("ordensVistas"))
+            dbc.createObjectStore("ordensVistas", { keyPath: "numOrdem" });
           // Carga Maquina: snapshot do ultimo agendamento calculado e cenarios
           // nomeados salvos pelo usuario (ambos esvaziados ao trocar de empresa,
           // ver STORES acima - referenciam numeros de ordem de uma empresa
           // especifica). A config (turnos/feriados/recursos) mora no config.json
           // do servidor.
-          if (!dbc.objectStoreNames.contains("cargaMaquinaSnapshot")) dbc.createObjectStore("cargaMaquinaSnapshot", { keyPath: "id" });
-          if (!dbc.objectStoreNames.contains("cargaMaquinaCenarios")) dbc.createObjectStore("cargaMaquinaCenarios", { keyPath: "id" });
+          if (!dbc.objectStoreNames.contains("cargaMaquinaSnapshot"))
+            dbc.createObjectStore("cargaMaquinaSnapshot", { keyPath: "id" });
+          if (!dbc.objectStoreNames.contains("cargaMaquinaCenarios"))
+            dbc.createObjectStore("cargaMaquinaCenarios", { keyPath: "id" });
           // "configuracoes" so guardava a chave "ordensVistas" (nunca foi uma
           // config de verdade) - migra o mapa numOrdem->timestamp pra store
           // dedicada e remove a store antiga.
@@ -178,7 +202,8 @@
           }
           // "historico" era do fluxo antigo de upload de XML (removido) - nada
           // mais grava nela.
-          if (dbc.objectStoreNames.contains("historico")) dbc.deleteObjectStore("historico");
+          if (dbc.objectStoreNames.contains("historico"))
+            dbc.deleteObjectStore("historico");
         };
         req.onsuccess = function (e) {
           resolve(e.target.result);
@@ -194,7 +219,10 @@
     try {
       var dbc = await abrirDB();
       return await new Promise(function (resolve, reject) {
-        var req = dbc.transaction(store, "readonly").objectStore(store).get(chave);
+        var req = dbc
+          .transaction(store, "readonly")
+          .objectStore(store)
+          .get(chave);
         req.onsuccess = function () {
           resolve(req.result || null);
         };
@@ -230,7 +258,10 @@
     try {
       var dbc = await abrirDB();
       return await new Promise(function (resolve, reject) {
-        var req = dbc.transaction(store, "readonly").objectStore(store).getAll();
+        var req = dbc
+          .transaction(store, "readonly")
+          .objectStore(store)
+          .getAll();
         req.onsuccess = function () {
           resolve(req.result || []);
         };
@@ -279,10 +310,17 @@
         resolve(true);
       };
       tx.onerror = function () {
-        reject(tx.error || new Error("Erro ao substituir dados de " + store + "."));
+        reject(
+          tx.error || new Error("Erro ao substituir dados de " + store + "."),
+        );
       };
       tx.onabort = function () {
-        reject(tx.error || new Error("Transacao cancelada ao substituir dados de " + store + "."));
+        reject(
+          tx.error ||
+            new Error(
+              "Transacao cancelada ao substituir dados de " + store + ".",
+            ),
+        );
       };
     });
   }
@@ -309,7 +347,8 @@
     for (var i = 0; i < STORES.length; i++) {
       try {
         var registros = await dbGetAll(STORES[i]);
-        if (registros && registros.length) construirIndices(STORES[i], registros);
+        if (registros && registros.length)
+          construirIndices(STORES[i], registros);
       } catch (e) {}
     }
   })();
@@ -326,7 +365,99 @@
     });
   }
 
+  // ---- Cache primeiro (stale-while-revalidate) ------------------------------
+  // As janelas de carga em massa (estoque, ordens, estrutura, pedidos) abrem
+  // desenhando o que ja esta no IndexedDB e atualizam do banco em segundo
+  // plano. O horario da ultima carga boa fica no localStorage, por store e
+  // empresa. Acima de CACHE_ANTIGO_MS o cabecalho avisa "dados antigos".
+  var CACHE_ANTIGO_MS = 4 * 60 * 60 * 1000;
+  function chaveCacheTs(store) {
+    return "mazi_cache_ts_" + store + "_" + empresaId();
+  }
+  function cacheMarcar(store, ts) {
+    try {
+      localStorage.setItem(chaveCacheTs(store), String(ts || Date.now()));
+    } catch (e) {}
+  }
+  async function cacheLer(store) {
+    try {
+      var registros = await dbGetAll(store);
+      if (!registros || !registros.length) return null;
+      var ts = null;
+      try {
+        ts = Number(localStorage.getItem(chaveCacheTs(store))) || null;
+      } catch (e) {}
+      return { registros: registros, ts: ts };
+    } catch (e) {
+      return null;
+    }
+  }
+  // Escreve no <span id="x-headerDate"> o estado dos dados exibidos.
+  // estado: "ok" | "atualizando" | "erro"; msgErro so no estado "erro".
+  function cacheStatus(el, ts, estado, msgErro) {
+    if (typeof el === "string") el = document.getElementById(el);
+    if (!el) return;
+    var quando = ts
+      ? "Atualizado em: " + new Date(ts).toLocaleString("pt-BR")
+      : "Dados do cache local";
+    var antigo = ts ? Date.now() - ts > CACHE_ANTIGO_MS : estado !== "ok";
+    var txt = quando;
+    if (estado === "atualizando") txt += " · atualizando…";
+    else if (estado === "erro")
+      txt += " · falha ao atualizar" + (msgErro ? " (" + msgErro + ")" : "");
+    el.textContent = txt;
+    el.title = estado === "erro" && msgErro ? msgErro : "";
+    el.classList.toggle("cache-atualizando", estado === "atualizando");
+    el.classList.toggle("cache-erro", estado === "erro");
+    el.classList.toggle("cache-antigo", estado !== "ok" && antigo);
+  }
+
+  // Carrega um <script> sob demanda (uma vez so por URL). Usado pelas janelas
+  // que dependem de bibliotecas pesadas (vis-timeline, Chart.js), pra elas nao
+  // pesarem na abertura da pagina.
+  var _scriptsCarregados = {};
+  function carregarScript(src) {
+    if (!_scriptsCarregados[src]) {
+      _scriptsCarregados[src] = new Promise(function (resolve, reject) {
+        var s = document.createElement("script");
+        s.src = src;
+        s.onload = function () {
+          resolve();
+        };
+        s.onerror = function () {
+          delete _scriptsCarregados[src];
+          reject(new Error("Falha ao carregar " + src));
+        };
+        document.head.appendChild(s);
+      });
+    }
+    return _scriptsCarregados[src];
+  }
+  function carregarCSS(href) {
+    if (document.querySelector('link[data-href="' + href + '"]')) return;
+    var l = document.createElement("link");
+    l.rel = "stylesheet";
+    l.href = href;
+    l.setAttribute("data-href", href);
+    document.head.appendChild(l);
+  }
+
+  // Bibliotecas de terceiros servidas localmente (public/vendor), carregadas
+  // so quando a janela que usa e aberta. A versao no nome da pasta deixa o
+  // servidor mandar Cache-Control "immutable" para elas.
+  var LIBS = {
+    chart: "/vendor/chartjs-4.4.1/chart.umd.min.js",
+    vis: "/vendor/vis-timeline-7.7.3/vis-timeline-graph2d.min.js",
+    visCss: "/vendor/vis-timeline-7.7.3/vis-timeline-graph2d.min.css",
+  };
+
   window.Mazi = {
+    LIBS: LIBS,
+    cacheLer: cacheLer,
+    cacheMarcar: cacheMarcar,
+    cacheStatus: cacheStatus,
+    carregarScript: carregarScript,
+    carregarCSS: carregarCSS,
     fetchComTimeout: fetchComTimeout,
     fmtNum: fmtNum,
     dbGet: dbGet,
@@ -360,7 +491,9 @@
                   ? valor == null
                     ? ""
                     : String(valor)
-                  : '"' + String(valor == null ? "" : valor).replace(/"/g, '""') + '"';
+                  : '"' +
+                    String(valor == null ? "" : valor).replace(/"/g, '""') +
+                    '"';
             })
             .join(";"),
         );
@@ -371,8 +504,16 @@
       function pad(n) {
         return String(n).padStart(2, "0");
       }
-      var data = agora.getFullYear() + "-" + pad(agora.getMonth() + 1) + "-" + pad(agora.getDate());
-      var hora = pad(agora.getHours()) + pad(agora.getMinutes()) + pad(agora.getSeconds());
+      var data =
+        agora.getFullYear() +
+        "-" +
+        pad(agora.getMonth() + 1) +
+        "-" +
+        pad(agora.getDate());
+      var hora =
+        pad(agora.getHours()) +
+        pad(agora.getMinutes()) +
+        pad(agora.getSeconds());
       var a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
       a.download = nome + "_mazi_" + data + "-" + hora + ".csv";
@@ -380,7 +521,8 @@
       URL.revokeObjectURL(a.href);
     },
     showLoading: function (msg) {
-      document.getElementById("loadingText").textContent = msg || "Processando...";
+      document.getElementById("loadingText").textContent =
+        msg || "Processando...";
       document.getElementById("loadingOverlay").classList.add("show");
     },
     hideLoading: function () {

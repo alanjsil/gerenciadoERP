@@ -183,7 +183,7 @@ servidor **não interpreta** o payload — guarda e devolve o mesmo JSON que o f
 `id` do cenário é validado por regex (`[A-Za-z0-9_-]{1,64}`) contra path traversal. **Ainda sem
 controle de quem pode salvar** (qualquer um que abra a aba e salve sobrescreve o snapshot de todos;
 só o cálculo em si exige a senha) e sem histórico além dos cenários nomeados. Há testes `pytest`
-em `tests/test_carga_maquina_json.py` (snapshot, cenários e senha dos tempos padrão). 
+em `tests/test_carga_maquina_json.py` (snapshot, cenários e senha dos tempos padrão).
 
 Coisas importantes que não ficam óbvias lendo um endpoint isolado:
 
@@ -337,6 +337,25 @@ de item+máscara) e regras de rótulo de coluna/agrupamento/destaque de status; 
 compartilhado (`renderTabela`, `buscar`, `montarParametros`) conduz a tabela, ordenação e filtro
 para todos eles. Adicionar um relatório simples novo normalmente é só acrescentar um objeto em
 `RELATORIOS`, sem escrever renderização nova.
+
+**Carregamento rápido (desde 2026-10-16)** — ver `Claude outputs/performance-carregamento-pagina.md`:
+
+- **Cache primeiro** nas 5 janelas de carga em massa (Estoque, Ordens, Estrutura, PdVenda, PdCompra):
+  `montar()` chama `carregarDoBanco()` e, em paralelo, `carregarDoCache()`, que desenha o que está no
+  IndexedDB (`Mazi.cacheLer`). Quando o banco responde, a tela é redesenhada; o flag `dadosDoBanco`
+  impede o cache de sobrescrever um resultado novo. O horário da última carga boa fica em
+  `localStorage` (`mazi_cache_ts_<store>_<empresa>`, gravado por `Mazi.cacheMarcar`), e o
+  `<x>-headerDate` mostra o estado via `Mazi.cacheStatus` (`atualizando` / `erro` / aviso de dado
+  antigo após 4 h). Com dado na tela, recarregar ou dar erro **não** esconde mais o dashboard.
+- **Bibliotecas locais** em `public/vendor/<lib>-<versão>/` (Font Awesome, Chart.js, vis-timeline) —
+  nada mais vem de CDN. vis-timeline e Chart.js são baixados **sob demanda** (`Mazi.LIBS`,
+  `Mazi.carregarScript`/`carregarCSS`) no `montar()` da Carga Máquina e no primeiro gráfico dos
+  Relatórios; `renderChart`/`renderTimeline`/`renderizarGrafico*` esperam a lib e se redesenham.
+  Lib nova: pasta nova com a versão no nome, nunca sobrescrever a existente.
+- **Servidor**: `GZipMiddleware` (> 1 KB). `/`, `/m` passam por `_html_versionado()`, que põe
+  `?v=<mtime>` em todo `js/...`/`css/...` do HTML; `_StaticComCache` manda `Cache-Control: immutable`
+  (1 ano) para `/vendor` e para URL com `?v=`, e `no-cache` para o resto. O HTML é sempre `no-cache`.
+  Não há versão para incrementar à mão — editar o arquivo muda o mtime e a URL.
 
 ### Frontend mobile: `public/mobile.html`, autocontido
 

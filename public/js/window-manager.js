@@ -29,7 +29,12 @@
         }
         if (typeof mod.ativar === "function") mod.ativar();
       }
-      if (anterior && anterior !== nome && window.Janelas[anterior] && typeof window.Janelas[anterior].desativar === "function") {
+      if (
+        anterior &&
+        anterior !== nome &&
+        window.Janelas[anterior] &&
+        typeof window.Janelas[anterior].desativar === "function"
+      ) {
         window.Janelas[anterior].desativar();
       }
       this.atual = nome;
@@ -72,10 +77,14 @@
   var appShell = document.getElementById("appShell");
   var btnToggle = document.getElementById("btnToggleSidebar");
   var ESTADO_KEY = "mazi_menu_estado";
-  if (localStorage.getItem(ESTADO_KEY) === "retraido") appShell.classList.add("retraido");
+  if (localStorage.getItem(ESTADO_KEY) === "retraido")
+    appShell.classList.add("retraido");
   btnToggle.addEventListener("click", function () {
     appShell.classList.toggle("retraido");
-    localStorage.setItem(ESTADO_KEY, appShell.classList.contains("retraido") ? "retraido" : "expandido");
+    localStorage.setItem(
+      ESTADO_KEY,
+      appShell.classList.contains("retraido") ? "retraido" : "expandido",
+    );
   });
   (function () {
     var trigger = document.getElementById("contatoTrigger");
@@ -92,7 +101,11 @@
       }
     });
     document.addEventListener("click", function (e) {
-      if (!popover.hidden && !popover.contains(e.target) && e.target !== trigger) {
+      if (
+        !popover.hidden &&
+        !popover.contains(e.target) &&
+        e.target !== trigger
+      ) {
         popover.hidden = true;
       }
     });
@@ -105,7 +118,8 @@
     function valorNumerico(texto) {
       if (texto === "" || texto === "—" || texto === "-") return null;
       var limpo = texto.replace(/[^\d,.-]/g, "");
-      if (limpo.indexOf(",") !== -1) limpo = limpo.replace(/\./g, "").replace(",", ".");
+      if (limpo.indexOf(",") !== -1)
+        limpo = limpo.replace(/\./g, "").replace(",", ".");
       var n = parseFloat(limpo);
       return isNaN(n) ? null : n;
     }
@@ -119,7 +133,10 @@
       var col = headers.indexOf(th);
       if (col === -1) return;
       var numerico = th.classList.contains("text-right");
-      var asc = table.dataset.sortCol === String(col) ? table.dataset.sortAsc !== "true" : true;
+      var asc =
+        table.dataset.sortCol === String(col)
+          ? table.dataset.sortAsc !== "true"
+          : true;
       var linhas = Array.prototype.slice.call(tbody.querySelectorAll("tr"));
       linhas.sort(function (a, b) {
         var ta = textoCelula(a, col);
@@ -132,7 +149,9 @@
           if (vb === null) return -1;
           return asc ? va - vb : vb - va;
         }
-        return asc ? ta.localeCompare(tb, "pt-BR") : tb.localeCompare(ta, "pt-BR");
+        return asc
+          ? ta.localeCompare(tb, "pt-BR")
+          : tb.localeCompare(ta, "pt-BR");
       });
       linhas.forEach(function (tr) {
         tbody.appendChild(tr);
@@ -154,7 +173,13 @@
   // varios ciclos tenham passado). Cada carregarDoBanco ja ignora a chamada se
   // aquela janela estiver no meio de uma carga (flag "carregando").
   var AUTO_REFRESH_MS = 30 * 60 * 1000;
-  var JANELAS_AUTO_REFRESH = ["estoque", "ordens", "estrutura", "pdvenda", "pdcompra"];
+  var JANELAS_AUTO_REFRESH = [
+    "estoque",
+    "ordens",
+    "estrutura",
+    "pdvenda",
+    "pdcompra",
+  ];
   var autoRefreshPendente = false;
   var autoRefreshRodando = false;
   async function autoRefresh() {
@@ -168,7 +193,8 @@
     try {
       for (var i = 0; i < JANELAS_AUTO_REFRESH.length; i++) {
         var mod = window.Janelas[JANELAS_AUTO_REFRESH[i]];
-        if (!mod || !mod._montado || typeof mod.recarregar !== "function") continue;
+        if (!mod || !mod._montado || typeof mod.recarregar !== "function")
+          continue;
         try {
           await mod.recarregar();
         } catch (e) {
@@ -183,9 +209,19 @@
     if (!document.hidden && autoRefreshPendente) autoRefresh();
   });
   function iniciarShell() {
-    var JANELAS_VALIDAS = ["estoque", "ordens", "estrutura", "cargamaquina", "pdvenda", "pdcompra", "relatorios", "config"];
+    var JANELAS_VALIDAS = [
+      "estoque",
+      "ordens",
+      "estrutura",
+      "cargamaquina",
+      "pdvenda",
+      "pdcompra",
+      "relatorios",
+      "config",
+    ];
     var salva = localStorage.getItem("mazi_janela_atual");
-    var inicial = salva && JANELAS_VALIDAS.indexOf(salva) !== -1 ? salva : "estoque";
+    var inicial =
+      salva && JANELAS_VALIDAS.indexOf(salva) !== -1 ? salva : "estoque";
     WindowManager.ativarJanela(inicial);
     atualizarBadges();
     setInterval(autoRefresh, AUTO_REFRESH_MS);

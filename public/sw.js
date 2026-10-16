@@ -4,7 +4,16 @@
 // porque estoque/ordens/faltas mudam o tempo todo.
 // Ao alterar este arquivo ou a lista abaixo, incremente VERSAO.
 const VERSAO = "mazi-v1";
-const CASCA = ["/m", "/css/mobile.css", "/js/mobile.js", "/js/pwa.js", "/favicon.png", "/icons/icon-192.png", "/icons/icon-512.png", "/manifest.webmanifest"];
+const CASCA = [
+  "/m",
+  "/css/mobile.css",
+  "/js/mobile.js",
+  "/js/pwa.js",
+  "/favicon.png",
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+  "/manifest.webmanifest",
+];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(
@@ -20,7 +29,11 @@ self.addEventListener("activate", (e) => {
   e.waitUntil(
     caches
       .keys()
-      .then((ks) => Promise.all(ks.filter((k) => k !== VERSAO).map((k) => caches.delete(k))))
+      .then((ks) =>
+        Promise.all(
+          ks.filter((k) => k !== VERSAO).map((k) => caches.delete(k)),
+        ),
+      )
       .then(() => self.clients.claim()),
   );
 });
@@ -45,6 +58,13 @@ self.addEventListener("fetch", (e) => {
         }
         return resp;
       })
-      .catch(() => caches.match(req).then((hit) => hit || (req.mode === "navigate" ? caches.match("/m") : undefined))),
+      .catch(() =>
+        caches
+          .match(req)
+          .then(
+            (hit) =>
+              hit || (req.mode === "navigate" ? caches.match("/m") : undefined),
+          ),
+      ),
   );
 });
