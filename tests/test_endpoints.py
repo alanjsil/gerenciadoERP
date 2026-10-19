@@ -17,6 +17,8 @@ import pytest
 
 from tests._helpers import assert_columns_rows_count, assert_ok, salvar_snapshot
 
+from oracle_server import SENHA_FATURAMENTO_MENSAL as SENHA
+
 EMPRESA_ID = 1
 
 
@@ -163,7 +165,11 @@ def test_fiscal_faturamento_mensal(client):
 
 
 def test_fiscal_faturamento_resumo_mes(client):
-    dados = assert_ok(client.get("/api/fiscal/faturamento-resumo-mes", params={"empresa_id": EMPRESA_ID}))
+    dados = assert_ok(client.get(
+        "/api/fiscal/faturamento-resumo-mes",
+        params={"empresa_id": EMPRESA_ID},
+        headers={"X-Senha-Faturamento": SENHA},
+    ))
     for chave in ("dt_ini", "dt_fim", "produtos", "impostos", "ipi", "icms", "frete", "outras_despesas", "total"):
         assert chave in dados
     salvar_snapshot("fiscal_faturamento_resumo_mes", dados)
@@ -277,7 +283,11 @@ def test_ordens_producao_detalhe(client, amostra):
 
 
 def test_carga_maquina_ordens(client):
-    dados = assert_ok(client.get("/api/carga-maquina/ordens", params={"empresa_id": EMPRESA_ID}))
+    dados = assert_ok(client.get(
+        "/api/carga-maquina/ordens",
+        params={"empresa_id": EMPRESA_ID},
+        headers={"X-Senha-Faturamento": SENHA},
+    ))
     assert "ordens" in dados and isinstance(dados["ordens"], list)
     assert dados["count"] == len(dados["ordens"])
     salvar_snapshot("carga_maquina_ordens", dados)

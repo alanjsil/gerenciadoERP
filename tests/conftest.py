@@ -1,4 +1,5 @@
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -66,5 +67,30 @@ def amostra(client):
             if rows and "ITEMPR_ID" in cols:
                 dados["itempr_id_perfil"] = rows[0][cols.index("ITEMPR_ID")]
                 dados["tmasc_item_id_perfil"] = rows[0][cols.index("TMASC_ITEM_ID")] or 0
+
+    # Analise de Estoque / Extrato de Item: um item com saldo ou compra numa janela
+    # curta (7 dias, a consulta pesada com 365 d fica de fora da fixture). Prefere
+    # item sem mascara (masc 0) porque o teste de saldo contra TESTQ so vale pra ele.
+    r = client.get("/api/estoque-analise/config", params={"empresa_id": EMPRESA_ID})
+    if r.status_code == 200 and r.json().get("dt_fim"):
+        dt_fim = r.json()["dt_fim"]
+        dados["est_dt_fim"] = dt_fim
+        dados["est_dt_ini"] = (date.fromisoformat(dt_fim) - timedelta(days=7)).isoformat()
+        r = client.get(
+            "/api/estoque-analise/itens",
+            params={"empresa_id": EMPRESA_ID, "dt_ini": dados["est_dt_ini"], "dt_fim": dt_fim, "max": 200},
+        )
+        if r.status_code == 200:
+            corpo = r.json()
+            cols, rows = corpo.get("columns") or [], corpo.get("rows") or []
+            if rows:
+                lin = next((x for x in rows if x[cols.index("MASC_ID")] == 0), rows[0])
+                dados["itestq_id"] = lin[cols.index("ID")]
+                dados["itestq_masc"] = lin[cols.index("MASC_ID")]
+                dados["cod_item_extrato"] = lin[cols.index("COD_ITEM")]
+
+    r = client.get("/api/estoque/almoxarifados", params={"empresa_id": EMPRESA_ID})
+    if r.status_code == 200 and r.json().get("almoxarifados"):
+        dados["almox_id"] = r.json()["almoxarifados"][0]["id"]
 
     return dados

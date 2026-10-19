@@ -20,12 +20,12 @@ from pathlib import Path
 from functools import wraps
 from typing import Any, cast
 from collections import deque
-from datetime import datetime
+from datetime import datetime, date, timedelta
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from contextlib import contextmanager, asynccontextmanager
-from fastapi import FastAPI, HTTPException, Request, Header
+from fastapi import FastAPI, HTTPException, Request, Header, Query
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -96,6 +96,11 @@ FALTAS_API_URL = os.environ.get(
 )
 
 FALTAS_API_COMPANY = os.environ.get("FALTAS_API_COMPANY", "maquinas")
+
+# Analise de Estoque (rotas /api/estoque-analise): a consulta item a item varre o razao de custos
+# inteiro (TCUSTO_ESTQ), entao tem timeout proprio (10 min) e o resultado fica em cache em memoria.
+ESTOQUE_ANALISE_CALL_TIMEOUT_MS = int(os.environ.get("ESTOQUE_ANALISE_CALL_TIMEOUT_MS", "600000"))
+ESTOQUE_ANALISE_CACHE_TTL_S = int(os.environ.get("ESTOQUE_ANALISE_CACHE_TTL_S", "1800"))
 #endregion
 
 #region Config operacional (config.json)
@@ -2616,6 +2621,105 @@ def perfil_item_detalhe(
         }
 #endregion
 
+#region Rotas: Extrato de Item
+def _int_ou_none(v):
+    # Params opcionais do front chegam como "" quando o campo esta vazio.
+    try:
+        return int(str(v).strip()) if v not in (None, "") else None
+    except ValueError:
+        return None
+
+@app.get("/api/estoque/itens-sugestao")
+@rota_api
+def estoque_itens_sugestao(termo: str, empresa_id: int = 1):
+    # Autocomplete do Extrato de Item - qualquer item da empresa (comprado ou
+    # fabricado), ao contrario de /api/estrutura/itens-sugestao, que so lista
+    # itens com estrutura cadastrada.
+    termo = (termo or "").strip()
+    if len(termo) < 2:
+        return {"itens": []}
+    with db_cursor() as (conn, cursor):
+        cursor.execute(montar_ctes("""
+            SELECT DISTINCT COD_ITEM, ITEM_DESC_TECNICA
+              FROM CLI_ITENS_VW
+             WHERE EMPR_ID = :empresa_id
+               AND UPPER(COD_ITEM) LIKE UPPER(:termo) || '%'
+             ORDER BY COD_ITEM
+             FETCH FIRST 15 ROWS ONLY
+        """), {"empresa_id": empresa_id, "termo": termo})
+        return {"itens": [{"cod_item": r[0], "descricao": r[1]} for r in cursor.fetchall()]}
+
+@app.get("/api/estoque/almoxarifados")
+@rota_api
+def estoque_almoxarifados(empresa_id: int = 1):
+    # Lista de depositos (almoxarifados) da empresa, pro filtro do Extrato de Item.
+    with db_cursor() as (conn, cursor):
+        cursor.execute("""
+            SELECT ID, COD_ALMOX, DESCRICAO
+              FROM FOCCO3I.TALMOXARIFADOS
+             WHERE EMPR_ID = :empresa_id
+             ORDER BY LPAD(COD_ALMOX, 6, '0')
+        """, {"empresa_id": empresa_id})
+        return {"almoxarifados": [{"id": r[0], "cod": r[1], "descricao": r[2]} for r in cursor.fetchall()]}
+
+@app.get("/api/estoque/extrato-item")
+@rota_api
+def estoque_extrato_item(cod_item: str, empresa_id: int = 1, dt_ini: str | None = None, dt_fim: str | None = None,
+                         tmasc_item_id: str | None = None, almox_id: str | None = None):
+    # Extrato de movimentos de um item (tela "Consulta Extrato de Item(ns)" do ERP), mais
+    # recente primeiro. TCUSTO_ESTQ ja traz o saldo corrente (qtde e valor) de cada
+    # movimento; o vinculo com o item e' TCUSTO_ESTQ.ITESTQ_ID -> TITENS_ESTOQUE.ID.
+    # Deposito de cada movimento: entrada = ALMOX_ID_DEST, saida = ALMOX_ID_ORIG (uma
+    # transferencia gera um par saida+entrada com o mesmo LCTO). Sem filtro de deposito o
+    # saldo e' o do ERP (todos os depositos); com filtro, o saldo e' o corrente daquele
+    # deposito (soma desde o inicio do historico) e o Saldo Valor = saldo x custo medio.
+    cod = (cod_item or "").strip()
+    if not cod:
+        raise HTTPException(status_code=400, detail="Informe o codigo do item.")
+    with db_cursor() as (conn, cursor):
+        cursor.execute("""
+            WITH mov AS (
+                SELECT c.DT, c.LCTO, c.MOV_ESTQ_ID, c.ENT_SAI, c.QTDE, c.VALOR_MOVTO,
+                       c.CUSTO_MED, c.SALDO_QTDE, c.SALDO_VLR, t.SIGLA ESP, m.NRO_DOC,
+                       CASE WHEN c.ENT_SAI = 'E' THEN m.ALMOX_ID_DEST ELSE m.ALMOX_ID_ORIG END ALMOX_ID
+                  FROM FOCCO3I.TCUSTO_ESTQ c
+                  JOIN FOCCO3I.TITENS_ESTOQUE te ON te.ID = c.ITESTQ_ID
+                  JOIN FOCCO3I.TMOV_ESTQ m ON m.ID = c.MOV_ESTQ_ID
+                  LEFT JOIN FOCCO3I.TTP_MOV_ESTQ t ON t.ID = c.TMVES_ID
+                 WHERE UPPER(te.COD_ITEM) = UPPER(:cod_item)
+                   AND c.EMPR_ID = :empresa_id
+                   AND (:tmasc IS NULL OR c.TMASC_ITEM_ID = :tmasc)
+            ), calc AS (
+                SELECT mov.*,
+                       SUM(CASE WHEN ENT_SAI = 'E' THEN QTDE ELSE -QTDE END)
+                           OVER (ORDER BY DT, LCTO, MOV_ESTQ_ID ROWS UNBOUNDED PRECEDING) SLD_ALMOX
+                  FROM mov
+                 WHERE (:almox IS NULL OR ALMOX_ID = :almox)
+            )
+            SELECT DT, ESP, NRO_DOC DOCUMENTO, ENT_SAI,
+                   CASE WHEN ESP IN ('TRA', 'TRL', 'TRI', 'TRW', 'TDW') THEN 'T'
+                        WHEN ENT_SAI = 'E' THEN 'E' ELSE 'S' END TIPO_MOV,
+                   QTDE,
+                   ROUND(CASE WHEN QTDE <> 0 THEN VALOR_MOVTO / QTDE END, 2) VLR_UNIT,
+                   ROUND(CUSTO_MED, 2) CUSTO_MED,
+                   CASE WHEN :almox IS NULL THEN SALDO_QTDE ELSE SLD_ALMOX END SALDO_QTDE,
+                   CASE WHEN :almox IS NULL THEN ROUND(SALDO_VLR, 2) ELSE ROUND(SLD_ALMOX * CUSTO_MED, 2) END SALDO_VLR
+              FROM calc
+             WHERE (:dt_ini IS NULL OR DT >= TO_DATE(:dt_ini, 'YYYY-MM-DD'))
+               AND (:dt_fim IS NULL OR DT <= TO_DATE(:dt_fim, 'YYYY-MM-DD'))
+             ORDER BY DT DESC, LCTO DESC, MOV_ESTQ_ID DESC
+        """, {
+            "cod_item": cod,
+            "empresa_id": empresa_id,
+            "tmasc": _int_ou_none(tmasc_item_id),
+            "almox": _int_ou_none(almox_id),
+            "dt_ini": dt_ini or None,
+            "dt_fim": dt_fim or None,
+        })
+        columns, rows = _linhas_com_datas_str(cursor)
+        return {"columns": columns, "rows": rows, "count": len(rows)}
+#endregion
+
 #region Rotas: Estoque
 @app.get("/api/estoque/saldo")
 @rota_api
@@ -2671,6 +2775,536 @@ def estoque_saldo(empresa_id: int = 1):
         """, {"empresa_id": empresa_id})
         columns, rows = _linhas_com_datas_str(cursor)
         return {"columns": columns, "rows": rows, "count": len(rows)}
+#endregion
+
+#region Rotas: Análise de Estoque
+# Portado do projeto "Dashboard de Estoque x Compras x Faturado" (estoque_dashboard.py).
+# Le o razao de custos (FOCCO3I.TCUSTO_ESTQ) item a item: estoque nas duas datas, parado, excesso,
+# compra evitavel, idade do estoque, compras por classe. Somente SELECT, so FOCCO3I.
+# Classes: pelo prefixo de TGRP_CLAS_ITE.COD_GRP_ITE (10.=PA, 30.=PE, 40.010=MP, 40.020=MD, 40.040=EMB,
+# 40.050/40.070/80.=CONS, resto OUT).
+# Faturado do drill-down usa as constantes FATURAMENTO_* (VLR_CONTABIL), igual ao dashboard de Faturamento.
+EST_CATEGORIAS = [
+    ("MP", "MP - Materia-prima"), ("MD", "MD - Material direto"), ("EMB", "EMB - Embalagem"),
+    ("CONS", "CONS - Consumo"), ("PA", "PA - Produto acabado"), ("PE", "PE - Semiacabado"), ("OUT", "OUT - Outros"),
+]
+EST_COD_CATS = [c for c, _ in EST_CATEGORIAS]
+EST_COMPRAVEIS = ("MP", "MD", "EMB", "CONS")
+EST_FAIXAS = ["A_0-90", "B_91-180", "C_181-365", "D_+365", "E_nunca"]
+EST_SIGLAS_CONSUMO = ("REP", "REQ", "RMQ", "REM", "RQT", "RET")
+EST_CHAVES_ORDEM = {"v1": "v1", "v0": "v0", "parado": "parado_v", "excesso": "exc_giro", "evit90": "vevit90",
+                    "compras": "vbuy", "dep900": "dep900_v", "saida": "saida_v"}
+
+def _est_f(v):
+    return float(v) if v is not None else 0.0
+
+def _est_d(v):
+    # datetime/date do Oracle -> date
+    if v is None:
+        return None
+    return v.date() if hasattr(v, "date") else v
+
+def _est_iso(v):
+    return v.isoformat() if v is not None else None
+
+def _est_parse_data(txt, padrao):
+    if not txt:
+        return padrao
+    try:
+        return datetime.strptime(txt[:10], "%Y-%m-%d").date()
+    except ValueError:
+        raise HTTPException(status_code=400, detail=f"Data invalida: {txt} (use AAAA-MM-DD)")
+
+def _est_parse_mes(mes):
+    # 'YYYY-MM' -> (primeiro dia do mes, primeiro dia do mes seguinte). Invalido -> 400.
+    if not mes or not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", mes):
+        raise HTTPException(status_code=400, detail=f"Mes invalido: {mes} (use AAAA-MM)")
+    m0 = datetime.strptime(mes + "-01", "%Y-%m-%d").date()
+    return m0, _est_mes_inicio(m0, 1)
+
+def _est_mes_inicio(d, delta_meses=0):
+    m = d.year * 12 + (d.month - 1) + delta_meses
+    return date(m // 12, m % 12 + 1, 1)
+
+def _est_cat_sql(expr):
+    return (f"CASE WHEN {expr} LIKE '10.%' THEN 'PA' WHEN {expr} LIKE '30.%' THEN 'PE' "
+            f"WHEN {expr} LIKE '40.010.%' THEN 'MP' WHEN {expr} LIKE '40.020.%' THEN 'MD' "
+            f"WHEN {expr} LIKE '40.040.%' THEN 'EMB' "
+            f"WHEN {expr} LIKE '40.050.%' OR {expr} LIKE '40.070.%' OR {expr} LIKE '80.%' THEN 'CONS' ELSE 'OUT' END")
+
+def _est_cat_py(cod):
+    cod = cod or "-"
+    if cod.startswith("10."): return "PA"
+    if cod.startswith("30."): return "PE"
+    if cod.startswith("40.010."): return "MP"
+    if cod.startswith("40.020."): return "MD"
+    if cod.startswith("40.040."): return "EMB"
+    if cod.startswith(("40.050.", "40.070.", "80.")): return "CONS"
+    return "OUT"
+
+# Item a item: saldo nas duas datas (ultimo lancamento do razao ate o fim do dia, desempate por DT, LCTO, ID -
+# o ID sozinho inverte apontamento+estorno no mesmo dia), fluxos da janela, ultima saida/compra e "compra
+# evitavel". Binds: :emp, :d0 (data inicial), :d1 (data final). Janela de fluxos: (:d0, :d1].
+EST_SQL_ITENS = """
+WITH snaps AS (SELECT :d0 + 1 lim, 0 k FROM dual UNION ALL SELECT :d1 + 1, 1 FROM dual),
+g AS (SELECT ie.id itestq_id, g.cod_grp_ite cod, g.descricao grp_desc, ie.itempr_id,
+        __CAT__ cat
+      FROM focco3i.titens_estoque ie JOIN focco3i.tgrp_clas_ite g ON g.id = ie.grp_clas_id),
+led AS (
+  SELECT c.id, c.lcto, c.itestq_id, NVL(c.tmasc_item_id,0) masc, c.dt, c.qtde, c.valor_movto v, c.saldo_qtde, c.saldo_vlr, mv.sigla
+  FROM focco3i.tcusto_estq c JOIN focco3i.ttp_mov_estq mv ON mv.id = c.tmves_id
+  WHERE c.empr_id = :emp AND c.dt < :d1 + 1),
+sn AS (
+  SELECT itestq_id, masc,
+         SUM(CASE WHEN k=0 THEN saldo_qtde END) q0, SUM(CASE WHEN k=0 THEN saldo_vlr END) v0,
+         SUM(CASE WHEN k=1 THEN saldo_qtde END) q1, SUM(CASE WHEN k=1 THEN saldo_vlr END) v1
+  FROM (SELECT s.k, l.itestq_id, l.masc, l.saldo_qtde, l.saldo_vlr,
+               ROW_NUMBER() OVER (PARTITION BY s.k, l.itestq_id, l.masc ORDER BY l.dt DESC, l.lcto DESC, l.id DESC) rn
+        FROM led l JOIN snaps s ON l.dt < s.lim) WHERE rn = 1 GROUP BY itestq_id, masc),
+fl AS (
+  SELECT itestq_id, masc,
+    SUM(CASE WHEN sigla='NFE' AND dt >= :d0 + 1 THEN qtde ELSE 0 END) qbuy,
+    SUM(CASE WHEN sigla='NFE' AND dt >= :d0 + 1 THEN v ELSE 0 END) vbuy,
+    SUM(CASE WHEN sigla IN ('REP','REQ','RMQ','REM','RQT','RET') AND dt >= :d0 + 1 THEN qtde ELSE 0 END) qcons,
+    SUM(CASE WHEN sigla IN ('REP','REQ','RMQ','REM','RQT','RET') AND dt >= :d0 + 1 THEN v ELSE 0 END) vcons,
+    SUM(CASE WHEN sigla='NFS' AND dt >= :d0 + 1 THEN qtde ELSE 0 END) qven,
+    SUM(CASE WHEN sigla='NFS' AND dt >= :d0 + 1 THEN v ELSE 0 END) vven,
+    MAX(CASE WHEN sigla IN ('REP','REQ','RMQ','REM','RQT','RET','NFS') THEN dt END) last_exit,
+    MAX(CASE WHEN sigla IN ('REP','REQ','RMQ','REM','RQT','RET','NFS') AND dt < :d0 + 1 THEN dt END) last_exit0,
+    MAX(CASE WHEN sigla='NFE' THEN dt END) last_buy
+  FROM led GROUP BY itestq_id, masc),
+pl AS (SELECT l.id, l.itestq_id, l.masc, l.dt, l.qtde, l.v, l.saldo_qtde - l.qtde saldo_antes FROM led l JOIN g ON g.itestq_id = l.itestq_id
+       WHERE l.sigla='NFE' AND l.dt >= :d0 + 1 AND l.qtde > 0 AND g.cat IN ('MP','MD','EMB','CONS')),
+ex AS (SELECT itestq_id, masc, dt, qtde FROM led WHERE sigla IN ('REP','REQ','RMQ','REM','RQT','RET','NFS') AND dt >= :d0 + 1),
+pe AS (
+  SELECT p.itestq_id, p.masc, p.qtde, p.v, p.dt, p.saldo_antes,
+         NVL((SELECT SUM(x.qtde) FROM ex x WHERE x.itestq_id=p.itestq_id AND x.masc=p.masc AND x.dt > p.dt AND x.dt <= p.dt + 90),0) c90,
+         NVL((SELECT SUM(x.qtde) FROM ex x WHERE x.itestq_id=p.itestq_id AND x.masc=p.masc AND x.dt > p.dt AND x.dt <= p.dt + 180),0) c180
+  FROM pl p),
+ev AS (
+  SELECT itestq_id, masc,
+    SUM(CASE WHEN dt <= :d1 - 90 THEN v ELSE 0 END) vaval90,
+    SUM(CASE WHEN dt <= :d1 - 90 THEN v * LEAST(qtde, GREATEST(0, saldo_antes - c90)) / qtde ELSE 0 END) vevit90,
+    SUM(CASE WHEN dt <= :d1 - 180 THEN v ELSE 0 END) vaval180,
+    SUM(CASE WHEN dt <= :d1 - 180 THEN v * LEAST(qtde, GREATEST(0, saldo_antes - c180)) / qtde ELSE 0 END) vevit180
+  FROM pe GROUP BY itestq_id, masc),
+t9 AS (
+  SELECT itestq_id, masc, SUM(sld_atual) q900 FROM (
+    SELECT e.itestq_id, NVL(e.tmasc_item_id,0) masc, e.sld_atual,
+           ROW_NUMBER() OVER (PARTITION BY e.itestq_id, NVL(e.tmasc_item_id,0), NVL(e.ite_lote_id,0) ORDER BY e.ano_mes DESC, e.id DESC) rn
+    FROM focco3i.testq e JOIN focco3i.talmoxarifados ax ON ax.id = e.almox_id
+    WHERE e.empr_id = :emp AND ax.cod_almox = '900' AND e.ano_mes <= TRUNC(:d1,'MM')) WHERE rn = 1 GROUP BY itestq_id, masc)
+SELECT g.cat, g.cod grp, g.grp_desc, it.cod_item, SUBSTR(it.desc_tecnica,1,80) dsc, k.itestq_id, k.masc,
+       (SELECT MAX(mi.mascara) FROM focco3i.tmasc_item mi WHERE mi.id = k.masc) mascara,
+       NVL(sn.q0,0) q0, NVL(sn.v0,0) v0, NVL(sn.q1,0) q1, NVL(sn.v1,0) v1, NVL(t9.q900,0) q900,
+       NVL(fl.qbuy,0) qbuy, NVL(fl.vbuy,0) vbuy, NVL(fl.qcons,0) qcons, NVL(fl.vcons,0) vcons, NVL(fl.qven,0) qven, NVL(fl.vven,0) vven,
+       fl.last_exit, fl.last_exit0, fl.last_buy,
+       NVL(ev.vaval90,0) vaval90, NVL(ev.vevit90,0) vevit90, NVL(ev.vaval180,0) vaval180, NVL(ev.vevit180,0) vevit180
+FROM (SELECT itestq_id, masc FROM sn UNION SELECT itestq_id, masc FROM fl WHERE qbuy <> 0) k
+JOIN g ON g.itestq_id = k.itestq_id
+JOIN focco3i.titens_empr ie2 ON ie2.id = g.itempr_id JOIN focco3i.titens it ON it.id = ie2.item_id
+LEFT JOIN sn ON sn.itestq_id = k.itestq_id AND sn.masc = k.masc
+LEFT JOIN fl ON fl.itestq_id = k.itestq_id AND fl.masc = k.masc
+LEFT JOIN ev ON ev.itestq_id = k.itestq_id AND ev.masc = k.masc
+LEFT JOIN t9 ON t9.itestq_id = k.itestq_id AND t9.masc = k.masc
+WHERE NVL(sn.q0,0) <> 0 OR NVL(sn.q1,0) <> 0 OR NVL(fl.qbuy,0) <> 0
+""".replace("__CAT__", _est_cat_sql("g.cod_grp_ite"))
+
+EST_COLS_ITENS = ["cat", "grp", "grp_desc", "cod_item", "dsc", "itestq_id", "masc", "mascara", "q0", "v0", "q1", "v1", "q900",
+                  "qbuy", "vbuy", "qcons", "vcons", "qven", "vven", "last_exit", "last_exit0", "last_buy",
+                  "vaval90", "vevit90", "vaval180", "vevit180"]
+
+def _est_buscar_ultimo_lancamento(empresa_id):
+    with db_cursor() as (conn, cursor):
+        cursor.execute("SELECT MAX(dt) FROM FOCCO3I.TCUSTO_ESTQ WHERE empr_id = :emp", {"emp": empresa_id})
+        return _est_d(cursor.fetchone()[0])
+
+def _est_buscar_itens_brutos(empresa_id, d0, d1):
+    with db_cursor(call_timeout_ms=ESTOQUE_ANALISE_CALL_TIMEOUT_MS) as (conn, cursor):
+        cursor.arraysize = 1000
+        cursor.execute(EST_SQL_ITENS, {"emp": empresa_id, "d0": d0, "d1": d1})
+        itens = []
+        for r in cursor.fetchall():
+            it = dict(zip(EST_COLS_ITENS, r))
+            for k in ("q0", "v0", "q1", "v1", "q900", "qbuy", "vbuy", "qcons", "vcons", "qven", "vven",
+                      "vaval90", "vevit90", "vaval180", "vevit180"):
+                it[k] = _est_f(it[k])
+            for k in ("last_exit", "last_exit0", "last_buy"):
+                it[k] = _est_d(it[k])
+            it["itestq_id"] = int(it["itestq_id"]); it["masc"] = int(it["masc"] or 0)
+            it["dsc"] = (it["dsc"] or "").replace("\n", " ").strip()
+            itens.append(it)
+        return itens
+
+def _est_buscar_item_movimentos(empresa_id, itestq_id, masc, d1):
+    # Razao dos ultimos 36 meses + saldo anterior + saldo por deposito de UM item.
+    ini = _est_mes_inicio(d1, -35)
+    sql_mov = """
+        SELECT c.dt, mv.sigla, c.ent_sai, c.qtde, c.valor_movto, c.saldo_qtde, c.saldo_vlr
+        FROM FOCCO3I.TCUSTO_ESTQ c JOIN FOCCO3I.TTP_MOV_ESTQ mv ON mv.id = c.tmves_id
+        WHERE c.empr_id = :emp AND c.itestq_id = :it AND NVL(c.tmasc_item_id,0) = :masc AND c.dt >= :ini AND c.dt < :d1 + 1
+        ORDER BY c.dt, c.lcto, c.id"""
+    sql_ant = """
+        SELECT * FROM (SELECT c.saldo_qtde, c.saldo_vlr FROM FOCCO3I.TCUSTO_ESTQ c
+        WHERE c.empr_id = :emp AND c.itestq_id = :it AND NVL(c.tmasc_item_id,0) = :masc AND c.dt < :ini
+        ORDER BY c.dt DESC, c.lcto DESC, c.id DESC) WHERE ROWNUM = 1"""
+    sql_dep = """
+        SELECT cod_almox, descricao, SUM(sld_atual) FROM (
+          SELECT ax.cod_almox, ax.descricao, e.sld_atual,
+                 ROW_NUMBER() OVER (PARTITION BY e.almox_id, NVL(e.ite_lote_id,0) ORDER BY e.ano_mes DESC, e.id DESC) rn
+          FROM FOCCO3I.TESTQ e JOIN FOCCO3I.TALMOXARIFADOS ax ON ax.id = e.almox_id
+          WHERE e.empr_id = :emp AND e.itestq_id = :it AND NVL(e.tmasc_item_id,0) = :masc AND e.ano_mes <= TRUNC(:d1,'MM'))
+        WHERE rn = 1 GROUP BY cod_almox, descricao HAVING SUM(sld_atual) <> 0 ORDER BY 1"""
+    b = {"emp": empresa_id, "it": itestq_id, "masc": masc}
+    with db_cursor(call_timeout_ms=ESTOQUE_ANALISE_CALL_TIMEOUT_MS) as (conn, cursor):
+        cursor.execute(sql_mov, {**b, "ini": ini, "d1": d1})
+        mov = [{"dt": _est_iso(_est_d(r[0])), "sigla": r[1], "es": r[2], "qtde": _est_f(r[3]), "v": _est_f(r[4]),
+                "sq": _est_f(r[5]), "sv": _est_f(r[6])} for r in cursor.fetchall()]
+        cursor.execute(sql_ant, {**b, "ini": ini})
+        ant = cursor.fetchone()
+        cursor.execute(sql_dep, {**b, "d1": d1})
+        deps = [{"cod": str(r[0]), "desc": r[1] or "", "q": _est_f(r[2])} for r in cursor.fetchall()]
+    return mov, ((_est_f(ant[0]), _est_f(ant[1])) if ant else (0.0, 0.0)), deps
+
+# Cache em memoria do resultado pesado, chaveado por (empresa_id, d0, d1). Cobertura/limite ficam fora
+# da chave: sao aplicados depois, em Python (_est_enriquecer).
+_est_cache_lock = threading.Lock()   # protege so os dicionarios abaixo (acesso curto)
+_est_cache: dict = {}   # (empresa_id, d0, d1) -> {"ts": epoch, "itens": [...], "ger": iso}
+_est_chave_locks: dict = {}   # chave -> Lock: uma consulta pesada por chave, sem travar outras empresas/periodos
+EST_CACHE_MAX_CHAVES = 6
+
+def _est_itens_cache(empresa_id, d0, d1, forcar=False):
+    chave = (empresa_id, d0, d1)
+    with _est_cache_lock:
+        lock = _est_chave_locks.setdefault(chave, threading.Lock())
+    with lock:  # evita varias consultas identicas em paralelo; chaves diferentes seguem em paralelo
+        with _est_cache_lock:
+            c = _est_cache.get(chave)
+        if c and not forcar and time.time() - c["ts"] < ESTOQUE_ANALISE_CACHE_TTL_S:
+            return c
+        inicio = time.monotonic()
+        itens = _est_buscar_itens_brutos(empresa_id, d0, d1)
+        log_evento(f"Analise de estoque: {len(itens)} itens ({time.monotonic() - inicio:.1f}s) emp={empresa_id} {d0}..{d1}")
+        c = {"ts": time.time(), "itens": itens, "ger": datetime.now().isoformat(timespec="seconds")}
+        with _est_cache_lock:
+            _est_cache[chave] = c
+            # limite de chaves: descarta as mais antigas (e os locks delas)
+            while len(_est_cache) > EST_CACHE_MAX_CHAVES:
+                velha = min(_est_cache, key=lambda k: _est_cache[k]["ts"])
+                _est_cache.pop(velha, None)
+                _est_chave_locks.pop(velha, None)
+        return c
+
+def _est_faixa(dias):
+    if dias is None: return "E_nunca"
+    if dias <= 90: return "A_0-90"
+    if dias <= 180: return "B_91-180"
+    if dias <= 365: return "C_181-365"
+    return "D_+365"
+
+def _est_enriquecer(itens, d0, d1, cobertura, limite):
+    meses = max((d1 - d0).days / 30.4375, 0.1)
+    out = []
+    for it in itens:
+        q0, v0, q1, v1 = it["q0"], it["v0"], it["q1"], it["v1"]
+        saida_q = it["qcons"] + it["qven"]
+        saida_v = it["vcons"] + it["vven"]
+        saida_m = saida_q / meses
+        custo1 = v1 / q1 if q1 else None
+        dias = (d1 - it["last_exit"]).days if it["last_exit"] else None
+        dias0 = (d0 - it["last_exit0"]).days if it["last_exit0"] else None
+        parado = q1 > 0 and (dias is None or dias > limite)
+        parado0 = q0 > 0 and (dias0 is None or dias0 > limite)
+        exc_q = max(0.0, q1 - saida_m * cobertura) if q1 > 0 else 0.0
+        exc_v = exc_q * custo1 if (custo1 is not None and exc_q > 0) else 0.0
+        if q0:
+            ef_q = (q1 - q0) * (v0 / q0)
+        elif q1:
+            ef_q = (q1 - q0) * (v1 / q1)
+        else:
+            ef_q = 0.0
+        var = v1 - v0
+        e = dict(it)
+        e.update(
+            saida_q=saida_q, saida_v=saida_v, saida_m=saida_m,
+            cobertura=(q1 / saida_m if saida_m > 0 else (999.0 if q1 > 0 else 0.0)),
+            dias=dias, parado=parado, parado_v=v1 if parado else 0.0, parado0_v=v0 if parado0 else 0.0,
+            exc_v=exc_v, exc_giro=0.0 if parado else exc_v,
+            ef_q=ef_q, ef_p=var - ef_q, var=var,
+            dep900_v=(q1 and it["q900"] and it["q900"] * (v1 / q1)) or 0.0,
+            faixa1=_est_faixa(dias) if q1 > 0 else None, faixa0=_est_faixa(dias0) if q0 > 0 else None,
+        )
+        out.append(e)
+    return out
+
+def _est_somar(itens):
+    s = dict(n=0, est0=0.0, est1=0.0, ef_q=0.0, ef_p=0.0, compras=0.0, saida=0.0, parado=0.0, parado0=0.0,
+             excesso=0.0, evit90=0.0, evit180=0.0, aval90=0.0, dep900=0.0)
+    idade = {"ini": {f: 0.0 for f in EST_FAIXAS}, "fim": {f: 0.0 for f in EST_FAIXAS}}
+    for e in itens:
+        s["n"] += 1 if e["q1"] > 0 else 0
+        s["est0"] += e["v0"]; s["est1"] += e["v1"]; s["ef_q"] += e["ef_q"]; s["ef_p"] += e["ef_p"]
+        s["compras"] += e["vbuy"]; s["saida"] += e["saida_v"]; s["parado"] += e["parado_v"]; s["parado0"] += e["parado0_v"]
+        s["excesso"] += e["exc_giro"]; s["evit90"] += e["vevit90"]; s["evit180"] += e["vevit180"]; s["aval90"] += e["vaval90"]
+        s["dep900"] += e["dep900_v"]
+        if e["faixa1"]: idade["fim"][e["faixa1"]] += e["v1"]
+        if e["faixa0"]: idade["ini"][e["faixa0"]] += e["v0"]
+    s["var"] = s["est1"] - s["est0"]
+    r = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in s.items()}
+    r["idade"] = {a: {f: round(v, 2) for f, v in d.items()} for a, d in idade.items()}
+    return r
+
+EST_COLS_RESUMO = (["CAT", "NOME", "N_ITENS", "EST_INI", "EST_ATUAL", "EF_QTDE", "EF_PRECO", "COMPRAS", "SAIDAS", "PARADO",
+                    "PARADO_INI", "EXCESSO", "EVIT_90", "EVIT_180", "AVAL_90", "DEP_900"]
+                   + [f"IDADE_INI_{f[0]}" for f in EST_FAIXAS] + [f"IDADE_FIM_{f[0]}" for f in EST_FAIXAS])
+
+def _est_linhas_resumo(itens):
+    # Uma linha por classe, sempre as 7 na ordem de EST_CATEGORIAS.
+    por_cat = {c: [] for c in EST_COD_CATS}
+    for e in itens:
+        por_cat[e["cat"]].append(e)
+    rows = []
+    for c, nome in EST_CATEGORIAS:
+        s = _est_somar(por_cat[c])
+        rows.append([c, nome, s["n"], s["est0"], s["est1"], s["ef_q"], s["ef_p"], s["compras"], s["saida"], s["parado"],
+                     s["parado0"], s["excesso"], s["evit90"], s["evit180"], s["aval90"], s["dep900"]]
+                    + [s["idade"]["ini"][f] for f in EST_FAIXAS] + [s["idade"]["fim"][f] for f in EST_FAIXAS])
+    return {"columns": EST_COLS_RESUMO, "rows": rows, "count": len(rows)}
+
+EST_COLS_GRUPOS = ["GRUPO", "DESCRICAO", "N_ITENS", "EST_INI", "EST_ATUAL", "PARADO", "EXCESSO", "COMPRAS", "EVIT_90"]
+
+def _est_linhas_grupos(itens, cat):
+    gr = {}
+    for e in itens:
+        if e["cat"] == cat:
+            gr.setdefault((e["grp"], e["grp_desc"] or ""), []).append(e)
+    rows = []
+    for (g, d), v in sorted(gr.items(), key=lambda kv: (kv[0][0] or "", kv[0][1])):
+        s = _est_somar(v)
+        rows.append([g, d, s["n"], s["est0"], s["est1"], s["parado"], s["excesso"], s["compras"], s["evit90"]])
+    return {"columns": EST_COLS_GRUPOS, "rows": rows, "count": len(rows)}
+
+EST_COLS_ITENS_API = ["ID", "MASC_ID", "COD_ITEM", "DESCRICAO", "MASCARA", "CAT", "GRUPO", "QTDE_INI", "EST_INI", "QTDE_ATUAL",
+                      "EST_ATUAL", "SAIDA_MES", "COBERTURA_MESES", "DIAS_SEM_SAIDA", "PARADO", "EXCESSO", "COMPRAS", "EVIT_90",
+                      "DEP_900", "ULT_SAIDA", "ULT_COMPRA", "FAIXA", "SAIDAS", "EF_QTDE", "EF_PRECO"]
+
+def _est_item_linha(e):
+    return [e["itestq_id"], e["masc"], e["cod_item"], e["dsc"], e["mascara"] or "", e["cat"], e["grp"],
+            round(e["q0"], 3), round(e["v0"], 2), round(e["q1"], 3), round(e["v1"], 2),
+            round(e["saida_m"], 3), round(e["cobertura"], 1), e["dias"], round(e["parado_v"], 2),
+            round(e["exc_giro"], 2), round(e["vbuy"], 2), round(e["vevit90"], 2), round(e["dep900_v"], 2),
+            _est_iso(e["last_exit"]), _est_iso(e["last_buy"]), e["faixa1"], round(e["saida_v"], 2),
+            round(e["ef_q"], 2), round(e["ef_p"], 2)]
+
+def _est_selecionar_itens(itens, cats, grp, faixa, ref, ordem):
+    sel = [e for e in itens if (not cats or e["cat"] in cats) and (not grp or e["grp"] == grp)
+           and (e["q1"] != 0 or e["q0"] != 0 or e["vbuy"] != 0)]
+    if faixa:
+        campo = "faixa0" if ref == "ini" else "faixa1"
+        sel = [e for e in sel if e[campo] == faixa]
+    chave = EST_CHAVES_ORDEM.get(ordem, "v1")
+    sel.sort(key=lambda e: e[chave], reverse=True)
+    return sel
+
+def _est_serie_item(mov, q_ant, d1):
+    # 36 meses (ate o mes de d1): quantidades por tipo de movimento e saldo de fim de mes (carrega o anterior).
+    meses = {}
+    m = _est_mes_inicio(d1, -35)
+    while m <= d1:
+        k = m.strftime("%Y-%m")
+        meses[k] = {"mes": k, "compras": 0.0, "consumo": 0.0, "vendas": 0.0, "outras_e": 0.0, "outras_s": 0.0, "saldo": None}
+        m = _est_mes_inicio(m, 1)
+    for x in mov:
+        r = meses.get(x["dt"][:7])
+        if r is None: continue
+        if x["sigla"] == "NFE": r["compras"] += x["qtde"]
+        elif x["sigla"] in EST_SIGLAS_CONSUMO: r["consumo"] += x["qtde"]
+        elif x["sigla"] == "NFS": r["vendas"] += x["qtde"]
+        elif x["es"] == "E": r["outras_e"] += x["qtde"]
+        else: r["outras_s"] += x["qtde"]
+        r["saldo"] = x["sq"]
+    ultimo = q_ant
+    rows = []
+    for k in sorted(meses):
+        r = meses[k]
+        if r["saldo"] is None: r["saldo"] = ultimo
+        ultimo = r["saldo"]
+        rows.append([k, round(r["compras"], 3), round(r["consumo"], 3), round(r["vendas"], 3),
+                     round(r["outras_e"], 3), round(r["outras_s"], 3), round(r["saldo"], 3)])
+    return {"columns": ["MES", "COMPRAS", "CONSUMO", "VENDAS", "OUTRAS_E", "OUTRAS_S", "SALDO"], "rows": rows, "count": len(rows)}
+
+def _est_pivot_compras(meses_lista, dados, mes_corrente):
+    # dados: [(mes 'YYYY-MM', classe, valor)] -> uma linha por mes, uma coluna por classe (0 onde nao houve compra).
+    d = {(a, b): v for a, b, v in dados}
+    rows = [[k] + [round(d.get((k, c), 0.0), 2) for c in EST_COD_CATS] + [1 if k == mes_corrente else 0] for k in meses_lista]
+    return {"columns": ["MES"] + EST_COD_CATS + ["PARCIAL"], "rows": rows, "count": len(rows)}
+
+def _est_contexto(empresa_id, dt_ini, dt_fim, cobertura, limite, atualizar=False):
+    if not (math.isfinite(cobertura) and cobertura > 0) or limite <= 0:
+        raise HTTPException(status_code=400, detail="Cobertura e limite devem ser maiores que zero.")
+    ult = _est_buscar_ultimo_lancamento(empresa_id)
+    if ult is None and not dt_fim:
+        raise HTTPException(status_code=404, detail="Empresa sem lancamentos no razao de estoque.")
+    d1 = _est_parse_data(dt_fim, ult)
+    d0 = _est_parse_data(dt_ini, d1 - timedelta(days=365))
+    if d0 >= d1:
+        raise HTTPException(status_code=400, detail="A data inicial deve ser anterior a data final.")
+    c = _est_itens_cache(empresa_id, d0, d1, atualizar)
+    return d0, d1, c, _est_enriquecer(c["itens"], d0, d1, cobertura, limite)
+
+def _est_cats_param(cat):
+    # 'MP,MD' -> ['MP','MD']; vazio -> [] (todas). Classe desconhecida -> 400.
+    cats = [x.strip().upper() for x in (cat or "").split(",") if x.strip()]
+    invalidas = [x for x in cats if x not in EST_COD_CATS]
+    if invalidas:
+        raise HTTPException(status_code=400, detail=f"Classe invalida: {','.join(invalidas)}")
+    return cats
+
+@app.get("/api/estoque-analise/config")
+@rota_api
+def estoque_analise_config(empresa_id: int = 1):
+    ult = _est_buscar_ultimo_lancamento(empresa_id)
+    return {"dt_ini": _est_iso(ult - timedelta(days=365)) if ult else None, "dt_fim": _est_iso(ult),
+            "cobertura": 3, "limite": 180}
+
+@app.get("/api/estoque-analise/resumo")
+@rota_api
+def estoque_analise_resumo(empresa_id: int = 1, dt_ini: str = "", dt_fim: str = "", cobertura: float = 3, limite: int = 180, atualizar: int = 0):
+    d0, d1, c, itens = _est_contexto(empresa_id, dt_ini, dt_fim, cobertura, limite, bool(atualizar))
+    r = _est_linhas_resumo(itens)
+    r.update(dt_ini=_est_iso(d0), dt_fim=_est_iso(d1), cobertura=cobertura, limite=limite, gerado_em=c["ger"], n_itens=len(itens))
+    return r
+
+@app.get("/api/estoque-analise/grupos")
+@rota_api
+def estoque_analise_grupos(cat: str, empresa_id: int = 1, dt_ini: str = "", dt_fim: str = "", cobertura: float = 3, limite: int = 180):
+    cats = _est_cats_param(cat)
+    if len(cats) != 1:
+        raise HTTPException(status_code=400, detail="Informe uma classe em cat.")
+    d0, d1, c, itens = _est_contexto(empresa_id, dt_ini, dt_fim, cobertura, limite)
+    return _est_linhas_grupos(itens, cats[0])
+
+@app.get("/api/estoque-analise/itens")
+@rota_api
+def estoque_analise_itens(empresa_id: int = 1, cat: str = "", grp: str = "", faixa: str = "", ref: str = "fim", dt_ini: str = "",
+                          dt_fim: str = "", cobertura: float = 3, limite: int = 180, ordem: str = "v1",
+                          max_linhas: int = Query(300, alias="max")):
+    cats = _est_cats_param(cat)
+    d0, d1, c, itens = _est_contexto(empresa_id, dt_ini, dt_fim, cobertura, limite)
+    sel = _est_selecionar_itens(itens, cats, grp, faixa, ref, ordem)
+    rows = [_est_item_linha(e) for e in sel[:max(1, min(max_linhas, 5000))]]
+    return {"columns": EST_COLS_ITENS_API, "rows": rows, "count": len(rows), "total": len(sel)}
+
+@app.get("/api/estoque-analise/item")
+@rota_api
+def estoque_analise_item(itestq_id: int, empresa_id: int = 1, masc: int = 0, dt_ini: str = "", dt_fim: str = "", cobertura: float = 3, limite: int = 180):
+    d0, d1, c, itens = _est_contexto(empresa_id, dt_ini, dt_fim, cobertura, limite)
+    base = next((e for e in itens if e["itestq_id"] == itestq_id and e["masc"] == masc), None)
+    mov, (q_ant, v_ant), deps = _est_buscar_item_movimentos(empresa_id, itestq_id, masc, d1)
+    lanc = [[x["dt"], x["sigla"], x["es"], round(x["qtde"], 3), round(x["v"], 2), round(x["sq"], 3), round(x["sv"], 2)]
+            for x in list(reversed(mov))[:150]]
+    return {
+        "item": {"columns": EST_COLS_ITENS_API, "rows": [_est_item_linha(base)] if base else [], "count": 1 if base else 0},
+        "serie": _est_serie_item(mov, q_ant, d1),
+        "depositos": {"columns": ["COD_ALMOX", "DESCRICAO", "QTDE"], "rows": [[x["cod"], x["desc"], round(x["q"], 3)] for x in deps], "count": len(deps)},
+        "lancamentos": {"columns": ["DT", "SIGLA", "ES", "QTDE", "VALOR", "SALDO_QTDE", "SALDO_VLR"], "rows": lanc, "count": len(lanc)},
+    }
+
+# Compras: VLR_TOTAL do item da NF de entrada, pelos lancamentos NFE do razao.
+@app.get("/api/estoque-analise/compras-mensal")
+@rota_api
+def estoque_analise_compras_mensal(empresa_id: int = 1, meses: int = 12):
+    n = max(1, min(meses, 36))
+    expr = _est_cat_sql("NVL(g.cod_grp_ite,'-')")
+    with db_cursor(call_timeout_ms=ESTOQUE_ANALISE_CALL_TIMEOUT_MS) as (conn, cursor):
+        cursor.execute(f"""
+            SELECT TO_CHAR(TRUNC(c.dt,'MM'),'YYYY-MM') mes, {expr} cat, SUM(i.vlr_total) v
+              FROM FOCCO3I.TCUSTO_ESTQ c
+              JOIN FOCCO3I.TTP_MOV_ESTQ t ON t.id = c.tmves_id
+              JOIN FOCCO3I.TMOV_ESTQ m ON m.id = c.mov_estq_id
+              JOIN FOCCO3I.TITENS_NFE i ON i.id = m.itnfe_id
+              JOIN FOCCO3I.TITENS_ESTOQUE ie ON ie.id = c.itestq_id
+              LEFT JOIN FOCCO3I.TGRP_CLAS_ITE g ON g.id = ie.grp_clas_id
+             WHERE c.empr_id = :emp AND t.sigla = 'NFE'
+               AND c.dt >= ADD_MONTHS(TRUNC(SYSDATE,'MM'), -(:n - 1)) AND c.dt < TRUNC(SYSDATE) + 1
+             GROUP BY TO_CHAR(TRUNC(c.dt,'MM'),'YYYY-MM'), {expr}
+             ORDER BY 1, 2
+        """, {"emp": empresa_id, "n": n})
+        dados = [(r[0], r[1], _est_f(r[2])) for r in cursor.fetchall()]
+    hoje = datetime.now().date()
+    lista, m = [], _est_mes_inicio(hoje, -(n - 1))
+    while m <= hoje:
+        lista.append(m.strftime("%Y-%m")); m = _est_mes_inicio(m, 1)
+    return _est_pivot_compras(lista, dados, hoje.strftime("%Y-%m"))
+
+@app.get("/api/estoque-analise/compras-mes")
+@rota_api
+def estoque_analise_compras_mes(mes: str, empresa_id: int = 1):
+    m0, m1 = _est_parse_mes(mes)
+    with db_cursor(call_timeout_ms=ESTOQUE_ANALISE_CALL_TIMEOUT_MS) as (conn, cursor):
+        cursor.execute("""
+            SELECT NVL(g.cod_grp_ite,'-') grp, g.descricao grp_desc, it.cod_item, SUBSTR(it.desc_tecnica,1,80) dsc,
+                   SUM(c.qtde) qtde, SUM(i.vlr_total) v, COUNT(*) lanc
+              FROM FOCCO3I.TCUSTO_ESTQ c
+              JOIN FOCCO3I.TTP_MOV_ESTQ t ON t.id = c.tmves_id
+              JOIN FOCCO3I.TMOV_ESTQ m ON m.id = c.mov_estq_id
+              JOIN FOCCO3I.TITENS_NFE i ON i.id = m.itnfe_id
+              JOIN FOCCO3I.TITENS_ESTOQUE ie ON ie.id = c.itestq_id
+              JOIN FOCCO3I.TITENS_EMPR ie2 ON ie2.id = ie.itempr_id
+              JOIN FOCCO3I.TITENS it ON it.id = ie2.item_id
+              LEFT JOIN FOCCO3I.TGRP_CLAS_ITE g ON g.id = ie.grp_clas_id
+             WHERE c.empr_id = :emp AND t.sigla = 'NFE' AND c.dt >= :m0 AND c.dt < :m1
+             GROUP BY NVL(g.cod_grp_ite,'-'), g.descricao, it.cod_item, SUBSTR(it.desc_tecnica,1,80)
+        """, {"emp": empresa_id, "m0": m0, "m1": m1})
+        rows = [[_est_cat_py(r[0]), r[0], r[1] or "", r[2], (r[3] or "").replace("\n", " "),
+                 round(_est_f(r[4]), 3), round(_est_f(r[5]), 2), int(r[6])] for r in cursor.fetchall()]
+    return {"columns": ["CLASSE", "GRUPO", "GRUPO_DESC", "COD_ITEM", "DESCRICAO", "QTDE", "VALOR", "LANCAMENTOS"],
+            "rows": rows, "count": len(rows)}
+
+@app.get("/api/estoque-analise/faturado-mes")
+@rota_api
+def estoque_analise_faturado_mes(mes: str, empresa_id: int = 1):
+    # Aberta (sem senha) por decisao do usuario: so esta secao; /api/fiscal/* continua protegido.
+    m0, m1 = _est_parse_mes(mes)
+    with db_cursor() as (conn, cursor):
+        cursor.execute(f"""
+            SELECT cli.COD_CLI, cli.DESCRICAO CLIENTE, ts.NUM_NF, ts.DT_EMIS, SUM({FATURAMENTO_TOTAL_SQL}) VALOR
+              FROM FOCCO3I.TNFS_SAIDA ts
+              JOIN FOCCO3I.TITENS_NFS tn ON ts.ID = tn.NFS_ID
+              {FATURAMENTO_JOIN_TIPO_NF}
+              JOIN FOCCO3I.TCLIENTES cli ON cli.ID = ts.CLI_ID
+             WHERE {FATURAMENTO_FILTRO_RECEITA}
+               AND ts.EMPR_ID = :emp AND ts.DT_EMIS >= :m0 AND ts.DT_EMIS < :m1
+             GROUP BY cli.COD_CLI, cli.DESCRICAO, ts.NUM_NF, ts.DT_EMIS
+             ORDER BY ts.DT_EMIS, ts.NUM_NF
+        """, {"emp": empresa_id, "m0": m0, "m1": m1})
+        rows = [[str(r[0]), r[1] or "", r[2], _est_iso(_est_d(r[3])), round(_est_f(r[4]), 2)] for r in cursor.fetchall()]
+    return {"columns": ["COD_CLI", "CLIENTE", "NUM_NF", "DT_EMIS", "VALOR"], "rows": rows, "count": len(rows)}
+@app.get("/api/estoque-analise/faturado-mensal")
+@rota_api
+def estoque_analise_faturado_mensal(empresa_id: int = 1, meses: int = 12):
+    # Faturado (VLR_CONTABIL, mesmo criterio do dashboard de Faturamento) por mes; mesma janela de compras-mensal.
+    n = max(1, min(meses, 36))
+    with db_cursor() as (conn, cursor):
+        cursor.execute(f"""
+            SELECT TO_CHAR(ts.DT_EMIS, 'YYYY-MM') MES, SUM({FATURAMENTO_TOTAL_SQL}) VALOR
+              FROM FOCCO3I.TNFS_SAIDA ts
+              JOIN FOCCO3I.TITENS_NFS tn ON ts.ID = tn.NFS_ID
+              {FATURAMENTO_JOIN_TIPO_NF}
+             WHERE {FATURAMENTO_FILTRO_RECEITA}
+               AND ts.EMPR_ID = :emp
+               AND ts.DT_EMIS >= ADD_MONTHS(TRUNC(SYSDATE,'MM'), -(:n - 1)) AND ts.DT_EMIS < TRUNC(SYSDATE) + 1
+             GROUP BY TO_CHAR(ts.DT_EMIS, 'YYYY-MM')
+             ORDER BY 1
+        """, {"emp": empresa_id, "n": n})
+        dados = {r[0]: _est_f(r[1]) for r in cursor.fetchall()}
+    hoje = datetime.now().date()
+    rows, m = [], _est_mes_inicio(hoje, -(n - 1))
+    while m <= hoje:
+        k = m.strftime("%Y-%m")
+        rows.append([k, round(dados.get(k, 0.0), 2)]); m = _est_mes_inicio(m, 1)
+    return {"columns": ["MES", "VALOR"], "rows": rows, "count": len(rows)}
+
 #endregion
 
 #region Rotas: Pedidos de Venda

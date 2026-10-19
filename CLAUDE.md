@@ -89,6 +89,13 @@ pytest tests -q
   voltaram a ser testes normais (sem `xfail`; o terceiro foi removido junto com o Plano-Alvo). Se algum desses voltar a falhar depois de um
   restore/clone de banco, suspeite de objetos `INVALID` de novo antes de investigar o código.
 
+**Testes dos relatórios de estoque (2026-10-19):** `tests/test_extrato_item.py` (Extrato de Item) e
+`tests/test_estoque_analise.py` (Análise de Estoque: parte offline com `monkeypatch` + rotas ao vivo
+sempre com janela de 7 dias, para não varrer o razão inteiro). A fixture `amostra` ganhou
+`cod_item_extrato`, `itestq_id`, `itestq_masc`, `almox_id`, `est_dt_ini`/`est_dt_fim`. Um teste do
+Extrato está `xfail(strict)` por bug real: data inválida volta 500 em vez de 400. Não há teste de front
+nem da janela padrão de 365 d da Análise de Estoque (pendência 9.3).
+
 Fora dessa suíte, continue validando mudanças pontuais batendo no endpoint com curl/navegador e,
 quando possível, conferindo suposições sobre a forma de uma tabela contra o banco real via o MCP
 `oracle-local` antes de escrever uma query nova. Para mudança em `public/js/`, `node --check
@@ -450,6 +457,16 @@ sobe um nível (`../oracle_server.py`).
   condition no front, armadilhas de NULL e de view de planejamento, faturamento por `VLR_CONTABIL`,
   regras de netting/máscara e de estrutura — vínculo vencido, item inativo, fantasma). Substituiu os
   antigos `AUDITORIA-*.md` e `correcao-*.md`; leia antes de mexer em netting, estrutura ou faturamento.
+- `Claude outputs/funcao-relatorio-analise-estoque.md` documenta o relatório **Análise de Estoque**
+  (Relatórios > Suprimentos, ao lado da Lista de Faltas): rotas `/api/estoque-analise/*`, painel
+  `public/js/janelas/relatorios-estoque.js` (`window.RelatorioEstoque`), cache em memória por
+  `(empresa_id, d0, d1)` e as regras de parado/excesso/compra evitável. **Sem senha** (decisão do
+  usuário) — diferente de `/api/fiscal/faturamento-mensal`.
+- `Claude outputs/funcao-relatorio-extrato-item.md` documenta o relatório **Extrato de Item**
+  (Relatórios > Suprimentos): recria a tela "Consulta Extrato de Item(ns)" do ERP a partir de
+  `TCUSTO_ESTQ`/`TMOV_ESTQ`/`TTP_MOV_ESTQ` (o item liga por `ITESTQ_ID` → `TITENS_ESTOQUE.ID`, não
+  `TITENS`/`TITENS_EMPR`), com filtro de depósito, máscara, cor por tipo de movimento e os ganchos novos
+  do framework (`endpointSugestoes`, `linhaClasseFn`, `colunasTexto`, `colunasMoeda`).
 - `Claude outputs/plano-estabilidade-servidor-24x7.md` documenta o diagnóstico de "o servidor para
   de responder depois de ficar ocioso" e as mudanças feitas em 2026-09-30 (rotas `def`, pool com
   ping/timeouts, `/api/health`, serviço NSSM + watchdog em `servico/`), com o roteiro para confirmar

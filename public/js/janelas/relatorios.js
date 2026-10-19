@@ -17,6 +17,17 @@ window.Janelas.relatorios = (function () {
     return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-01";
   }
 
+  // Opcoes do filtro "Deposito" do Extrato de Item (value = ID do almoxarifado).
+  async function carregarOpcoesAlmoxarifados() {
+    var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/estoque/almoxarifados?empresa_id=" + window.Mazi.empresaId());
+    var data = await res.json();
+    var opcoes = [{ value: "", label: "Todos" }];
+    ((res.ok && data.almoxarifados) || []).forEach(function (a) {
+      opcoes.push({ value: String(a.id), label: a.cod + " - " + a.descricao });
+    });
+    return opcoes;
+  }
+
   var RELATORIOS = [
     {
       id: "ppcpMps",
@@ -471,6 +482,61 @@ window.Janelas.relatorios = (function () {
         },
       ],
     },
+    {
+      id: "suprimentosEstoqueAnalise",
+      grupo: "Suprimentos",
+      label: "Análise de Estoque",
+      // Painel próprio, implementado em relatorios-estoque.js.
+      dashboard: "estoqueAnalise",
+    },
+    {
+      id: "suprimentosExtratoItem",
+      grupo: "Suprimentos",
+      label: "Extrato de Item",
+      endpoint: "/api/estoque/extrato-item",
+      params: [
+        {
+          nome: "cod_item",
+          label: "Buscar item para ver o extrato.",
+          tipo: "itemMascara",
+          obrigatorio: true,
+          // Qualquer item (nao so os com estrutura, que e' o padrao do itemMascara).
+          endpointSugestoes: "/api/estoque/itens-sugestao",
+        },
+        { nome: "dt_ini", label: "De", tipo: "date" },
+        { nome: "dt_fim", label: "Até", tipo: "date" },
+        {
+          nome: "almox_id",
+          label: "Depósito",
+          tipo: "select",
+          carregarOpcoes: carregarOpcoesAlmoxarifados,
+        },
+      ],
+      buscarAoAbrir: false,
+      ocultarBuscaGeral: true,
+      colunasLabels: {
+        DT: "Data",
+        ESP: "Esp",
+        DOCUMENTO: "Documento",
+        ENT_SAI: "E/S",
+        QTDE: "Quantidade",
+        VLR_UNIT: "Valor Unitário",
+        CUSTO_MED: "Custo Médio",
+        SALDO_QTDE: "Saldo Qtde.",
+        SALDO_VLR: "Saldo Valor",
+      },
+      // TIPO_MOV so alimenta a cor da linha (E entrada / S saida / T transferencia).
+      colunasOcultas: ["TIPO_MOV"],
+      colunasTexto: ["DOCUMENTO"],
+      colunasMoeda: ["CUSTO_MED", "SALDO_VLR"],
+      linhaClasseFn: function (linha, colunas) {
+        var tipo = linha[colunas.indexOf("TIPO_MOV")];
+        if (tipo === "E") return "linha-mov-entrada";
+        if (tipo === "S") return "linha-mov-saida";
+        if (tipo === "T") return "linha-mov-transf";
+        return null;
+      },
+    },
   ];
   var M = null;
   function $(id) {
@@ -521,7 +587,9 @@ window.Janelas.relatorios = (function () {
         btn.type = "button";
         btn.innerHTML = '<i class="fa-solid ' + (rel.dashboard ? "fa-chart-column" : "fa-table") + '"></i> ' + rel.label;
         btn.addEventListener("click", function () {
-          if (rel.dashboard) {
+          if (rel.dashboard === "estoqueAnalise") {
+            window.RelatorioEstoque.abrir();
+          } else if (rel.dashboard) {
             abrirFaturamento();
           } else {
             abrirRelatorio(rel);
@@ -578,6 +646,9 @@ window.Janelas.relatorios = (function () {
       var m = val.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T]\d{2}:\d{2}:\d{2})?$/);
       if (m) return m[3] + "/" + m[2] + "/" + m[1];
     }
+    var relCfg = relatorioAtual || {};
+    // Colunas numericas que devem aparecer como texto puro (ex.: numero de documento).
+    if ((relCfg.colunasTexto || []).indexOf(nomeCol) !== -1) return val;
     if (!ehColunaIdentificadora(nomeCol)) {
       var n = valorNumericoBruto(val);
       if (n !== null) {
@@ -585,7 +656,7 @@ window.Janelas.relatorios = (function () {
           minimumFractionDigits: 2,
           maximumFractionDigits: 2,
         });
-        return ehColunaMonetaria(nomeCol) ? "R$ " + formatado : formatado;
+        return ehColunaMonetaria(nomeCol) || (relCfg.colunasMoeda || []).indexOf(nomeCol) !== -1 ? "R$ " + formatado : formatado;
       }
     }
     return val;
@@ -759,6 +830,8 @@ window.Janelas.relatorios = (function () {
     var statusColunasMap = (relatorioAtual && relatorioAtual.statusColunas) || {};
     (linhas || []).forEach(function (linha) {
       var tr = document.createElement("tr");
+      var classeLinha = relatorioAtual && typeof relatorioAtual.linhaClasseFn === "function" ? relatorioAtual.linhaClasseFn(linha, colunasOriginais) : null;
+      if (classeLinha) tr.classList.add(classeLinha);
       var status = typeof statusFn === "function" ? statusFn(linha, colunasOriginais) : null;
       var colunasDestaque = status ? statusColunasMap[status] || [] : [];
       colunas.forEach(function (col, idx) {
@@ -1545,7 +1618,7 @@ window.Janelas.relatorios = (function () {
             return;
           }
           try {
-            var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/estrutura/itens-sugestao?termo=" + encodeURIComponent(termo) + "&empresa_id=" + EMPRESA_ID);
+            var res = await window.Mazi.fetchComTimeout(API_BASE + (p.endpointSugestoes || "/api/estrutura/itens-sugestao") + "?termo=" + encodeURIComponent(termo) + "&empresa_id=" + EMPRESA_ID);
             var data = await res.json();
             if (campoItemIM.value.trim() !== termo) return; // usuario ja mudou o texto - descarta resposta atrasada
             var itens = (res.ok && data.itens) || [];
