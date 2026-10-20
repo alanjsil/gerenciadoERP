@@ -20,13 +20,13 @@ from pathlib import Path
 from functools import wraps
 from typing import Any, cast
 from collections import deque
-from datetime import datetime, date, timedelta
 from fastapi.staticfiles import StaticFiles
+from datetime import datetime, date, timedelta
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from contextlib import contextmanager, asynccontextmanager
-from fastapi import FastAPI, HTTPException, Request, Header, Query
 from fastapi.exception_handlers import http_exception_handler
+from fastapi import FastAPI, HTTPException, Request, Header, Query
 from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 #endregion
@@ -45,17 +45,17 @@ def load_env(filename=".env"):
         key, value = line.split("=", 1)
         os.environ.setdefault(key.strip(), value.strip())
 
-os.system("")
+os.system("") # Habilitar as cores ANSI no terminal do Windows
 load_env()
 
 #region Variáveis globais
-ORACLE_LIB_DIR = os.environ.get("ORACLE_LIB_DIR")
 DB_HOST = os.environ["DB_HOST"]
-DB_PORT = int(os.environ.get("DB_PORT", "1521"))
-DB_SID = os.environ.get("DB_SID") or None
-DB_SERVICE_NAME = os.environ.get("DB_SERVICE_NAME")
-DB_USER = os.environ["DB_USER"]
 DB_PASS = os.environ["DB_PASS"]
+DB_USER = os.environ["DB_USER"]
+DB_SID = os.environ.get("DB_SID") or None
+DB_PORT = int(os.environ.get("DB_PORT", "1521"))
+ORACLE_LIB_DIR = os.environ.get("ORACLE_LIB_DIR")
+DB_SERVICE_NAME = os.environ.get("DB_SERVICE_NAME")
 SERVER_PORT = int(os.environ.get("SERVER_PORT", "8000"))
 
 # Resiliencia do pool Oracle (ver lifespan/get_connection e
@@ -65,26 +65,13 @@ SERVER_PORT = int(os.environ.get("SERVER_PORT", "8000"))
 # reiniciado.
 DB_POOL_MIN = int(os.environ.get("DB_POOL_MIN", "1"))
 DB_POOL_MAX = int(os.environ.get("DB_POOL_MAX", "20"))
-# Tempo máximo esperando uma conexão livre quando as DB_POOL_MAX estao em uso
-# (antes: esperava para sempre).
-DB_POOL_WAIT_TIMEOUT_MS = int(os.environ.get("DB_POOL_WAIT_TIMEOUT_MS", "30000"))
-# conexão que ficou parada mais que isso e' "pingada" antes de ser entregue;
-# se estiver morta (firewall/Oracle derrubou a sessao ociosa) o pool descarta
-# e abre outra, em vez de entregar uma conexão que pendura.
+DB_EXPIRE_TIME_MIN = int(os.environ.get("DB_EXPIRE_TIME_MIN", "1"))
+DB_CALL_TIMEOUT_MS = int(os.environ.get("DB_CALL_TIMEOUT_MS", "180000"))
+DB_POOL_IDLE_TIMEOUT_S = int(os.environ.get("DB_POOL_IDLE_TIMEOUT_S", "300"))
+DB_POOL_MAX_LIFETIME_S = int(os.environ.get("DB_POOL_MAX_LIFETIME_S", "3600"))
 DB_POOL_PING_INTERVAL_S = int(os.environ.get("DB_POOL_PING_INTERVAL_S", "30"))
 DB_POOL_PING_TIMEOUT_MS = int(os.environ.get("DB_POOL_PING_TIMEOUT_MS", "5000"))
-# Conexoes ociosas acima do minimo sao fechadas depois disso.
-DB_POOL_IDLE_TIMEOUT_S = int(os.environ.get("DB_POOL_IDLE_TIMEOUT_S", "300"))
-# Toda sessao e' reciclada depois disso, mesmo em uso constante.
-DB_POOL_MAX_LIFETIME_S = int(os.environ.get("DB_POOL_MAX_LIFETIME_S", "3600"))
-# Keepalive TCP (minutos) - EXPIRE_TIME no descritor de conexão, pra
-# firewall/NAT nao considerar a sessao morta por inatividade.
-DB_EXPIRE_TIME_MIN = int(os.environ.get("DB_EXPIRE_TIME_MIN", "1"))
-# Limite de cada ida-e-volta ao banco (execute/fetch), em ms. Consulta que
-# passar disso vira erro (DPY-4024/ORA-03156) em vez de pendurar a thread.
-# O front desiste em 60s (fetchComTimeout); o default aqui e' folgado pra
-# nao cortar relatorio pesado legitimo (carga-maquina, posicao-estrutura).
-DB_CALL_TIMEOUT_MS = int(os.environ.get("DB_CALL_TIMEOUT_MS", "180000"))
+DB_POOL_WAIT_TIMEOUT_MS = int(os.environ.get("DB_POOL_WAIT_TIMEOUT_MS", "30000"))
 
 SITUACAO_ORDEM_MAP = {"L": "Liberada", "F": "Firme", "P": "Planejada"} # Rotulo de exibição da situacao de uma ordem de fabricação (TORDENS.SITUACAO)
 COD_ITEM_EXCLUIDO_FATURAMENTO = "30.010.0737"
@@ -96,11 +83,6 @@ FALTAS_API_URL = os.environ.get(
 )
 
 FALTAS_API_COMPANY = os.environ.get("FALTAS_API_COMPANY", "maquinas")
-
-# Analise de Estoque (rotas /api/estoque-analise): a consulta item a item varre o razao de custos
-# inteiro (TCUSTO_ESTQ), entao tem timeout proprio (10 min) e o resultado fica em cache em memoria.
-ESTOQUE_ANALISE_CALL_TIMEOUT_MS = int(os.environ.get("ESTOQUE_ANALISE_CALL_TIMEOUT_MS", "600000"))
-ESTOQUE_ANALISE_CACHE_TTL_S = int(os.environ.get("ESTOQUE_ANALISE_CACHE_TTL_S", "1800"))
 #endregion
 
 #region Config operacional (config.json)
@@ -4223,6 +4205,27 @@ def listar_empresas():
         """)
         rows = [{"id": int(r[0]), "nome": r[1]} for r in cursor.fetchall()]
     return rows
+#endregion
+
+#region Painel de Metas dos Representantes (/metas) - ver painel_metas_rotas.py
+# Arquivos do painel em C:\sites\portal\Comercial\painel_metas (ou na pasta do Gerenciador)
+for _pasta_metas in (Path(__file__).resolve().parent.parent / "Comercial" / "painel_metas",
+                     Path(__file__).resolve().parent):
+    if (_pasta_metas / "painel_metas_rotas.py").exists():
+        sys.path.insert(0, str(_pasta_metas))
+        break
+else:
+    _pasta_metas = None
+
+# O painel é opcional: se não estiver neste ambiente (ex.: dev), o servidor sobe sem /metas.
+if _pasta_metas is None:
+    log_evento("Painel de metas desativado: painel_metas_rotas.py não encontrado")
+else:
+    try:
+        from painel_metas_rotas import criar_router_metas
+        app.include_router(criar_router_metas(db_cursor, log_evento))
+    except ImportError as _e:
+        log_evento(f"Painel de metas desativado: falha ao importar painel_metas_rotas ({_e})", erro=True)
 #endregion
 
 if __name__ == "__main__":

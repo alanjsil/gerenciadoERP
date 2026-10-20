@@ -444,7 +444,7 @@ button {
   bottom: 0;
   z-index: 30;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   height: calc(var(--abas-h) + var(--safe-b));
   padding-bottom: var(--safe-b);
   background: var(--card);
@@ -1048,4 +1048,20 @@ button.m-lin:active {
   .m-toast {
     transition: none;
   }
+}
+
+/* ---------- Ordens de Producao ---------- */
+/* barra de progresso (entregue / quantidade) dentro do card e do sheet */
+.m-prog {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--border);
+  overflow: hidden;
+  margin-top: 8px;
+}
+.m-prog > i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--green);
 }

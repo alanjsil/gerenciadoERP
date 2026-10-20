@@ -1,8 +1,9 @@
-// MAZI Mobile - Faltas + Estoque + Pedidos de Compra + Estrutura
-// (public/mobile.html).
+// MAZI Mobile - Ordens de Producao (OF) + Pedidos de Compra + Estoque +
+// Estrutura + Faltas (public/mobile.html).
 // Autocontido de proposito: nao depende de main-logic.js / janelas/*.js,
 // entao nada daqui muda a versao desktop. Usa as MESMAS rotas da versao
-// desktop (/api/suprimentos/faltas-listar, /api/suprimentos/faltas-atualizar,
+// desktop (/api/ordens-producao/listar, /api/ordens-producao/detalhe,
+// /api/suprimentos/faltas-listar, /api/suprimentos/faltas-atualizar,
 // /api/estoque/saldo, /api/pedidos-compra/listar, /api/estrutura/listar) e a
 // MESMA chave de empresa no localStorage (mazi_empresa_id) e de tema
 // (mazi_tema).
@@ -1894,25 +1895,466 @@
   }
 
   // ------------------------------------------------------------------
+  // ORDENS DE PRODUCAO (OF)
+  // ------------------------------------------------------------------
+  // /api/ordens-producao/listar devolve so as ordens ABERTAS (sem OFE), em
+  // formato enxuto; roteiro/apontamentos/componentes vem sob demanda de
+  // /api/ordens-producao/detalhe ao abrir o sheet (mesma divisao da desktop).
+  // O risco usa a mesma regra de classificarRisco da janela Ordens: so conta
+  // quem ainda tem pendente; "atrasada" = prazo (DT_FINAL) antes de hoje;
+  // "vence em breve" = ate 3 dias uteis.
+  var ordens = {
+    itens: null,
+    exibidos: [],
+    soCodigo: false,
+    carregando: false,
+    atualizadoEm: null,
+  };
+
+  function riscoOrdem(o) {
+    if (!o.qtdePendente || o.qtdePendente <= 0 || !o.dtFinalTs) return "";
+    var h = hoje0();
+    var alvo = new Date(o.dtFinalTs);
+    alvo.setHours(0, 0, 0, 0);
+    var dias = Math.round((alvo.getTime() - h.getTime()) / 86400000);
+    if (dias < 0) return "atrasada";
+    if (dias <= 10) {
+      var uteis = 0;
+      var cur = new Date(h);
+      while (cur.getTime() < alvo.getTime()) {
+        cur.setDate(cur.getDate() + 1);
+        var dow = cur.getDay();
+        if (dow !== 0 && dow !== 6) uteis++;
+      }
+      if (uteis <= 3) return "atencao";
+    }
+    return "emdia";
+  }
+
+  function ordensDeApi(data) {
+    return (data.ordens || []).map(function (o) {
+      o.pct =
+        o.qtde > 0
+          ? Math.max(0, Math.min(100, Math.round((o.qtdeEntregue / o.qtde) * 100)))
+          : 0;
+      o.risco = riscoOrdem(o);
+      o.centros = o.centrosTrabalho || [];
+      o._cod = String(o.codItem).toLowerCase();
+      o._busca = [o.numOrdem, o.codItem, o.descricao].join(" ").toLowerCase();
+      return o;
+    });
+  }
+
+  function montarSelectCentros() {
+    var mapa = {};
+    ordens.itens.forEach(function (o) {
+      o.centros.forEach(function (c) {
+        mapa[c.cod] = c.desc || "";
+      });
+    });
+    var sel = $("o-centro");
+    var atual = sel.value;
+    sel.innerHTML =
+      '<option value="">Todos os centros</option>' +
+      Object.keys(mapa)
+        .sort()
+        .map(function (k) {
+          return (
+            '<option value="' +
+            esc(k) +
+            '">' +
+            esc(k + (mapa[k] ? " — " + mapa[k] : "")) +
+            "</option>"
+          );
+        })
+        .join("");
+    sel.value = atual;
+    if (sel.value !== atual) sel.value = "";
+  }
+
+  function filtrarOrdens() {
+    if (!ordens.itens) return;
+    var q = $("o-busca").value.trim().toLowerCase();
+    var centro = $("o-centro").value;
+    var base = ordens.itens.filter(function (o) {
+      if (
+        centro &&
+        !o.centros.some(function (c) {
+          return c.cod === centro;
+        })
+      )
+        return false;
+      if (q && (ordens.soCodigo ? o._cod : o._busca).indexOf(q) === -1)
+        return false;
+      return true;
+    });
+    // atrasadas primeiro, depois vence em breve, depois pelo prazo mais proximo
+    var peso = { atrasada: 0, atencao: 1, emdia: 2, "": 3 };
+    ordens.exibidos = base.sort(function (a, b) {
+      if (peso[a.risco] !== peso[b.risco]) return peso[a.risco] - peso[b.risco];
+      return (a.dtFinalTs || Infinity) - (b.dtFinalTs || Infinity);
+    });
+    var nAtr = ordens.exibidos.filter(function (o) {
+      return o.risco === "atrasada";
+    }).length;
+    $("m-resumo").innerHTML =
+      "<b>" +
+      ordens.exibidos.length.toLocaleString("pt-BR") +
+      "</b> ordens" +
+      (nAtr
+        ? ' · <b style="color:var(--red-text)">' + nAtr + "</b> atrasadas"
+        : "") +
+      (ordens.atualizadoEm ? " · " + ordens.atualizadoEm : "");
+    estado(
+      ordens.exibidos.length
+        ? ""
+        : '<i class="fa-regular fa-circle-check" style="font-size:1.6rem;display:block;margin-bottom:8px"></i>Nenhuma ordem com esses filtros.',
+    );
+    iniciarLista($("o-lista"), ordens.exibidos, cardOrdem);
+  }
+
+  function badgeRiscoOrdem(r) {
+    if (r === "atrasada")
+      return '<span class="m-badge vermelho"><i class="fa-solid fa-triangle-exclamation"></i> Atrasada</span>';
+    if (r === "atencao")
+      return '<span class="m-badge amarelo"><i class="fa-solid fa-clock"></i> Vence em breve</span>';
+    return "";
+  }
+
+  function cardOrdem(o, i) {
+    var cls =
+      o.risco === "atrasada" ? " critico" : o.risco === "atencao" ? " proximo" : "";
+    var centros = o.centros
+      .map(function (c) {
+        return c.cod;
+      })
+      .join(", ");
+    return (
+      '<button class="m-card' +
+      cls +
+      '" data-i="' +
+      i +
+      '">' +
+      '<div class="m-card-topo"><span class="m-cod">' +
+      esc(o.numOrdem) +
+      "</span>" +
+      '<span class="m-badge neutro">' +
+      esc(o.tipoOrdem) +
+      "</span>" +
+      badgeRiscoOrdem(o.risco) +
+      "</div>" +
+      '<div class="m-desc"><b>' +
+      esc(o.codItem) +
+      "</b> — " +
+      esc(o.descricao) +
+      "</div>" +
+      '<div class="m-meta">' +
+      "<span>Qtd. <b>" +
+      esc(fmtN(o.qtde)) +
+      "</b> " +
+      esc(o.unidMed) +
+      "</span>" +
+      "<span>Entreg. <b>" +
+      esc(fmtN(o.qtdeEntregue)) +
+      "</b></span>" +
+      "<span>Pend. <b>" +
+      esc(fmtN(o.qtdePendente)) +
+      "</b></span>" +
+      '<span class="' +
+      (o.risco === "atrasada" ? "alerta" : "") +
+      '">Prazo <b>' +
+      esc(o.dtFinal ? brCurto(o.dtFinal) : "—") +
+      "</b></span>" +
+      "</div>" +
+      '<div class="m-prog"><i style="width:' +
+      o.pct +
+      '%"></i></div>' +
+      (centros
+        ? '<div class="m-sub" style="margin-top:6px"><i class="fa-solid fa-gears"></i> ' +
+          esc(centros) +
+          "</div>"
+        : "") +
+      (o.mensagemMrp
+        ? '<div class="m-hint"><i class="fa-solid fa-wand-magic-sparkles"></i><span>MRP: ' +
+          esc(o.mensagemMrp.replace(/\.$/, "")) +
+          "</span></div>"
+        : "") +
+      "</button>"
+    );
+  }
+
+  async function carregarOrdens() {
+    if (ordens.carregando) return;
+    ordens.carregando = true;
+    girar(true);
+    if (!ordens.itens) {
+      skeleton($("o-lista"));
+      estado("");
+    }
+    try {
+      var data = await api(
+        "/api/ordens-producao/listar?empresa_id=" + empresaId(),
+      );
+      ordens.itens = ordensDeApi(data);
+      ordens.atualizadoEm = new Date().toLocaleTimeString("pt-BR", {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      montarSelectCentros();
+      if (view === "ordens") filtrarOrdens();
+    } catch (e) {
+      if (!ordens.itens) {
+        $("o-lista").innerHTML = "";
+        estado(
+          "Erro ao consultar as ordens de produção:<br>" +
+            esc(e.message) +
+            '<br><button class="m-btn primario" data-acao="recarregar">Tentar novamente</button>',
+        );
+      } else toast("Erro: " + e.message, true);
+    } finally {
+      ordens.carregando = false;
+      girar(false);
+    }
+  }
+
+  function painelRoteiroOrdem(det) {
+    var ops = (det.roteiro || []).filter(function (op) {
+      return op.seq !== null && op.seq !== undefined;
+    });
+    if (!ops.length)
+      return '<div class="m-nota">Ordem sem roteiro cadastrado.</div>';
+    return (
+      '<div class="m-linhas">' +
+      ops
+        .map(function (op) {
+          var aps = op.apontamentos || [];
+          var concluida = aps.some(function (a) {
+            return a.finalizado === "S";
+          });
+          var qtdApont = aps.reduce(function (s, a) {
+            return s + Number(a.quantidade || 0);
+          }, 0);
+          var ultimo = aps.length ? aps[aps.length - 1].data : "";
+          return (
+            '<div class="m-lin"><div class="m-lin-esq"><div class="m-lin-tit">' +
+            esc(op.seq) +
+            " · " +
+            esc(op.descOperacao) +
+            (concluida
+              ? '<span class="m-badge verde">concluída</span>'
+              : "") +
+            '</div><small class="m-lin-sub">' +
+            esc(
+              (op.descCentro || "") +
+                (op.codCentro ? " (" + op.codCentro + ")" : ""),
+            ) +
+            "</small></div>" +
+            '<div class="m-lin-dir"><b>' +
+            (aps.length ? fmtN(qtdApont) + " apont." : "sem apont.") +
+            "</b><small>" +
+            esc(ultimo ? "últ. " + brCurto(ultimo) : "") +
+            "</small></div></div>"
+          );
+        })
+        .join("") +
+      "</div>"
+    );
+  }
+
+  function painelComponentesOrdem(det) {
+    var comps = [];
+    (det.roteiro || []).forEach(function (op) {
+      (op.componentes || []).forEach(function (c) {
+        comps.push(c);
+      });
+    });
+    if (!comps.length)
+      return '<div class="m-nota">Nenhum componente na ordem.</div>';
+    return (
+      '<div class="m-linhas">' +
+      comps
+        .map(function (c) {
+          var pend = Number(c.qtdePendenteNecessidade || 0);
+          return (
+            '<div class="m-lin"><div class="m-lin-esq"><div class="m-lin-tit">' +
+            esc(c.codItem) +
+            (c.mascaraDesc
+              ? '<span class="m-badge neutro">' + esc(c.mascaraDesc) + "</span>"
+              : "") +
+            '</div><small class="m-lin-sub">' +
+            esc(c.descItem) +
+            "</small></div>" +
+            '<div class="m-lin-dir"><b>' +
+            fmtN(c.qtdeNecessaria) +
+            " " +
+            esc(c.unidMed) +
+            "</b><small" +
+            (pend > 0 ? ' style="color:var(--yellow-text)"' : "") +
+            ">req. " +
+            fmtN(c.qtdeRequisitada) +
+            (pend > 0 ? " · falta " + fmtN(pend) : "") +
+            "</small></div></div>"
+          );
+        })
+        .join("") +
+      "</div>"
+    );
+  }
+
+  var ordemTok = 0; // descarta resposta de uma ordem que ja foi trocada/fechada
+  async function abrirOrdem(o) {
+    voltarSheet = null;
+    var tok = ++ordemTok;
+    var corpo =
+      '<div class="m-info-grid">' +
+      '<div class="m-info largo"><span>Item</span><b>' +
+      esc(o.codItem) +
+      " — " +
+      esc(o.descricao) +
+      "</b></div>" +
+      '<div class="m-info"><span>Situação</span><b>' +
+      esc(o.situacao || "—") +
+      "</b></div>" +
+      '<div class="m-info"><span>Tipo</span><b>' +
+      esc(o.tipoOrdem || "—") +
+      "</b></div>" +
+      '<div class="m-info"><span>Início</span><b>' +
+      esc(o.dtInicial || "—") +
+      "</b></div>" +
+      '<div class="m-info"><span>Prazo</span><b' +
+      (o.risco === "atrasada" ? ' style="color:var(--red-text)"' : "") +
+      ">" +
+      esc(o.dtFinal || "—") +
+      "</b></div>" +
+      '<div class="m-info"><span>Quantidade</span><b>' +
+      fmtN(o.qtde) +
+      " " +
+      esc(o.unidMed) +
+      "</b></div>" +
+      '<div class="m-info"><span>Entregue</span><b style="color:var(--green)">' +
+      fmtN(o.qtdeEntregue) +
+      " (" +
+      o.pct +
+      "%)</b></div>" +
+      '<div class="m-info"><span>Pendente</span><b>' +
+      fmtN(o.qtdePendente) +
+      "</b></div>" +
+      '<div class="m-info"><span>Refugo</span><b' +
+      (o.qtdeRefugo ? ' style="color:var(--yellow-text)"' : "") +
+      ">" +
+      fmtN(o.qtdeRefugo) +
+      "</b></div>" +
+      "</div>" +
+      '<div class="m-prog" style="margin:0 0 12px"><i style="width:' +
+      o.pct +
+      '%"></i></div>' +
+      (o.mensagemMrp
+        ? '<div class="m-hint" style="margin:0 0 12px"><i class="fa-solid fa-wand-magic-sparkles"></i><span>MRP: ' +
+          esc(o.mensagemMrp.replace(/\.$/, "")) +
+          "</span></div>"
+        : "") +
+      '<div id="o-det"><div class="m-skel"></div><div class="m-skel"></div></div>';
+    abrirSheet(
+      '<i class="fa-solid fa-industry" style="color:var(--accent)"></i> OF ' +
+        esc(o.numOrdem) +
+        " " +
+        badgeRiscoOrdem(o.risco),
+      corpo,
+      "",
+    );
+    var det;
+    try {
+      var data = await api(
+        "/api/ordens-producao/detalhe?num_ordem=" +
+          encodeURIComponent(o.numOrdem) +
+          "&empresa_id=" +
+          empresaId(),
+      );
+      det = data.ordem;
+    } catch (e) {
+      if (tok === ordemTok && $("o-det"))
+        $("o-det").innerHTML =
+          '<div class="m-nota" style="color:var(--red-text)">Erro ao carregar o detalhe: ' +
+          esc(e.message) +
+          "</div>";
+      return;
+    }
+    if (tok !== ordemTok || !$("o-det")) return;
+    var nOps = (det.roteiro || []).filter(function (op) {
+      return op.seq !== null && op.seq !== undefined;
+    }).length;
+    $("o-det").innerHTML =
+      '<div class="m-info-grid">' +
+      '<div class="m-info"><span>Emissão</span><b>' +
+      esc(det.dtEmissao || "—") +
+      "</b></div>" +
+      '<div class="m-info"><span>Liberação</span><b>' +
+      esc(det.dtLiberacao || "Não liberada") +
+      "</b></div></div>" +
+      '<div class="m-tabs" id="o-tabs">' +
+      '<button class="m-tab ativo" data-painel="rot">Roteiro<span class="m-chip-n">' +
+      nOps +
+      "</span></button>" +
+      '<button class="m-tab" data-painel="comp">Componentes<span class="m-chip-n">' +
+      (det.totalComponentes || 0) +
+      "</span></button>" +
+      "</div>" +
+      '<div class="m-painel" id="o-p-rot"></div>' +
+      '<div class="m-painel" id="o-p-comp" hidden></div>';
+    $("o-p-rot").innerHTML = painelRoteiroOrdem(det);
+    var compMontado = false;
+    $("o-tabs").addEventListener("click", function (e) {
+      var t = e.target.closest(".m-tab");
+      if (!t) return;
+      var qual = t.dataset.painel;
+      $("o-p-rot").hidden = qual !== "rot";
+      $("o-p-comp").hidden = qual !== "comp";
+      document.querySelectorAll("#o-tabs .m-tab").forEach(function (b) {
+        b.classList.toggle("ativo", b === t);
+      });
+      if (qual === "comp" && !compMontado) {
+        compMontado = true;
+        $("o-p-comp").innerHTML = painelComponentesOrdem(det);
+      }
+    });
+  }
+
+  // ------------------------------------------------------------------
   // Navegacao / shell
   // ------------------------------------------------------------------
   // Uma entrada por aba, na ordem em que aparecem na barra de baixo. Toda a
   // navegacao (trocar de aba, botao atualizar, trocar de empresa) trabalha em
   // cima dessa tabela - aba nova e' uma entrada aqui, nada de if/else por view.
   var VIEWS = {
-    faltas: {
-      titulo: '<i class="fa-solid fa-truck-field"></i> Faltas',
-      secao: "m-viewFaltas",
-      filtros: "m-filtrosFaltas",
-      lista: "f-lista",
-      st: faltas,
-      carregar: carregarFaltas,
-      filtrar: filtrarFaltas,
+    ordens: {
+      titulo: '<i class="fa-solid fa-industry"></i> OF',
+      secao: "m-viewOrdens",
+      filtros: "m-filtrosOrdens",
+      lista: "o-lista",
+      st: ordens,
+      carregar: carregarOrdens,
+      filtrar: filtrarOrdens,
       temDados: function () {
-        return !!faltas.linhas;
+        return !!ordens.itens;
       },
       limpar: function () {
-        faltas.linhas = null;
+        ordens.itens = null;
+        $("o-centro").value = "";
+      },
+    },
+    compras: {
+      titulo: '<i class="fa-solid fa-cart-shopping"></i> Compras',
+      secao: "m-viewCompras",
+      filtros: "m-filtrosCompras",
+      lista: "c-lista",
+      st: compras,
+      carregar: carregarCompras,
+      filtrar: filtrarCompras,
+      temDados: function () {
+        return !!compras.linhas;
+      },
+      limpar: function () {
+        compras.linhas = null;
       },
     },
     estoque: {
@@ -1932,21 +2374,6 @@
         $("e-almox").value = "";
       },
     },
-    compras: {
-      titulo: '<i class="fa-solid fa-cart-shopping"></i> Compras',
-      secao: "m-viewCompras",
-      filtros: "m-filtrosCompras",
-      lista: "c-lista",
-      st: compras,
-      carregar: carregarCompras,
-      filtrar: filtrarCompras,
-      temDados: function () {
-        return !!compras.linhas;
-      },
-      limpar: function () {
-        compras.linhas = null;
-      },
-    },
     estrutura: {
       titulo: '<i class="fa-solid fa-sitemap"></i> Estrutura',
       secao: "m-viewEstrutura",
@@ -1963,6 +2390,21 @@
         estrutura.porCodigo = null;
         estrutura.porCodMasc = null;
         estrutura.paisPorComp = null;
+      },
+    },
+    faltas: {
+      titulo: '<i class="fa-solid fa-truck-field"></i> Faltas',
+      secao: "m-viewFaltas",
+      filtros: "m-filtrosFaltas",
+      lista: "f-lista",
+      st: faltas,
+      carregar: carregarFaltas,
+      filtrar: filtrarFaltas,
+      temDados: function () {
+        return !!faltas.linhas;
+      },
+      limpar: function () {
+        faltas.linhas = null;
       },
     },
   };
@@ -2146,8 +2588,24 @@
         abrirProdutoEstrutura(estrutura.exibidos[Number(c.dataset.i)], null);
     });
 
+    // Ordens de Produção (OF)
+    $("o-busca").addEventListener("input", debounce(filtrarOrdens, 250));
+    $("o-soCodigo").addEventListener("click", function () {
+      ordens.soCodigo = !ordens.soCodigo;
+      this.setAttribute("aria-pressed", String(ordens.soCodigo));
+      $("o-busca").placeholder = ordens.soCodigo
+        ? "Buscar só no código do item..."
+        : "Ordem, código ou descrição...";
+      filtrarOrdens();
+    });
+    $("o-centro").addEventListener("change", filtrarOrdens);
+    $("o-lista").addEventListener("click", function (e) {
+      var c = e.target.closest(".m-card");
+      if (c) abrirOrdem(ordens.exibidos[Number(c.dataset.i)]);
+    });
+
     // Enter no teclado fecha o teclado virtual
-    ["f-busca", "e-busca", "c-busca", "s-busca"].forEach(function (id) {
+    ["o-busca", "f-busca", "e-busca", "c-busca", "s-busca"].forEach(function (id) {
       $(id).addEventListener("keydown", function (e) {
         if (e.key === "Enter") this.blur();
       });
