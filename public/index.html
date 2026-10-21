@@ -924,6 +924,34 @@
               </div>
               <span class="config-feedback" id="faturamento-feedback"></span>
             </div>
+            <div id="relatorios-maquinas" style="display: none">
+              <div class="relatorios-toolbar">
+                <button class="btn-secundario" id="maq-btnVoltar" type="button"><i class="fa-solid fa-arrow-left"></i> Voltar</button>
+                <h2>Calendário de Máquinas</h2>
+              </div>
+              <div class="maq-barra">
+                <button class="btn-secundario" id="maq-prev" type="button" title="Mês anterior"><i class="fa-solid fa-chevron-left"></i></button>
+                <input type="month" id="maq-mes" />
+                <button class="btn-secundario" id="maq-next" type="button" title="Próximo mês"><i class="fa-solid fa-chevron-right"></i></button>
+                <button class="btn-limpar" id="maq-btnGerar" type="button" title="Grava as ordens abertas das máquinas que ainda não estão na lista"><i class="fa-solid fa-floppy-disk"></i> Gerar</button>
+                <span class="maq-info" id="maq-info"></span>
+              </div>
+              <span class="config-feedback" id="maq-feedback"></span>
+              <div class="maq-resumo" id="maq-resumo"></div>
+              <div class="maq-legenda">
+                <span><span class="maq-chip-amostra"></span>Fabricado no dia (apontamento da última operação)</span>
+                <span><span class="maq-chip-amostra antes"></span>Antes da gravação da ordem (não conta no Fabricado)</span>
+              </div>
+              <div class="maq-dias-semana"><span>Segunda</span><span>Terça</span><span>Quarta</span><span>Quinta</span><span>Sexta</span></div>
+              <div id="maq-calendario"></div>
+              <h3 class="maq-titulo-tabela">Ordens gravadas</h3>
+              <div class="maq-tabela-wrap">
+                <table class="maq-tabela">
+                  <thead id="maq-thead"></thead>
+                  <tbody id="maq-tbody"></tbody>
+                </table>
+              </div>
+            </div>
             <div id="relatorios-estoque" style="display: none">
               <div class="relatorios-toolbar">
                 <button class="btn-secundario" id="estoque-btnVoltar" type="button"><i class="fa-solid fa-arrow-left"></i> Voltar</button>
@@ -1179,6 +1207,7 @@
     <!-- Chart.js e carregado sob demanda (Mazi.LIBS.chart). -->
     <script src="js/janelas/relatorios.js"></script>
     <script src="js/janelas/relatorios-estoque.js"></script>
+    <script src="js/janelas/relatorios-maquinas.js"></script>
     <script src="js/init.js"></script>
     <script src="js/pwa.js"></script>
   </body>

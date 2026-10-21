@@ -3148,3 +3148,238 @@ tbody tr:last-child td {
 #relatorios-tbody tr.linha-mov-transf td {
   background: rgb(234 179 8 / 0.2);
 }
+
+/* Calendário de Máquinas (Relatórios > PPCP) - public/js/janelas/relatorios-maquinas.js */
+.maq-barra {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 12px 0 6px;
+}
+.maq-barra input[type="month"] {
+  padding: 6px 8px;
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.maq-info {
+  color: var(--text2);
+  font-size: 0.85rem;
+}
+.maq-resumo {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+.maq-stat {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+.maq-stat-nome {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text2);
+  margin-bottom: 4px;
+}
+.maq-stat-valor {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--heading);
+  font-variant-numeric: tabular-nums;
+}
+.maq-stat-valor.ok {
+  color: var(--green);
+}
+.maq-legenda {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 4px 0 12px;
+  font-size: 0.8rem;
+  color: var(--text2);
+}
+.maq-chip-amostra {
+  display: inline-block;
+  width: 14px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 3px;
+  border-left: 3px solid var(--accent);
+  background: var(--overlay);
+  vertical-align: middle;
+}
+.maq-chip-amostra.antes {
+  opacity: 0.45;
+  border-left-color: var(--text2);
+}
+.maq-dias-semana,
+.maq-semana {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+.maq-dias-semana {
+  margin-bottom: 6px;
+}
+.maq-dias-semana span {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text2);
+}
+.maq-semana {
+  margin-bottom: 8px;
+}
+.maq-dia {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px;
+  min-height: 96px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.maq-dia.fora {
+  background: transparent;
+  border: none;
+}
+.maq-dia.vazio {
+  opacity: 0.55;
+}
+.maq-dia.hoje {
+  border-color: var(--accent);
+}
+.maq-dia-num {
+  font-weight: 700;
+  font-size: 1.05rem;
+  color: var(--heading);
+  font-variant-numeric: tabular-nums;
+}
+.maq-chips {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+}
+.maq-chip {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.72rem;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--overlay);
+  border-left: 3px solid var(--accent);
+}
+.maq-chip.antes {
+  opacity: 0.45;
+  border-left-color: var(--text2);
+}
+.maq-chip-cod {
+  font-family: ui-monospace, Consolas, monospace;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.maq-chip-qtd {
+  font-family: ui-monospace, Consolas, monospace;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.maq-dia-total {
+  font-size: 0.72rem;
+  color: var(--text2);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.maq-titulo-tabela {
+  margin: 24px 0 8px;
+  color: var(--heading);
+}
+.maq-tabela-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+}
+.maq-tabela {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+  min-width: 760px;
+}
+.maq-tabela th {
+  text-align: left;
+  padding: 8px 10px;
+  background: var(--surface-1);
+  color: var(--text2);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+.maq-tabela td {
+  padding: 6px 10px;
+  border-top: 1px solid var(--border);
+  white-space: nowrap;
+}
+.maq-tabela td:nth-child(3) {
+  white-space: normal;
+  min-width: 220px;
+}
+.maq-tabela .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.maq-tabela tbody tr:hover td {
+  background: var(--overlay-soft);
+}
+.maq-tabela-vazia {
+  text-align: center;
+  color: var(--text2);
+  padding: 16px;
+}
+.maq-tipo {
+  font-size: 0.65rem;
+  color: var(--text2);
+}
+.maq-badge {
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.maq-badge.aberta {
+  color: var(--blue-soft-text);
+  background: var(--overlay);
+}
+.maq-badge.ok {
+  color: var(--green);
+  background: var(--overlay);
+}
+.maq-badge.erro {
+  color: var(--red-soft-text);
+  background: var(--overlay);
+}
+@media (max-width: 640px) {
+  .maq-dias-semana,
+  .maq-semana {
+    gap: 4px;
+  }
+  .maq-dia {
+    min-height: 80px;
+    padding: 5px;
+  }
+  .maq-chip {
+    font-size: 0.62rem;
+  }
+}

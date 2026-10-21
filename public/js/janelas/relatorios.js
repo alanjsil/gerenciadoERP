@@ -216,6 +216,7 @@ window.Janelas.relatorios = (function () {
       colunasLabels: { COD_ITEM: "Código", DESC_TECNICA: "Descrição", COD_UNID_MED: "UM.", COD_GRP_ITE: "Cód. Grupo", DESCRICAO: "Desc. do Grupo" },
       filtroSoCodigo: !0,
     },
+    { id: "ppcpCalendarioMaquinas", grupo: "PPCP", label: "Calendário de Máquinas", dashboard: "calendarioMaquinas" },
     {
       id: "fiscalNotasEntrada",
       grupo: "Fiscal",
@@ -414,9 +415,11 @@ window.Janelas.relatorios = (function () {
         var btn = document.createElement("button");
         btn.className = "btn-secundario";
         btn.type = "button";
-        btn.innerHTML = '<i class="fa-solid ' + (rel.dashboard ? "fa-chart-column" : "fa-table") + '"></i> ' + rel.label;
+        btn.innerHTML = '<i class="fa-solid ' + (rel.dashboard === "calendarioMaquinas" ? "fa-calendar-days" : rel.dashboard ? "fa-chart-column" : "fa-table") + '"></i> ' + rel.label;
         btn.addEventListener("click", function () {
-          if (rel.dashboard === "estoqueAnalise") {
+          if (rel.dashboard === "calendarioMaquinas") {
+            window.RelatorioMaquinas.abrir();
+          } else if (rel.dashboard === "estoqueAnalise") {
             window.RelatorioEstoque.abrir();
           } else if (rel.dashboard) {
             abrirFaturamento();
@@ -803,8 +806,8 @@ window.Janelas.relatorios = (function () {
     var unidMed = param ? param[paramCol.indexOf("UNID_MED")] || "" : "";
     var html = '<div class="linha"><b>Item:</b> ' + esc(codItem) + " — " + esc(descItem) + "</div>";
     html += '<div class="perfil-item-secao">';
-    html += '<button type="button" class="perfil-item-toggle" id="perfilItemToggleParamResumo">' + '<i class="fa-solid fa-chevron-down"></i> Parâmetros e Resumo</button>';
-    html += '<div class="perfil-item-conteudo" id="perfilItemConteudoParamResumo">';
+    html += '<button type="button" class="perfil-item-toggle recolhido" id="perfilItemToggleParamResumo">' + '<i class="fa-solid fa-chevron-down"></i> Parâmetros e Resumo</button>';
+    html += '<div class="perfil-item-conteudo recolhido" id="perfilItemConteudoParamResumo">';
     html += '<div style="display:flex;gap:20px;flex-wrap:wrap;margin-top:10px">';
     html += '<div style="flex:1;min-width:260px">';
     html += '<div class="filtros-titulo" style="margin-bottom:6px"><i class="fa-solid fa-sliders"></i> Parâmetros</div>';

@@ -316,3 +316,15 @@ def test_roteiros_listar(client):
     salvar_snapshot("roteiros_listar", dados)
 
 
+
+
+def test_calendario_maquinas_dados(client):
+    # So leitura: o POST /gerar fica de fora porque grava em data/ (mesma regra do
+    # faltas-atualizar). Sem gravacao ainda, a rota devolve null.
+    dados = assert_ok(client.get("/api/calendario-maquinas/dados", params={"empresa_id": EMPRESA_ID}))
+    if dados is None:
+        pytest.skip("Calendario de Maquinas ainda sem ordens gravadas.")
+    assert isinstance(dados["ordens"], list) and isinstance(dados["producao"], list)
+    for o in dados["ordens"]:
+        assert {"id", "numOrdem", "codItem", "qtdePendenteGravacao", "dtEmissao", "gravadoEm"} <= o.keys()
+    salvar_snapshot("calendario_maquinas_dados", dados)

@@ -2644,8 +2644,11 @@ def estoque_itens_sugestao(termo: str, empresa_id: int = 1):
 
 @app.get("/api/estoque/almoxarifados")
 @rota_api
-def estoque_almoxarifados(empresa_id: int = 1):
+def estoque_almoxarifados(empresa_id: int = 1, cod_item: str | None = None):
     # Lista de depositos (almoxarifados) da empresa, pro filtro do Extrato de Item.
+    # Com cod_item, so os depositos em que aquele item teve movimento (mesma regra de
+    # deposito do extrato: entrada = ALMOX_ID_DEST, saida = ALMOX_ID_ORIG).
+    cod = (cod_item or "").strip() or None
     with db_cursor() as (conn, cursor):
         cursor.execute("""
             SELECT a.ID, a.COD_ALMOX, a.DESCRICAO
@@ -4207,6 +4210,116 @@ def carga_maquina_cenario_excluir(cenario_id: str, empresa_id: int = 1):
         if indice.pop(cenario_id, None) is not None:
             _gravar_json_atomico(pasta / "_indice.json", indice)
     return {"ok": True}
+#endregion
+
+#region Rotas: Calendário de Máquinas (PPCP)
+# Acompanha a produção das máquinas do PCP. "Gerar" grava as ordens ABERTAS (FINAL=0, qualquer
+# TIPO_ORDEM - na prática OFA/OFM; as OFE desses itens já ficam encerradas) dos itens abaixo em
+# data/calendario-maquinas/<empresa_id>/ordens.json, guardando o ID da ordem para rastreio.
+# Gerar de novo ACUMULA: ordens já gravadas mantêm o gravadoEm original, só entram IDs novos.
+# Ao abrir, o GET busca o status atual de cada ordem gravada e a produção por dia, que vem dos
+# apontamentos da ÚLTIMA operação do roteiro (TORDENS_MOVTO) - TORDENS.DT_ENTREGA só guarda a
+# última entrega, não serve para o dia a dia.
+# TODO: lista fixa por enquanto; vira configuração se mudar com frequência.
+ITENS_CALENDARIO_MAQUINAS = [
+    "CMH16", "CSC12T", "CSM12T", "CSPHM60T", "CTC2", "DEHM32T", "DEHPM32T", "DPM3.1T",
+    "DPR7", "DPSB16T", "DRM3.1T", "EPHM20/10T", "ESTM24", "FCM14", "MAP55/21 DUPLA",
+    "MAP55/21 SIMPLES", "MGHM32T", "MGM32T", "MHPM32T 500MM", "MHPM32T 600MM", "MP130",
+    "MP60MAXX", "MP95 SLIM", "MPR11", "MPRE15", "MSR1", "RFLE3100G3K", "SHM20T",
+    "CTC", "HERCULES", "DAM3T", "APOLO", "TITAN",
+]
+MAQUINAS_DADOS_DIR = Path(__file__).resolve().parent / "data" / "calendario-maquinas"
+
+def _caminho_maquinas(empresa_id: int) -> Path:
+    return MAQUINAS_DADOS_DIR / str(int(empresa_id)) / "ordens.json"
+
+def _binds_lista(prefixo: str, valores: list) -> tuple[str, dict]:
+    # ":p0, :p1, ..." + dict de binds, para IN com lista variável.
+    nomes = [f"{prefixo}{i}" for i in range(len(valores))]
+    return ", ".join(":" + n for n in nomes), dict(zip(nomes, valores))
+
+def _data_iso(v):
+    return v.strftime("%Y-%m-%d") if v is not None else None
+
+def _num(v):
+    return float(v) if v is not None else None
+
+@app.post("/api/calendario-maquinas/gerar")
+@rota_api
+def calendario_maquinas_gerar(empresa_id: int = 1):
+    in_itens, binds = _binds_lista("c", ITENS_CALENDARIO_MAQUINAS)
+    binds["empresa_id"] = empresa_id
+    with db_cursor() as (conn, cursor):
+        cursor.execute(montar_ctes(f"""
+            SELECT o.ID, o.NUM_ORDEM, o.TIPO_ORDEM, z.COD_ITEM, z.ITEM_DESC_TECNICA, z.COD_UNID_MED,
+                   o.QTDE, o.QTDE_PENDENTE, o.QTDE_ENTREGUE, o.DT_EMISSAO, o.DT_FINAL
+              FROM FOCCO3I.TORDENS o
+              JOIN CLI_ITENS_VW z ON z.ITPL_ID = o.ITPL_ID
+             WHERE o.EMPR_ID = :empresa_id
+               AND o.FINAL = 0
+               AND z.COD_ITEM IN ({in_itens})
+             ORDER BY z.COD_ITEM, o.DT_EMISSAO
+        """), binds)
+        rows = cursor.fetchall()
+
+    agora = datetime.now().isoformat(timespec="seconds")
+    with _dados_carga_lock:
+        caminho = _caminho_maquinas(empresa_id)
+        dados = _ler_json(caminho, None) or {"ordens": []}
+        ja_gravadas = {o["id"] for o in dados["ordens"]}
+        novas = 0
+        for (oid, num, tipo, cod, desc, um, qtde, pend, ent, emi, fim) in rows:
+            if oid in ja_gravadas:
+                continue
+            dados["ordens"].append({
+                "id": oid, "numOrdem": num, "tipoOrdem": tipo,
+                "codItem": cod, "descricao": desc, "um": um, "qtde": _num(qtde),
+                "qtdePendenteGravacao": _num(pend), "qtdeEntregueGravacao": _num(ent),
+                "dtEmissao": _data_iso(emi), "dtFinal": _data_iso(fim), "gravadoEm": agora,
+            })
+            novas += 1
+        dados["atualizadoEm"] = agora
+        _gravar_json_atomico(caminho, dados)
+    return {"ok": True, "novas": novas, "total": len(dados["ordens"])}
+
+@app.get("/api/calendario-maquinas/dados")
+@rota_api
+def calendario_maquinas_dados(empresa_id: int = 1):
+    # JSON gravado + status atual de cada ordem + produção por dia (null se nunca gerou).
+    with _dados_carga_lock:
+        dados = _ler_json(_caminho_maquinas(empresa_id), None)
+    if not dados:
+        return None
+    ordens = dados.get("ordens") or []
+    status = {}
+    producao = []
+    ids = [o["id"] for o in ordens]
+    with db_cursor() as (conn, cursor):
+        for i in range(0, len(ids), 1000):
+            in_ids, binds = _binds_lista("o", ids[i:i + 1000])
+            cursor.execute(f"""
+                SELECT ID, FINAL, QTDE, QTDE_ENTREGUE, QTDE_PENDENTE
+                  FROM FOCCO3I.TORDENS
+                 WHERE ID IN ({in_ids})
+            """, binds)
+            for (oid, final, qtde, ent, pend) in cursor.fetchall():
+                status[oid] = {"final": final, "qtdeAtual": _num(qtde),
+                               "qtdeEntregueAtual": _num(ent), "qtdePendenteAtual": _num(pend)}
+            cursor.execute(f"""
+                SELECT r.ORDEM_ID, TRUNC(m.DT_APONT), SUM(m.QUANTIDADE)
+                  FROM FOCCO3I.TORDENS_ROT r
+                  JOIN FOCCO3I.TORDENS_MOVTO m ON m.TORDEN_ROT_ID = r.ID
+                 WHERE r.ORDEM_ID IN ({in_ids})
+                   AND r.SEQ = (SELECT MAX(r2.SEQ) FROM FOCCO3I.TORDENS_ROT r2
+                                 WHERE r2.ORDEM_ID = r.ORDEM_ID)
+                 GROUP BY r.ORDEM_ID, TRUNC(m.DT_APONT)
+                 ORDER BY 2
+            """, binds)
+            producao.extend({"ordemId": oid, "data": _data_iso(dt), "qtde": _num(q)}
+                            for (oid, dt, q) in cursor.fetchall())
+    for o in ordens:
+        o.update(status.get(o["id"], {}))
+    return {"atualizadoEm": dados.get("atualizadoEm"), "ordens": ordens, "producao": producao}
 #endregion
 
 #region Nome empresas
