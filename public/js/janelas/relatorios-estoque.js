@@ -1,21 +1,7 @@
-// Relatório "Análise de Estoque" (grupo Suprimentos da janela Relatórios).
-// Painel próprio (#relatorios-estoque), aberto pelo hub de relatorios.js via
-// window.RelatorioEstoque.abrir(). Três abas: Estoque, Parado e excesso,
-// Compras x Faturado. Backend: /api/estoque-analise/* (tudo GET, com empresa_id).
-//
-// Regras deste arquivo:
-// - toda chamada passa por Mazi.fetchComTimeout, com empresa_id na query;
-// - o backend devolve {columns, rows, count} (linhas como arrays): use SEMPRE
-//   linhasComoObjetos() e acesse por nome de coluna;
-// - nada de string vinda do banco em atributo/onclick inline: use data-i
-//   (índice) + addEventListener/onclick por delegação.
 window.RelatorioEstoque = (function () {
   "use strict";
-
-  var API_BASE =
-    window.location.protocol === "file:" ? "http://localhost:8000" : "";
+  var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
   var PREFIXO = "/api/estoque-analise/";
-  // O servidor tem call timeout de 10 min nas consultas pesadas.
   var TIMEOUT_PESADO = 660000;
   var CLASSES = ["MP", "MD", "EMB", "CONS", "PA", "PE", "OUT"];
   var COMPRAVEIS = ["MP", "MD", "EMB", "CONS"];
@@ -33,50 +19,14 @@ window.RelatorioEstoque = (function () {
     { k: "evit90", nome: "Compra evitável 90d", campo: "EVIT_90" },
     { k: "compras", nome: "Compras no período", campo: "COMPRAS" },
   ];
-  var CAMPOS_SOMA = [
-    "N_ITENS",
-    "EST_INI",
-    "EST_ATUAL",
-    "EF_QTDE",
-    "EF_PRECO",
-    "COMPRAS",
-    "SAIDAS",
-    "PARADO",
-    "PARADO_INI",
-    "EXCESSO",
-    "EVIT_90",
-    "EVIT_180",
-    "AVAL_90",
-    "DEP_900",
-  ];
+  var CAMPOS_SOMA = ["N_ITENS", "EST_INI", "EST_ATUAL", "EF_QTDE", "EF_PRECO", "COMPRAS", "SAIDAS", "PARADO", "PARADO_INI", "EXCESSO", "EVIT_90", "EVIT_180", "AVAL_90", "DEP_900"];
   FAIXAS.forEach(function (f) {
     CAMPOS_SOMA.push("IDADE_INI_" + f.s, "IDADE_FIM_" + f.s);
   });
-
   var M = null;
   var EMPRESA_ID = null;
-  var montado = false;
-
-  // Estado
-  var S = {
-    par: null, // parâmetros aplicados {dt_ini, dt_fim, cobertura, limite}
-    meta: null, // dt_ini, dt_fim, cobertura, limite, gerado_em, n_itens
-    cats: [],
-    comp: null, // soma das classes compráveis
-    tot: null, // soma das 7 classes
-    cat: "",
-    grp: "",
-    metrica: "v1",
-    aba: "est",
-    cfMeses: null, // [{mes, parcial, cats:{}, faturado}]
-    mes: null,
-    mesCat: "",
-    mesGrp: "",
-    mc: [],
-    mf: null,
-  };
-
-  // Tokens contra race condition (resposta de rodada antiga é descartada).
+  var montado = !1;
+  var S = { par: null, meta: null, cats: [], comp: null, tot: null, cat: "", grp: "", metrica: "v1", aba: "est", cfMeses: null, mes: null, mesCat: "", mesGrp: "", mc: [], mf: null };
   var cargaToken = 0;
   var drillToken = 0;
   var listaToken = 0;
@@ -84,19 +34,11 @@ window.RelatorioEstoque = (function () {
   var topToken = 0;
   var cfToken = 0;
   var mesToken = 0;
-
-  // Gráficos (Chart.js carregado sob demanda)
   var graficos = {};
   var pendentes = {};
-  var chartCarregando = false;
-
-  // Loading com "geração": uma resposta atrasada de antes do Voltar não
-  // esconde o overlay de uma nova sessão do painel.
+  var chartCarregando = !1;
   var geracao = 0;
   var loadingAtivos = 0;
-
-  /* ------------------------- utilitários ------------------------- */
-
   function $(id) {
     return document.getElementById(id);
   }
@@ -111,41 +53,24 @@ window.RelatorioEstoque = (function () {
     return isFinite(n) ? n : 0;
   }
   function css(nome) {
-    return getComputedStyle(document.documentElement)
-      .getPropertyValue(nome)
-      .trim();
+    return getComputedStyle(document.documentElement).getPropertyValue(nome).trim();
   }
   function fmt(v) {
-    return v == null
-      ? ""
-      : Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 0 });
+    return v == null ? "" : Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 0 });
   }
   function fmt2(v) {
-    return v == null
-      ? ""
-      : Number(v).toLocaleString("pt-BR", {
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 2,
-        });
+    return v == null ? "" : Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
   function fmtq(v) {
-    return v == null
-      ? ""
-      : Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+    return v == null ? "" : Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
   }
-  var MOEDA = new Intl.NumberFormat("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
+  var MOEDA = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: 2, maximumFractionDigits: 2 });
   function brl(v) {
     return v == null ? "" : MOEDA.format(Number(v));
   }
   function pct(v) {
     return v == null ? "" : fmt2(v) + "%";
   }
-  // Datas chegam em ISO; convertidas por texto (sem new Date, evita fuso).
   function dataBR(s) {
     var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || "");
     return m ? m[3] + "/" + m[2] + "/" + m[1] : s || "";
@@ -166,16 +91,8 @@ window.RelatorioEstoque = (function () {
   }
   function hojeISO() {
     var d = new Date();
-    return (
-      d.getFullYear() +
-      "-" +
-      String(d.getMonth() + 1).padStart(2, "0") +
-      "-" +
-      String(d.getDate()).padStart(2, "0")
-    );
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
   }
-
-  // {columns, rows, count} -> [{COLUNA: valor}]
   function linhasComoObjetos(resp) {
     var cols = (resp && resp.columns) || [];
     return ((resp && resp.rows) || []).map(function (linha) {
@@ -186,27 +103,17 @@ window.RelatorioEstoque = (function () {
       return o;
     });
   }
-
   function feedback(texto, erro) {
     var el = $("estoque-feedback");
     el.textContent = texto || "";
     el.classList.toggle("est-erro", !!erro);
   }
   function blocoErro(msg) {
-    return (
-      '<div class="est-aviso est-erro"><i class="fa-solid fa-triangle-exclamation"></i> ' +
-      esc(msg) +
-      "</div>"
-    );
+    return '<div class="est-aviso est-erro"><i class="fa-solid fa-triangle-exclamation"></i> ' + esc(msg) + "</div>";
   }
   function blocoCarregando(msg) {
-    return (
-      '<div class="est-aviso"><i class="fa-solid fa-spinner fa-spin"></i> ' +
-      esc(msg || "Carregando...") +
-      "</div>"
-    );
+    return '<div class="est-aviso"><i class="fa-solid fa-spinner fa-spin"></i> ' + esc(msg || "Carregando...") + "</div>";
   }
-
   function carregando(msg) {
     loadingAtivos++;
     M.showLoading(msg);
@@ -217,9 +124,6 @@ window.RelatorioEstoque = (function () {
     if (loadingAtivos > 0) loadingAtivos--;
     if (loadingAtivos === 0) M.hideLoading();
   }
-
-  /* ----------------------------- API ----------------------------- */
-
   function urlApi(rota, params) {
     var qs = new URLSearchParams({ empresa_id: String(EMPRESA_ID) });
     Object.keys(params || {}).forEach(function (k) {
@@ -228,7 +132,6 @@ window.RelatorioEstoque = (function () {
     });
     return API_BASE + PREFIXO + rota + "?" + qs.toString();
   }
-
   async function requisitar(url, opcoes) {
     var res = await M.fetchComTimeout(url, opcoes);
     var corpo = null;
@@ -245,16 +148,12 @@ window.RelatorioEstoque = (function () {
     if (corpo === null) throw new Error("Resposta inválida do servidor.");
     return corpo;
   }
-
-  // opcoes: {pesado: bool}
   function api(rota, params, opcoes) {
     opcoes = opcoes || {};
     var f = {};
     if (opcoes.pesado) f.timeoutMs = TIMEOUT_PESADO;
     return requisitar(urlApi(rota, params), f);
   }
-
-  // Faturado mensal dos últimos 12 meses -> {'YYYY-MM': valor}
   async function apiFaturadoMensal() {
     var linhas = linhasComoObjetos(await api("faturado-mensal", { meses: 12 }));
     var porMes = {};
@@ -263,7 +162,6 @@ window.RelatorioEstoque = (function () {
     });
     return porMes;
   }
-
   function P(extra) {
     var o = {};
     Object.keys(S.par || {}).forEach(function (k) {
@@ -274,20 +172,10 @@ window.RelatorioEstoque = (function () {
     });
     return o;
   }
-
-  /* ---------------------------- gráficos ---------------------------- */
-
   function mesclar(a, b) {
     Object.keys(b || {}).forEach(function (k) {
       var v = b[k];
-      if (
-        v &&
-        typeof v === "object" &&
-        !Array.isArray(v) &&
-        a[k] &&
-        typeof a[k] === "object" &&
-        !Array.isArray(a[k])
-      ) {
+      if (v && typeof v === "object" && !Array.isArray(v) && a[k] && typeof a[k] === "object" && !Array.isArray(a[k])) {
         mesclar(a[k], v);
       } else {
         a[k] = v;
@@ -295,39 +183,29 @@ window.RelatorioEstoque = (function () {
     });
     return a;
   }
-
-  // Opções-base com as cores do tema atual (texto/grade legíveis nos dois).
   function opcoes(extra, clicavel) {
     var txt = css("--text2");
     var grade = css("--border");
-    var o = {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: { legend: { labels: { color: txt } } },
-      scales: { x: {}, y: {} },
-    };
+    var o = { responsive: !0, maintainAspectRatio: !1, plugins: { legend: { labels: { color: txt } } }, scales: { x: {}, y: {} } };
     mesclar(o, extra || {});
-    if (o.scales === null) delete o.scales; // gráficos sem eixos (rosca)
+    if (o.scales === null) delete o.scales;
     if (o.scales) {
       Object.keys(o.scales).forEach(function (k) {
         var s = o.scales[k];
         s.ticks = s.ticks || {};
         if (!s.ticks.color) s.ticks.color = txt;
         s.grid = s.grid || {};
-        if (!s.grid.color && s.grid.drawOnChartArea !== false)
-          s.grid.color = grade;
+        if (!s.grid.color && s.grid.drawOnChartArea !== !1) s.grid.color = grade;
         if (s.title && s.title.display && !s.title.color) s.title.color = txt;
       });
     }
     if (clicavel) {
       o.onHover = function (e, els) {
-        if (e.native && e.native.target)
-          e.native.target.style.cursor = els.length ? "pointer" : "default";
+        if (e.native && e.native.target) e.native.target.style.cursor = els.length ? "pointer" : "default";
       };
     }
     return o;
   }
-
   function chart(id, cfg) {
     var el = $(id);
     if (!el) return;
@@ -339,13 +217,12 @@ window.RelatorioEstoque = (function () {
     if (graficos[id]) graficos[id].destroy();
     graficos[id] = new window.Chart(el, cfg);
   }
-
   function carregarChart() {
     if (chartCarregando) return;
-    chartCarregando = true;
+    chartCarregando = !0;
     M.carregarScript(M.LIBS.chart).then(
       function () {
-        chartCarregando = false;
+        chartCarregando = !1;
         var p = pendentes;
         pendentes = {};
         Object.keys(p).forEach(function (id) {
@@ -353,13 +230,12 @@ window.RelatorioEstoque = (function () {
         });
       },
       function (e) {
-        chartCarregando = false;
+        chartCarregando = !1;
         console.error(e);
-        feedback("Falha ao carregar a biblioteca de gráficos.", true);
+        feedback("Falha ao carregar a biblioteca de gráficos.", !0);
       },
     );
   }
-
   function destruir(ids) {
     (ids || Object.keys(graficos)).forEach(function (id) {
       if (graficos[id]) {
@@ -370,19 +246,15 @@ window.RelatorioEstoque = (function () {
     });
     if (!ids) pendentes = {};
   }
-
   function redimensionar() {
     Object.keys(graficos).forEach(function (id) {
       graficos[id].resize();
     });
   }
-
   function corClasse(cat) {
     return css("--est-" + String(cat).toLowerCase()) || css("--accent");
   }
-
   function tipValor(campo) {
-    // tooltip em R$ para eixo vertical (y) ou horizontal (x)
     return {
       callbacks: {
         label: function (c) {
@@ -392,19 +264,15 @@ window.RelatorioEstoque = (function () {
       },
     };
   }
-
   function configBarraH(labels, dados, cores, onclick) {
     return {
       type: "bar",
-      data: {
-        labels: labels,
-        datasets: [{ data: dados, backgroundColor: cores }],
-      },
+      data: { labels: labels, datasets: [{ data: dados, backgroundColor: cores }] },
       options: opcoes(
         {
           indexAxis: "y",
           plugins: {
-            legend: { display: false },
+            legend: { display: !1 },
             tooltip: {
               callbacks: {
                 label: function (c) {
@@ -430,19 +298,12 @@ window.RelatorioEstoque = (function () {
       ),
     };
   }
-
-  /* ---------------------------- tabelas ---------------------------- */
-
-  // cab: [{t, l (alinha à esquerda), c (classe extra)}]; linhas: arrays de
-  // strings já formatadas (escapadas aqui). Linha clicável = data-i.
   function tabela(cab, linhas, clicavel) {
     return (
       '<div class="tabela-grupos-wrap est-scroll"><table class="tabela-grupos est-tabela"><thead><tr>' +
       cab
         .map(function (c) {
-          return (
-            '<th class="' + (c.l ? "" : "text-right") + '">' + esc(c.t) + "</th>"
-          );
+          return '<th class="' + (c.l ? "" : "text-right") + '">' + esc(c.t) + "</th>";
         })
         .join("") +
       "</tr></thead><tbody>" +
@@ -457,14 +318,7 @@ window.RelatorioEstoque = (function () {
             l
               .map(function (v, j) {
                 var c = cab[j];
-                return (
-                  '<td class="' +
-                  (c.l ? "" : "text-right") +
-                  (c.c ? " " + c.c : "") +
-                  '">' +
-                  esc(v) +
-                  "</td>"
-                );
+                return '<td class="' + (c.l ? "" : "text-right") + (c.c ? " " + c.c : "") + '">' + esc(v) + "</td>";
               })
               .join("") +
             "</tr>"
@@ -474,21 +328,17 @@ window.RelatorioEstoque = (function () {
       "</tbody></table></div>"
     );
   }
-
-  // Clique em linha por delegação; `fn(indice)`.
   function ligarLinhas(raiz, fn) {
     if (!raiz) return;
     raiz.onclick = function (e) {
       var tr = e.target.closest ? e.target.closest("tr[data-i]") : null;
-      if (tr && raiz.contains(tr) && tr.classList.contains("linha-grupo"))
-        fn(Number(tr.dataset.i));
+      if (tr && raiz.contains(tr) && tr.classList.contains("linha-grupo")) fn(Number(tr.dataset.i));
     };
   }
-
   var CAB_ITENS = [
-    { t: "Item", l: true },
-    { t: "Descrição", l: true, c: "est-desc" },
-    { t: "Máscara", l: true },
+    { t: "Item", l: !0 },
+    { t: "Descrição", l: !0, c: "est-desc" },
+    { t: "Máscara", l: !0 },
     { t: "Qtde atual" },
     { t: "Estoque início" },
     { t: "Estoque atual" },
@@ -509,9 +359,7 @@ window.RelatorioEstoque = (function () {
       brl(x.EST_INI),
       brl(x.EST_ATUAL),
       fmtq(x.SAIDA_MES),
-      x.COBERTURA_MESES == null || num(x.COBERTURA_MESES) >= 999
-        ? "-"
-        : fmt2(x.COBERTURA_MESES),
+      x.COBERTURA_MESES == null || num(x.COBERTURA_MESES) >= 999 ? "-" : fmt2(x.COBERTURA_MESES),
       x.DIAS_SEM_SAIDA == null ? "nunca" : fmt(x.DIAS_SEM_SAIDA),
       brl(x.PARADO),
       brl(x.EXCESSO),
@@ -520,9 +368,8 @@ window.RelatorioEstoque = (function () {
     ];
   }
   function tabItens(itens) {
-    return tabela(CAB_ITENS, itens.map(linhaItem), true);
+    return tabela(CAB_ITENS, itens.map(linhaItem), !0);
   }
-
   function kpi(titulo, valor, cls, sub) {
     return (
       '<div class="faturamento-resumo-card est-kpi ' +
@@ -538,38 +385,16 @@ window.RelatorioEstoque = (function () {
       "</div>"
     );
   }
-
   function box(titulo, icone, corpo, dica) {
-    return (
-      '<div class="est-box"><h3><i class="fa-solid ' +
-      icone +
-      '"></i> ' +
-      esc(titulo) +
-      (dica ? ' <small>' + esc(dica) + "</small>" : "") +
-      "</h3>" +
-      corpo +
-      "</div>"
-    );
+    return '<div class="est-box"><h3><i class="fa-solid ' + icone + '"></i> ' + esc(titulo) + (dica ? " <small>" + esc(dica) + "</small>" : "") + "</h3>" + corpo + "</div>";
   }
   function canvas(id, rotulo, altura) {
-    return (
-      '<div class="est-cv"' +
-      (altura ? ' style="height:' + altura + 'px"' : "") +
-      '><canvas id="' +
-      id +
-      '" role="img" aria-label="' +
-      escA(rotulo) +
-      '"></canvas></div>'
-    );
+    return '<div class="est-cv"' + (altura ? ' style="height:' + altura + 'px"' : "") + '><canvas id="' + id + '" role="img" aria-label="' + escA(rotulo) + '"></canvas></div>';
   }
-
   function nomeClasse(c) {
     var n = String(c.NOME || "");
     return n.indexOf(c.CAT) === 0 ? n : c.CAT + " - " + n;
   }
-
-  /* ------------------------ carga do resumo ------------------------ */
-
   function somar(lista) {
     var t = {};
     CAMPOS_SOMA.forEach(function (c) {
@@ -579,7 +404,6 @@ window.RelatorioEstoque = (function () {
     });
     return t;
   }
-
   function prepararResumo(resp) {
     var linhas = linhasComoObjetos(resp).map(function (r) {
       var o = {};
@@ -599,69 +423,39 @@ window.RelatorioEstoque = (function () {
       }),
     );
     S.tot = somar(S.cats);
-    S.meta = {
-      dt_ini: resp.dt_ini,
-      dt_fim: resp.dt_fim,
-      cobertura: resp.cobertura,
-      limite: resp.limite,
-      gerado_em: resp.gerado_em,
-      n_itens: resp.n_itens,
-    };
+    S.meta = { dt_ini: resp.dt_ini, dt_fim: resp.dt_fim, cobertura: resp.cobertura, limite: resp.limite, gerado_em: resp.gerado_em, n_itens: resp.n_itens };
   }
-
   function lerParametros() {
-    var p = {
-      dt_ini: $("estoque-dtIni").value,
-      dt_fim: $("estoque-dtFim").value,
-      cobertura: $("estoque-cobertura").value,
-      limite: $("estoque-limite").value,
-    };
+    var p = { dt_ini: $("estoque-dtIni").value, dt_fim: $("estoque-dtFim").value, cobertura: $("estoque-cobertura").value, limite: $("estoque-limite").value };
     if (!p.dt_ini || !p.dt_fim) return { erro: "Informe a data inicial e a final." };
-    if (p.dt_ini >= p.dt_fim)
-      return { erro: "A data inicial deve ser anterior à final." };
+    if (p.dt_ini >= p.dt_fim) return { erro: "A data inicial deve ser anterior à final." };
     if (!(num(p.cobertura) > 0)) return { erro: "Informe a cobertura em meses." };
     if (!(num(p.limite) > 0)) return { erro: "Informe os dias para considerar parado." };
     return { p: p };
   }
-
   async function carregar(atualizar) {
     var lido = lerParametros();
     if (lido.erro) {
-      feedback(lido.erro, true);
+      feedback(lido.erro, !0);
       return;
     }
     feedback("");
     var meu = ++cargaToken;
-    // uma nova carga invalida o que estava em andamento nas abas
     drillToken++;
     topToken++;
     listaToken++;
     itemToken++;
     S.par = lido.p;
-    var g = carregando(
-      "Consultando o Oracle... (a primeira consulta pode levar alguns minutos)",
-    );
+    var g = carregando("Consultando o Oracle... (a primeira consulta pode levar alguns minutos)");
     try {
-      var resp = await api(
-        "resumo",
-        P({ atualizar: atualizar ? 1 : 0 }),
-        { pesado: true },
-      );
+      var resp = await api("resumo", P({ atualizar: atualizar ? 1 : 0 }), { pesado: !0 });
       if (meu !== cargaToken) return;
       prepararResumo(resp);
       S.cat = "";
       S.grp = "";
-      $("estoque-info").textContent =
-        dataBR(S.meta.dt_ini) +
-        " a " +
-        dataBR(S.meta.dt_fim) +
-        " | " +
-        fmt(S.meta.n_itens) +
-        " itens | gerado " +
-        dataHoraBR(S.meta.gerado_em);
+      $("estoque-info").textContent = dataBR(S.meta.dt_ini) + " a " + dataBR(S.meta.dt_fim) + " | " + fmt(S.meta.n_itens) + " itens | gerado " + dataHoraBR(S.meta.gerado_em);
       renderEst();
       renderPE();
-      // compras mensais não dependem dos filtros, mas recarregam junto
       S.cfMeses = null;
       if (S.aba === "cf") carregarCF();
     } catch (e) {
@@ -670,14 +464,11 @@ window.RelatorioEstoque = (function () {
       $("estoque-painel-est").innerHTML = blocoErro(e.message);
       $("estoque-painel-pe").innerHTML = "";
       $("estoque-info").textContent = "";
-      feedback("Erro: " + e.message, true);
+      feedback("Erro: " + e.message, !0);
     } finally {
       fimCarregando(g);
     }
   }
-
-  /* ------------------------- aba ESTOQUE ------------------------- */
-
   function renderEst() {
     var c = S.comp;
     var t = S.tot;
@@ -686,56 +477,20 @@ window.RelatorioEstoque = (function () {
     $("estoque-painel-est").innerHTML =
       '<div class="est-kpis">' +
       kpi("Estoque compráveis - início", brl(c.EST_INI)) +
-      kpi(
-        "Estoque compráveis - atual",
-        brl(c.EST_ATUAL),
-        "",
-        '<span class="' +
-          (v > 0 ? "est-neg" : "est-pos") +
-          '">' +
-          (v > 0 ? "+" : "") +
-          esc(brl(v)) +
-          " no período</span>",
-      ) +
-      kpi(
-        "Efeito quantidade",
-        brl(c.EF_QTDE),
-        "",
-        "Efeito preço " + esc(brl(c.EF_PRECO)),
-      ) +
-      kpi(
-        "Estoque total (todas as classes)",
-        brl(t.EST_ATUAL),
-        "",
-        "início " + esc(brl(t.EST_INI)),
-      ) +
-      kpi(
-        "Depósito 900 (dentro do total)",
-        brl(t.DEP_900),
-        "est-kpi-lar",
-        "posição atual",
-      ) +
+      kpi("Estoque compráveis - atual", brl(c.EST_ATUAL), "", '<span class="' + (v > 0 ? "est-neg" : "est-pos") + '">' + (v > 0 ? "+" : "") + esc(brl(v)) + " no período</span>") +
+      kpi("Efeito quantidade", brl(c.EF_QTDE), "", "Efeito preço " + esc(brl(c.EF_PRECO))) +
+      kpi("Estoque total (todas as classes)", brl(t.EST_ATUAL), "", "início " + esc(brl(t.EST_INI))) +
+      kpi("Depósito 900 (dentro do total)", brl(t.DEP_900), "est-kpi-lar", "posição atual") +
       "</div>" +
       '<div class="est-grid">' +
-      box(
-        "Estoque por classificação: início x atual",
-        "fa-chart-column",
-        canvas("estoque-cEst", "Estoque por classe: início e atual"),
-        "(clique para detalhar)",
-      ) +
-      box(
-        "Idade do estoque atual (dias sem saída)",
-        "fa-chart-pie",
-        canvas("estoque-cIdade", "Idade do estoque atual dos compráveis"),
-        "(clique para ver os itens)",
-      ) +
+      box("Estoque por classificação: início x atual", "fa-chart-column", canvas("estoque-cEst", "Estoque por classe: início e atual"), "(clique para detalhar)") +
+      box("Idade do estoque atual (dias sem saída)", "fa-chart-pie", canvas("estoque-cIdade", "Idade do estoque atual dos compráveis"), "(clique para ver os itens)") +
       "</div>" +
       '<div class="est-box est-box-cheio"><h3><i class="fa-solid fa-layer-group"></i> Drill-down: classificação &gt; grupo &gt; item</h3>' +
       '<div class="est-bc" id="estoque-bc"></div>' +
       '<div class="est-grid"><div>' +
       canvas("estoque-cDrill", "Detalhamento por classe, grupo ou item") +
       '</div><div id="estoque-drillTab"></div></div></div>';
-
     var cats = S.cats.filter(function (x) {
       return x.EST_INI || x.EST_ATUAL;
     });
@@ -781,7 +536,7 @@ window.RelatorioEstoque = (function () {
             drill();
           },
         },
-        true,
+        !0,
       ),
     });
     chart("estoque-cIdade", {
@@ -818,18 +573,12 @@ window.RelatorioEstoque = (function () {
           onClick: function (e, els) {
             if (!els.length) return;
             var f = FAIXAS[els[0].index];
-            listaItens({
-              cat: COMPRAVEIS.join(","),
-              faixa: f.k,
-              ref: "fim",
-              titulo: "Compráveis com " + f.nome,
-            });
+            listaItens({ cat: COMPRAVEIS.join(","), faixa: f.k, ref: "fim", titulo: "Compráveis com " + f.nome });
           },
         },
-        true,
+        !0,
       ),
     });
-
     var bc = $("estoque-bc");
     bc.onclick = function (e) {
       var b = e.target.closest ? e.target.closest("button[data-nav]") : null;
@@ -850,39 +599,23 @@ window.RelatorioEstoque = (function () {
     };
     drill();
   }
-
   function metricaAtual() {
     return METR.filter(function (m) {
       return m.k === S.metrica;
     })[0];
   }
-
   function htmlBreadcrumb() {
-    var h =
-      '<button type="button" class="est-link" data-nav="raiz"><i class="fa-solid fa-house"></i> Classes</button>';
-    if (S.cat)
-      h +=
-        ' <span>&gt;</span> <button type="button" class="est-link" data-nav="cat">' +
-        esc(S.cat) +
-        "</button>";
+    var h = '<button type="button" class="est-link" data-nav="raiz"><i class="fa-solid fa-house"></i> Classes</button>';
+    if (S.cat) h += ' <span>&gt;</span> <button type="button" class="est-link" data-nav="cat">' + esc(S.cat) + "</button>";
     if (S.grp) h += " <span>&gt;</span> <b>" + esc(S.grp) + "</b>";
     h +=
       '<span class="est-bc-metrica">Métrica: <select id="estoque-selMetrica">' +
       METR.map(function (m) {
-        return (
-          '<option value="' +
-          m.k +
-          '"' +
-          (m.k === S.metrica ? " selected" : "") +
-          ">" +
-          esc(m.nome) +
-          "</option>"
-        );
+        return '<option value="' + m.k + '"' + (m.k === S.metrica ? " selected" : "") + ">" + esc(m.nome) + "</option>";
       }).join("") +
       "</select></span>";
     return h;
   }
-
   async function drill() {
     var meu = ++drillToken;
     $("estoque-bc").innerHTML = htmlBreadcrumb();
@@ -911,27 +644,11 @@ window.RelatorioEstoque = (function () {
         ),
       );
       tab.innerHTML = tabela(
-        [
-          { t: "Classe", l: true },
-          { t: "Itens c/ saldo" },
-          { t: "Estoque início" },
-          { t: "Estoque atual" },
-          { t: "Parado" },
-          { t: "Excesso" },
-          { t: "Compra evit. 90d" },
-        ],
+        [{ t: "Classe", l: !0 }, { t: "Itens c/ saldo" }, { t: "Estoque início" }, { t: "Estoque atual" }, { t: "Parado" }, { t: "Excesso" }, { t: "Compra evit. 90d" }],
         L.map(function (x) {
-          return [
-            nomeClasse(x),
-            fmt(x.N_ITENS),
-            brl(x.EST_INI),
-            brl(x.EST_ATUAL),
-            brl(x.PARADO),
-            brl(x.EXCESSO),
-            brl(x.EVIT_90),
-          ];
+          return [nomeClasse(x), fmt(x.N_ITENS), brl(x.EST_INI), brl(x.EST_ATUAL), brl(x.PARADO), brl(x.EXCESSO), brl(x.EVIT_90)];
         }),
-        true,
+        !0,
       );
       ligarLinhas(tab, function (i) {
         S.cat = L[i].CAT;
@@ -941,13 +658,11 @@ window.RelatorioEstoque = (function () {
     }
     destruir(["estoque-cDrill"]);
     tab.onclick = null;
-    tab.innerHTML = blocoCarregando(
-      "Consultando " + (S.grp ? "itens" : "grupos") + "...",
-    );
+    tab.innerHTML = blocoCarregando("Consultando " + (S.grp ? "itens" : "grupos") + "...");
     var cor = corClasse(S.cat);
     try {
       if (!S.grp) {
-        var rg = await api("grupos", P({ cat: S.cat }), { pesado: true });
+        var rg = await api("grupos", P({ cat: S.cat }), { pesado: !0 });
         if (meu !== drillToken) return;
         var g = linhasComoObjetos(rg)
           .map(function (x) {
@@ -971,7 +686,7 @@ window.RelatorioEstoque = (function () {
           });
         var top = g.slice(0, 25);
         var abre = function (i) {
-          if (top[i].GRUPO == null) return; // sem grupo: não há o que filtrar
+          if (top[i].GRUPO == null) return;
           S.grp = String(top[i].GRUPO);
           drill();
         };
@@ -991,27 +706,11 @@ window.RelatorioEstoque = (function () {
           ),
         );
         tab.innerHTML = tabela(
-          [
-            { t: "Grupo", l: true },
-            { t: "Descrição", l: true, c: "est-desc" },
-            { t: "Itens" },
-            { t: "Estoque início" },
-            { t: "Estoque atual" },
-            { t: "Parado" },
-            { t: "Excesso" },
-          ],
+          [{ t: "Grupo", l: !0 }, { t: "Descrição", l: !0, c: "est-desc" }, { t: "Itens" }, { t: "Estoque início" }, { t: "Estoque atual" }, { t: "Parado" }, { t: "Excesso" }],
           g.map(function (x) {
-            return [
-              x.GRUPO,
-              x.DESCRICAO,
-              fmt(x.N_ITENS),
-              brl(x.EST_INI),
-              brl(x.EST_ATUAL),
-              brl(x.PARADO),
-              brl(x.EXCESSO),
-            ];
+            return [x.GRUPO, x.DESCRICAO, fmt(x.N_ITENS), brl(x.EST_INI), brl(x.EST_ATUAL), brl(x.PARADO), brl(x.EXCESSO)];
           }),
-          true,
+          !0,
         );
         ligarLinhas(tab, function (i) {
           if (g[i].GRUPO == null) return;
@@ -1019,11 +718,7 @@ window.RelatorioEstoque = (function () {
           drill();
         });
       } else {
-        var ri = await api(
-          "itens",
-          P({ cat: S.cat, grp: S.grp, ordem: S.metrica, max: 300 }),
-          { pesado: true },
-        );
+        var ri = await api("itens", P({ cat: S.cat, grp: S.grp, ordem: S.metrica, max: 300 }), { pesado: !0 });
         if (meu !== drillToken) return;
         var it = linhasComoObjetos(ri);
         var topI = it.slice(0, 25);
@@ -1060,9 +755,6 @@ window.RelatorioEstoque = (function () {
       tab.innerHTML = blocoErro(e.message);
     }
   }
-
-  /* -------------------- modais: lista e histórico -------------------- */
-
   function abrirModal(id) {
     $(id).classList.add("aberto");
   }
@@ -1070,29 +762,14 @@ window.RelatorioEstoque = (function () {
     $(id).classList.remove("aberto");
     if (id === "estoque-modalHistorico") destruir(["estoque-cItem"]);
   }
-
-  // f: {cat (aceita lista com vírgula), grp, faixa, ref, ordem, titulo}
   async function listaItens(f) {
     var meu = ++listaToken;
     var g = carregando("Consultando itens...");
     try {
-      var resp = await api(
-        "itens",
-        P({
-          cat: f.cat,
-          grp: f.grp,
-          faixa: f.faixa,
-          ref: f.ref || "fim",
-          ordem: f.ordem || "v1",
-          max: 300,
-        }),
-        { pesado: true },
-      );
+      var resp = await api("itens", P({ cat: f.cat, grp: f.grp, faixa: f.faixa, ref: f.ref || "fim", ordem: f.ordem || "v1", max: 300 }), { pesado: !0 });
       if (meu !== listaToken) return;
       var it = linhasComoObjetos(resp);
-      $("estoque-modalListaTitulo").innerHTML =
-        '<i class="fa-solid fa-list" style="color: var(--accent)"></i> ' +
-        esc(f.titulo || "Itens");
+      $("estoque-modalListaTitulo").innerHTML = '<i class="fa-solid fa-list" style="color: var(--accent)"></i> ' + esc(f.titulo || "Itens");
       var corpo = $("estoque-modalListaBody");
       corpo.innerHTML =
         '<div class="est-dica">' +
@@ -1106,30 +783,25 @@ window.RelatorioEstoque = (function () {
       });
       abrirModal("estoque-modalLista");
     } catch (e) {
-      if (meu === listaToken) feedback("Erro: " + e.message, true);
+      if (meu === listaToken) feedback("Erro: " + e.message, !0);
     } finally {
       fimCarregando(g);
     }
   }
-
   async function itemModal(x) {
     var meu = ++itemToken;
     var g = carregando("Consultando histórico do item...");
     try {
       var par = P({ itestq_id: x.ID });
       if (x.MASC_ID !== null && x.MASC_ID !== undefined) par.masc = x.MASC_ID;
-      var resp = await api("item", par, { pesado: true });
+      var resp = await api("item", par, { pesado: !0 });
       if (meu !== itemToken) return;
       var itens = linhasComoObjetos(resp.item);
       var it = itens[0] || x;
       var deps = linhasComoObjetos(resp.depositos);
       var lanc = linhasComoObjetos(resp.lancamentos);
       var serie = linhasComoObjetos(resp.serie);
-
-      $("estoque-modalHistoricoTitulo").innerHTML =
-        '<i class="fa-solid fa-box" style="color: var(--accent)"></i> ' +
-        esc(it.COD_ITEM) +
-        (it.MASCARA ? " (" + esc(it.MASCARA) + ")" : "");
+      $("estoque-modalHistoricoTitulo").innerHTML = '<i class="fa-solid fa-box" style="color: var(--accent)"></i> ' + esc(it.COD_ITEM) + (it.MASCARA ? " (" + esc(it.MASCARA) + ")" : "");
       $("estoque-modalHistoricoBody").innerHTML =
         "<div>" +
         esc(it.DESCRICAO) +
@@ -1142,52 +814,27 @@ window.RelatorioEstoque = (function () {
         kpi("Qtde atual", fmtq(it.QTDE_ATUAL)) +
         kpi("Estoque atual", brl(it.EST_ATUAL)) +
         kpi("Estoque início", brl(it.EST_INI)) +
-        kpi(
-          "Última saída",
-          dataBR(it.ULT_SAIDA) || "nunca",
-          "est-kpi-lar",
-          it.DIAS_SEM_SAIDA != null ? esc(fmt(it.DIAS_SEM_SAIDA)) + " dias" : "",
-        ) +
+        kpi("Última saída", dataBR(it.ULT_SAIDA) || "nunca", "est-kpi-lar", it.DIAS_SEM_SAIDA != null ? esc(fmt(it.DIAS_SEM_SAIDA)) + " dias" : "") +
         kpi("Última compra", dataBR(it.ULT_COMPRA) || "-") +
         kpi("Excesso", brl(it.EXCESSO), "est-kpi-verm") +
         "</div>" +
         '<div class="est-grid">' +
-        box(
-          "Saldo e movimentos (36 meses)",
-          "fa-chart-line",
-          canvas("estoque-cItem", "Saldo, compras, consumo e vendas do item"),
-        ) +
+        box("Saldo e movimentos (36 meses)", "fa-chart-line", canvas("estoque-cItem", "Saldo, compras, consumo e vendas do item")) +
         '<div class="est-box"><h3><i class="fa-solid fa-warehouse"></i> Saldo por depósito (atual)</h3>' +
         tabela(
-          [
-            { t: "Depósito", l: true },
-            { t: "Descrição", l: true },
-            { t: "Qtde" },
-          ],
+          [{ t: "Depósito", l: !0 }, { t: "Descrição", l: !0 }, { t: "Qtde" }],
           deps.map(function (z) {
             return [z.COD_ALMOX, z.DESCRICAO, fmtq(z.QTDE)];
           }),
-          false,
+          !1,
         ) +
         '<h3 class="est-sub"><i class="fa-solid fa-clock-rotate-left"></i> Últimos lançamentos</h3>' +
         tabela(
-          [
-            { t: "Data", l: true },
-            { t: "Tipo", l: true },
-            { t: "Qtde" },
-            { t: "Valor" },
-            { t: "Saldo qtde" },
-          ],
+          [{ t: "Data", l: !0 }, { t: "Tipo", l: !0 }, { t: "Qtde" }, { t: "Valor" }, { t: "Saldo qtde" }],
           lanc.slice(0, 60).map(function (m) {
-            return [
-              dataBR(m.DT),
-              (m.SIGLA || "") + " " + (m.ES || ""),
-              fmtq(m.QTDE),
-              brl(m.VALOR),
-              fmtq(m.SALDO_QTDE),
-            ];
+            return [dataBR(m.DT), (m.SIGLA || "") + " " + (m.ES || ""), fmtq(m.QTDE), brl(m.VALOR), fmtq(m.SALDO_QTDE)];
           }),
-          false,
+          !1,
         ) +
         "</div></div>";
       abrirModal("estoque-modalHistorico");
@@ -1236,26 +883,14 @@ window.RelatorioEstoque = (function () {
             },
           ],
         },
-        options: opcoes({
-          scales: {
-            y: { title: { display: true, text: "Movimento" } },
-            y2: {
-              position: "right",
-              grid: { drawOnChartArea: false },
-              title: { display: true, text: "Saldo" },
-            },
-          },
-        }),
+        options: opcoes({ scales: { y: { title: { display: !0, text: "Movimento" } }, y2: { position: "right", grid: { drawOnChartArea: !1 }, title: { display: !0, text: "Saldo" } } } }),
       });
     } catch (e) {
-      if (meu === itemToken) feedback("Erro: " + e.message, true);
+      if (meu === itemToken) feedback("Erro: " + e.message, !0);
     } finally {
       fimCarregando(g);
     }
   }
-
-  /* ---------------------- aba PARADO E EXCESSO ---------------------- */
-
   function renderPE() {
     var c = S.comp;
     var meta = S.meta;
@@ -1265,62 +900,18 @@ window.RelatorioEstoque = (function () {
     destruir(["estoque-cPE", "estoque-cIdade2", "estoque-cEvit", "estoque-cTop"]);
     $("estoque-painel-pe").innerHTML =
       '<div class="est-kpis">' +
-      kpi(
-        "Parado (sem saída > " + num(meta.limite) + "d)",
-        brl(c.PARADO),
-        "est-kpi-verm",
-        esc(pct((100 * c.PARADO) / (c.EST_ATUAL || 1))) +
-          " do estoque | início " +
-          esc(brl(c.PARADO_INI)),
-      ) +
-      kpi(
-        "Excesso (cobertura > " + num(meta.cobertura) + " meses)",
-        brl(c.EXCESSO),
-        "est-kpi-lar",
-        "itens que ainda giram",
-      ) +
-      kpi(
-        "Compra evitável (90 dias)",
-        brl(c.EVIT_90),
-        "est-kpi-verm",
-        "de " + esc(brl(c.AVAL_90)) + " avaliados",
-      ) +
+      kpi("Parado (sem saída > " + num(meta.limite) + "d)", brl(c.PARADO), "est-kpi-verm", esc(pct((100 * c.PARADO) / (c.EST_ATUAL || 1))) + " do estoque | início " + esc(brl(c.PARADO_INI))) +
+      kpi("Excesso (cobertura > " + num(meta.cobertura) + " meses)", brl(c.EXCESSO), "est-kpi-lar", "itens que ainda giram") +
+      kpi("Compra evitável (90 dias)", brl(c.EVIT_90), "est-kpi-verm", "de " + esc(brl(c.AVAL_90)) + " avaliados") +
       kpi("Compra evitável (180 dias)", brl(c.EVIT_180), "est-kpi-verm") +
-      kpi(
-        "Compras no período",
-        brl(c.COMPRAS),
-        "",
-        "Saídas " + esc(brl(c.SAIDAS)),
-      ) +
+      kpi("Compras no período", brl(c.COMPRAS), "", "Saídas " + esc(brl(c.SAIDAS))) +
       "</div>" +
       '<div class="est-grid">' +
-      box(
-        "Parado e excesso por classe",
-        "fa-triangle-exclamation",
-        canvas("estoque-cPE", "Parado e excesso por classe"),
-        "(clique para ver os itens)",
-      ) +
-      box(
-        "Idade do estoque: início x atual",
-        "fa-calendar-days",
-        canvas("estoque-cIdade2", "Idade do estoque no início e atual"),
-        "(clique na faixa)",
-      ) +
-      box(
-        "Compras do período x compra evitável",
-        "fa-cart-shopping",
-        canvas("estoque-cEvit", "Compras do período e compra evitável"),
-        "(clique para ver os itens)",
-      ) +
-      box(
-        "Top 15 itens parados (compráveis)",
-        "fa-ranking-star",
-        canvas("estoque-cTop", "Top 15 itens parados") +
-          '<div id="estoque-topAviso"></div>',
-        "(clique para o histórico)",
-      ) +
+      box("Parado e excesso por classe", "fa-triangle-exclamation", canvas("estoque-cPE", "Parado e excesso por classe"), "(clique para ver os itens)") +
+      box("Idade do estoque: início x atual", "fa-calendar-days", canvas("estoque-cIdade2", "Idade do estoque no início e atual"), "(clique na faixa)") +
+      box("Compras do período x compra evitável", "fa-cart-shopping", canvas("estoque-cEvit", "Compras do período e compra evitável"), "(clique para ver os itens)") +
+      box("Top 15 itens parados (compráveis)", "fa-ranking-star", canvas("estoque-cTop", "Top 15 itens parados") + '<div id="estoque-topAviso"></div>', "(clique para o histórico)") +
       "</div>";
-
     var labels = cats.map(function (x) {
       return x.CAT;
     });
@@ -1361,14 +952,10 @@ window.RelatorioEstoque = (function () {
             if (!els.length) return;
             var k = cats[els[0].index].CAT;
             var par = els[0].datasetIndex === 0;
-            listaItens({
-              cat: k,
-              ordem: par ? "parado" : "excesso",
-              titulo: k + " - maiores " + (par ? "parados" : "excessos"),
-            });
+            listaItens({ cat: k, ordem: par ? "parado" : "excesso", titulo: k + " - maiores " + (par ? "parados" : "excessos") });
           },
         },
-        true,
+        !0,
       ),
     });
     chart("estoque-cIdade2", {
@@ -1376,20 +963,16 @@ window.RelatorioEstoque = (function () {
       data: {
         labels: ["Início", "Atual"],
         datasets: FAIXAS.map(function (f) {
-          return {
-            label: f.nome,
-            data: [c["IDADE_INI_" + f.s], c["IDADE_FIM_" + f.s]],
-            backgroundColor: css(f.cor),
-          };
+          return { label: f.nome, data: [c["IDADE_INI_" + f.s], c["IDADE_FIM_" + f.s]], backgroundColor: css(f.cor) };
         }),
       },
       options: opcoes(
         {
           plugins: { tooltip: tipValor("y") },
           scales: {
-            x: { stacked: true },
+            x: { stacked: !0 },
             y: {
-              stacked: true,
+              stacked: !0,
               ticks: {
                 callback: function (v) {
                   return mil(v);
@@ -1401,20 +984,10 @@ window.RelatorioEstoque = (function () {
             if (!els.length) return;
             var f = FAIXAS[els[0].datasetIndex];
             var ref = els[0].index ? "fim" : "ini";
-            listaItens({
-              cat: COMPRAVEIS.join(","),
-              faixa: f.k,
-              ref: ref,
-              titulo:
-                "Compráveis " +
-                f.nome +
-                " (" +
-                (ref === "fim" ? "atual" : "início") +
-                ")",
-            });
+            listaItens({ cat: COMPRAVEIS.join(","), faixa: f.k, ref: ref, titulo: "Compráveis " + f.nome + " (" + (ref === "fim" ? "atual" : "início") + ")" });
           },
         },
-        true,
+        !0,
       ),
     });
     chart("estoque-cEvit", {
@@ -1460,27 +1033,18 @@ window.RelatorioEstoque = (function () {
           onClick: function (e, els) {
             if (!els.length) return;
             var k = cats[els[0].index].CAT;
-            listaItens({
-              cat: k,
-              ordem: "evit90",
-              titulo: k + " - compras evitáveis",
-            });
+            listaItens({ cat: k, ordem: "evit90", titulo: k + " - compras evitáveis" });
           },
         },
-        true,
+        !0,
       ),
     });
     topParados();
   }
-
   async function topParados() {
     var meu = ++topToken;
     try {
-      var resp = await api(
-        "itens",
-        P({ cat: COMPRAVEIS.join(","), ordem: "parado", max: 15 }),
-        { pesado: true },
-      );
+      var resp = await api("itens", P({ cat: COMPRAVEIS.join(","), ordem: "parado", max: 15 }), { pesado: !0 });
       if (meu !== topToken) return;
       var t = linhasComoObjetos(resp).slice(0, 15);
       chart(
@@ -1506,45 +1070,27 @@ window.RelatorioEstoque = (function () {
       if (av) av.innerHTML = blocoErro("Top 15 indisponível: " + e.message);
     }
   }
-
-  /* ------------------- aba COMPRAS x FATURADO ------------------- */
-
   function somaCompraveis(m) {
     return COMPRAVEIS.reduce(function (s, k) {
       return s + m.cats[k];
     }, 0);
   }
-
   function montarMeses(compras, porMes) {
     return compras.map(function (r) {
       var cats = {};
       CLASSES.forEach(function (k) {
         cats[k] = num(r[k]);
       });
-      return {
-        mes: String(r.MES),
-        parcial: num(r.PARCIAL) === 1,
-        cats: cats,
-        faturado: num(porMes[r.MES]), // mês ausente = 0
-      };
+      return { mes: String(r.MES), parcial: num(r.PARCIAL) === 1, cats: cats, faturado: num(porMes[r.MES]) };
     });
   }
-
   async function carregarCF() {
     var meu = ++cfToken;
     var alvo = $("estoque-cfConteudo");
-    destruir([
-      "estoque-cCF",
-      "estoque-cRazao",
-      "estoque-cMesC",
-      "estoque-cMesF",
-    ]);
+    destruir(["estoque-cCF", "estoque-cRazao", "estoque-cMesC", "estoque-cMesF"]);
     alvo.innerHTML = blocoCarregando("Carregando compras e faturado mensais...");
     try {
-      var r = await Promise.all([
-        api("compras-mensal", { meses: 12 }),
-        apiFaturadoMensal(),
-      ]);
+      var r = await Promise.all([api("compras-mensal", { meses: 12 }), apiFaturadoMensal()]);
       if (meu !== cfToken) return;
       S.cfMeses = montarMeses(linhasComoObjetos(r[0]), r[1]);
       renderCF();
@@ -1553,15 +1099,9 @@ window.RelatorioEstoque = (function () {
       alvo.innerHTML = blocoErro(e.message);
     }
   }
-
   function renderCF() {
     var m = S.cfMeses;
-    destruir([
-      "estoque-cCF",
-      "estoque-cRazao",
-      "estoque-cMesC",
-      "estoque-cMesF",
-    ]);
+    destruir(["estoque-cCF", "estoque-cRazao", "estoque-cMesC", "estoque-cMesF"]);
     var tc = m.reduce(function (s, x) {
       return s + somaCompraveis(x);
     }, 0);
@@ -1574,28 +1114,12 @@ window.RelatorioEstoque = (function () {
     var parcial = m.some(function (x) {
       return x.parcial;
     });
-
     var kpis =
       kpi("Faturado (12 meses)", brl(tf), "est-kpi-verde") +
       kpi("Compras compráveis (12 meses)", brl(tc)) +
       kpi("Compras MP / Faturado", pct((100 * tmp) / (tf || 1)), "est-kpi-lar") +
-      kpi(
-        "Compras compráveis / Faturado",
-        pct((100 * tc) / (tf || 1)),
-        "est-kpi-lar",
-      );
-
-    var cabTab = [
-      { t: "Mês", l: true },
-      { t: "Faturado" },
-      { t: "MP" },
-      { t: "MD" },
-      { t: "EMB" },
-      { t: "CONS" },
-      { t: "Compráveis" },
-      { t: "MP/Fat." },
-      { t: "Compr./Fat." },
-    ];
+      kpi("Compras compráveis / Faturado", pct((100 * tc) / (tf || 1)), "est-kpi-lar");
+    var cabTab = [{ t: "Mês", l: !0 }, { t: "Faturado" }, { t: "MP" }, { t: "MD" }, { t: "EMB" }, { t: "CONS" }, { t: "Compráveis" }, { t: "MP/Fat." }, { t: "Compr./Fat." }];
     var linhasTab = m.map(function (x) {
       var comp = somaCompraveis(x);
       return [
@@ -1610,7 +1134,6 @@ window.RelatorioEstoque = (function () {
         x.faturado ? pct((100 * comp) / x.faturado) : "-",
       ];
     });
-
     $("estoque-cfConteudo").innerHTML =
       '<div class="est-kpis">' +
       kpis +
@@ -1621,23 +1144,14 @@ window.RelatorioEstoque = (function () {
       "</div>" +
       '<div class="est-grid' +
       '">' +
-      box(
-        "Compras por classe x Faturado",
-        "fa-chart-column",
-        canvas("estoque-cCF", "Compras mensais por classe e faturado"),
-      ) +
-      box(
-        "Compras / Faturado (%)",
-        "fa-percent",
-        canvas("estoque-cRazao", "Razão entre compras e faturado"),
-      ) +
+      box("Compras por classe x Faturado", "fa-chart-column", canvas("estoque-cCF", "Compras mensais por classe e faturado")) +
+      box("Compras / Faturado (%)", "fa-percent", canvas("estoque-cRazao", "Razão entre compras e faturado")) +
       "</div>" +
       '<div class="est-box est-box-cheio" id="estoque-mesBox"><h3 id="estoque-mesTit"><i class="fa-solid fa-magnifying-glass-chart"></i> Detalhe do mês</h3>' +
       '<div id="estoque-mesBody" class="est-dica">Selecione um mês nos gráficos ou na tabela.</div></div>' +
       '<div id="estoque-tabMeses">' +
-      tabela(cabTab, linhasTab, true) +
+      tabela(cabTab, linhasTab, !0) +
       "</div>";
-
     var lb = m.map(function (x) {
       return mesBR(x.mes) + (x.parcial ? "*" : "");
     });
@@ -1676,9 +1190,9 @@ window.RelatorioEstoque = (function () {
         {
           plugins: { tooltip: tipValor("y") },
           scales: {
-            x: { stacked: true },
+            x: { stacked: !0 },
             y: {
-              stacked: true,
+              stacked: !0,
               ticks: {
                 callback: function (v) {
                   return mil(v);
@@ -1688,7 +1202,7 @@ window.RelatorioEstoque = (function () {
           },
           onClick: clk,
         },
-        true,
+        !0,
       ),
     });
     {
@@ -1709,9 +1223,7 @@ window.RelatorioEstoque = (function () {
             {
               label: "Compráveis / Faturado",
               data: m.map(function (x) {
-                return x.faturado
-                  ? (100 * somaCompraveis(x)) / x.faturado
-                  : null;
+                return x.faturado ? (100 * somaCompraveis(x)) / x.faturado : null;
               }),
               borderColor: css("--cm-terceiro"),
               backgroundColor: css("--cm-terceiro"),
@@ -1741,7 +1253,7 @@ window.RelatorioEstoque = (function () {
             },
             onClick: clk,
           },
-          true,
+          !0,
         ),
       });
     }
@@ -1749,8 +1261,6 @@ window.RelatorioEstoque = (function () {
       mesDrill(m[i].mes);
     });
   }
-
-  // agrupa(arr, chave, valor): soma por chave, ordenado por valor desc.
   function agrupa(arr, fk, fv) {
     var o = Object.create(null);
     var ordem = [];
@@ -1773,24 +1283,18 @@ window.RelatorioEstoque = (function () {
         return b.v - a.v;
       });
   }
-
   async function mesDrill(mes) {
     var meu = ++mesToken;
     S.mes = mes;
     S.mesCat = "";
     S.mesGrp = "";
-    $("estoque-mesTit").innerHTML =
-      '<i class="fa-solid fa-magnifying-glass-chart"></i> Detalhe de ' +
-      esc(mesBR(mes));
+    $("estoque-mesTit").innerHTML = '<i class="fa-solid fa-magnifying-glass-chart"></i> Detalhe de ' + esc(mesBR(mes));
     destruir(["estoque-cMesC", "estoque-cMesF"]);
     $("estoque-mesBody").className = "";
     $("estoque-mesBody").innerHTML = blocoCarregando("Carregando o mês...");
     $("estoque-mesTit").scrollIntoView({ behavior: "smooth", block: "start" });
     try {
-      var r = await Promise.all([
-        api("compras-mes", { mes: mes }),
-        api("faturado-mes", { mes: mes }),
-      ]);
+      var r = await Promise.all([api("compras-mes", { mes: mes }), api("faturado-mes", { mes: mes })]);
       if (meu !== mesToken) return;
       S.mc = linhasComoObjetos(r[0]);
       S.mf = linhasComoObjetos(r[1]);
@@ -1800,22 +1304,16 @@ window.RelatorioEstoque = (function () {
       $("estoque-mesBody").innerHTML = blocoErro(e.message);
     }
   }
-
   function renderMes() {
     destruir(["estoque-cMesC", "estoque-cMesF"]);
     var c = S.mc;
-    var bc =
-      '<button type="button" class="est-link" data-nav="raiz">Compras do mês</button>';
-    if (S.mesCat)
-      bc +=
-        ' <span>&gt;</span> <button type="button" class="est-link" data-nav="cat">' +
-        esc(S.mesCat) +
-        "</button>";
+    var bc = '<button type="button" class="est-link" data-nav="raiz">Compras do mês</button>';
+    if (S.mesCat) bc += ' <span>&gt;</span> <button type="button" class="est-link" data-nav="cat">' + esc(S.mesCat) + "</button>";
     if (S.mesGrp) bc += " <span>&gt;</span> <b>" + esc(S.mesGrp) + "</b>";
     var L;
     var cab;
     var linha;
-    var desce = true;
+    var desce = !0;
     var valor = function (x) {
       return num(x.VALOR);
     };
@@ -1827,7 +1325,7 @@ window.RelatorioEstoque = (function () {
         },
         valor,
       );
-      cab = [{ t: "Classe", l: true }, { t: "Lançamentos" }, { t: "Valor NF" }];
+      cab = [{ t: "Classe", l: !0 }, { t: "Lançamentos" }, { t: "Valor NF" }];
       linha = function (l) {
         return [l.k, fmt(l.lanc), brl(l.v)];
       };
@@ -1841,36 +1339,25 @@ window.RelatorioEstoque = (function () {
         },
         valor,
       );
-      cab = [
-        { t: "Grupo", l: true },
-        { t: "Descrição", l: true, c: "est-desc" },
-        { t: "Valor NF" },
-      ];
+      cab = [{ t: "Grupo", l: !0 }, { t: "Descrição", l: !0, c: "est-desc" }, { t: "Valor NF" }];
       linha = function (l) {
         return [l.k, l.ex.GRUPO_DESC, brl(l.v)];
       };
     } else {
       L = agrupa(
         c.filter(function (x) {
-          return (
-            String(x.CLASSE) === S.mesCat && String(x.GRUPO) === S.mesGrp
-          );
+          return String(x.CLASSE) === S.mesCat && String(x.GRUPO) === S.mesGrp;
         }),
         function (x) {
           return x.COD_ITEM;
         },
         valor,
       );
-      cab = [
-        { t: "Item", l: true },
-        { t: "Descrição", l: true, c: "est-desc" },
-        { t: "Qtde" },
-        { t: "Valor NF" },
-      ];
+      cab = [{ t: "Item", l: !0 }, { t: "Descrição", l: !0, c: "est-desc" }, { t: "Qtde" }, { t: "Valor NF" }];
       linha = function (l) {
         return [l.k, l.ex.DESCRICAO, fmtq(l.qtde), brl(l.v)];
       };
-      desce = false;
+      desce = !1;
     }
     var top = L.slice(0, 20);
     var Ltab = L.slice(0, 200);
@@ -1882,7 +1369,6 @@ window.RelatorioEstoque = (function () {
       else S.mesGrp = String(k);
       renderMes();
     };
-
     var dir;
     var fat = null;
     if (S.mf) {
@@ -1899,15 +1385,14 @@ window.RelatorioEstoque = (function () {
         " notas</span></div>" +
         canvas("estoque-cMesF", "Faturado do mês por cliente", 260) +
         tabela(
-          [{ t: "Cliente", l: true }, { t: "Notas" }, { t: "Valor" }],
+          [{ t: "Cliente", l: !0 }, { t: "Notas" }, { t: "Valor" }],
           fat.map(function (l) {
             return [l.k, fmt(l.n), brl(l.v)];
           }),
-          false,
+          !1,
         ) +
         "</div>";
     }
-
     var corpo = $("estoque-mesBody");
     corpo.className = "";
     corpo.innerHTML =
@@ -1966,9 +1451,6 @@ window.RelatorioEstoque = (function () {
       );
     }
   }
-
-  /* ----------------------- abas, abrir/voltar ----------------------- */
-
   function setAba(aba) {
     S.aba = aba;
     ["est", "pe", "cf"].forEach(function (a) {
@@ -1981,16 +1463,15 @@ window.RelatorioEstoque = (function () {
     if (aba === "cf" && !S.cfMeses) carregarCF();
     redimensionar();
   }
-
   function montar() {
     M = window.Mazi;
     EMPRESA_ID = M.empresaId();
     $("estoque-btnVoltar").addEventListener("click", voltar);
     $("estoque-btnAplicar").addEventListener("click", function () {
-      carregar(false);
+      carregar(!1);
     });
     $("estoque-btnRecarregar").addEventListener("click", function () {
-      carregar(true);
+      carregar(!0);
     });
     $("estoque-abas").addEventListener("click", function (e) {
       var b = e.target.closest ? e.target.closest(".modal-tab") : null;
@@ -2009,14 +1490,11 @@ window.RelatorioEstoque = (function () {
     });
     document.addEventListener("keydown", function (e) {
       if (e.key !== "Escape") return;
-      if ($("estoque-modalHistorico").classList.contains("aberto"))
-        fecharModal("estoque-modalHistorico");
-      else if ($("estoque-modalLista").classList.contains("aberto"))
-        fecharModal("estoque-modalLista");
+      if ($("estoque-modalHistorico").classList.contains("aberto")) fecharModal("estoque-modalHistorico");
+      else if ($("estoque-modalLista").classList.contains("aberto")) fecharModal("estoque-modalLista");
     });
-    montado = true;
+    montado = !0;
   }
-
   async function abrir() {
     if (!montado) montar();
     $("relatorios-hub").style.display = "none";
@@ -2035,21 +1513,17 @@ window.RelatorioEstoque = (function () {
       $("estoque-limite").value = cfg.limite != null ? cfg.limite : 180;
     } catch (e) {
       if (meu !== cargaToken) return;
-      // sem a configuração do servidor, cai em valores padrão para o
-      // usuário poder tentar "Aplicar"
       var hoje = hojeISO();
       $("estoque-dtIni").value = hoje.slice(0, 4) + "-01-01";
       $("estoque-dtFim").value = hoje;
       $("estoque-cobertura").value = 3;
       $("estoque-limite").value = 180;
-      feedback("Erro ao ler a configuração: " + e.message, true);
+      feedback("Erro ao ler a configuração: " + e.message, !0);
       return;
     }
-    carregar(false);
+    carregar(!1);
   }
-
   function voltar() {
-    // invalida tudo que estiver em andamento
     cargaToken++;
     drillToken++;
     listaToken++;
@@ -2072,6 +1546,5 @@ window.RelatorioEstoque = (function () {
     $("relatorios-estoque").style.display = "none";
     $("relatorios-hub").style.display = "block";
   }
-
   return { abrir: abrir, voltar: voltar };
 })();

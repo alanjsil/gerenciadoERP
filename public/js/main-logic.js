@@ -200,10 +200,6 @@
               dbc.deleteObjectStore("configuracoes");
             };
           }
-          // "historico" era do fluxo antigo de upload de XML (removido) - nada
-          // mais grava nela.
-          if (dbc.objectStoreNames.contains("historico"))
-            dbc.deleteObjectStore("historico");
         };
         req.onsuccess = function (e) {
           resolve(e.target.result);

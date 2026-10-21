@@ -10,7 +10,7 @@
     {
       "id": "endpoint-view-saldo",
       "prompt": "Preciso de um endpoint novo que, dado um cod_item e uma mascara (tmasc_item_id) opcional, devolve o saldo de estoque atual do item junto com a descrição técnica dele — precisa considerar que o item pode ser configurável (ter variações de máscara). Isso vai alimentar um card no dashboard. Adiciona o teste também.",
-      "expected_output": "Rota que usa montar_ctes(sql) para pegar a descrição técnica de CLI_ITENS_VW, e chama OTIMIZA.MAZ_RET_SLD_ESTQ_FC(...) para o saldo (nunca leitura direta de tabela de saldo). Filtra por empresa_id. Retorno {columns, rows, count} ou dict equivalente. Teste novo usando amostra com skip se a chave não existir.",
+      "expected_output": "Rota que usa montar_ctes(sql) para pegar a descrição técnica de CLI_ITENS_VW, e as CTEs SLD_ESTQ_TOT (sem máscara) / SLD_ESTQ_MASC (com máscara) via montar_ctes para o saldo, com o bind :empresa_id (NÃO deve chamar OTIMIZA.MAZ_RET_SLD_ESTQ_FC nem ler TESTQ à mão). Filtra por empresa_id. Retorno {columns, rows, count} ou dict equivalente. Teste novo usando amostra com skip se a chave não existir.",
       "files": []
     },
     {

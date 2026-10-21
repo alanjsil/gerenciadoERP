@@ -217,3 +217,16 @@ def test_almoxarifados(client):
         assert isinstance(a["id"], int)
     assert len({a["id"] for a in almox}) == len(almox)
     salvar_snapshot("estoque_almoxarifados", dados)
+
+
+def test_almoxarifados_so_com_movimento_do_item(client, cod_item):
+    todos = assert_ok(client.get("/api/estoque/almoxarifados", params={"empresa_id": EMPRESA_ID}))["almoxarifados"]
+    do_item = assert_ok(client.get("/api/estoque/almoxarifados", params={"empresa_id": EMPRESA_ID, "cod_item": cod_item}))["almoxarifados"]
+    assert {a["id"] for a in do_item} <= {a["id"] for a in todos}
+    for a in do_item:
+        assert set(a) == {"id", "cod", "descricao"}
+
+
+def test_almoxarifados_item_inexistente_vazio(client):
+    dados = assert_ok(client.get("/api/estoque/almoxarifados", params={"empresa_id": EMPRESA_ID, "cod_item": "ZZ.INEXISTENTE"}))
+    assert dados == {"almoxarifados": []}

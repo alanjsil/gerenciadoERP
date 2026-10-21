@@ -1,11 +1,9 @@
 window.Janelas = window.Janelas || {};
 window.Janelas.estrutura = (function () {
   var M = null;
-  var API_BASE =
-    window.location.protocol === "file:" ? "http://localhost:8000" : "";
+  var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
   var EMPRESA_ID = window.Mazi.empresaId();
-  var carregando = false;
-
+  var carregando = !1;
   var state = {
     produtos: [],
     componentes: [],
@@ -16,21 +14,18 @@ window.Janelas.estrutura = (function () {
     filtroTipo: "todos",
     busca: "",
     sortCol: "codigo",
-    sortAsc: true,
-    processando: false,
+    sortAsc: !0,
+    processando: !1,
     modalAtualId: null,
     modalHistorico: [],
-    buscaSoCodigo: false,
+    buscaSoCodigo: !1,
   };
-
   function $(id) {
     return document.getElementById(id);
   }
-
   function esc(s) {
     return M.esc(s);
   }
-
   function debounce(fn, delay) {
     var t;
     return function () {
@@ -41,7 +36,6 @@ window.Janelas.estrutura = (function () {
       }, delay);
     };
   }
-
   function aplicarDadosCarregados(produtos, reportInfo) {
     state.produtos = produtos;
     state.linhas = reportInfo || [];
@@ -52,83 +46,58 @@ window.Janelas.estrutura = (function () {
       });
     });
   }
-
   function renderizarEstrutura() {
     state.paginaAtual = 1;
     filtrar();
   }
-
   function mostrarStatus(msg, erro) {
     $("estrutura-dashboard").style.display = "none";
     $("estrutura-uploadScreen").style.display = "flex";
     $("estrutura-statusMsg").textContent = msg;
     $("estrutura-progressWrap").style.display = erro ? "none" : "flex";
-    $("estrutura-btnTentarNovamente").style.display = erro
-      ? "inline-block"
-      : "none";
+    $("estrutura-btnTentarNovamente").style.display = erro ? "inline-block" : "none";
   }
-
   async function carregarRoteirosDoBanco() {
     try {
-      var res = await window.Mazi.fetchComTimeout(
-        API_BASE + "/api/roteiros/listar?empresa_id=" + EMPRESA_ID,
-      );
+      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/roteiros/listar?empresa_id=" + EMPRESA_ID);
       var data = await res.json();
-      if (!res.ok)
-        throw new Error(data.detail || "Erro ao consultar roteiros no banco.");
+      if (!res.ok) throw new Error(data.detail || "Erro ao consultar roteiros no banco.");
       var roteiros = data.roteiros || [];
       if (window.Mazi) {
         await window.Mazi.dbSubstituirStore("roteiros", roteiros);
         window.Mazi.construirIndices("roteiros", roteiros);
       }
     } catch (e) {
-      // Roteiro e informacao complementar (aba "Roteiro" do modal) - se falhar,
-      // nao trava a tela de estrutura, so fica sem essa aba preenchida.
       console.error("Falha ao carregar roteiros:", e);
     }
   }
-
-  // Cache primeiro: ver o comentario equivalente em estoque.js.
   var tsDados = null;
-  var dadosDoBanco = false;
-
+  var dadosDoBanco = !1;
   function exibirProdutos(produtos, ts) {
-    aplicarDadosCarregados(produtos, [
-      "Empresa: " + window.Mazi.empresaNome(),
-      "Produtos carregados: " + produtos.length,
-    ]);
+    aplicarDadosCarregados(produtos, ["Empresa: " + window.Mazi.empresaNome(), "Produtos carregados: " + produtos.length]);
     tsDados = ts;
     $("estrutura-uploadScreen").style.display = "none";
     $("estrutura-dashboard").style.display = "block";
     renderizarEstrutura();
   }
-
   async function carregarDoCache() {
     var c = await window.Mazi.cacheLer("estrutura");
     if (!c || dadosDoBanco || state.produtos.length) return;
     exibirProdutos(c.registros, c.ts);
-    window.Mazi.cacheStatus(
-      "estrutura-headerDate",
-      c.ts,
-      carregando ? "atualizando" : "ok",
-    );
+    window.Mazi.cacheStatus("estrutura-headerDate", c.ts, carregando ? "atualizando" : "ok");
   }
-
   async function carregarDoBanco() {
     if (carregando) return;
-    carregando = true;
-    if (state.produtos.length)
-      window.Mazi.cacheStatus("estrutura-headerDate", tsDados, "atualizando");
-    else mostrarStatus("Consultando estrutura de produtos no banco...", false);
+    carregando = !0;
+    if (state.produtos.length) window.Mazi.cacheStatus("estrutura-headerDate", tsDados, "atualizando");
+    else mostrarStatus("Consultando estrutura de produtos no banco...", !1);
     try {
-      var res = await window.Mazi.fetchComTimeout(
-        API_BASE + "/api/estrutura/listar?empresa_id=" + EMPRESA_ID,
-      );
+      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/estrutura/listar?empresa_id=" + EMPRESA_ID);
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
       var produtos = data.produtos || [];
       var agora = Date.now();
-      dadosDoBanco = true;
+      dadosDoBanco = !0;
       exibirProdutos(produtos, agora);
       window.Mazi.cacheStatus("estrutura-headerDate", agora, "ok");
       if (window.Mazi) {
@@ -138,47 +107,37 @@ window.Janelas.estrutura = (function () {
         } catch (e) {}
         window.Mazi.construirIndices("estrutura", produtos);
       }
-      // Roteiro so preenche a aba "Roteiro" do modal: carrega depois de a
-      // tela ja estar desenhada (antes a tela esperava por ele tambem).
       await carregarRoteirosDoBanco();
     } catch (e) {
       console.error(e);
       var msg = e && e.message ? e.message : String(e);
-      if (state.produtos.length)
-        window.Mazi.cacheStatus("estrutura-headerDate", tsDados, "erro", msg);
-      else mostrarStatus("Erro ao consultar o banco: " + msg, true);
+      if (state.produtos.length) window.Mazi.cacheStatus("estrutura-headerDate", tsDados, "erro", msg);
+      else mostrarStatus("Erro ao consultar o banco: " + msg, !0);
     } finally {
-      carregando = false;
+      carregando = !1;
     }
   }
-
   function filtrar() {
     var termo = $("estrutura-busca").value.trim().toLowerCase();
     var filtrados = state.produtos.filter(function (p) {
       if (termo && state.buscaSoCodigo) {
-        if (p.codigo.toLowerCase().indexOf(termo) === -1) return false;
+        if (p.codigo.toLowerCase().indexOf(termo) === -1) return !1;
       } else {
         var matchProduto = termo === "" || p.busca.indexOf(termo) !== -1;
         var matchComponente =
           termo !== "" &&
           p.componentes.some(function (c) {
-            return (
-              c.codigo.toLowerCase().indexOf(termo) !== -1 ||
-              c.descricao.toLowerCase().indexOf(termo) !== -1
-            );
+            return c.codigo.toLowerCase().indexOf(termo) !== -1 || c.descricao.toLowerCase().indexOf(termo) !== -1;
           });
-        if (!matchProduto && !matchComponente) return false;
+        if (!matchProduto && !matchComponente) return !1;
       }
-      if (state.filtroTipo === "F" && p.totalFabricados === 0) return false;
-      if (state.filtroTipo === "C" && p.totalComprados === 0) return false;
-      return true;
+      if (state.filtroTipo === "F" && p.totalFabricados === 0) return !1;
+      if (state.filtroTipo === "C" && p.totalComprados === 0) return !1;
+      return !0;
     });
     state.produtosFiltrados = filtrados;
     ordenarProdutos(filtrados);
-    var totalPaginas = Math.max(
-      1,
-      Math.ceil(filtrados.length / state.itensPorPagina),
-    );
+    var totalPaginas = Math.max(1, Math.ceil(filtrados.length / state.itensPorPagina));
     if (state.paginaAtual < 1) state.paginaAtual = 1;
     if (state.paginaAtual > totalPaginas) state.paginaAtual = totalPaginas;
     var inicio = (state.paginaAtual - 1) * state.itensPorPagina;
@@ -186,14 +145,12 @@ window.Janelas.estrutura = (function () {
     renderTabelaGrupos(pagina);
     renderPaginacao(filtrados.length);
   }
-
   function ordensDoProduto(p) {
     var mascaraIdProduto = p.mascaraItemIdP || "";
     return (M.MaziIndex.ordensPorItem.get(p.codigo) || []).filter(function (o) {
       return (o.mascaraId || "") === mascaraIdProduto;
     });
   }
-
   function ordenarProdutos(produtos) {
     var campo = state.sortCol;
     var dir = state.sortAsc ? 1 : -1;
@@ -232,26 +189,14 @@ window.Janelas.estrutura = (function () {
       return dir * (va - vb);
     });
   }
-
   function badgeTipoHtml(tipo) {
-    if (tipo === "F")
-      return '<span class="badge badge-f"><i class="fa-solid fa-industry"></i> Fabricado</span>';
-    if (tipo === "C")
-      return '<span class="badge badge-c"><i class="fa-solid fa-cart-shopping"></i> Comprado</span>';
-    return (
-      '<span class="badge" style="background:var(--bg);color:var(--text2);border:1px solid var(--border)">' +
-      esc(tipo) +
-      "</span>"
-    );
+    if (tipo === "F") return '<span class="badge badge-f"><i class="fa-solid fa-industry"></i> Fabricado</span>';
+    if (tipo === "C") return '<span class="badge badge-c"><i class="fa-solid fa-cart-shopping"></i> Comprado</span>';
+    return '<span class="badge" style="background:var(--bg);color:var(--text2);border:1px solid var(--border)">' + esc(tipo) + "</span>";
   }
-
-  // Fantasma e' do vinculo pai->filho (TCAD_EST_ITE.TP_ESTRUTURA = 'F'), nao do item.
   function badgeFantasmaHtml(fantasma) {
-    return fantasma
-      ? ' <span class="badge badge-fant" title="Fantasma neste vínculo: não gera necessidade nem desce na explosão do MRP"><i class="fa-solid fa-ghost"></i> Fantasma</span>'
-      : "";
+    return fantasma ? ' <span class="badge badge-fant" title="Fantasma neste vínculo: não gera necessidade nem desce na explosão do MRP"><i class="fa-solid fa-ghost"></i> Fantasma</span>' : "";
   }
-
   function renderTabelaGrupos(pagina) {
     var tbody = $("estrutura-tbodyGrupos");
     var termo = $("estrutura-busca").value.trim().toLowerCase();
@@ -265,109 +210,57 @@ window.Janelas.estrutura = (function () {
       var componenteEncontrado = null;
       if (termo && !state.buscaSoCodigo) {
         componenteEncontrado = p.componentes.find(function (c) {
-          return (
-            c.codigo.toLowerCase().indexOf(termo) !== -1 ||
-            c.descricao.toLowerCase().indexOf(termo) !== -1
-          );
+          return c.codigo.toLowerCase().indexOf(termo) !== -1 || c.descricao.toLowerCase().indexOf(termo) !== -1;
         });
       }
       var roteiroLinha = M.MaziIndex.roteirosPorCodigo.get(p.codigo);
-      var primeiraOperacao =
-        roteiroLinha && roteiroLinha.operacoes.length
-          ? roteiroLinha.operacoes[0]
-          : null;
+      var primeiraOperacao = roteiroLinha && roteiroLinha.operacoes.length ? roteiroLinha.operacoes[0] : null;
       var qtdOrdens = ordensDoProduto(p).length;
       html += '<tr class="linha-grupo" data-id="' + esc(p.id) + '">';
       html += '<td class="grupo-codigo">' + esc(p.codigo) + "</td>";
       html += "<td>" + esc(p.descricao);
       if (p.mascara) {
-        html +=
-          ' <span class="badge" title="Máscara/configuração" style="background:var(--bg);color:var(--text2);border:1px solid var(--border)">' +
-          esc(p.mascara) +
-          "</span>";
+        html += ' <span class="badge" title="Máscara/configuração" style="background:var(--bg);color:var(--text2);border:1px solid var(--border)">' + esc(p.mascara) + "</span>";
       }
       if (componenteEncontrado) {
-        html +=
-          '<div class="comp-hint"><i class="fa-solid fa-link"></i> Contém componente: <b>' +
-          esc(componenteEncontrado.codigo) +
-          "</b></div>";
+        html += '<div class="comp-hint"><i class="fa-solid fa-link"></i> Contém componente: <b>' + esc(componenteEncontrado.codigo) + "</b></div>";
       }
       html += "</td>";
       html += "<td>" + esc(p.unidade) + "</td>";
-      html +=
-        '<td class="text-right"><span class="contagem-chip">' +
-        p.componentes.length +
-        "</span></td>";
+      html += '<td class="text-right"><span class="contagem-chip">' + p.componentes.length + "</span></td>";
       html += '<td><div class="badges-mini" style="margin-top:0">';
-      html +=
-        '<span class="badge badge-f" style="font-size:11px"><i class="fa-solid fa-industry"></i> ' +
-        p.totalFabricados +
-        " Fab.</span>";
-      html +=
-        '<span class="badge badge-c" style="font-size:11px"><i class="fa-solid fa-cart-shopping"></i> ' +
-        p.totalComprados +
-        " Comp.</span>";
+      html += '<span class="badge badge-f" style="font-size:11px"><i class="fa-solid fa-industry"></i> ' + p.totalFabricados + " Fab.</span>";
+      html += '<span class="badge badge-c" style="font-size:11px"><i class="fa-solid fa-cart-shopping"></i> ' + p.totalComprados + " Comp.</span>";
       html += "</div></td>";
-      html +=
-        "<td>" +
-        (primeiraOperacao
-          ? '<span class="badge badge-roteiro"><i class="fa-solid fa-route"></i> ' +
-            esc(primeiraOperacao.operacao) +
-            "</span>"
-          : "&mdash;") +
-        "</td>";
-      html +=
-        '<td class="text-right">' +
-        (qtdOrdens
-          ? '<span class="contagem-chip">' + qtdOrdens + "</span>"
-          : "&mdash;") +
-        "</td>";
+      html += "<td>" + (primeiraOperacao ? '<span class="badge badge-roteiro"><i class="fa-solid fa-route"></i> ' + esc(primeiraOperacao.operacao) + "</span>" : "&mdash;") + "</td>";
+      html += '<td class="text-right">' + (qtdOrdens ? '<span class="contagem-chip">' + qtdOrdens + "</span>" : "&mdash;") + "</td>";
       html += "</tr>";
     });
     tbody.innerHTML = html;
-    document
-      .querySelectorAll("#estrutura-resultadoTabela thead th[data-campo]")
-      .forEach(function (th) {
-        th.classList.remove("sorted-asc", "sorted-desc");
-        if (th.dataset.campo === state.sortCol)
-          th.classList.add(state.sortAsc ? "sorted-asc" : "sorted-desc");
-      });
+    document.querySelectorAll("#estrutura-resultadoTabela thead th[data-campo]").forEach(function (th) {
+      th.classList.remove("sorted-asc", "sorted-desc");
+      if (th.dataset.campo === state.sortCol) th.classList.add(state.sortAsc ? "sorted-asc" : "sorted-desc");
+    });
   }
-
   function renderPaginacao(total) {
     var totalPaginas = Math.max(1, Math.ceil(total / state.itensPorPagina));
-    $("estrutura-pagInfo").textContent =
-      "Página " +
-      state.paginaAtual +
-      " de " +
-      totalPaginas +
-      " (" +
-      total +
-      " produtos)";
+    $("estrutura-pagInfo").textContent = "Página " + state.paginaAtual + " de " + totalPaginas + " (" + total + " produtos)";
     $("estrutura-btnPagAnterior").disabled = state.paginaAtual <= 1;
     $("estrutura-btnPagProxima").disabled = state.paginaAtual >= totalPaginas;
   }
-
   function painelAtivoId() {
-    var tabAtivo = document.querySelector(
-      "#estrutura-modalDetalheTabs .modal-tab.ativo",
-    );
+    var tabAtivo = document.querySelector("#estrutura-modalDetalheTabs .modal-tab.ativo");
     return tabAtivo ? tabAtivo.dataset.painel : "estrutura-painelExplosao";
   }
-
   function linhaVoltarHtml() {
-    return state.modalHistorico.length
-      ? '<div class="modal-voltar-linha"><a href="#" class="link-modal-voltar"><i class="fa-solid fa-arrow-left"></i> Voltar</a></div>'
-      : "";
+    return state.modalHistorico.length ? '<div class="modal-voltar-linha"><a href="#" class="link-modal-voltar"><i class="fa-solid fa-arrow-left"></i> Voltar</a></div>' : "";
   }
-
   function renderPainelExplosao(prod) {
     var html = linhaVoltarHtml();
     html +=
       '<div class="tabela-grupos-wrap"><table class="comp-tabela" style="border:none;border-radius:0;margin:0"><thead><tr><th>Código</th><th>Descrição</th><th>Unidade</th><th>Qtde</th><th>Tipo</th></tr></thead><tbody>';
     if (!prod.componentes.length) {
-      html +=
-        '<tr><td colspan="5" style="text-align:center;color:var(--text2);padding:20px">Nenhum componente</td></tr>';
+      html += '<tr><td colspan="5" style="text-align:center;color:var(--text2);padding:20px">Nenhum componente</td></tr>';
     } else {
       prod.componentes.forEach(function (c) {
         var temEstrutura = state.produtos.some(function (p) {
@@ -378,9 +271,7 @@ window.Janelas.estrutura = (function () {
           '<td><a href="#" class="link-item-codigo" data-codigo="' +
           esc(c.codigo) +
           '" title="' +
-          (temEstrutura
-            ? "Ver estrutura deste item"
-            : "Ver onde este item é usado") +
+          (temEstrutura ? "Ver estrutura deste item" : "Ver onde este item é usado") +
           '">' +
           esc(c.codigo) +
           "</a></td>" +
@@ -403,7 +294,6 @@ window.Janelas.estrutura = (function () {
     html += "</tbody></table></div>";
     $("estrutura-painelExplosao").innerHTML = html;
   }
-
   function renderPainelImplosao(codigo) {
     var html = linhaVoltarHtml();
     var paisEncontrados = state.produtos.filter(function (p) {
@@ -412,11 +302,9 @@ window.Janelas.estrutura = (function () {
       });
     });
     if (!paisEncontrados.length) {
-      html +=
-        '<div class="vazio-aviso">Este item não é componente de nenhum produto principal carregado.</div>';
+      html += '<div class="vazio-aviso">Este item não é componente de nenhum produto principal carregado.</div>';
     } else {
-      html +=
-        '<div class="tabela-grupos-wrap"><table class="comp-tabela" style="border:none;border-radius:0;margin:0"><thead><tr><th>Código</th><th>Descrição</th><th>Ação</th></tr></thead><tbody>';
+      html += '<div class="tabela-grupos-wrap"><table class="comp-tabela" style="border:none;border-radius:0;margin:0"><thead><tr><th>Código</th><th>Descrição</th><th>Ação</th></tr></thead><tbody>';
       paisEncontrados.forEach(function (p) {
         html +=
           "<tr>" +
@@ -437,7 +325,6 @@ window.Janelas.estrutura = (function () {
     }
     $("estrutura-painelImplosao").innerHTML = html;
   }
-
   function renderPainelOrdens(prod) {
     var ordensItem = ordensDoProduto(prod)
       .slice()
@@ -446,8 +333,7 @@ window.Janelas.estrutura = (function () {
       });
     var html = "";
     if (!ordensItem.length) {
-      html =
-        '<div class="vazio-aviso">Nenhuma ordem de produção em aberto para este item.</div>';
+      html = '<div class="vazio-aviso">Nenhuma ordem de produção em aberto para este item.</div>';
     } else {
       html =
         '<div class="tabela-grupos-wrap"><table class="comp-tabela" style="border:none;border-radius:0;margin:0"><thead><tr><th>Nº Ordem</th><th>Situação</th><th class="text-right">Qtd. Pendente</th><th>Previsão</th></tr></thead><tbody>';
@@ -467,16 +353,13 @@ window.Janelas.estrutura = (function () {
     }
     $("estrutura-painelOrdens").innerHTML = html;
   }
-
   function renderPainelRoteiro(codigo) {
     var roteiroItem = M.MaziIndex.roteirosPorCodigo.get(codigo);
     var html = "";
     if (!M.MaziIndex.roteirosPorCodigo.size) {
-      html =
-        '<div class="vazio-aviso">Não foi possível carregar os roteiros de engenharia do banco.</div>';
+      html = '<div class="vazio-aviso">Não foi possível carregar os roteiros de engenharia do banco.</div>';
     } else if (!roteiroItem || !roteiroItem.operacoes.length) {
-      html =
-        '<div class="vazio-aviso">Nenhum roteiro de engenharia cadastrado para este item.</div>';
+      html = '<div class="vazio-aviso">Nenhum roteiro de engenharia cadastrado para este item.</div>';
     } else {
       html =
         '<div class="tabela-grupos-wrap"><table class="comp-tabela" style="border:none;border-radius:0;margin:0"><thead><tr><th>Seq.</th><th>Operação</th><th>Centro de Trabalho</th><th class="text-right">Tempo Padrão</th></tr></thead><tbody>';
@@ -497,17 +380,13 @@ window.Janelas.estrutura = (function () {
     }
     $("estrutura-painelRoteiro").innerHTML = html;
   }
-
   function explodirEstruturaCompletaParaImpressao(prod) {
     var alertasCiclo = [];
     var produtosPorCodigo = new Map();
     var produtosPorCodigoMascara = new Map();
     state.produtos.forEach(function (p) {
       if (!produtosPorCodigo.has(p.codigo)) produtosPorCodigo.set(p.codigo, p);
-      produtosPorCodigoMascara.set(
-        p.codigo + "|" + (p.mascaraItemIdP || ""),
-        p,
-      );
+      produtosPorCodigoMascara.set(p.codigo + "|" + (p.mascaraItemIdP || ""), p);
     });
     function resolverProduto(codigo, mascaraId) {
       mascaraId = mascaraId || "";
@@ -515,17 +394,7 @@ window.Janelas.estrutura = (function () {
       if (exato) return exato;
       return produtosPorCodigo.get(codigo);
     }
-    function explodir(
-      codigo,
-      mascaraId,
-      descricao,
-      unidade,
-      quantidade,
-      tipoItem,
-      fantasma,
-      nivel,
-      caminho,
-    ) {
+    function explodir(codigo, mascaraId, descricao, unidade, quantidade, tipoItem, fantasma, nivel, caminho) {
       var produto = resolverProduto(codigo, mascaraId);
       var ciclo = caminho.has(codigo);
       var nodo = {
@@ -547,37 +416,14 @@ window.Janelas.estrutura = (function () {
         var novoCaminho = new Set(caminho);
         novoCaminho.add(codigo);
         produto.componentes.forEach(function (c) {
-          nodo.filhos.push(
-            explodir(
-              c.codigo,
-              c.mascaraIdFilho,
-              c.descricao,
-              c.unidade,
-              c.quantidade,
-              c.tipoItem,
-              c.fantasma,
-              nivel + 1,
-              novoCaminho,
-            ),
-          );
+          nodo.filhos.push(explodir(c.codigo, c.mascaraIdFilho, c.descricao, c.unidade, c.quantidade, c.tipoItem, c.fantasma, nivel + 1, novoCaminho));
         });
       }
       return nodo;
     }
-    var raiz = explodir(
-      prod.codigo,
-      prod.mascaraItemIdP,
-      prod.descricao,
-      prod.unidade,
-      1,
-      "F",
-      false,
-      0,
-      new Set(),
-    );
+    var raiz = explodir(prod.codigo, prod.mascaraItemIdP, prod.descricao, prod.unidade, 1, "F", !1, 0, new Set());
     function achatar(nodo, fatorAcumulado, lista) {
-      var qtdeAcumulada =
-        Math.round(fatorAcumulado * nodo.quantidade * 10000) / 10000;
+      var qtdeAcumulada = Math.round(fatorAcumulado * nodo.quantidade * 10000) / 10000;
       lista.push({
         nivel: nodo.nivel,
         codigo: nodo.codigo,
@@ -596,7 +442,6 @@ window.Janelas.estrutura = (function () {
     }
     return { linhas: achatar(raiz, 1, []), alertasCiclo: alertasCiclo };
   }
-
   function imprimirEstruturaCompleta(prod) {
     if (!prod) return;
     var resultado = explodirEstruturaCompletaParaImpressao(prod);
@@ -605,12 +450,7 @@ window.Janelas.estrutura = (function () {
     var linhasHtml = linhas
       .map(function (l) {
         var recuo = 14 * l.nivel;
-        var tipoLabel =
-          l.tipoItem === "F"
-            ? "Fabricado"
-            : l.tipoItem === "C"
-              ? "Comprado"
-              : l.tipoItem || "";
+        var tipoLabel = l.tipoItem === "F" ? "Fabricado" : l.tipoItem === "C" ? "Comprado" : l.tipoItem || "";
         if (l.fantasma) tipoLabel += " (Fantasma)";
         return (
           "<tr" +
@@ -667,18 +507,14 @@ window.Janelas.estrutura = (function () {
       linhas.length +
       " item(ns)</div>" +
       (alertasCiclo.length
-        ? "<div class='aviso'>Estrutura circular detectada em: " +
-          esc(alertasCiclo.join(", ")) +
-          ". A explosão desses ramos foi interrompida pra evitar loop infinito.</div>"
+        ? "<div class='aviso'>Estrutura circular detectada em: " + esc(alertasCiclo.join(", ")) + ". A explosão desses ramos foi interrompida pra evitar loop infinito.</div>"
         : "") +
       "<table><thead><tr><th>Código</th><th>Descrição</th><th>Unid.</th><th>Qtde/pai</th><th>Qtde acum.</th><th>Tipo</th></tr></thead><tbody>" +
       linhasHtml +
       "</tbody></table></body></html>";
     var janela = window.open("", "_blank");
     if (!janela) {
-      alert(
-        "O navegador bloqueou a janela de impressão. Permita pop-ups pra este site e tente novamente.",
-      );
+      alert("O navegador bloqueou a janela de impressão. Permita pop-ups pra este site e tente novamente.");
       return;
     }
     janela.document.open();
@@ -689,7 +525,6 @@ window.Janelas.estrutura = (function () {
       janela.print();
     };
   }
-
   function abrirModalProduto(id, manterHistorico, painelPadrao) {
     var prod = state.produtos.find(function (p) {
       return String(p.id) === String(id);
@@ -697,44 +532,31 @@ window.Janelas.estrutura = (function () {
     if (!prod) return;
     if (!manterHistorico) state.modalHistorico = [];
     state.modalAtualId = prod.id;
-    $("estrutura-modalDetalheTitulo").innerHTML =
-      '<i class="fa-solid fa-cubes" style="color:var(--accent)"></i> ' +
-      esc(prod.codigo) +
-      " &mdash; " +
-      esc(prod.descricao);
+    $("estrutura-modalDetalheTitulo").innerHTML = '<i class="fa-solid fa-cubes" style="color:var(--accent)"></i> ' + esc(prod.codigo) + " &mdash; " + esc(prod.descricao);
     renderPainelExplosao(prod);
     renderPainelImplosao(prod.codigo);
     renderPainelOrdens(prod);
     renderPainelRoteiro(prod.codigo);
     var painelAlvo = painelPadrao || "estrutura-painelExplosao";
-    document
-      .querySelectorAll("#estrutura-modalDetalheTabs .modal-tab")
-      .forEach(function (t) {
-        t.classList.toggle("ativo", t.dataset.painel === painelAlvo);
-      });
-    document
-      .querySelectorAll("#estrutura-modalDetalhe .modal-painel")
-      .forEach(function (p) {
-        p.classList.toggle("ativo", p.id === painelAlvo);
-      });
+    document.querySelectorAll("#estrutura-modalDetalheTabs .modal-tab").forEach(function (t) {
+      t.classList.toggle("ativo", t.dataset.painel === painelAlvo);
+    });
+    document.querySelectorAll("#estrutura-modalDetalhe .modal-painel").forEach(function (p) {
+      p.classList.toggle("ativo", p.id === painelAlvo);
+    });
     $("estrutura-modalDetalhe").classList.add("aberto");
   }
-
   function abrirComponente(codigo) {
     var prod = state.produtos.find(function (p) {
       return p.codigo.toLowerCase() === codigo.toLowerCase();
     });
     if (prod) {
-      state.modalHistorico.push({
-        id: state.modalAtualId,
-        painel: painelAtivoId(),
-      });
-      abrirModalProduto(prod.id, true);
+      state.modalHistorico.push({ id: state.modalAtualId, painel: painelAtivoId() });
+      abrirModalProduto(prod.id, !0);
     } else {
       abrirOndeUsado(codigo);
     }
   }
-
   function abrirOndeUsado(codigoComponente) {
     $("estrutura-modalDetalhe").classList.remove("aberto");
     var paisEncontrados = state.produtos.filter(function (p) {
@@ -744,46 +566,27 @@ window.Janelas.estrutura = (function () {
     });
     renderModalOndeUsado(codigoComponente, paisEncontrados);
   }
-
   function renderModalOndeUsado(codigo, listaPais) {
-    $("estrutura-modalOndeUsadoTitulo").innerHTML =
-      '<i class="fa-solid fa-link" style="color:var(--accent)"></i> Onde o item <b>' +
-      esc(codigo) +
-      "</b> é usado";
+    $("estrutura-modalOndeUsadoTitulo").innerHTML = '<i class="fa-solid fa-link" style="color:var(--accent)"></i> Onde o item <b>' + esc(codigo) + "</b> é usado";
     var html = "";
     if (!listaPais.length) {
-      html =
-        '<p style="text-align:center;color:var(--text2);padding:20px;">Este item não é componente de nenhum produto principal carregado.</p>';
+      html = '<p style="text-align:center;color:var(--text2);padding:20px;">Este item não é componente de nenhum produto principal carregado.</p>';
     } else {
       html =
         '<div class="tabela-grupos-wrap"><table class="comp-tabela" style="border:none;border-radius:0;margin:0"><thead><tr><th>Produto Pai (Código)</th><th>Descrição do Pai</th><th>Ação</th></tr></thead><tbody>';
       listaPais.forEach(function (p) {
         html +=
-          "<tr>" +
-          "<td>" +
-          esc(p.codigo) +
-          "</td>" +
-          "<td>" +
-          esc(p.descricao) +
-          "</td>" +
-          '<td><button class="btn-header btn-ver-pai" data-id="' +
-          p.id +
-          '">Ver Estrutura</button></td>' +
-          "</tr>";
+          "<tr>" + "<td>" + esc(p.codigo) + "</td>" + "<td>" + esc(p.descricao) + "</td>" + '<td><button class="btn-header btn-ver-pai" data-id="' + p.id + '">Ver Estrutura</button></td>' + "</tr>";
       });
       html += "</tbody></table></div>";
     }
     $("estrutura-modalOndeUsadoBody").innerHTML = html;
     $("estrutura-modalOndeUsado").classList.add("aberto");
   }
-
   function montar() {
     M = window.Mazi;
     $("estrutura-btnReset").addEventListener("click", carregarDoBanco);
-    $("estrutura-btnTentarNovamente").addEventListener(
-      "click",
-      carregarDoBanco,
-    );
+    $("estrutura-btnTentarNovamente").addEventListener("click", carregarDoBanco);
     var filtrarComDebounce = debounce(function () {
       state.paginaAtual = 1;
       filtrar();
@@ -792,70 +595,53 @@ window.Janelas.estrutura = (function () {
     $("estrutura-toggleSoCodigo").addEventListener("click", function () {
       state.buscaSoCodigo = !state.buscaSoCodigo;
       this.classList.toggle("ativo", state.buscaSoCodigo);
-      $("estrutura-busca").placeholder = state.buscaSoCodigo
-        ? "Buscar só no código..."
-        : "";
+      $("estrutura-busca").placeholder = state.buscaSoCodigo ? "Buscar só no código..." : "";
       state.paginaAtual = 1;
       filtrar();
     });
-    document
-      .querySelectorAll("#janela-estrutura .atalhos .atalho")
-      .forEach(function (btn) {
-        btn.addEventListener("click", function () {
-          state.filtroTipo = btn.dataset.tipo;
-          document
-            .querySelectorAll("#janela-estrutura .atalhos .atalho")
-            .forEach(function (b) {
-              b.classList.remove("ativo");
-            });
-          btn.classList.add("ativo");
-          state.paginaAtual = 1;
-          filtrar();
+    document.querySelectorAll("#janela-estrutura .atalhos .atalho").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        state.filtroTipo = btn.dataset.tipo;
+        document.querySelectorAll("#janela-estrutura .atalhos .atalho").forEach(function (b) {
+          b.classList.remove("ativo");
         });
+        btn.classList.add("ativo");
+        state.paginaAtual = 1;
+        filtrar();
       });
+    });
     $("estrutura-btnPagAnterior").addEventListener("click", function () {
       state.paginaAtual--;
       filtrar();
-      $("estrutura-resultadoTabela").scrollIntoView({
-        behavior: "smooth",
-        block: "start",
-      });
+      $("estrutura-resultadoTabela").scrollIntoView({ behavior: "smooth", block: "start" });
     });
     $("estrutura-btnPagProxima").addEventListener("click", function () {
       state.paginaAtual++;
       filtrar();
-      $("estrutura-resultadoTabela").scrollIntoView({
-        behavior: "smooth",
-        block: "start",
-      });
+      $("estrutura-resultadoTabela").scrollIntoView({ behavior: "smooth", block: "start" });
     });
-    $("estrutura-selectItensPorPagina").addEventListener(
-      "change",
-      function (e) {
-        state.itensPorPagina = Number(e.target.value);
-        state.paginaAtual = 1;
-        filtrar();
-      },
-    );
+    $("estrutura-selectItensPorPagina").addEventListener("change", function (e) {
+      state.itensPorPagina = Number(e.target.value);
+      state.paginaAtual = 1;
+      filtrar();
+    });
     $("estrutura-tbodyGrupos").addEventListener("click", function (e) {
       var linha = e.target.closest("tr.linha-grupo");
       if (linha) abrirModalProduto(linha.dataset.id);
     });
-    document
-      .querySelectorAll("#estrutura-resultadoTabela thead th[data-campo]")
-      .forEach(function (th) {
-        th.addEventListener("click", function () {
-          var campo = th.dataset.campo;
-          if (state.sortCol === campo) {
-            state.sortAsc = !state.sortAsc;
-          } else {
-            state.sortCol = campo;
-            state.sortAsc = true;
-          }
-          state.paginaAtual = 1;
-          filtrar();
-        });
+    document.querySelectorAll("#estrutura-resultadoTabela thead th[data-campo]").forEach(function (th) {
+      th.addEventListener("click", function () {
+        var campo = th.dataset.campo;
+        if (state.sortCol === campo) {
+          state.sortAsc = !state.sortAsc;
+        } else {
+          state.sortCol = campo;
+          state.sortAsc = !0;
+        }
+        state.paginaAtual = 1;
+        filtrar();
       });
+    });
     $("estrutura-fecharModalDetalhe").addEventListener("click", function () {
       $("estrutura-modalDetalhe").classList.remove("aberto");
     });
@@ -866,27 +652,20 @@ window.Janelas.estrutura = (function () {
       imprimirEstruturaCompleta(prod);
     });
     $("estrutura-modalDetalhe").addEventListener("click", function (e) {
-      if (e.target === e.currentTarget)
-        e.currentTarget.classList.remove("aberto");
+      if (e.target === e.currentTarget) e.currentTarget.classList.remove("aberto");
     });
-    document
-      .querySelectorAll("#estrutura-modalDetalheTabs .modal-tab")
-      .forEach(function (tab) {
-        tab.addEventListener("click", function () {
-          document
-            .querySelectorAll("#estrutura-modalDetalheTabs .modal-tab")
-            .forEach(function (t) {
-              t.classList.remove("ativo");
-            });
-          tab.classList.add("ativo");
-          document
-            .querySelectorAll("#estrutura-modalDetalhe .modal-painel")
-            .forEach(function (p) {
-              p.classList.remove("ativo");
-            });
-          $(tab.dataset.painel).classList.add("ativo");
+    document.querySelectorAll("#estrutura-modalDetalheTabs .modal-tab").forEach(function (tab) {
+      tab.addEventListener("click", function () {
+        document.querySelectorAll("#estrutura-modalDetalheTabs .modal-tab").forEach(function (t) {
+          t.classList.remove("ativo");
         });
+        tab.classList.add("ativo");
+        document.querySelectorAll("#estrutura-modalDetalhe .modal-painel").forEach(function (p) {
+          p.classList.remove("ativo");
+        });
+        $(tab.dataset.painel).classList.add("ativo");
       });
+    });
     $("estrutura-modalDetalheBody").addEventListener("click", function (e) {
       var link = e.target.closest(".link-item-codigo");
       if (link) {
@@ -897,45 +676,29 @@ window.Janelas.estrutura = (function () {
       var linkPai = e.target.closest(".link-item-pai");
       if (linkPai) {
         e.preventDefault();
-        state.modalHistorico.push({
-          id: state.modalAtualId,
-          painel: painelAtivoId(),
-        });
-        abrirModalProduto(linkPai.dataset.id, true, "estrutura-painelImplosao");
+        state.modalHistorico.push({ id: state.modalAtualId, painel: painelAtivoId() });
+        abrirModalProduto(linkPai.dataset.id, !0, "estrutura-painelImplosao");
         return;
       }
       var btnVerPai = e.target.closest(".btn-ver-explosao-pai");
       if (btnVerPai) {
         e.preventDefault();
-        state.modalHistorico.push({
-          id: state.modalAtualId,
-          painel: painelAtivoId(),
-        });
-        abrirModalProduto(
-          btnVerPai.dataset.id,
-          true,
-          "estrutura-painelExplosao",
-        );
+        state.modalHistorico.push({ id: state.modalAtualId, painel: painelAtivoId() });
+        abrirModalProduto(btnVerPai.dataset.id, !0, "estrutura-painelExplosao");
         return;
       }
       var voltar = e.target.closest(".link-modal-voltar");
       if (voltar) {
         e.preventDefault();
         var anterior = state.modalHistorico.pop();
-        if (anterior)
-          abrirModalProduto(
-            anterior.id,
-            state.modalHistorico.length > 0,
-            anterior.painel,
-          );
+        if (anterior) abrirModalProduto(anterior.id, state.modalHistorico.length > 0, anterior.painel);
       }
     });
     $("estrutura-fecharModalOndeUsado").addEventListener("click", function () {
       $("estrutura-modalOndeUsado").classList.remove("aberto");
     });
     $("estrutura-modalOndeUsado").addEventListener("click", function (e) {
-      if (e.target === e.currentTarget)
-        e.currentTarget.classList.remove("aberto");
+      if (e.target === e.currentTarget) e.currentTarget.classList.remove("aberto");
     });
     $("estrutura-modalOndeUsadoBody").addEventListener("click", function (e) {
       var btn = e.target.closest(".btn-ver-pai");
@@ -947,8 +710,7 @@ window.Janelas.estrutura = (function () {
     $("estrutura-btnInfo").addEventListener("click", function () {
       var linhas = state.linhas || [];
       if (!linhas.length) {
-        $("estrutura-modalInfoBody").innerHTML =
-          '<p style="color:var(--text2)">Nenhuma informação disponível.</p>';
+        $("estrutura-modalInfoBody").innerHTML = '<p style="color:var(--text2)">Nenhuma informação disponível.</p>';
       } else {
         var html = "";
         linhas.forEach(function (t) {
@@ -962,29 +724,20 @@ window.Janelas.estrutura = (function () {
       $("estrutura-modalInfo").classList.remove("aberto");
     });
     $("estrutura-modalInfo").addEventListener("click", function (e) {
-      if (e.target === e.currentTarget)
-        e.currentTarget.classList.remove("aberto");
+      if (e.target === e.currentTarget) e.currentTarget.classList.remove("aberto");
     });
     carregarDoBanco();
     carregarDoCache();
   }
-
   function ativar() {
     if (state.produtos.length) {
       filtrar();
     }
   }
-
   function desativar() {
     $("estrutura-modalDetalhe").classList.remove("aberto");
     $("estrutura-modalOndeUsado").classList.remove("aberto");
     $("estrutura-modalInfo").classList.remove("aberto");
   }
-
-  return {
-    montar: montar,
-    ativar: ativar,
-    desativar: desativar,
-    recarregar: carregarDoBanco,
-  };
+  return { montar: montar, ativar: ativar, desativar: desativar, recarregar: carregarDoBanco };
 })();

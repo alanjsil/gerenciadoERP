@@ -1,13 +1,10 @@
 window.Janelas = window.Janelas || {};
-
 window.Janelas.ordens = (function () {
   var M = null;
-  var API_BASE =
-    window.location.protocol === "file:" ? "http://localhost:8000" : "";
+  var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
   var EMPRESA_ID = window.Mazi.empresaId();
-  var carregando = false;
+  var carregando = !1;
   var PRIORIDADE_RISCO = { atrasada: 0, atencao: 1, emdia: 2 };
-
   var state = {
     ordens: [],
     ordensFiltradas: [],
@@ -17,27 +14,23 @@ window.Janelas.ordens = (function () {
     ordenacao: "recente",
     filtroMrp: "todos",
     filtroCentro: "todos",
-    filtroAtrasado: false,
-    processando: false,
+    filtroAtrasado: !1,
+    processando: !1,
     grupoExpandido: null,
     gruposPagina: [],
     sortCol: "codigo",
-    sortAsc: true,
-    buscaSoCodigo: false,
+    sortAsc: !0,
+    buscaSoCodigo: !1,
   };
-
   function $(id) {
     return document.getElementById(id);
   }
-
   function esc(s) {
     return M.esc(s);
   }
-
   function num(v, casas) {
     return M.fmtNum(v, casas);
   }
-
   function debounce(fn, delay) {
     var t;
     return function () {
@@ -48,31 +41,23 @@ window.Janelas.ordens = (function () {
       }, delay);
     };
   }
-
   function bloquearUI(bloquear) {
     state.processando = bloquear;
-    document
-      .querySelectorAll("#janela-ordens .btn-limpar")
-      .forEach(function (el) {
-        el.classList.toggle("bloqueado", bloquear);
-      });
+    document.querySelectorAll("#janela-ordens .btn-limpar").forEach(function (el) {
+      el.classList.toggle("bloqueado", bloquear);
+    });
   }
-
   function renderizarOrdens() {
     state.paginaAtual = 1;
     filtrar();
   }
-
   function mostrarStatus(msg, erro) {
     $("ordens-dashboard").style.display = "none";
     $("ordens-uploadScreen").style.display = "flex";
     $("ordens-statusMsg").textContent = msg;
     $("ordens-progressWrap").style.display = erro ? "none" : "flex";
-    $("ordens-btnTentarNovamente").style.display = erro
-      ? "inline-block"
-      : "none";
+    $("ordens-btnTentarNovamente").style.display = erro ? "inline-block" : "none";
   }
-
   async function obterVistosMap() {
     var registros = await M.dbGetAll("ordensVistas");
     var mapa = {};
@@ -81,11 +66,9 @@ window.Janelas.ordens = (function () {
     });
     return mapa;
   }
-
   async function salvarVistoConfig(numOrdem, valor) {
     await M.dbPut("ordensVistas", { numOrdem: numOrdem, vistoEm: valor });
   }
-
   function popularSelectCentros(registros) {
     var mapa = {};
     registros.forEach(function (o) {
@@ -98,12 +81,7 @@ window.Janelas.ordens = (function () {
     var valorAtual = select.value;
     var html = '<option value="todos">Centro: Todos</option>';
     codigos.forEach(function (cod) {
-      html +=
-        '<option value="' +
-        esc(cod) +
-        '">' +
-        esc(cod + " - " + mapa[cod]) +
-        "</option>";
+      html += '<option value="' + esc(cod) + '">' + esc(cod + " - " + mapa[cod]) + "</option>";
     });
     select.innerHTML = html;
     if (valorAtual === "todos" || codigos.indexOf(valorAtual) !== -1) {
@@ -113,73 +91,46 @@ window.Janelas.ordens = (function () {
       state.filtroCentro = "todos";
     }
   }
-
-  // Cache primeiro: ver o comentario equivalente em estoque.js.
   var tsDados = null;
-  var dadosDoBanco = false;
-
+  var dadosDoBanco = !1;
   async function exibirOrdens(registros, ts, doCache) {
-    // "visto" e' preferencia do usuario (store ordensVistas), nao dado do
-    // ERP - mesclada so em memoria, depois de persistir/indexar, pra nao
-    // duplicar (e desatualizar) esse campo dentro da store "ordens".
     var vistos = await obterVistosMap();
-    // O banco pode ter respondido enquanto o cache lia os "vistos".
     if (doCache && dadosDoBanco) return;
     registros.forEach(function (o) {
       o.visto = vistos[o.numOrdem] || null;
     });
     state.ordens = registros;
     popularSelectCentros(registros);
-    state.linhas = [
-      "Empresa: " + window.Mazi.empresaNome(),
-      "Ordens carregadas: " + registros.length,
-      "Escopo: Ordens abertas (exceto OFE)",
-    ];
+    state.linhas = ["Empresa: " + window.Mazi.empresaNome(), "Ordens carregadas: " + registros.length, "Escopo: Ordens abertas (exceto OFE)"];
     tsDados = ts;
     $("ordens-uploadScreen").style.display = "none";
     $("ordens-dashboard").style.display = "block";
     renderizarOrdens();
     window.atualizarBadgesSidebar && window.atualizarBadgesSidebar();
   }
-
   async function carregarDoCache() {
     var c = await window.Mazi.cacheLer("ordens");
     if (!c || dadosDoBanco || state.ordens.length) return;
-    await exibirOrdens(c.registros, c.ts, true);
+    await exibirOrdens(c.registros, c.ts, !0);
     if (dadosDoBanco) return;
-    window.Mazi.cacheStatus(
-      "ordens-headerDate",
-      c.ts,
-      carregando ? "atualizando" : "ok",
-    );
+    window.Mazi.cacheStatus("ordens-headerDate", c.ts, carregando ? "atualizando" : "ok");
   }
-
   async function carregarDoBanco() {
     if (carregando) return;
-    carregando = true;
-    if (state.ordens.length)
-      window.Mazi.cacheStatus("ordens-headerDate", tsDados, "atualizando");
-    else mostrarStatus("Consultando ordens de produção no banco...", false);
+    carregando = !0;
+    if (state.ordens.length) window.Mazi.cacheStatus("ordens-headerDate", tsDados, "atualizando");
+    else mostrarStatus("Consultando ordens de produção no banco...", !1);
     try {
-      var res = await window.Mazi.fetchComTimeout(
-        API_BASE + "/api/ordens-producao/listar?empresa_id=" + EMPRESA_ID,
-      );
+      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/ordens-producao/listar?empresa_id=" + EMPRESA_ID);
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
       var registros = data.ordens || [];
       registros.forEach(function (o) {
-        o.percentualConcluido =
-          o.qtde > 0 ? Math.round((o.qtdeEntregue / o.qtde) * 100) : 0;
-        o._busca = (
-          o.codItem +
-          " " +
-          o.descricao +
-          " " +
-          o.numOrdem
-        ).toLowerCase();
+        o.percentualConcluido = o.qtde > 0 ? Math.round((o.qtdeEntregue / o.qtde) * 100) : 0;
+        o._busca = (o.codItem + " " + o.descricao + " " + o.numOrdem).toLowerCase();
       });
       var agora = Date.now();
-      dadosDoBanco = true;
+      dadosDoBanco = !0;
       if (window.Mazi) {
         try {
           await window.Mazi.dbSubstituirStore("ordens", registros);
@@ -192,14 +143,12 @@ window.Janelas.ordens = (function () {
     } catch (e) {
       console.error(e);
       var msg = e && e.message ? e.message : String(e);
-      if (state.ordens.length)
-        window.Mazi.cacheStatus("ordens-headerDate", tsDados, "erro", msg);
-      else mostrarStatus("Erro ao consultar o banco: " + msg, true);
+      if (state.ordens.length) window.Mazi.cacheStatus("ordens-headerDate", tsDados, "erro", msg);
+      else mostrarStatus("Erro ao consultar o banco: " + msg, !0);
     } finally {
-      carregando = false;
+      carregando = !1;
     }
   }
-
   function ordenarLista(lista) {
     switch (state.ordenacao) {
       case "recente":
@@ -234,25 +183,24 @@ window.Janelas.ordens = (function () {
         break;
     }
   }
-
   function passaFiltrosBase(o, busca) {
-    if (o.tipoOrdem === "OFE") return false;
+    if (o.tipoOrdem === "OFE") return !1;
     o._risco = classificarRisco(o);
     if (busca) {
       if (state.buscaSoCodigo) {
-        if (String(o.codItem).toLowerCase().indexOf(busca) === -1) return false;
+        if (String(o.codItem).toLowerCase().indexOf(busca) === -1) return !1;
       } else if (o._busca.indexOf(busca) === -1) {
-        return false;
+        return !1;
       }
     }
     if (state.filtroMrp !== "todos") {
       var tipoMrp = tipoMensagemMrp(o.mensagemMrp);
       if (state.filtroMrp === "com") {
-        if (!tipoMrp) return false;
+        if (!tipoMrp) return !1;
       } else if (state.filtroMrp === "sem") {
-        if (tipoMrp) return false;
+        if (tipoMrp) return !1;
       } else if (tipoMrp !== state.filtroMrp) {
-        return false;
+        return !1;
       }
     }
     if (
@@ -261,23 +209,19 @@ window.Janelas.ordens = (function () {
         return c.cod === state.filtroCentro;
       })
     )
-      return false;
-    return true;
+      return !1;
+    return !0;
   }
-
   function pad3(n) {
     return String(n).padStart(3, "0");
   }
-
   function renderContador(filtradasBase) {
     var total = filtradasBase.length;
     var encontradas = filtradasBase.filter(function (o) {
       return o.visto;
     }).length;
-    $("ordens-contadorOrdens").textContent =
-      pad3(total) + "/" + pad3(encontradas);
+    $("ordens-contadorOrdens").textContent = pad3(total) + "/" + pad3(encontradas);
   }
-
   function filtrar() {
     if (!state.ordens.length) {
       state.gruposPagina = [];
@@ -305,10 +249,7 @@ window.Janelas.ordens = (function () {
       });
     }
     ordenarGrupos(grupos);
-    var totalPaginasG = Math.max(
-      1,
-      Math.ceil(grupos.length / state.itensPorPagina),
-    );
+    var totalPaginasG = Math.max(1, Math.ceil(grupos.length / state.itensPorPagina));
     if (state.paginaAtual < 1) state.paginaAtual = 1;
     if (state.paginaAtual > totalPaginasG) state.paginaAtual = totalPaginasG;
     var inicioG = (state.paginaAtual - 1) * state.itensPorPagina;
@@ -322,7 +263,6 @@ window.Janelas.ordens = (function () {
     });
     renderContador(ordensVisiveis);
   }
-
   function estoqueDetalhePorCodigo() {
     var mapa = new Map();
     M.MaziIndex.estoquePorChave.forEach(function (item) {
@@ -340,33 +280,22 @@ window.Janelas.ordens = (function () {
     });
     return mapa;
   }
-
   function pendenteComprasPorCodigo() {
     var mapa = new Map();
     M.MaziIndex.pedidosCompraPorId.forEach(function (pedido) {
       (pedido.itens || []).forEach(function (it) {
-        var pendente =
-          Math.round(
-            (Number(it.qtde || 0) -
-              Number(it.qtdAtendida || 0) -
-              Number(it.qtdCancelada || 0)) *
-              10000,
-          ) / 10000;
+        var pendente = Math.round((Number(it.qtde || 0) - Number(it.qtdAtendida || 0) - Number(it.qtdCancelada || 0)) * 10000) / 10000;
         if (pendente <= 0) return;
         mapa.set(it.codigo, (mapa.get(it.codigo) || 0) + pendente);
       });
     });
     return mapa;
   }
-
   function mascaraTexto(codigo, mascaraId) {
     if (!mascaraId) return "";
-    var produto = M.MaziIndex.produtosPorCodigoMascara.get(
-      codigo + "|" + mascaraId,
-    );
+    var produto = M.MaziIndex.produtosPorCodigoMascara.get(codigo + "|" + mascaraId);
     return (produto && produto.mascara) || "";
   }
-
   function classificarRisco(o) {
     if (!o.qtdePendente || o.qtdePendente <= 0) return null;
     if (!o.dtFinalTs) return null;
@@ -375,12 +304,7 @@ window.Janelas.ordens = (function () {
     var alvo = new Date(o.dtFinalTs);
     alvo.setHours(0, 0, 0, 0);
     var diffDias = Math.round((alvo.getTime() - hoje.getTime()) / 86400000);
-    if (diffDias < 0)
-      return {
-        tipo: "atrasada",
-        label: "Atrasada",
-        icone: "fa-triangle-exclamation",
-      };
+    if (diffDias < 0) return { tipo: "atrasada", label: "Atrasada", icone: "fa-triangle-exclamation" };
     if (diffDias <= 10) {
       var diasUteis = 0;
       var cursor = new Date(hoje);
@@ -389,70 +313,31 @@ window.Janelas.ordens = (function () {
         var dow = cursor.getDay();
         if (dow !== 0 && dow !== 6) diasUteis++;
       }
-      if (diasUteis <= 3)
-        return {
-          tipo: "atencao",
-          label: "Vence em breve",
-          icone: "fa-clock",
-        };
+      if (diasUteis <= 3) return { tipo: "atencao", label: "Vence em breve", icone: "fa-clock" };
     }
     return { tipo: "emdia", label: "Em dia", icone: "fa-check" };
   }
-
   function badgeRiscoHtml(risco) {
     if (!risco) return "";
-    return (
-      '<span class="badge-risco badge-risco-' +
-      risco.tipo +
-      '"><i class="fa-solid ' +
-      risco.icone +
-      '"></i> ' +
-      risco.label +
-      "</span>"
-    );
+    return '<span class="badge-risco badge-risco-' + risco.tipo + '"><i class="fa-solid ' + risco.icone + '"></i> ' + risco.label + "</span>";
   }
-
-  // Mensagem de sugestao do ultimo calculo de MRP (plano fixo no backend, ver
-  // /api/ordens-producao/listar): "Cancelar.", "Antecipar dd/mm/aaaa.",
-  // "Postergar dd/mm/aaaa.".
-  // Tipo da mensagem do MRP pela primeira palavra: "cancelar" | "antecipar" |
-  // "postergar" | "outra"; "" quando a ordem nao tem mensagem. Usado pelo
-  // badge do drill e pelo filtro "MRP" (ordens-selectMrp).
   function tipoMensagemMrp(msg) {
     if (!msg) return "";
     var tipo = String(msg).split(" ")[0].replace(/\.$/, "").toLowerCase();
-    return (
-      { cancelar: "cancelar", antecipar: "antecipar", postergar: "postergar" }[
-        tipo
-      ] || "outra"
-    );
+    return { cancelar: "cancelar", antecipar: "antecipar", postergar: "postergar" }[tipo] || "outra";
   }
-
   function badgeMensagemMrpHtml(msg) {
     if (!msg) return "&mdash;";
     var texto = String(msg).replace(/\.$/, "");
     var classe = tipoMensagemMrp(msg);
-    return (
-      '<span class="badge-mrp badge-mrp-' +
-      classe +
-      '" title="Sugestão do MRP (plano oficial): ' +
-      esc(msg) +
-      '">' +
-      esc(texto) +
-      "</span>"
-    );
+    return '<span class="badge-mrp badge-mrp-' + classe + '" title="Sugestão do MRP (plano oficial): ' + esc(msg) + '">' + esc(texto) + "</span>";
   }
-
   function agruparPorCodigo(lista) {
     var mapa = new Map();
     var ordemCodigos = [];
     lista.forEach(function (o) {
       if (!mapa.has(o.codItem)) {
-        mapa.set(o.codItem, {
-          codigo: o.codItem,
-          descricao: o.descricao,
-          ordens: [],
-        });
+        mapa.set(o.codItem, { codigo: o.codItem, descricao: o.descricao, ordens: [] });
         ordemCodigos.push(o.codItem);
       }
       mapa.get(o.codItem).ordens.push(o);
@@ -465,7 +350,6 @@ window.Janelas.ordens = (function () {
       return g;
     });
   }
-
   function ordenarGrupos(grupos) {
     var campo = state.sortCol;
     var dir = state.sortAsc ? 1 : -1;
@@ -507,26 +391,19 @@ window.Janelas.ordens = (function () {
       return dir * (va - vb);
     });
   }
-
   function piorRiscoGrupo(ordens) {
     var pior = null;
     ordens.forEach(function (o) {
       if (!o._risco) return;
-      if (
-        !pior ||
-        PRIORIDADE_RISCO[o._risco.tipo] < PRIORIDADE_RISCO[pior.tipo]
-      )
-        pior = o._risco;
+      if (!pior || PRIORIDADE_RISCO[o._risco.tipo] < PRIORIDADE_RISCO[pior.tipo]) pior = o._risco;
     });
     return pior;
   }
-
   function totalPendenteGrupo(ordens) {
     return ordens.reduce(function (s, o) {
       return s + Number(o.qtdePendente || 0);
     }, 0);
   }
-
   function dataCriticaGrupo(ordens) {
     var comData = ordens.filter(function (o) {
       return o.dtFinalTs;
@@ -536,7 +413,6 @@ window.Janelas.ordens = (function () {
       return o.dtFinalTs < menor.dtFinalTs ? o : menor;
     });
   }
-
   function renderDrillHtml(grupo) {
     var html =
       '<div class="drill-lista">' +
@@ -563,19 +439,11 @@ window.Janelas.ordens = (function () {
         '<button type="button" class="btn-visto' +
         (o.visto ? " ativo" : "") +
         '" title="' +
-        (o.visto
-          ? "Desmarcar como vista (Vista em " + esc(o.visto) + ")"
-          : "Marcar como vista (grava data e hora)") +
+        (o.visto ? "Desmarcar como vista (Vista em " + esc(o.visto) + ")" : "Marcar como vista (grava data e hora)") +
         '"><i class="fa-solid ' +
         (o.visto ? "fa-eye" : "fa-eye-slash") +
         '"></i></button>' +
-        (o.visto
-          ? '<span class="drill-visto-data" title="' +
-            esc(o.visto) +
-            '">' +
-            esc(o.visto.split(" ")[0]) +
-            "</span>"
-          : "") +
+        (o.visto ? '<span class="drill-visto-data" title="' + esc(o.visto) + '">' + esc(o.visto.split(" ")[0]) + "</span>" : "") +
         "</span>" +
         '<span class="drill-periodo">' +
         esc(o.dtInicial) +
@@ -596,7 +464,6 @@ window.Janelas.ordens = (function () {
     html += "</div>";
     return html;
   }
-
   function renderTabelaGrupos(grupos) {
     var tbody = $("ordens-tbodyGrupos");
     if (!grupos.length) {
@@ -632,64 +499,45 @@ window.Janelas.ordens = (function () {
         "</td>" +
         "</tr>";
       if (expandida) {
-        html +=
-          '<tr class="linha-drill"><td colspan="6">' +
-          renderDrillHtml(g) +
-          "</td></tr>";
+        html += '<tr class="linha-drill"><td colspan="6">' + renderDrillHtml(g) + "</td></tr>";
       }
     });
     tbody.innerHTML = html;
-    document
-      .querySelectorAll("#ordens-resultadoTabela thead th[data-campo]")
-      .forEach(function (th) {
-        th.classList.remove("sorted-asc", "sorted-desc");
-        if (th.dataset.campo === state.sortCol)
-          th.classList.add(state.sortAsc ? "sorted-asc" : "sorted-desc");
-      });
+    document.querySelectorAll("#ordens-resultadoTabela thead th[data-campo]").forEach(function (th) {
+      th.classList.remove("sorted-asc", "sorted-desc");
+      if (th.dataset.campo === state.sortCol) th.classList.add(state.sortAsc ? "sorted-asc" : "sorted-desc");
+    });
   }
-
   function renderPaginacao(totalFiltradas) {
-    var totalPaginas = Math.max(
-      1,
-      Math.ceil(totalFiltradas / state.itensPorPagina),
-    );
-    $("ordens-pagInfo").textContent =
-      "Página " +
-      state.paginaAtual +
-      " de " +
-      totalPaginas +
-      " (" +
-      totalFiltradas +
-      " códigos)";
+    var totalPaginas = Math.max(1, Math.ceil(totalFiltradas / state.itensPorPagina));
+    $("ordens-pagInfo").textContent = "Página " + state.paginaAtual + " de " + totalPaginas + " (" + totalFiltradas + " códigos)";
     $("ordens-btnPagAnterior").disabled = state.paginaAtual <= 1;
     $("ordens-btnPagProxima").disabled = state.paginaAtual >= totalPaginas;
   }
-
   function limparFiltros() {
     if (state.processando) return;
-    bloquearUI(true);
+    bloquearUI(!0);
     M.showLoading("Limpando filtros...");
     setTimeout(function () {
       $("ordens-busca").value = "";
       $("ordens-busca").placeholder = "";
-      state.buscaSoCodigo = false;
+      state.buscaSoCodigo = !1;
       $("ordens-toggleSoCodigo").classList.remove("ativo");
       state.ordenacao = "recente";
       state.filtroMrp = "todos";
       state.filtroCentro = "todos";
-      state.filtroVisto = false;
+      state.filtroVisto = !1;
       $("ordens-chkSoVistas").classList.remove("ativo");
-      state.filtroAtrasado = false;
+      state.filtroAtrasado = !1;
       $("ordens-toggleAtrasado").classList.remove("ativo");
       $("ordens-selectMrp").value = "todos";
       $("ordens-selectCentro").value = "todos";
       state.paginaAtual = 1;
       filtrar();
       M.hideLoading();
-      bloquearUI(false);
+      bloquearUI(!1);
     }, 50);
   }
-
   function obterResumoOrdem(id) {
     var cache = M.cacheDemandas;
     if (cache.has(id)) return cache.get(id);
@@ -717,49 +565,32 @@ window.Janelas.ordens = (function () {
         tempoPadrao: r.tempo,
         totalApontamentos: apontamentosOperacao,
         horasApontadas: Math.round((segundosOperacao / 3600) * 100) / 100,
-        semApontamentoDeTempo:
-          apontamentosOperacao > 0 && segundosOperacao === 0,
+        semApontamentoDeTempo: apontamentosOperacao > 0 && segundosOperacao === 0,
       });
     });
-    var outrasComMesmoItem =
-      (M.MaziIndex.ordensPorItem.get(ordem.codItem) || []).length - 1;
+    var outrasComMesmoItem = (M.MaziIndex.ordensPorItem.get(ordem.codItem) || []).length - 1;
     var resumo = {
       totalOperacoes: ordem.roteiro.length,
       totalComponentes: ordem.totalComponentes,
       totalApontamentos: totalApontamentos,
       totalRefugoApontado: totalRefugoApontado,
-      totalHorasEstimadas:
-        Math.round((totalSegundosApontados / 3600) * 100) / 100,
+      totalHorasEstimadas: Math.round((totalSegundosApontados / 3600) * 100) / 100,
       horasPorOperacao: horasPorOperacao,
       outrasOrdensMesmoItem: outrasComMesmoItem < 0 ? 0 : outrasComMesmoItem,
     };
     cache.set(id, resumo);
     return resumo;
   }
-
   async function garantirDetalheOrdem(id) {
     var ordem = M.MaziIndex.ordensPorId.get(id);
     if (!ordem) return null;
     if (ordem.roteiro) return ordem;
-    var res = await window.Mazi.fetchComTimeout(
-      API_BASE +
-        "/api/ordens-producao/detalhe?num_ordem=" +
-        encodeURIComponent(ordem.numOrdem) +
-        "&empresa_id=" +
-        EMPRESA_ID,
-    );
+    var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/ordens-producao/detalhe?num_ordem=" + encodeURIComponent(ordem.numOrdem) + "&empresa_id=" + EMPRESA_ID);
     var data = await res.json();
-    if (!res.ok)
-      throw new Error(data.detail || "Erro ao buscar detalhe da ordem.");
+    if (!res.ok) throw new Error(data.detail || "Erro ao buscar detalhe da ordem.");
     var detalhe = data.ordem;
     detalhe.visto = ordem.visto || null;
-    detalhe._busca = (
-      detalhe.codItem +
-      " " +
-      detalhe.descricao +
-      " " +
-      detalhe.numOrdem
-    ).toLowerCase();
+    detalhe._busca = (detalhe.codItem + " " + detalhe.descricao + " " + detalhe.numOrdem).toLowerCase();
     M.MaziIndex.ordensPorId.set(id, detalhe);
     var listaItem = M.MaziIndex.ordensPorItem.get(detalhe.codItem);
     if (listaItem) {
@@ -778,7 +609,6 @@ window.Janelas.ordens = (function () {
     }
     return detalhe;
   }
-
   async function abrirModalOrdem(id) {
     var ordem;
     M.showLoading("Carregando ordem...");
@@ -787,20 +617,13 @@ window.Janelas.ordens = (function () {
     } catch (e) {
       console.error(e);
       M.hideLoading();
-      alert(
-        "Erro ao carregar detalhe da ordem: " +
-          (e && e.message ? e.message : e),
-      );
+      alert("Erro ao carregar detalhe da ordem: " + (e && e.message ? e.message : e));
       return;
     }
     M.hideLoading();
     if (!ordem) return;
     var resumo = obterResumoOrdem(id);
-    $("ordens-modalOrdemTitulo").innerHTML =
-      '<i class="fa-solid fa-box-open" style="color:var(--accent)"></i> Ordem ' +
-      esc(ordem.numOrdem) +
-      " — " +
-      esc(ordem.codItem);
+    $("ordens-modalOrdemTitulo").innerHTML = '<i class="fa-solid fa-box-open" style="color:var(--accent)"></i> Ordem ' + esc(ordem.numOrdem) + " — " + esc(ordem.codItem);
     var pctBar = Math.max(0, Math.min(100, ordem.percentualConcluido));
     var mascaraTxt = mascaraTexto(ordem.codItem, ordem.mascaraId);
     var htmlVisao =
@@ -812,11 +635,7 @@ window.Janelas.ordens = (function () {
       " &middot; <b>Situação:</b> " +
       esc(ordem.situacao) +
       "</div>" +
-      (mascaraTxt
-        ? '<div class="linha"><b>Máscara/Configuração:</b> ' +
-          esc(mascaraTxt) +
-          "</div>"
-        : "") +
+      (mascaraTxt ? '<div class="linha"><b>Máscara/Configuração:</b> ' + esc(mascaraTxt) + "</div>" : "") +
       '<div class="linha"><b>Período:</b> ' +
       esc(ordem.dtInicial) +
       " &rarr; " +
@@ -893,8 +712,7 @@ window.Janelas.ordens = (function () {
     $("ordens-painelVisao").innerHTML = htmlVisao;
     var htmlRoteiro = "";
     if (!ordem.roteiro.length) {
-      htmlRoteiro =
-        '<div class="vazio-aviso">Nenhuma operação de roteiro registrada.</div>';
+      htmlRoteiro = '<div class="vazio-aviso">Nenhuma operação de roteiro registrada.</div>';
     } else {
       ordem.roteiro.forEach(function (r) {
         htmlRoteiro +=
@@ -915,9 +733,7 @@ window.Janelas.ordens = (function () {
           " &middot; Origem: " +
           esc(r.origem) +
           "</div>" +
-          (r.observacao
-            ? '<div class="op-obs">' + esc(r.observacao) + "</div>"
-            : "") +
+          (r.observacao ? '<div class="op-obs">' + esc(r.observacao) + "</div>" : "") +
           "</div>";
       });
     }
@@ -930,8 +746,7 @@ window.Janelas.ordens = (function () {
     });
     var htmlComp = "";
     if (!todosComponentes.length) {
-      htmlComp =
-        '<div class="vazio-aviso">Nenhum componente/demanda registrado.</div>';
+      htmlComp = '<div class="vazio-aviso">Nenhum componente/demanda registrado.</div>';
     } else {
       var estoqueDetalhe = estoqueDetalhePorCodigo();
       var pendenteCompras = pendenteComprasPorCodigo();
@@ -942,17 +757,8 @@ window.Janelas.ordens = (function () {
         var detalhe = estoqueDetalhe.get(c.codItem);
         var disponivel = detalhe ? detalhe.total : 0;
         var emCompra = pendenteCompras.get(c.codItem) || 0;
-        var falta =
-          c.qtdePendenteNecessidade === undefined
-            ? undefined
-            : Math.max(
-                0,
-                Math.round(
-                  (c.qtdePendenteNecessidade - disponivel - emCompra) * 10000,
-                ) / 10000,
-              );
-        var almoxarifado =
-          detalhe && detalhe.melhorAlmox ? detalhe.melhorAlmox : "—";
+        var falta = c.qtdePendenteNecessidade === undefined ? undefined : Math.max(0, Math.round((c.qtdePendenteNecessidade - disponivel - emCompra) * 10000) / 10000);
+        var almoxarifado = detalhe && detalhe.melhorAlmox ? detalhe.melhorAlmox : "—";
         htmlComp +=
           "<tr><td>" +
           esc(c.codItem) +
@@ -961,9 +767,7 @@ window.Janelas.ordens = (function () {
           "</td><td>" +
           esc(c.unidMed) +
           '</td><td class="text-right">' +
-          (c.qtdePendenteNecessidade === undefined
-            ? '<span title="Necessidade calculada não disponível para este componente">—</span>'
-            : num(c.qtdePendenteNecessidade)) +
+          (c.qtdePendenteNecessidade === undefined ? '<span title="Necessidade calculada não disponível para este componente">—</span>' : num(c.qtdePendenteNecessidade)) +
           '</td><td class="text-right">' +
           num(disponivel) +
           '</td><td class="text-right">' +
@@ -982,18 +786,12 @@ window.Janelas.ordens = (function () {
     var todosApontamentos = [];
     ordem.roteiro.forEach(function (r) {
       r.apontamentos.forEach(function (a) {
-        todosApontamentos.push({
-          ...a,
-          seq: r.seq,
-          codOperacao: r.codOperacao,
-          descOperacao: r.descOperacao,
-        });
+        todosApontamentos.push({ ...a, seq: r.seq, codOperacao: r.codOperacao, descOperacao: r.descOperacao });
       });
     });
     var htmlApont = "";
     if (!todosApontamentos.length) {
-      htmlApont =
-        '<div class="vazio-aviso">Nenhum apontamento registrado.</div>';
+      htmlApont = '<div class="vazio-aviso">Nenhum apontamento registrado.</div>';
     } else {
       htmlApont =
         '<div class="tabela-grupos-wrap"><table class="apont-tabela" style="border:none;border-radius:0">' +
@@ -1036,25 +834,16 @@ window.Janelas.ordens = (function () {
       htmlApont += "</tbody></table></div>";
     }
     $("ordens-painelApontamentos").innerHTML = htmlApont;
-    document
-      .querySelectorAll("#ordens-modalOrdemTabs .modal-tab")
-      .forEach(function (t) {
-        t.classList.remove("ativo");
-      });
-    document
-      .querySelector(
-        '#ordens-modalOrdemTabs .modal-tab[data-painel="ordens-painelVisao"]',
-      )
-      .classList.add("ativo");
-    document
-      .querySelectorAll("#ordens-modalOrdem .modal-painel")
-      .forEach(function (p) {
-        p.classList.remove("ativo");
-      });
+    document.querySelectorAll("#ordens-modalOrdemTabs .modal-tab").forEach(function (t) {
+      t.classList.remove("ativo");
+    });
+    document.querySelector('#ordens-modalOrdemTabs .modal-tab[data-painel="ordens-painelVisao"]').classList.add("ativo");
+    document.querySelectorAll("#ordens-modalOrdem .modal-painel").forEach(function (p) {
+      p.classList.remove("ativo");
+    });
     $("ordens-painelVisao").classList.add("ativo");
     $("ordens-modalOrdem").classList.add("aberto");
   }
-
   async function marcarVisto(id) {
     var ordem = M.MaziIndex.ordensPorId.get(id);
     if (!ordem) return;
@@ -1080,7 +869,6 @@ window.Janelas.ordens = (function () {
     }
     filtrar();
   }
-
   function montar() {
     M = window.Mazi;
     $("ordens-btnReset").addEventListener("click", carregarDoBanco);
@@ -1105,36 +893,28 @@ window.Janelas.ordens = (function () {
       state.grupoExpandido = state.grupoExpandido === cod ? null : cod;
       renderTabelaGrupos(state.gruposPagina);
     });
-    document
-      .querySelectorAll("#ordens-resultadoTabela thead th[data-campo]")
-      .forEach(function (th) {
-        th.addEventListener("click", function () {
-          var campo = th.dataset.campo;
-          if (state.sortCol === campo) {
-            state.sortAsc = !state.sortAsc;
-          } else {
-            state.sortCol = campo;
-            state.sortAsc = true;
-          }
-          state.paginaAtual = 1;
-          filtrar();
-        });
+    document.querySelectorAll("#ordens-resultadoTabela thead th[data-campo]").forEach(function (th) {
+      th.addEventListener("click", function () {
+        var campo = th.dataset.campo;
+        if (state.sortCol === campo) {
+          state.sortAsc = !state.sortAsc;
+        } else {
+          state.sortCol = campo;
+          state.sortAsc = !0;
+        }
+        state.paginaAtual = 1;
+        filtrar();
       });
+    });
     $("ordens-btnPagAnterior").addEventListener("click", function () {
       state.paginaAtual--;
       filtrar();
-      $("ordens-resultadoTabela").scrollIntoView({
-        behavior: "smooth",
-        block: "start",
-      });
+      $("ordens-resultadoTabela").scrollIntoView({ behavior: "smooth", block: "start" });
     });
     $("ordens-btnPagProxima").addEventListener("click", function () {
       state.paginaAtual++;
       filtrar();
-      $("ordens-resultadoTabela").scrollIntoView({
-        behavior: "smooth",
-        block: "start",
-      });
+      $("ordens-resultadoTabela").scrollIntoView({ behavior: "smooth", block: "start" });
     });
     $("ordens-selectItensPorPagina").addEventListener("change", function (e) {
       state.itensPorPagina = Number(e.target.value);
@@ -1149,9 +929,7 @@ window.Janelas.ordens = (function () {
     $("ordens-toggleSoCodigo").addEventListener("click", function () {
       state.buscaSoCodigo = !state.buscaSoCodigo;
       this.classList.toggle("ativo", state.buscaSoCodigo);
-      $("ordens-busca").placeholder = state.buscaSoCodigo
-        ? "Buscar só no código..."
-        : "";
+      $("ordens-busca").placeholder = state.buscaSoCodigo ? "Buscar só no código..." : "";
       state.paginaAtual = 1;
       filtrar();
     });
@@ -1179,12 +957,10 @@ window.Janelas.ordens = (function () {
       filtrar();
     });
     $("ordens-btnInfo").addEventListener("click", function () {
-      $("ordens-modalInfoTitulo").innerHTML =
-        '<i class="fa-solid fa-circle-info" style="color:var(--accent)"></i> Informações do Relatório';
+      $("ordens-modalInfoTitulo").innerHTML = '<i class="fa-solid fa-circle-info" style="color:var(--accent)"></i> Informações do Relatório';
       var linhas = state.linhas || [];
       if (!linhas.length) {
-        $("ordens-modalBody").innerHTML =
-          "<p>Nenhuma informação disponível.</p>";
+        $("ordens-modalBody").innerHTML = "<p>Nenhuma informação disponível.</p>";
       } else {
         var html = "";
         linhas.forEach(function (texto) {
@@ -1198,45 +974,30 @@ window.Janelas.ordens = (function () {
       $("ordens-modalInfo").classList.remove("aberto");
     });
     $("ordens-modalInfo").addEventListener("click", function (e) {
-      if (e.target === e.currentTarget)
-        e.currentTarget.classList.remove("aberto");
+      if (e.target === e.currentTarget) e.currentTarget.classList.remove("aberto");
     });
-    document
-      .querySelectorAll("#ordens-modalOrdemTabs .modal-tab")
-      .forEach(function (tab) {
-        tab.addEventListener("click", function () {
-          document
-            .querySelectorAll("#ordens-modalOrdemTabs .modal-tab")
-            .forEach(function (t) {
-              t.classList.remove("ativo");
-            });
-          tab.classList.add("ativo");
-          document
-            .querySelectorAll("#ordens-modalOrdem .modal-painel")
-            .forEach(function (p) {
-              p.classList.remove("ativo");
-            });
-          $(tab.dataset.painel).classList.add("ativo");
+    document.querySelectorAll("#ordens-modalOrdemTabs .modal-tab").forEach(function (tab) {
+      tab.addEventListener("click", function () {
+        document.querySelectorAll("#ordens-modalOrdemTabs .modal-tab").forEach(function (t) {
+          t.classList.remove("ativo");
         });
+        tab.classList.add("ativo");
+        document.querySelectorAll("#ordens-modalOrdem .modal-painel").forEach(function (p) {
+          p.classList.remove("ativo");
+        });
+        $(tab.dataset.painel).classList.add("ativo");
       });
+    });
     $("ordens-fecharModalOrdem").addEventListener("click", function () {
       $("ordens-modalOrdem").classList.remove("aberto");
     });
     $("ordens-modalOrdem").addEventListener("click", function (e) {
-      if (e.target === e.currentTarget)
-        e.currentTarget.classList.remove("aberto");
+      if (e.target === e.currentTarget) e.currentTarget.classList.remove("aberto");
     });
     carregarDoBanco();
     carregarDoCache();
   }
-
   function ativar() {}
   function desativar() {}
-
-  return {
-    montar: montar,
-    ativar: ativar,
-    desativar: desativar,
-    recarregar: carregarDoBanco,
-  };
+  return { montar: montar, ativar: ativar, desativar: desativar, recarregar: carregarDoBanco };
 })();

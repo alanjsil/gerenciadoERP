@@ -1,9 +1,7 @@
 # Relatório "Análise de Estoque" (Relatórios > Suprimentos)
 
-Portado do projeto avulso `Estoque` (estoque_dashboard.py, porta 8010) para dentro do Gerenciador.
-O projeto original continua intacto na pasta Estoque.
-
 ## Onde está
+
 - Backend: `oracle_server.py`, região `Rotas: Análise de Estoque` (nomes `EST_`/`_est_`).
 - Frontend: `public/js/janelas/relatorios-estoque.js` (`window.RelatorioEstoque = { abrir, voltar }`),
   painel `#relatorios-estoque` e modais `estoque-modal*` em `public/index.html`, bloco `est-*` em
@@ -11,8 +9,10 @@ O projeto original continua intacto na pasta Estoque.
   de `relatorios.js`, grupo Suprimentos.
 
 ## Rotas (todas GET, `empresa_id`, contrato `{columns, rows, count}`)
+
 `/config`, `/resumo`, `/grupos`, `/itens`, `/item` (composto: item/serie/depositos/lancamentos),
 `/compras-mensal`, `/compras-mes`, `/faturado-mensal`, `/faturado-mes`.
+
 - `cobertura` (meses) e `limite` (dias sem saída) são aplicados em Python depois do cache; só
   "Recarregar do banco" (`atualizar=1`) refaz a consulta pesada.
 - Cache em memória por `(empresa_id, d0, d1)`, TTL `ESTOQUE_ANALISE_CACHE_TTL_S` (1800 s), lock por
@@ -20,6 +20,7 @@ O projeto original continua intacto na pasta Estoque.
   `timeoutMs` de 660 s nessas chamadas.
 
 ## Regras de negócio
+
 - Classe pelo prefixo de `TGRP_CLAS_ITE.COD_GRP_ITE` (10=PA, 30=PE, 40.010=MP, 40.020=MD, 40.040=EMB,
   40.050/40.070/80=CONS). Compráveis = MP+MD+EMB+CONS.
 - Parado: saldo > 0 e sem saída (consumo REP/REQ/RMQ/REM/RQT/RET ou NFS) há mais que `limite` dias.
@@ -32,6 +33,7 @@ O projeto original continua intacto na pasta Estoque.
   `/api/fiscal/faturamento-mensal` continua valendo só para aquela rota.
 
 ## Pendências
+
 - Testes: `tests/test_estoque_analise.py` (2026-10-19) — funções puras `_est_*` e cache sem Oracle (consulta
   pesada trocada por dublê via `monkeypatch`) + as 9 rotas ao vivo, sempre com janela de **7 dias**. Não cobre
   a janela padrão de 365 d (ver 9.3 em `Ações pendentes.md`) nem o front.

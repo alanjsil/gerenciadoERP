@@ -71,8 +71,8 @@ Pontos que não são opcionais:
 - **Se a query referenciar `CLI_ITENS_VW`**: envolva a string SQL com `montar_ctes(sql)` antes
   de passar para `cursor.execute`. Essa view pode estar `INVALID` como objeto real do Oracle; a
   função detecta a referência via regex e reescreve a query como uma CTE (`WITH CLI_ITENS_VW
-AS (...)`) que não depende do objeto compilado. Exemplo real (linha ~1482 de
-  `oracle_server.py`):
+AS (...)`) que não depende do objeto compilado. Procure por `montar_ctes(` em
+  `oracle_server.py` para ver usos reais; forma:
   ```python
   cursor.execute(montar_ctes("""
       SELECT DISTINCT civ.COD_ITEM, civ.ITEM_DESC_TECNICA
@@ -102,6 +102,11 @@ tmasc_item_id)`.
   semântica de `MAZ_PLANEJAMENTO_PRODUCAO_VW` do zero — o `/api/ppcp/mps` já documenta como
   Estoque/Ordens/Necessidade são derivados dela por `tipo` (`ORD`, `PDC`, `PDV_LIB`/`PDV_BLQ`,
   `DEM`, `PV`, `NFS_MED3M`).
+- **Global Temporary Table**: se a rota usar GTT (`OTIMIZA.CLI_AUX_EP_WK`, `CLI_PERFIL_WK`), garanta
+  que a própria requisição trunca ou filtra o conteúdo — o pool reaproveita a sessão Oracle e a GTT é
+  `ON COMMIT PRESERVE ROWS`.
+- **`/api/health`** é a exceção: não usa `db_cursor()` nem `@rota_api` de propósito (watchdog do
+  serviço). Rota nova comum não segue esse caminho.
 - **Nunca dispare automaticamente uma rota de escrita** (`POST` que grava no ERP) ao testar — bata
   só nos efeitos de leitura primeiro; escrita em sistema externo exige confirmação do usuário.
 
@@ -177,10 +182,14 @@ parte manualmente — só declare os parâmetros específicos dele. Exemplo real
   reaproveite-o em vez de montar um seletor de item novo do zero).
 - `colunasLabels` mapeia nome de coluna do SQL (maiúsculo, como vem de `cursor.description`) para o
   rótulo exibido na tabela — sem isso a coluna aparece com o nome cru do banco.
+- Ganchos opcionais da entrada de `RELATORIOS` (modelo: Extrato de Item, `funcao-relatorio-extrato-item.md`):
+  `endpointSugestoes` (endpoint de autocomplete do `itemMascara`; default `/api/estrutura/itens-sugestao`),
+  `linhaClasseFn(linha, colunas)` (classe CSS por linha), `colunasTexto` (colunas que não devem ser
+  formatadas como número) e `colunasMoeda` (colunas formatadas como R$).
 - Não escreva uma função de renderização nova: o `renderTabela`/`buscar`/`montarParametros`
-  compartilhado já cobre ordenação, filtro e export CSV para qualquer entrada de `RELATORIOS`. Um
-  relatório que precisa de UI muito diferente disso (ex.: Carga Máquina, com Gantt) é a exceção, não
-  o padrão — não é este o caso normal.
+  compartilhado já cobre ordenação, filtro e export CSV para qualquer entrada de `RELATORIOS`. Relatório
+  que precisa de UI muito diferente (Análise de Estoque, que abre o painel `window.RelatorioEstoque`
+  em `relatorios-estoque.js`; Carga Máquina, com Gantt) é a exceção, não o padrão.
 
 ## Passo 4 — valide antes de considerar terminado
 
@@ -191,5 +200,6 @@ parte manualmente — só declare os parâmetros específicos dele. Exemplo real
   a suíte confere forma da resposta, não se o dado faz sentido de negócio.
 - Se a rota nova é candidata a vazar sessão Oracle (ex.: caminho de erro que pula o `finally`), o
   teste real é contar sessões abertas direto no banco: `SELECT COUNT(*) FROM v$session WHERE
-UPPER(username) = UPPER('Otimiza')` antes e depois de forçar erros de propósito — não dá pra
-  confirmar isso só lendo o código.
+UPPER(username) = UPPER('PPCP_MAZI_CONSULTA')` (o `DB_USER` do `.env`) antes e depois de forçar
+  erros de propósito. Com o pool o baseline não é 0 (1 a 20); vazamento é a contagem crescer e não
+  voltar ao mínimo depois da rajada.

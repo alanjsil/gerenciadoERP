@@ -1,41 +1,33 @@
 # Relatório Financeiro da Posição por Estrutura
 
-> **Verificado em 2026-09-30:** implementado e fiel ao código.
-
-Implementado em 2026-09-30 (commit `987ad3c`, que trouxe junto a última revisão deste documento).
-Documento vivo — descreve o estado atual do recurso.
-
-Auditoria de 30/09/2026, item por item: o endpoint existe com esse path e esses parâmetros, as duas
-queries de NF usam o `ROW_NUMBER()` descrito, a conversão `VLR_TOTAL / QTDE_CORRIGIDA` está no SQL,
-a política de lote (`max(falta, LOTE_MIN)` + `ceil` no múltiplo) está no Python, e no frontend
-existem a flag `relatorioFinanceiro: true`, o botão `relatorios-btnFinanceiro` e as três funções
-citadas. Nenhuma divergência encontrada.
+> **Verificado em 2026-10-20** contra `ppcp_relatorio_financeiro` em
+> [`../oracle_server.py`](../oracle_server.py) e contra as funções do relatório em
+> [`../public/js/janelas/relatorios.js`](../public/js/janelas/relatorios.js).
 
 ## O que é
 
-Botão **"Relatório"** no relatório "Posição de Planejamento por Estrutura"
-(`ppcpPosicaoEstrutura`). Abre uma aba nova, formatada para impressão em A4 retrato, com o
-resumo financeiro da produção que o usuário acabou de planejar:
+Botão **"Relatório"** no relatório "Posição de Planejamento por Estrutura" (`ppcpPosicaoEstrutura`).
+Abre uma aba nova, formatada para impressão em A4 retrato, com o resumo financeiro da produção que o
+usuário acabou de planejar:
 
 1. **Faturamento esperado** — quantidade a produzir de cada máquina raiz × preço unitário da
    **última NF de saída** daquele item.
-2. **Custo de matérias-primas a comprar** — apenas os componentes **comprados**
-   (`TIPO_ITEM = 'C'`) com **saldo negativo**, × preço unitário da **última NF de entrada**,
-   agrupados por fornecedor. A quantidade cobrada é a de **compra**, não a de falta: respeita
-   `LOTE_MIN` e `LOTE_MULT` (falta 2 parafusos, lote mínimo 100 → compra 100). A coluna
-   "A Comprar" fica destacada quando o lote elevou a quantidade acima da necessidade.
+2. **Custo de matérias-primas a comprar** — apenas os componentes **comprados** (`TIPO_ITEM = 'C'`)
+   com **saldo negativo**, × preço unitário da **última NF de entrada**, agrupados por fornecedor. A
+   quantidade cobrada é a de **compra**, não a de falta: respeita `LOTE_MIN` e `LOTE_MULT` (falta 2
+   parafusos, lote mínimo 100 → compra 100). A coluna "A Comprar" é destacada quando o lote elevou a
+   quantidade acima da necessidade.
 
-A escolha de "última NF" (e não custo padrão nem pedido em aberto) foi decisão explícita do
-usuário: o preço praticado de fato na última movimentação, tanto na venda quanto na compra.
+O preço é o praticado de fato na última movimentação (venda e compra) — decisão do usuário, em vez de
+custo padrão ou pedido em aberto.
 
-O relatório **não** traz bloco de margem (margem bruta / margem percentual): existiu na primeira
-versão e foi removido a pedido do usuário. Os dois totais que importam já aparecem no rodapé das
-respectivas seções.
+O relatório **não** traz bloco de margem; os dois totais (`faturamento_total` e `custo_mp_total`) já
+aparecem no rodapé das respectivas seções.
 
 ## Backend — `GET /api/ppcp/relatorio-financeiro`
 
-Em [`../oracle_server.py`](../oracle_server.py) a partir da **linha 1705**, logo após
-`ppcp_posicao_itens` e os helpers `_consultar_em_lotes` / `_agrupar_quantidades`.
+Em [`../oracle_server.py`](../oracle_server.py), função `ppcp_relatorio_financeiro`, logo após os
+helpers `_consultar_em_lotes` e `_agrupar_quantidades`.
 
 | Parâmetro     | Formato                                                 |
 | ------------- | ------------------------------------------------------- |
@@ -43,128 +35,128 @@ Em [`../oracle_server.py`](../oracle_server.py) a partir da **linha 1705**, logo
 | `itens_raiz`  | JSON: `[{"cod_item": "...", "quantidade": N}, ...]`     |
 | `itens_falta` | JSON: `[{"cod_item": "...", "saldo_negativo": N}, ...]` |
 
-**O endpoint não recalcula o netting.** O frontend já tem a tabela explodida na tela, então ele
-manda pronto quem é raiz e quem está faltando; aqui só se resolve preço e fornecedor. Isso evita
-rodar `CLI_AUX_EP_PR` uma segunda vez só para gerar o relatório.
+JSON malformado devolve 400 `json_invalido`.
 
-Duas queries, ambas usando `ROW_NUMBER() OVER (PARTITION BY COD_ITEM ORDER BY <data> DESC)` para
-pegar só a NF mais recente por item:
+**O endpoint não recalcula o netting.** O frontend já tem a tabela explodida na tela e manda pronto
+quem é raiz e quem está faltando; aqui só se resolve preço, fornecedor e política de lote. Isso evita
+rodar `CLI_AUX_EP_PR` uma segunda vez.
 
-- **Venda**: `TNFS_SAIDA → TITENS_NFS → TTIPOS_NF → TITENS_COMERCIAL → TITENS_EMPR → TITENS`,
-  filtrando `SIT_NF <> 'C' AND RECEITA = 1` (as mesmas constantes `FATURAMENTO_FILTRO_RECEITA`
-  usadas pelos relatórios de faturamento). Preço em `TITENS_NFS.PRECO_UNIT`.
-- **Compra**: `TNFS_ENTRADA → TITENS_NFE → TFORNECEDORES → TITENS_SUPRIMENTOS → TITENS_EMPR →
-TITENS` (mesma cadeia de `fiscal_notas_entrada`), fornecedor em `TFORNECEDORES.DESCRICAO`.
-- **Planejamento**: `TITENS → TITENS_EMPR → TITENS_ESTOQUE` (+ `TITENS_PLANEJAMENTO` e
-  `TUNID_MED`), para `LOTE_MIN`, `LOTE_MULT` e a unidade de estoque.
+Três consultas, todas filtradas por `empresa_id` e com os códigos como bind variables:
+
+- **Venda** (`sql_saida`): `TNFS_SAIDA → TITENS_NFS → TTIPOS_NF → TITENS_COMERCIAL → TITENS_EMPR →
+TITENS`, com `SIT_NF <> 'C' AND RECEITA = 1` (mesmo critério de `FATURAMENTO_FILTRO_RECEITA` dos
+  relatórios de faturamento). Preço em `TITENS_NFS.PRECO_UNIT`.
+- **Compra** (`sql_entrada`): `TNFS_ENTRADA → TITENS_NFE → TFORNECEDORES → TITENS_SUPRIMENTOS →
+TITENS_EMPR → TITENS` (mesma cadeia de `fiscal_notas_entrada`), fornecedor em
+  `TFORNECEDORES.DESCRICAO`, data em `DT_ENT`. Traz também a unidade da NF (`TUNID_MED`) e o preço já
+  convertido (abaixo).
+- **Planejamento** (`sql_planejamento`): `TITENS → TITENS_EMPR → TITENS_ESTOQUE` (+
+  `TITENS_PLANEJAMENTO` e `TUNID_MED`), para `LOTE_MIN`, `LOTE_MULT` e a unidade de estoque.
+
+As consultas de venda e compra usam `ROW_NUMBER() OVER (PARTITION BY COD_ITEM ORDER BY <data> DESC)`
+para pegar só a NF mais recente por item. Cada consulta só roda se a lista correspondente não estiver
+vazia (`IN ()` é erro de sintaxe no Oracle); lista vazia devolve 200 com totais zerados.
 
 ### Unidade de medida: a armadilha do "preço por cento"
 
-`TITENS_NFE.PRECO_UNIT` é por unidade de **compra**, que muitas vezes não é a unidade de
-**estoque**. Parafuso é cotado por CT (cento) e consumido por UN: a NF traz `QTDE = 4 CT` a
-R$ 42,09, enquanto o netting devolve a falta em peças. Multiplicar a falta pelo `PRECO_UNIT` cru
-inflava o custo em 100× — foi o primeiro comportamento entregue e estava errado.
+`TITENS_NFE.PRECO_UNIT` é por unidade de **compra**, que muitas vezes não é a de **estoque**. Parafuso
+é cotado por CT (cento) e consumido por UN: a NF traz `QTDE = 4 CT` a R$ 42,09, enquanto o netting
+devolve a falta em peças. Multiplicar a falta pelo `PRECO_UNIT` cru inflaria o custo em 100×.
 
-A correção **não** usa `FOCCO3I.TCONVERSOES`, e sim a própria linha da nota:
+A conversão usa a própria linha da nota, **não** `FOCCO3I.TCONVERSOES`:
 
 ```
 preço por unidade de estoque = VLR_TOTAL / QTDE_CORRIGIDA
 ```
 
-`QTDE_CORRIGIDA` é a `QTDE` já convertida para a unidade de estoque (4 CT → 400 UN). Duas razões
-para preferir isso à tabela de conversão:
+`QTDE_CORRIGIDA` é a `QTDE` já convertida para a unidade de estoque (4 CT → 400 UN). Motivos:
 
-1. **Não precisa de grant novo.** O usuário da app (`PPCP_MAZI_CONSULTA`) tem `SELECT` explícito
-   em tudo que o endpoint usa, mas **não** em `TCONVERSOES` — e a decisão foi não mexer em
-   privilégio de produção.
-2. **É mais correto.** `TCONVERSOES` mapeia par-de-unidades → taxa, globalmente. Medido em 24
-   meses de notas: `CX → UN` varia de **5 a 24** (caixa tem tamanho diferente por item) e
-   `KG → UN` de **0,06 a 7,4**. Uma taxa global erraria nesses casos; a linha da nota acerta
-   sempre, porque é específica do item.
+1. **Sem grant novo.** O usuário da aplicação tem `SELECT` explícito no que o endpoint usa, mas não em
+   `TCONVERSOES`, e a decisão foi não mexer em privilégio de produção.
+2. **Mais correto.** `TCONVERSOES` mapeia par-de-unidades → taxa de forma global, mas a taxa varia por
+   item (`CX → UN` de 5 a 24; `KG → UN` de 0,06 a 7,4 em 24 meses de notas). A linha da nota é
+   específica do item e acerta sempre.
 
-Como o fator nunca é fixado em código, qualquer unidade funciona sozinha — confirmado em produção:
-`MI → UN` = 1000, `CT → MI` = 0,1, `TB → L` = 200, `FD → UN` = 72.
+Se `QTDE_CORRIGIDA` vier zero/nulo (`NULLIF` → `NULL`), o item cai no grupo `sem_preco` em vez de
+gerar um valor duvidoso. O preço bruto da NF e a unidade (`preco_nf`, `um_nf`) seguem na resposta
+como referência para a tela.
 
-Se `QTDE_CORRIGIDA` vier zero/nulo, o item cai no grupo "sem preço" em vez de gerar um valor
-duvidoso.
+### Regras de cálculo
 
-Detalhes que não são óbvios:
+- **Política de compra** (no Python): `qtde_comprar = max(falta, LOTE_MIN)` e, se `LOTE_MULT > 0`,
+  arredonda para cima no múltiplo (`ceil(qtde_comprar / lote_mult - 1e-9) × lote_mult`).
+  `LOTE_MIN`/`LOTE_MULT` estão na unidade de estoque, a mesma do netting, então comparam direto com a
+  falta.
+- `valor_total = qtde_comprar × preco_unit` (preço por unidade de estoque).
+- **`_consultar_em_lotes`** divide os códigos em lotes de 1000 (`LIMITE_IN_ORACLE`), porque o Oracle
+  não aceita mais expressões num `IN`; uma explosão de estrutura grande passa disso.
+- **`_agrupar_quantidades`** deduplica por `cod_item` somando as quantidades (o mesmo código pode vir
+  repetido do frontend) e ignora entradas sem código ou com quantidade inválida.
+- **Item sem NF**: na venda, `preco_unit: null` e total 0; na compra, entra em `sem_preco`, que o
+  relatório mostra à parte e **não** soma no custo total.
+- **Sem filtro por máscara** (`TMASC_ITEM_ID`): o preço vem da NF mais recente do código,
+  independentemente da variante.
 
-- **`LOTE_MIN`/`LOTE_MULT` estão na unidade de estoque**, a mesma do netting — por isso dá pra
-  comparar direto com a falta, sem conversão. A política aplicada é
-  `max(falta, LOTE_MIN)` e, se `LOTE_MULT > 0`, arredonda pra cima no múltiplo.
+### Resposta
 
-- **`_consultar_em_lotes`** existe porque o Oracle não aceita mais de 1000 expressões num `IN` —
-  uma explosão de estrutura grande passa disso. Os códigos vão sempre como bind variable
-  (`:cod0`, `:cod1`, ...); nada é interpolado no SQL.
-- Lista vazia **pula** a query correspondente: `IN ()` é erro de sintaxe no Oracle.
-- `_agrupar_quantidades` deduplica por `cod_item` somando as quantidades — o mesmo código pode vir
-  repetido na lista do frontend.
-- Item sem NF: na venda vem `preco_unit: null` e total 0; na compra cai no grupo `sem_preco`, que
-  o relatório mostra à parte e **não** soma no custo total.
-- Nenhum filtro por máscara (`TMASC_ITEM_ID`): o preço vem da NF mais recente do código,
-  independente da variante. Se preços divergirem muito por máscara, isso precisará de ajuste.
+```
+{ "maquinas":      [{cod_item, descricao, quantidade, preco_unit, valor_total, dt_ultima_nf}],
+  "faturamento_total": N,
+  "fornecedores":  [{fornecedor, itens: [{cod_item, descricao, qtde_falta, lote_min, qtde_comprar,
+                     um_estoque, preco_unit, preco_nf, um_nf, valor_total, dt_ultima_nf}], subtotal}],
+  "custo_mp_total": N,
+  "sem_preco":     [{cod_item, descricao, qtde_falta, lote_min, qtde_comprar, um_estoque}] }
+```
 
-## Frontend — [`../public/js/janelas/relatorios.js`](../public/js/janelas/relatorios.js) + [`../public/index.html`](../public/index.html)
+Fornecedores ordenados pelo subtotal, do maior para o menor. Esta rota **não** segue o contrato
+`{columns, rows, count}`.
+
+## Frontend — `relatorios.js` + `index.html`
 
 Botão `relatorios-btnFinanceiro` na `.relatorios-toolbar` do `index.html`, ao lado do
-`relatorios-btnImprimir`. Visibilidade controlada (em `atualizarVisibilidadeFinanceiro()`) pela
-flag declarativa `relatorioFinanceiro: true` na entrada `ppcpPosicaoEstrutura` do `RELATORIOS` —
-mesmo padrão de `imprimivelComoEstrutura`. Só aparece quando há linhas carregadas
-(`dadosAtuais.linhas.length`).
+`relatorios-btnImprimir`. `atualizarVisibilidadeFinanceiro()` o mostra só quando o relatório atual tem
+a flag declarativa `relatorioFinanceiro: true` (hoje só `ppcpPosicaoEstrutura`) e há linhas
+carregadas.
 
 - `itensRaizFinanceiro()` — usa `itensAcumulados` quando o usuário montou lista pelo
-  Adicionar/Calcular; senão cai no item único do formulário.
-- `itensFaltaFinanceiro()` — lê **`dadosAtuais.linhas`**, os dados completos do último fetch, e
-  não `linhasFiltradas()`: a falta de matéria-prima existe independente do filtro de tela que o
-  usuário deixou ligado. **É aqui (frontend), não no endpoint, que mora o filtro
-  `TIPO_ITEM === "C" && SALDO < 0`** — o backend só recebe a lista pronta e resolve preço.
-- `htmlRelatorioFinanceiro()` — monta a página inteira; todo texto vindo do servidor passa por
-  `esc()`.
+  Adicionar/Calcular; senão cai no item único do formulário (`cod_item` + `quantidade`).
+- `itensFaltaFinanceiro()` — lê **`dadosAtuais.linhas`** (dados completos do último fetch), não
+  `linhasFiltradas()`: a falta de matéria-prima existe independente do filtro de tela. **É aqui, não
+  no endpoint, que mora o filtro `TIPO_ITEM === "C" && SALDO < 0`**; o backend só recebe a lista
+  pronta (com `saldo_negativo` em valor absoluto).
+- `htmlRelatorioFinanceiro(data)` — monta a página inteira; todo texto vindo do servidor passa por
+  `esc()`. Preços unitários abaixo de R$ 1 usam `moedaBRPrecisa` (4 casas), senão a linha não fecha
+  na conferência; quando a unidade da NF difere da de estoque, o preço da NF aparece como referência
+  (`R$ x/CT`) sob o preço unitário.
+- `gerarRelatorioFinanceiro()` — dispara o fetch e imprime a aba (`janela.print()` no `onload`).
 
 **A aba é aberta antes do `await`**, com um placeholder "Gerando relatório...", e só depois
-preenchida. Se o `window.open` ficasse depois do fetch, o navegador não trataria mais a chamada
-como resposta ao clique e bloquearia o pop-up — o `fetchComTimeout` desta app tem timeout de 60s,
-bem acima da janela de user activation (~5s no Chrome).
+preenchida. Se o `window.open` ficasse depois do fetch, o navegador não trataria mais a chamada como
+resposta ao clique e bloquearia o pop-up (o `fetchComTimeout` tem timeout de 60 s, bem acima da janela
+de user activation, ~5 s no Chrome). Pop-up bloqueado ou erro no fetch mostram mensagem no `feedback`
+e fecham a aba.
 
-**Todas as tabelas usam `table-layout:fixed` e o mesmo `<colgroup>`** (15/43/12/15/15%). Sem isso
-cada tabela se auto-dimensiona pelo próprio conteúdo e as colunas numéricas caem em posições
-diferentes de um fornecedor para o outro — foi exatamente o que aconteceu na primeira versão. A
-tabela de "Sem preço cadastrado" tem só 3 colunas de conteúdo, mas mantém as 5 células (duas
-vazias) justamente para continuar alinhada com as demais. O `body` também tem `max-width:182mm`
-centralizado, revertido para largura total dentro de `@media print`: sem isso a aba abre na largura
-inteira do monitor e as colunas esticam, sem relação com o A4 que vai sair na impressora.
+**Layout das tabelas:** todas usam `table-layout:fixed` com `<colgroup>` fixo para as colunas
+numéricas caírem no mesmo lugar de um fornecedor para o outro:
 
-## Validação feita
+- Faturamento (`COLS_MAQ`, 5 colunas): 15/43/12/15/15 %.
+- Matérias-primas (`COLS_MP`, 7 colunas: Código, Descrição, Falta, Lote mín., A Comprar, Preço unit.,
+  Total): 13/31/11/9/12/12/12 %. A tabela "Sem preço cadastrado" reutiliza o mesmo `COLS_MP` e
+  cabeçalho, com "—" nas colunas de preço.
 
-- Endpoint testado contra o Oracle de produção pelo usuário restrito da app
-  (`PPCP_MAZI_CONSULTA`) — os grants nas tabelas de NF existem. Retornou dados reais corretos.
-- Casos de borda: listas vazias → 200 com totais zerados; JSON malformado → 400 `json_invalido`;
-  item inexistente → `preco_unit: null` / grupo `sem_preco`.
-- Gerador de HTML testado em Node com a resposta real: formatação pt-BR/BRL, travessão quando não
-  há preço, e escape de HTML confirmado contra tentativa de injeção no nome do fornecedor.
-- **Testado no navegador via Playwright** (item `ESTM24`, máscara EXT, quantidade 20): botão
-  aparece após a busca, aba abre, relatório renderiza com dados reais, colunas alinhadas entre as
-  tabelas, zero erro ou aviso no console.
-- Lote e unidade conferidos linha a linha no mesmo cenário: `40.020.1215` com falta 2 UN e lote
-  mínimo 100 passa a comprar 100; `40.020.0008` com falta 159 UN sai a R$ 0,4209/UN (derivado de
-  R$ 42,09/CT) totalizando R$ 66,92, contra os R$ 6.692,31 da versão com o bug de 100×.
-- Preço unitário abaixo de R$ 1 é exibido com 4 casas, senão a linha não fecha na conferência
-  (159 × R$ 0,42 = R$ 66,78, mas o total real é R$ 66,92).
+O `body` tem `max-width:182mm` centralizado, revertido para largura total em `@media print`, para a
+visualização na tela bater com a caixa do A4.
 
-## Pontos ainda em aberto (levantados na auditoria de 30/09/2026)
+## Limites conhecidos
 
-Nada aqui é bug; são limites conhecidos que o documento já cita de passagem e que o usuário pode
-querer resolver um dia:
-
-- **Sem quebra por máscara no preço.** O preço vem da NF mais recente do `COD_ITEM`,
-  independentemente do `TMASC_ITEM_ID`. Se variantes do mesmo código tiverem preço muito diferente,
-  o faturamento esperado erra.
-- **"Última NF" sem janela de tempo.** Uma NF de dois anos atrás vale como preço atual. Não há
-  aviso de preço velho na tela — só a data (`dt_ultima_nf`), que o usuário tem que olhar.
-- **O bloco de margem foi removido a pedido do usuário** — se voltar a ser pedido, o cálculo é
-  trivial com os dois totais que o endpoint já devolve (`faturamento_total`, `custo_mp_total`).
-- **Só componentes comprados (`TIPO_ITEM = 'C'`) com saldo negativo entram no custo.** Falta de
-  item fabricado não gera custo nenhum no relatório (nem mão de obra, nem custo de conversão).
-- **Não há teste automatizado** para `/api/ppcp/relatorio-financeiro` em `tests/test_endpoints.py`
-  (a validação registrada acima foi manual + Playwright).
+- **Sem quebra por máscara no preço.** Se variantes do mesmo código tiverem preço muito diferente, o
+  faturamento esperado e o custo erram.
+- **"Última NF" sem janela de tempo.** Uma NF antiga vale como preço atual; não há aviso de preço
+  velho, só a data (`dt_ultima_nf`) na resposta.
+- **Só componentes comprados (`TIPO_ITEM = 'C'`) com saldo negativo entram no custo.** Falta de item
+  fabricado não gera custo nenhum (nem mão de obra, nem custo de conversão).
+- **Sem bloco de margem.** Se for pedido, o cálculo é trivial com `faturamento_total` e
+  `custo_mp_total`.
+- **O texto da seção "Sem preço cadastrado"** diz que não há NF de entrada histórica, mas o item
+  também cai ali quando a NF existe e `QTDE_CORRIGIDA` é zero/nula.
+- **Não há teste automatizado** para `/api/ppcp/relatorio-financeiro` em `tests/` (nem de front).

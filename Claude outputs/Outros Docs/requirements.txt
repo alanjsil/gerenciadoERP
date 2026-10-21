@@ -1,5 +1,5 @@
+httpx
+pytest
 fastapi
 uvicorn
 oracledb
-pytest
-httpx

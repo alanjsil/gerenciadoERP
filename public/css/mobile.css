@@ -1,16 +1,8 @@
-/* =====================================================================
-   MAZI Mobile - Faltas + Estoque + Pedidos de Compra + Estrutura
-   (public/mobile.html)
-   Alvo: Galaxy S25+ (1440x3120 @ ~3.75x => ~384x832 CSS px), Chrome
-   Android, navegacao por gestos. Mesma paleta de gerenciador.css, mas
-   arquivo separado: nada aqui afeta a versao desktop.
-   ===================================================================== */
-
 * {
   margin: 0;
   padding: 0;
   box-sizing: border-box;
-  -webkit-tap-highlight-color: transparent;
+  -webkit-tap-highlight-color: #fff0;
 }
 :root {
   --bg: #0f1117;
@@ -63,7 +55,6 @@
   --scrim: rgba(30, 34, 44, 0.45);
   color-scheme: light;
 }
-
 html {
   -webkit-text-size-adjust: 100%;
 }
@@ -87,8 +78,6 @@ button {
   border: none;
   background: none;
 }
-
-/* ---------- Topo fixo ---------- */
 .m-topo {
   position: sticky;
   top: 0;
@@ -147,7 +136,6 @@ button {
     transform: rotate(360deg);
   }
 }
-
 .m-filtros {
   display: flex;
   flex-direction: column;
@@ -178,8 +166,8 @@ button {
   min-width: 0;
   border: none;
   outline: none;
-  background: transparent;
-  font-size: 16px; /* >=16px: Chrome Android nao da zoom no foco */
+  background: #fff0;
+  font-size: 16px;
 }
 .m-busca-toggle {
   height: 34px;
@@ -195,7 +183,6 @@ button {
   border-color: var(--accent);
   color: #fff;
 }
-
 .m-chips {
   display: flex;
   gap: 6px;
@@ -236,7 +223,6 @@ button {
   font-variant-numeric: tabular-nums;
   opacity: 0.8;
 }
-
 .m-selects {
   display: grid;
   grid-template-columns: 1fr 1.4fr;
@@ -261,8 +247,6 @@ button {
 .m-resumo b {
   color: var(--text);
 }
-
-/* ---------- Conteudo ---------- */
 .m-conteudo {
   padding: 10px 12px calc(var(--abas-h) + var(--safe-b) + 16px);
 }
@@ -289,7 +273,6 @@ button {
 #m-sentinela {
   height: 1px;
 }
-
 .m-card {
   display: block;
   width: 100%;
@@ -395,8 +378,6 @@ button {
   background: var(--surface-1);
   color: var(--text2);
 }
-
-/* Estoque */
 .m-est-linha {
   display: flex;
   justify-content: space-between;
@@ -435,8 +416,6 @@ button {
   color: var(--red-text);
   font-weight: 600;
 }
-
-/* ---------- Abas inferiores ---------- */
 .m-abas {
   position: fixed;
   left: 0;
@@ -476,8 +455,6 @@ button {
 .m-aba.ativo i {
   background: var(--accent-soft);
 }
-
-/* ---------- Bottom sheet ---------- */
 .m-sheet-scrim {
   position: fixed;
   inset: 0;
@@ -544,7 +521,6 @@ button {
 .m-sheet-rodape:empty {
   display: none;
 }
-
 .m-info-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -572,7 +548,6 @@ button {
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-
 .m-campo {
   margin-bottom: 14px;
 }
@@ -640,7 +615,6 @@ button {
   margin-top: 4px;
   min-height: 1em;
 }
-
 .m-btn {
   flex: 1;
   height: 50px;
@@ -659,7 +633,6 @@ button {
 .m-btn:disabled {
   opacity: 0.5;
 }
-
 .m-almox-lista {
   display: flex;
   flex-direction: column;
@@ -696,7 +669,6 @@ button {
   color: var(--text2);
   font-size: 0.75rem;
 }
-
 .m-menu-item {
   display: flex;
   align-items: center;
@@ -720,8 +692,6 @@ a.m-menu-item {
   color: inherit;
   text-decoration: none;
 }
-
-/* ---------- Toast ---------- */
 .m-toast {
   position: fixed;
   left: 16px;
@@ -749,7 +719,6 @@ a.m-menu-item {
   background: var(--red);
   color: #fff;
 }
-
 .m-skel {
   height: 96px;
   border-radius: 14px;
@@ -762,7 +731,6 @@ a.m-menu-item {
     opacity: 0.5;
   }
 }
-/* ---------- Controle segmentado (Compras: por item / por pedido) ---------- */
 .m-seg {
   display: grid;
   grid-auto-flow: column;
@@ -792,8 +760,6 @@ a.m-menu-item {
   color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent);
 }
-
-/* ---------- Cards de Compras / Estrutura ---------- */
 .m-card.critico {
   border-left: 4px solid var(--red);
   padding-left: 11px;
@@ -802,8 +768,6 @@ a.m-menu-item {
   border-left: 4px solid var(--yellow);
   padding-left: 11px;
 }
-/* linha de numeros do card: valor grande a esquerda, detalhe a direita
-   (mesma estrutura de .m-est-linha, reaproveitada por Compras) */
 .m-sub {
   font-size: 0.78rem;
   color: var(--text2);
@@ -839,8 +803,6 @@ a.m-menu-item {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-/* ---------- Linhas genericas dentro do sheet ---------- */
 .m-linhas {
   display: flex;
   flex-direction: column;
@@ -905,8 +867,6 @@ button.m-lin:active {
   font-size: 0.8rem;
   flex-shrink: 0;
 }
-
-/* ---------- Abas dentro do sheet (Estrutura) ---------- */
 .m-tabs {
   display: flex;
   gap: 4px;
@@ -954,8 +914,6 @@ button.m-lin:active {
   font-weight: 600;
   color: var(--text2);
 }
-
-/* ---------- Arvore de explosao (Estrutura) ---------- */
 .m-arv {
   display: flex;
   flex-direction: column;
@@ -1019,8 +977,6 @@ button.m-lin:active {
   color: var(--text2);
   font-size: 0.72rem;
 }
-
-/* ---------- Totais do sheet ---------- */
 .m-total {
   display: flex;
   justify-content: space-between;
@@ -1037,7 +993,6 @@ button.m-lin:active {
   font-size: 0.95rem;
   font-variant-numeric: tabular-nums;
 }
-
 @media (prefers-reduced-motion: reduce) {
   .m-skel,
   .m-icone-btn.girando i {
@@ -1049,9 +1004,6 @@ button.m-lin:active {
     transition: none;
   }
 }
-
-/* ---------- Ordens de Producao ---------- */
-/* barra de progresso (entregue / quantidade) dentro do card e do sheet */
 .m-prog {
   height: 6px;
   border-radius: 3px;

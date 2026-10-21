@@ -1,44 +1,33 @@
 window.Janelas = window.Janelas || {};
 window.Janelas.relatorios = (function () {
-  // Se a pagina foi aberta via http(s) (servida pelo proprio oracle_server.py em "/"),
-  // usa caminho relativo - assim funciona em qualquer porta/maquina (TESTE=3000, PROD=1666).
-  // So cai no fallback fixo se o arquivo for aberto direto (file://); ajuste a porta abaixo
-  // se abrir assim e o servidor não estiver em 8000.
   var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
   var EMPRESA_ID = window.Mazi.empresaId();
   function hojeISO() {
     var d = new Date();
     return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
   }
-
   function primeiroDiaMesesAtrasISO(quantidade) {
     var hoje = new Date();
     var d = new Date(hoje.getFullYear(), hoje.getMonth() - quantidade, 1);
     return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-01";
   }
-
-  // Opcoes do filtro "Deposito" do Extrato de Item (value = ID do almoxarifado).
-  async function carregarOpcoesAlmoxarifados() {
-    var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/estoque/almoxarifados?empresa_id=" + window.Mazi.empresaId());
-    var data = await res.json();
+  async function carregarOpcoesAlmoxarifados(codItem) {
     var opcoes = [{ value: "", label: "Todos" }];
+    if (!codItem) return opcoes;
+    var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/estoque/almoxarifados?empresa_id=" + window.Mazi.empresaId() + "&cod_item=" + encodeURIComponent(codItem));
+    var data = await res.json();
     ((res.ok && data.almoxarifados) || []).forEach(function (a) {
       opcoes.push({ value: String(a.id), label: a.cod + " - " + a.descricao });
     });
     return opcoes;
   }
-
   var RELATORIOS = [
     {
       id: "ppcpMps",
       grupo: "PPCP",
       label: "MPS - Plano Mestre de Produção",
       endpoint: "/api/ppcp/mps",
-      semMoldura: true,
-      // Colunas com duplo-clique pra abrir as ordens de fabricacao ou os
-      // pedidos de compra em aberto do item (ver abrirModalItemOrigem) -
-      // usa o modal generico "-modalInfo" de Ordens/Pedidos de Compra,
-      // escolhido pela PROCEDENCIA do item (Comprado x Fabricado/Terceirizado).
+      semMoldura: !0,
       colunasDrillOrigem: ["ORDENS", "PEDIDOS_VENDA"],
       colunasLabels: {
         COD_ITEM: "Código",
@@ -62,9 +51,6 @@ window.Janelas.relatorios = (function () {
         LP_SUGERIDO: "Data Sugerida",
         NFS_MED3M: "Méd. NFS 3M",
       },
-      // Linha extra acima do cabeçalho normal, agrupando colunas relacionadas.
-      // Colunas fora deste mapa (código/descrição)
-      // ficam com a célula do grupo em branco.
       colunasGrupos: {
         COD_ITEM: "Identificação",
         ITEM_DESC_TECNICA: "Identificação",
@@ -86,21 +72,11 @@ window.Janelas.relatorios = (function () {
         LP_SUGERIDO: "Plano de Produção",
         NFS_MED3M: "Média 3M",
       },
-      // PROCEDENCIA só existe nos dados para alimentar o filtro de
-      // Comprado/Fabricado abaixo - não faz sentido como coluna visivel.
-      // MASCARA e' mostrada como badge inline na coluna de descricao.
       nota: "O MPS exibe apenas itens com movimentação (estoque, ordens ou demandas) registrada na view MAZ_PLANEJAMENTO_PRODUCAO_VW. Itens sem nenhuma movimentação não aparecem aqui — use 'Dados de Planejamento' para ver o cadastro completo de todos os itens.",
       colunasOcultas: ["PROCEDENCIA", "MASCARA"],
       badgeInlineDescricao: ["MASCARA"],
-      // Classificacao (statusMps) e colunas que ganham fundo colorido por
-      // status - só uma cor por linha (a mais grave vence, ver statusMps).
       statusFn: statusMps,
-      statusColunas: {
-        critico: ["PROJ_QTDE", "COBERTURA_MES"],
-        atencao: ["ORDENS", "NEC_PROD_POLITICA"],
-        excedente: ["ORDENS", "COBERTURA_MES"],
-        "sem-parametro": ["MED_VENDA", "COBERTURA_MES"],
-      },
+      statusColunas: { critico: ["PROJ_QTDE", "COBERTURA_MES"], atencao: ["ORDENS", "NEC_PROD_POLITICA"], excedente: ["ORDENS", "COBERTURA_MES"], "sem-parametro": ["MED_VENDA", "COBERTURA_MES"] },
       filtrosCliente: [
         {
           nome: "status",
@@ -132,7 +108,7 @@ window.Janelas.relatorios = (function () {
           },
         },
       ],
-      filtroSoCodigo: true,
+      filtroSoCodigo: !0,
     },
     {
       id: "ppcpOrdensAnalisePlanejador",
@@ -156,16 +132,11 @@ window.Janelas.relatorios = (function () {
           },
         },
       ],
-      colunasLabels: {
-        COD_ITEM: "Código",
-        ITEM_DESC_TECNICA: "Descrição",
-        NUM_ORDEM: "Ordem",
-        ITPL_COD_FUNC: "Planejador",
-      },
+      colunasLabels: { COD_ITEM: "Código", ITEM_DESC_TECNICA: "Descrição", NUM_ORDEM: "Ordem", ITPL_COD_FUNC: "Planejador" },
       colunasOcultas: ["MASCARA"],
       badgeInlineDescricao: ["MASCARA"],
-      filtroSoCodigo: true,
-      linhaClicavel: true,
+      filtroSoCodigo: !0,
+      linhaClicavel: !0,
     },
     {
       id: "ppcpPosicaoEstrutura",
@@ -173,53 +144,21 @@ window.Janelas.relatorios = (function () {
       label: "Posição de Planejamento por Estrutura",
       endpoint: "/api/ppcp/posicao-estrutura",
       params: [
-        {
-          nome: "cod_item",
-          label: "Buscar item para explodir a estrutura.",
-          tipo: "itemMascara",
-          obrigatorio: true,
-        },
-        {
-          nome: "quantidade",
-          label: "Quantidade desejada",
-          tipo: "number",
-          obrigatorio: true,
-          padrao: 1,
-          inteiro: true,
-        },
+        { nome: "cod_item", label: "Buscar item para explodir a estrutura.", tipo: "itemMascara", obrigatorio: !0 },
+        { nome: "quantidade", label: "Quantidade desejada", tipo: "number", obrigatorio: !0, padrao: 1, inteiro: !0 },
       ],
-      buscarAoAbrir: false,
-      ocultarBuscaGeral: true,
-      semMoldura: true,
-      imprimivelComoEstrutura: true,
-      relatorioFinanceiro: true,
+      buscarAoAbrir: !1,
+      ocultarBuscaGeral: !0,
+      semMoldura: !0,
+      imprimivelComoEstrutura: !0,
+      relatorioFinanceiro: !0,
       colunaIndentacao: "NUM_LLC",
-      // Modo alternativo (Adicionar/Calcular): monta uma lista de varios
-      // itens+quantidade digitados um a um (sem explodir a estrutura de
-      // nenhum deles) e calcula a posicao de todos juntos de uma vez - ver
-      // itensAcumulados/adicionarItemAcumulado/calcularItensAcumulados.
-      permiteMultiplosItens: true,
+      permiteMultiplosItens: !0,
       endpointMultiplosItens: "/api/ppcp/posicao-itens",
-      colunasLabels: {
-        NUM_LLC: "LLC",
-        COD_ITEM: "Código",
-        DESCRICAO: "Descrição",
-        MASCARA: "Máscara",
-        NECESSIDADE: "Necessidade",
-        ESTOQUE: "Estoque",
-        OF: "OF",
-        OC: "OC",
-        SALDO: "Saldo",
-      },
-      // TIPO_ITEM só existe pra alimentar o filtro Fabricados/Comprados
-      // abaixo - não faz sentido como coluna visivel (mesmo padrao da
-      // PROCEDENCIA do relatorio MPS).
+      colunasLabels: { NUM_LLC: "LLC", COD_ITEM: "Código", DESCRICAO: "Descrição", MASCARA: "Máscara", NECESSIDADE: "Necessidade", ESTOQUE: "Estoque", OF: "OF", OC: "OC", SALDO: "Saldo" },
       colunasOcultas: ["TIPO_ITEM"],
       statusFn: statusPosicaoEstrutura,
-      statusColunas: {
-        critico: ["SALDO"],
-        atencao: ["ESTOQUE", "OF", "OC"],
-      },
+      statusColunas: { critico: ["SALDO"], atencao: ["ESTOQUE", "OF", "OC"] },
       filtrosCliente: [
         {
           nome: "faltas",
@@ -229,13 +168,10 @@ window.Janelas.relatorios = (function () {
             { value: "", label: "Todos" },
             { value: "critico", label: "Com faltas" },
             { value: "atencao", label: "Em atenção (cobre só com OF/OC)" },
-            {
-              value: "critico,atencao",
-              label: "Faltas + Atenção (precisa de ação)",
-            },
+            { value: "critico,atencao", label: "Faltas + Atenção (precisa de ação)" },
           ],
           aplicar: function (linha, colunas, valor) {
-            if (!valor) return true;
+            if (!valor) return !0;
             var status = statusPosicaoEstrutura(linha, colunas);
             return valor.split(",").indexOf(status) !== -1;
           },
@@ -250,7 +186,7 @@ window.Janelas.relatorios = (function () {
             { value: "semOc", label: "Sem OC" },
           ],
           aplicar: function (linha, colunas, valor) {
-            if (!valor) return true;
+            if (!valor) return !0;
             var col = valor === "semOf" ? "OF" : "OC";
             var qtde = valorNumericoBruto(linha[colunas.indexOf(col)]);
             return qtde === null || qtde === 0;
@@ -277,14 +213,8 @@ window.Janelas.relatorios = (function () {
       label: "Dados de Planejamento",
       nota: "Mantido pois contém colunas exclusivas não presentes no MPS: Unidade de Medida, Tipo (Comprado/Fabricado/Terceirizado), Configurável, Situação, Grupo de Classificação, Lote Máximo e Agrupamento. Use este relatório para consultar o cadastro completo de todos os itens, incluindo aqueles sem movimentação no período.",
       endpoint: "/api/ppcp/dados-planejamento",
-      colunasLabels: {
-        COD_ITEM: "Código",
-        DESC_TECNICA: "Descrição",
-        COD_UNID_MED: "UM.",
-        COD_GRP_ITE: "Cód. Grupo",
-        DESCRICAO: "Desc. do Grupo",
-      },
-      filtroSoCodigo: true,
+      colunasLabels: { COD_ITEM: "Código", DESC_TECNICA: "Descrição", COD_UNID_MED: "UM.", COD_GRP_ITE: "Cód. Grupo", DESCRICAO: "Desc. do Grupo" },
+      filtroSoCodigo: !0,
     },
     {
       id: "fiscalNotasEntrada",
@@ -292,32 +222,15 @@ window.Janelas.relatorios = (function () {
       label: "Notas Fiscais de Entrada",
       endpoint: "/api/fiscal/notas-entrada",
       params: [
-        {
-          nome: "cod_item",
-          label: "Buscar por código do item...",
-          tipo: "busca",
-        },
-        {
-          nome: "fornecedor",
-          label: "Buscar por nome do fornecedor...",
-          tipo: "busca",
-        },
-        {
-          nome: "num_nf",
-          label: "Buscar por número da NF...",
-          tipo: "busca",
-        },
+        { nome: "cod_item", label: "Buscar por código do item...", tipo: "busca" },
+        { nome: "fornecedor", label: "Buscar por nome do fornecedor...", tipo: "busca" },
+        { nome: "num_nf", label: "Buscar por número da NF...", tipo: "busca" },
         { nome: "dt_ini", label: "De", tipo: "date", padrao: "1900-01-01" },
         { nome: "dt_fim", label: "Até", tipo: "date" },
       ],
-      buscarAoAbrir: false,
-      ocultarBuscaGeral: true,
-      colunasLabels: {
-        COD_ITEM: "Código",
-        ITEM_DESC: "Descrição",
-        NUM_NF: "Nº NF",
-        FORNECEDOR: "Fornecedor",
-      },
+      buscarAoAbrir: !1,
+      ocultarBuscaGeral: !0,
+      colunasLabels: { COD_ITEM: "Código", ITEM_DESC: "Descrição", NUM_NF: "Nº NF", FORNECEDOR: "Fornecedor" },
     },
     {
       id: "fiscalNotasSaida",
@@ -325,41 +238,17 @@ window.Janelas.relatorios = (function () {
       label: "Notas Fiscais de Saída",
       endpoint: "/api/fiscal/notas-saida",
       params: [
-        {
-          nome: "cod_item",
-          label: "Buscar por código do item...",
-          tipo: "busca",
-        },
-        {
-          nome: "cliente",
-          label: "Buscar por nome do cliente...",
-          tipo: "busca",
-        },
-        {
-          nome: "num_nf",
-          label: "Buscar por número da NF...",
-          tipo: "busca",
-        },
+        { nome: "cod_item", label: "Buscar por código do item...", tipo: "busca" },
+        { nome: "cliente", label: "Buscar por nome do cliente...", tipo: "busca" },
+        { nome: "num_nf", label: "Buscar por número da NF...", tipo: "busca" },
         { nome: "dt_ini", label: "De", tipo: "date", padrao: "1900-01-01" },
         { nome: "dt_fim", label: "Até", tipo: "date" },
       ],
-      buscarAoAbrir: false,
-      ocultarBuscaGeral: true,
-      colunasLabels: {
-        COD_ITEM: "Código",
-        ITEM_DESC: "Descrição",
-        MASCARA: "Máscara",
-        NUM_NF: "Nº NF",
-        CLIENTE: "Cliente",
-        QTDE: "Qtde",
-      },
+      buscarAoAbrir: !1,
+      ocultarBuscaGeral: !0,
+      colunasLabels: { COD_ITEM: "Código", ITEM_DESC: "Descrição", MASCARA: "Máscara", NUM_NF: "Nº NF", CLIENTE: "Cliente", QTDE: "Qtde" },
     },
-    {
-      id: "fiscalFaturamento",
-      grupo: "Fiscal",
-      label: "Faturamento",
-      dashboard: true,
-    },
+    { id: "fiscalFaturamento", grupo: "Fiscal", label: "Faturamento", dashboard: !0 },
     {
       id: "perfilItemListar",
       grupo: "Perfil do Item",
@@ -370,7 +259,7 @@ window.Janelas.relatorios = (function () {
           nome: "plano",
           label: "Plano",
           tipo: "select",
-          obrigatorio: true,
+          obrigatorio: !0,
           carregarOpcoes: async function () {
             var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/perfil-item/planos?empresa_id=" + EMPRESA_ID);
             var data = await res.json();
@@ -380,16 +269,9 @@ window.Janelas.relatorios = (function () {
           },
         },
       ],
-      colunasLabels: {
-        COD_ITEM: "Código",
-        DESC_ITEM: "Descrição",
-        MASCARA: "Conf",
-        CLASSE: "Class",
-      },
-      // ITEMPR_ID/TMASC_ITEM_ID só existem pra identificar o item no clique
-      // da linha (abre o perfil detalhado) - não fazem sentido como coluna.
+      colunasLabels: { COD_ITEM: "Código", DESC_ITEM: "Descrição", MASCARA: "Conf", CLASSE: "Class" },
       colunasOcultas: ["ITEMPR_ID", "TMASC_ITEM_ID"],
-      linhaClicavelPerfilItem: true,
+      linhaClicavelPerfilItem: !0,
     },
     {
       id: "suprimentosFaltas",
@@ -402,9 +284,6 @@ window.Janelas.relatorios = (function () {
         DESC_ITEM: "Item",
         QTD_FALTA: "Qtd. Falta",
         NUM_ORDEM: "Ordem",
-        // "PROCV" contra as ordens abertas do ERP feito no backend - veja
-        // statusFaltasCompra/FALTAS_API_URL: "-" quando o numero de ordem
-        // que veio da Lista de Faltas não bate com nenhuma ordem aberta.
         ORDEM_DESCRICAO: "Descrição",
         QTD_ESTOQUE: "Qtd. Estoque",
         SOLICITACAO: "Observação",
@@ -412,29 +291,10 @@ window.Janelas.relatorios = (function () {
         CHEGOU: "Chegou",
         DATA_CHEGADA: "Data Chegada",
       },
-      // STATUS continua vindo da API (necessario pro filtro "Status" abaixo,
-      // igual ao app original da Lista de Faltas) mas não faz sentido como
-      // coluna visivel - mesmo padrao de PROCEDENCIA/TIPO_ITEM em outros
-      // relatorios. CHEGOU tambem fica oculta mas continua vindo da API -
-      // o filtro "Previsão: Atrasada" abaixo usa ela (ver aplicar). DATA_
-      // CHEGADA não e' usada por nenhum filtro, mas fica oculta em vez de
-      // removida do backend por ser trivial (ver STATUS acima). ID só serve
-      // pra identificar a falta ao atualizar (ver linhaClicavelFaltas).
       colunasOcultas: ["ID", "STATUS", "CHEGOU", "DATA_CHEGADA"],
-      // Clique na linha abre um modal pra atualizar previsão/observação/
-      // marcar chegou (POST /api/suprimentos/faltas-atualizar, que por sua
-      // vez chama o atualizar.asp do app original da Lista de Faltas) - ver
-      // abrirModalFalta. só "atualizar": nunca cria, exclui, ou desmarca
-      // "chegou" (isso exige usuário/senha protegidos no app original).
-      linhaClicavelFaltas: true,
+      linhaClicavelFaltas: !0,
       statusFn: statusFaltasCompra,
-      statusColunas: {
-        "sem-ordem": ["NUM_ORDEM", "ORDEM_DESCRICAO"],
-      },
-      // Mesmos filtros do app original da Lista de Faltas (C:\...\Faltas\js\
-      // app.js, aplicarFiltros()) - aqui client-side, sobre os dados ja
-      // carregados (ver filtrosCliente/montarFiltrosCliente), ja que e' a
-      // mesma fonte de dados e o volume e' pequeno.
+      statusColunas: { "sem-ordem": ["NUM_ORDEM", "ORDEM_DESCRICAO"] },
       filtrosCliente: [
         {
           nome: "previsao",
@@ -447,19 +307,19 @@ window.Janelas.relatorios = (function () {
             { value: "atrasada", label: "Atrasada" },
           ],
           aplicar: function (linha, colunas, valor) {
-            if (!valor) return true;
+            if (!valor) return !0;
             var previsao = linha[colunas.indexOf("PREVISAO_CHEGADA")];
             if (valor === "com") return !!previsao;
             if (valor === "sem") return !previsao;
             if (valor === "atrasada") {
               var chegou = linha[colunas.indexOf("CHEGOU")] === "Sim";
-              if (!previsao || chegou) return false;
+              if (!previsao || chegou) return !1;
               var prev = parseIsoFaltas(previsao);
               var hoje = new Date();
               hoje.setHours(0, 0, 0, 0);
               return !!(prev && prev < hoje);
             }
-            return true;
+            return !0;
           },
         },
         {
@@ -472,8 +332,6 @@ window.Janelas.relatorios = (function () {
             { value: "previsao_ok", label: "Aguardando Recebimento" },
             { value: "recebido", label: "Recebido" },
           ],
-          // Igual ao app original: "Pendentes" (opcao padrao/vazia) mostra
-          // tudo que ainda não chegou, em vez de literalmente "todos".
           aplicar: function (linha, colunas, valor) {
             var status = linha[colunas.indexOf("STATUS")];
             if (!valor) return status !== "recebido";
@@ -482,38 +340,20 @@ window.Janelas.relatorios = (function () {
         },
       ],
     },
-    {
-      id: "suprimentosEstoqueAnalise",
-      grupo: "Suprimentos",
-      label: "Análise de Estoque",
-      // Painel próprio, implementado em relatorios-estoque.js.
-      dashboard: "estoqueAnalise",
-    },
+    { id: "suprimentosEstoqueAnalise", grupo: "Suprimentos", label: "Análise de Estoque", dashboard: "estoqueAnalise" },
     {
       id: "suprimentosExtratoItem",
       grupo: "Suprimentos",
       label: "Extrato de Item",
       endpoint: "/api/estoque/extrato-item",
       params: [
-        {
-          nome: "cod_item",
-          label: "Buscar item para ver o extrato.",
-          tipo: "itemMascara",
-          obrigatorio: true,
-          // Qualquer item (nao so os com estrutura, que e' o padrao do itemMascara).
-          endpointSugestoes: "/api/estoque/itens-sugestao",
-        },
+        { nome: "cod_item", label: "Buscar item para ver o extrato.", tipo: "itemMascara", obrigatorio: !0, endpointSugestoes: "/api/estoque/itens-sugestao" },
         { nome: "dt_ini", label: "De", tipo: "date" },
         { nome: "dt_fim", label: "Até", tipo: "date" },
-        {
-          nome: "almox_id",
-          label: "Depósito",
-          tipo: "select",
-          carregarOpcoes: carregarOpcoesAlmoxarifados,
-        },
+        { nome: "almox_id", label: "Depósito", tipo: "select", dependeDe: "cod_item", carregarOpcoes: carregarOpcoesAlmoxarifados },
       ],
-      buscarAoAbrir: false,
-      ocultarBuscaGeral: true,
+      buscarAoAbrir: !1,
+      ocultarBuscaGeral: !0,
       colunasLabels: {
         DT: "Data",
         ESP: "Esp",
@@ -525,7 +365,6 @@ window.Janelas.relatorios = (function () {
         SALDO_QTDE: "Saldo Qtde.",
         SALDO_VLR: "Saldo Valor",
       },
-      // TIPO_MOV so alimenta a cor da linha (E entrada / S saida / T transferencia).
       colunasOcultas: ["TIPO_MOV"],
       colunasTexto: ["DOCUMENTO"],
       colunasMoeda: ["CUSTO_MED", "SALDO_VLR"],
@@ -542,23 +381,13 @@ window.Janelas.relatorios = (function () {
   function $(id) {
     return document.getElementById(id);
   }
-
   function esc(s) {
     return M ? M.esc(s) : s === null || s === undefined ? "" : String(s);
   }
-
   function feedback(texto) {
     $("relatorios-feedback").textContent = texto || "";
   }
-
-  var GRUPOS_ICONE = {
-    PPCP: "fa-industry",
-    Fiscal: "fa-file-invoice-dollar",
-    Financeiro: "fa-sack-dollar",
-    Suprimentos: "fa-truck-field",
-    "Perfil do Item": "fa-id-card",
-  };
-
+  var GRUPOS_ICONE = { PPCP: "fa-industry", Fiscal: "fa-file-invoice-dollar", Financeiro: "fa-sack-dollar", Suprimentos: "fa-truck-field", "Perfil do Item": "fa-id-card" };
   function montarHub() {
     var hub = $("relatorios-hub");
     hub.innerHTML = "";
@@ -601,37 +430,23 @@ window.Janelas.relatorios = (function () {
       hub.appendChild(secao);
     });
   }
-
   var dadosAtuais = { colunas: [], linhas: [] };
   var buscaToken = 0;
   var itemOrigemToken = 0;
-  // Token unico do modal compartilhado (relatorios-modalDemandas): Demandas da Ordem e Perfil do
-  // Item escrevem nos MESMOS elementos, entao uma resposta atrasada de um nao pode sobrescrever o
-  // render do outro.
   var modalDemandasToken = 0;
-  var ordenacao = { col: -1, asc: true };
+  var ordenacao = { col: -1, asc: !0 };
   var relatorioAtual = null;
-  var buscaSoCodigo = false;
+  var buscaSoCodigo = !1;
   var filtrosClienteValores = {};
-  // Estado do parametro tipo "itemMascara" (ver montarParametros/buscar) -
-  // guarda se o item digitado tem variacoes de mascara cadastradas, pra
-  // obrigar a escolha de uma antes de deixar buscar (estoque/OF/OC do item
-  // raiz variam por configuracao).
-  var mascaraEstado = { obrigatoria: false, itemVerificado: null, token: 0 };
-  // Lista de itens acumulados pelo botao "Adicionar" (modo Adicionar/
-  // Calcular, ver permiteMultiplosItens) - cada item {cod_item, quantidade,
-  // tmasc_item_id, mascaraLabel}.
+  var mascaraEstado = { obrigatoria: !1, itemVerificado: null, token: 0 };
   var itensAcumulados = [];
-
   function ehColunaIdentificadora(nomeCol) {
     var n = nomeCol || "";
     return /(^|_)ID$/i.test(n) || /^NUM_/i.test(n) || /COD_/i.test(n);
   }
-
   function ehColunaMonetaria(nomeCol) {
     return /^(VLR|BASE)_/i.test(nomeCol || "");
   }
-
   function valorNumericoBruto(val) {
     if (val === null || val === undefined || val === "") return null;
     if (typeof val === "number") return val;
@@ -639,7 +454,6 @@ window.Janelas.relatorios = (function () {
     if (!/^-?\d+([.,]\d+)?$/.test(texto)) return null;
     return Number(texto.replace(",", "."));
   }
-
   function formatarValor(val, nomeCol) {
     if (val === null || val === undefined) return "";
     if (typeof val === "string") {
@@ -647,37 +461,16 @@ window.Janelas.relatorios = (function () {
       if (m) return m[3] + "/" + m[2] + "/" + m[1];
     }
     var relCfg = relatorioAtual || {};
-    // Colunas numericas que devem aparecer como texto puro (ex.: numero de documento).
     if ((relCfg.colunasTexto || []).indexOf(nomeCol) !== -1) return val;
     if (!ehColunaIdentificadora(nomeCol)) {
       var n = valorNumericoBruto(val);
       if (n !== null) {
-        var formatado = n.toLocaleString("pt-BR", {
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 2,
-        });
+        var formatado = n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         return ehColunaMonetaria(nomeCol) || (relCfg.colunasMoeda || []).indexOf(nomeCol) !== -1 ? "R$ " + formatado : formatado;
       }
     }
     return val;
   }
-  // Classificacao de status do MPS - compartilhada pelo destaque visual
-  // (fundo colorido) e pelo filtro "Status", pra não ter a regra duplicada.
-  // Só uma categoria por linha, nesta ordem de prioridade (a mais grave
-  // primeiro):
-  //   critico       - projecao de estoque negativa OU cobertura < 0,5 mes
-  //                   (risco de ruptura).
-  //   atencao       - o sistema calculou que precisa produzir/comprar
-  //                   (Nec. Prod. Politica > 0) mas não ha nenhuma ordem em
-  //                   aberto ainda - gap de planejamento, ninguem tomou acao.
-  //   excedente     - cobertura confortavel (> 5 meses) e AINDA ASSIM ha
-  //                   ordem em aberto - possivel excesso, vale revisar se a
-  //                   ordem e' realmente necessaria.
-  //   sem-parametro - não tem Cons. Medio cadastrado (Cobertura Mes fica
-  //                   nula), entao o item não cai em nenhuma das regras
-  //                   acima mesmo que devesse - sinaliza cadastro incompleto.
-  //   null          - nenhuma das situacoes acima (linha "normal").
-
   function statusMps(linha, colunas) {
     var proj = valorNumericoBruto(linha[colunas.indexOf("PROJ_QTDE")]);
     var cobertura = valorNumericoBruto(linha[colunas.indexOf("COBERTURA_MES")]);
@@ -690,15 +483,6 @@ window.Janelas.relatorios = (function () {
     if (medVenda === null || medVenda === 0) return "sem-parametro";
     return null;
   }
-  // Status do relatorio "Posicao de Planejamento por Estrutura" - só duas
-  // categorias (a mais grave vence):
-  //   critico  - Saldo negativo mesmo somando Estoque+OF+OC: falta de
-  //              verdade, precisa de uma NOVA ordem/pedido.
-  //   atencao  - Saldo positivo, mas só porque o Estoque sozinho não
-  //              cobre a necessidade - a cobertura depende de uma OF/OC que
-  //              ja existe mas ainda não chegou. não aparece em "com
-  //              faltas" (o saldo fecha), mas vale cobrar essa ordem, senão
-  //              vira falta se ela atrasar.
   function statusPosicaoEstrutura(linha, colunas) {
     var necessidade = valorNumericoBruto(linha[colunas.indexOf("NECESSIDADE")]) || 0;
     var estoque = valorNumericoBruto(linha[colunas.indexOf("ESTOQUE")]) || 0;
@@ -707,23 +491,11 @@ window.Janelas.relatorios = (function () {
     if (saldo !== null && estoque < necessidade) return "atencao";
     return null;
   }
-
-  // Faltas de Compra - ORDEM_DESCRICAO vem de um "PROCV" feito no backend
-  // contra as ordens abertas do ERP (ver /api/suprimentos/faltas-listar):
-  // "-" significa que o numero de ordem que veio da Lista de Faltas (sistema
-  // externo) não bateu com nenhuma ordem aberta - sinaliza pra conferir se a
-  // falta ainda faz sentido.
   function statusFaltasCompra(linha, colunas) {
     var idxDesc = colunas.indexOf("ORDEM_DESCRICAO");
     if (idxDesc === -1) return null;
     return linha[idxDesc] === "-" ? "sem-ordem" : null;
   }
-
-  // O backend (/api/suprimentos/faltas-listar) já converte as datas da Lista
-  // de Faltas (originalmente DD/MM/AA) para ISO (YYYY-MM-DD), pro front
-  // ordenar/exibir certo (ver _faltas_data_iso no oracle_server.py) - por
-  // isso os valores que chegam aqui (PREVISAO_CHEGADA/DATA_CHEGADA) já vem
-  // em ISO, não em BR.
   function parseIsoFaltas(str) {
     if (!str) return null;
     var partes = String(str).split("-");
@@ -734,13 +506,11 @@ window.Janelas.relatorios = (function () {
     if (!d || !m || !y) return null;
     return new Date(y, m - 1, d);
   }
-
   function brFromIsoFaltas(iso) {
     var partes = String(iso || "").split("-");
     if (partes.length !== 3) return "";
     return partes[2] + "/" + partes[1] + "/" + partes[0].slice(2);
   }
-
   function indicesDivisorGrupo(colunas, grupos) {
     var indices = [];
     if (!grupos || !colunas) return indices;
@@ -749,7 +519,6 @@ window.Janelas.relatorios = (function () {
     }
     return indices;
   }
-
   function renderTabelaGrupos(colunas, grupos) {
     var theadGroupRow = $("relatorios-theadGroupRow");
     theadGroupRow.innerHTML = "";
@@ -781,7 +550,6 @@ window.Janelas.relatorios = (function () {
       i += span;
     }
   }
-
   function renderTabela(colunasOriginais, linhas) {
     var theadRow = $("relatorios-theadRow");
     var tbody = $("relatorios-tbody");
@@ -789,9 +557,6 @@ window.Janelas.relatorios = (function () {
     tbody.innerHTML = "";
     colunasOriginais = colunasOriginais || [];
     var escondidas = (relatorioAtual && relatorioAtual.colunasOcultas) || [];
-    // colunasOriginais/linha mantem TODAS as colunas que vieram da API (inclusive
-    // as escondidas, usadas só pelos filtros); colunas abaixo e' só o que e'
-    // exibido - os indices de ordenacao/click continuam sendo os originais.
     var colunas = colunasOriginais.filter(function (c) {
       return escondidas.indexOf(c) === -1;
     });
@@ -900,11 +665,9 @@ window.Janelas.relatorios = (function () {
       tbody.appendChild(tr);
     });
   }
-
   function tipoItemLabel(tp) {
     return tp === "C" ? "Comprado" : tp === "T" ? "Terceirizado" : tp === "F" ? "Fabricado" : tp || "—";
   }
-
   async function abrirModalDemandas(numOrdem) {
     $("relatorios-modalDemandasTitulo").innerHTML = '<i class="fa-solid fa-diagram-project" style="color:var(--accent)"></i> Demandas da Ordem ' + esc(numOrdem);
     $("relatorios-modalDemandasBody").innerHTML = "<p>Carregando...</p>";
@@ -913,7 +676,7 @@ window.Janelas.relatorios = (function () {
     try {
       var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/ppcp/ordem-demandas?num_ordem=" + encodeURIComponent(numOrdem) + "&empresa_id=" + EMPRESA_ID);
       var data = await res.json();
-      if (minhaChamada !== modalDemandasToken) return; // outro clique ja trocou o modal - descarta resposta atrasada
+      if (minhaChamada !== modalDemandasToken) return;
       if (!res.ok) throw new Error(data.detail || "Falha ao consultar.");
       renderModalDemandas(data);
     } catch (e) {
@@ -921,7 +684,6 @@ window.Janelas.relatorios = (function () {
       $("relatorios-modalDemandasBody").innerHTML = "<p>Erro: " + esc(e.message) + "</p>";
     }
   }
-
   function renderModalDemandas(data) {
     var cab = data.cabecalho || {};
     var html =
@@ -989,24 +751,17 @@ window.Janelas.relatorios = (function () {
     }
     $("relatorios-modalDemandasBody").innerHTML = html;
   }
-
-  // Labels dos parametros de planejamento (bloco PARAM do con_perfil.MKQ
-  // original) - ordem de exibicao segue a mesma da tela original.
   var PERFIL_ITEM_PARAM_LABELS = [
     { col: "TP_PLAN", label: "Tipo Planejamento" },
     { col: "TEMPO_REP", label: "Tempo Reposição", sufixo: " dias" },
     { col: "TEMPO_SEG", label: "Tempo Segurança", sufixo: " dias" },
     { col: "AGRUPAMENTO", label: "Agrup Demandas", sufixo: " dias" },
     { col: "COB_SEG", label: "Cobertura Segurança", sufixo: " dias" },
-    { col: "CONSUMO_MEDIO", label: "Consumo Médio (mensal)", comUnidade: true },
-    { col: "ESTQ_SEG", label: "Estoque Segurança", comUnidade: true },
-    { col: "LOTE_MIN", label: "Lote Mínimo", comUnidade: true },
-    { col: "LOTE_MULT", label: "Lote Múltiplo", comUnidade: true },
+    { col: "CONSUMO_MEDIO", label: "Consumo Médio (mensal)", comUnidade: !0 },
+    { col: "ESTQ_SEG", label: "Estoque Segurança", comUnidade: !0 },
+    { col: "LOTE_MIN", label: "Lote Mínimo", comUnidade: !0 },
+    { col: "LOTE_MULT", label: "Lote Múltiplo", comUnidade: !0 },
   ];
-
-  // Perfil do item: portado de OTM/queries/cli/ppcp/con_perfil.MKQ (ver
-  // /api/perfil-item/detalhe no backend) - abre ao clicar numa linha do
-  // relatorio "Perfil do Item (por Plano)".
   async function abrirModalPerfilItem(itemprId, tmascItemId, codItem, descItem) {
     var plano = valoresParametros(relatorioAtual).plano;
     $("relatorios-modalDemandasTitulo").innerHTML = '<i class="fa-solid fa-id-card" style="color:var(--accent)"></i> Perfil do Item — ' + esc(codItem);
@@ -1027,7 +782,7 @@ window.Janelas.relatorios = (function () {
       var res = await window.Mazi.fetchComTimeout(url);
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Falha ao consultar.");
-      if (minhaChamada !== modalDemandasToken) return; // outro clique ja trocou o modal - descarta resposta atrasada
+      if (minhaChamada !== modalDemandasToken) return;
       $("relatorios-modalDemandasBody").innerHTML = renderModalPerfilItem(data, codItem, descItem);
       var toggleParamResumo = $("perfilItemToggleParamResumo");
       if (toggleParamResumo) {
@@ -1042,19 +797,15 @@ window.Janelas.relatorios = (function () {
       $("relatorios-modalDemandasBody").innerHTML = "<p>Erro: " + esc(e.message) + "</p>";
     }
   }
-
   function renderModalPerfilItem(data, codItem, descItem) {
     var param = (data.parametros && data.parametros.row) || null;
     var paramCol = (data.parametros && data.parametros.columns) || [];
     var unidMed = param ? param[paramCol.indexOf("UNID_MED")] || "" : "";
     var html = '<div class="linha"><b>Item:</b> ' + esc(codItem) + " — " + esc(descItem) + "</div>";
-
     html += '<div class="perfil-item-secao">';
     html += '<button type="button" class="perfil-item-toggle" id="perfilItemToggleParamResumo">' + '<i class="fa-solid fa-chevron-down"></i> Parâmetros e Resumo</button>';
     html += '<div class="perfil-item-conteudo" id="perfilItemConteudoParamResumo">';
     html += '<div style="display:flex;gap:20px;flex-wrap:wrap;margin-top:10px">';
-
-    // Parametros de planejamento
     html += '<div style="flex:1;min-width:260px">';
     html += '<div class="filtros-titulo" style="margin-bottom:6px"><i class="fa-solid fa-sliders"></i> Parâmetros</div>';
     if (!param) {
@@ -1063,19 +814,11 @@ window.Janelas.relatorios = (function () {
       html += '<table class="comp-tabela" style="border:none;border-radius:0;margin:0;width:100%">';
       PERFIL_ITEM_PARAM_LABELS.forEach(function (p) {
         var val = param[paramCol.indexOf(p.col)];
-        // "dias" sao sempre inteiros (sem casas decimais); as quantidades
-        // (comUnidade) seguem o mesmo padrao do con_perfil.MKQ original
-        // (otm_edt_nro(x,4) - 4 casas decimais, não as 2 do formatarValor
-        // generico usado no resto do relatorio).
         var texto;
         if (p.sufixo) {
           texto = Math.round(Number(val) || 0).toLocaleString("pt-BR") + p.sufixo;
         } else if (p.comUnidade) {
-          texto =
-            (Number(val) || 0).toLocaleString("pt-BR", {
-              minimumFractionDigits: 4,
-              maximumFractionDigits: 4,
-            }) + (unidMed ? " " + unidMed : "");
+          texto = (Number(val) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 4, maximumFractionDigits: 4 }) + (unidMed ? " " + unidMed : "");
         } else {
           texto = esc(val);
         }
@@ -1084,8 +827,6 @@ window.Janelas.relatorios = (function () {
       html += "</table>";
     }
     html += "</div>";
-
-    // Resumo (Natureza x Quantidade)
     html += '<div style="flex:1;min-width:260px">';
     html += '<div class="filtros-titulo" style="margin-bottom:6px"><i class="fa-solid fa-layer-group"></i> Resumo</div>';
     var resumoRows = (data.resumo && data.resumo.rows) || [];
@@ -1108,11 +849,9 @@ window.Janelas.relatorios = (function () {
       html += "</table>";
     }
     html += "</div>";
-    html += "</div>"; // fim flex
-    html += "</div>"; // fim perfil-item-conteudo
-    html += "</div>"; // fim perfil-item-secao
-
-    // Linha do tempo (SALDO INICIAL + demandas/ordens, com saldo projetado)
+    html += "</div>";
+    html += "</div>";
+    html += "</div>";
     var dadosRows = (data.dados && data.dados.rows) || [];
     html += '<div class="filtros-titulo" style="margin:16px 0 6px"><i class="fa-solid fa-chart-line"></i> Linha do Tempo</div>';
     if (!dadosRows.length) {
@@ -1158,9 +897,6 @@ window.Janelas.relatorios = (function () {
     }
     return html;
   }
-
-  // Labels amigaveis pros tipos da MAZ_PLANEJAMENTO_PRODUCAO_VW usados no
-  // drill-down (mesma fonte dos totais Ordens/Demandas do MPS).
   var TIPO_PLANEJAMENTO_LABEL = {
     ORD: "Ordem de Fabricação",
     PDC: "Pedido de Compra",
@@ -1168,15 +904,6 @@ window.Janelas.relatorios = (function () {
     PDV_BLQ: "Pedido de Venda (Bloqueado)",
     DEM: "Demanda de Componente (ordem de outro item)",
   };
-
-  // Duplo-clique nas colunas "Ordens"/"Demandas" do MPS. "Ordens" mostra de
-  // onde vem o suprimento do proprio item (ordem de fabricacao ou pedido de
-  // compra); "Demandas" mostra quem esta pedindo o item (pedido de venda +
-  // ordens de fabricacao de OUTROS itens que o consomem como componente).
-  // O modal usado (Ordens x Pedidos de Compra) segue a procedencia do item
-  // nos dois casos. Reaproveita os modais genericos "ordens-modalInfo"/
-  // "pdcompra-modalInfo" (movidos em index.html pra fora das .janela de
-  // origem, senão ficariam escondidos com outra janela ativa).
   async function abrirModalItemOrigem(codItem, itemDesc, procedencia, coluna) {
     var comprado = procedencia === "C";
     var ehDemanda = coluna === "PEDIDOS_VENDA";
@@ -1186,10 +913,6 @@ window.Janelas.relatorios = (function () {
     var tipos = ehDemanda ? ["PDV_LIB", "PDV_BLQ", "DEM"] : comprado ? ["PDC"] : ["ORD"];
     var tituloTipo = ehDemanda ? "Demandas do Item" : comprado ? "Pedidos de Compra em Aberto" : "Ordens de Fabricação Abertas";
     var iconeTitulo = ehDemanda ? "fa-diagram-project" : comprado ? "fa-cart-shopping" : "fa-clipboard-list";
-    // Usa o cabecalho do modal (em vez de repetir o titulo dentro do corpo) -
-    // some' sozinho quando o usuario abrir o botao de "Informacoes do
-    // Relatorio" original de Ordens/Pedidos de Compra depois (eles resetam
-    // esse titulo pro padrao antes de mostrar o conteudo deles).
     var minhaChamada = ++itemOrigemToken;
     $(tituloId).innerHTML = '<i class="fa-solid ' + iconeTitulo + '" style="color:var(--accent)"></i> ' + esc(tituloTipo) + " — " + esc(codItem);
     $(bodyId).innerHTML = "<p>Carregando...</p>";
@@ -1198,26 +921,19 @@ window.Janelas.relatorios = (function () {
       var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/ppcp/item-linhas-planejamento?cod_item=" + encodeURIComponent(codItem) + "&tipos=" + tipos.join(",") + "&empresa_id=" + EMPRESA_ID);
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Falha ao consultar.");
-      if (minhaChamada !== itemOrigemToken) return; // outro duplo-clique ja abriu/trocou o modal - descarta esta resposta atrasada
+      if (minhaChamada !== itemOrigemToken) return;
       $(bodyId).innerHTML = renderListaItemOrigem(data, itemDesc);
     } catch (e) {
       if (minhaChamada !== itemOrigemToken) return;
       $(bodyId).innerHTML = "<p>Erro: " + esc(e.message) + "</p>";
     }
   }
-
-  // Modal "Atualizar Falta" (relatorio Lista de Faltas (Compra), ver
-  // linhaClicavelFaltas) - só cobre atualizar (previsao/observacao/marcar
-  // chegou), nunca criar/excluir/desmarcar chegou (ver comentario no backend
-  // em /api/suprimentos/faltas-atualizar).
   var faltaModalId = null;
   var faltaModalQtdOriginal = "";
-
   function fecharModalFalta() {
     $("relatorios-modalFalta").classList.remove("aberto");
     faltaModalId = null;
   }
-
   function abrirModalFalta(linha, colunas) {
     var idx = function (nome) {
       return colunas.indexOf(nome);
@@ -1258,7 +974,6 @@ window.Janelas.relatorios = (function () {
     $("relatorios-modalFaltaBody").innerHTML = html;
     $("relatorios-modalFalta").classList.add("aberto");
   }
-
   async function salvarModalFalta() {
     var feedbackEl = $("relatorios-modalFalta-feedback");
     if (feedbackEl) feedbackEl.textContent = "";
@@ -1267,8 +982,6 @@ window.Janelas.relatorios = (function () {
     var chegouInput = $("relatorios-modalFalta-chegou");
     var params = new URLSearchParams();
     params.set("id", faltaModalId);
-    // Quantidade só vai se o usuário mudou - assim salvar só previsão/obs
-    // não depende de o atualizar.asp aceitar qtd_falta.
     var qtdInput = $("relatorios-modalFalta-qtd");
     if (qtdInput && qtdInput.value.trim() !== "" && Number(qtdInput.value) !== Number(faltaModalQtdOriginal)) {
       var novaQtd = Number(qtdInput.value);
@@ -1297,14 +1010,12 @@ window.Janelas.relatorios = (function () {
       if (feedbackEl) feedbackEl.textContent = "Erro: " + e.message;
     }
   }
-
   function renderListaItemOrigem(data, itemDesc) {
     var linhas = data.rows || [];
     var cabecalho = itemDesc ? '<div style="margin:0 0 6px;color:var(--text2)">' + esc(itemDesc) + "</div>" : "";
     if (!linhas.length) {
       return cabecalho + '<div class="vazio-aviso">Nada em aberto encontrado para este item.</div>';
     }
-    // Colunas vindas da API: TIPO, QTDE, DT_ENTREGA_IPDV, DETALHE1, DETALHE2
     var html =
       cabecalho +
       '<div class="tabela-grupos-wrap" style="margin-top:10px"><table class="comp-tabela" style="border:none;border-radius:0;margin:0">' +
@@ -1330,7 +1041,6 @@ window.Janelas.relatorios = (function () {
     html += "</tbody></table></div>";
     return html;
   }
-
   function linhasFiltradas() {
     var termo = $("relatorios-busca").value.trim().toLowerCase();
     var colunas = dadosAtuais.colunas;
@@ -1346,7 +1056,7 @@ window.Janelas.relatorios = (function () {
       } else {
         base = base.filter(function (linha) {
           return linha.some(function (val, i) {
-            if (escondidas.indexOf(colunas[i]) !== -1) return false;
+            if (escondidas.indexOf(colunas[i]) !== -1) return !1;
             return val !== null && val !== undefined && String(val).toLowerCase().indexOf(termo) !== -1;
           });
         });
@@ -1362,7 +1072,6 @@ window.Janelas.relatorios = (function () {
     }
     return base;
   }
-
   function linhasOrdenadas(linhas) {
     if (ordenacao.col === -1) return linhas;
     var col = ordenacao.col;
@@ -1378,7 +1087,6 @@ window.Janelas.relatorios = (function () {
     });
     return copia;
   }
-
   function renderizarComFiltroEOrdenacao() {
     var filtradas = linhasFiltradas();
     renderTabela(dadosAtuais.colunas, linhasOrdenadas(filtradas));
@@ -1387,21 +1095,18 @@ window.Janelas.relatorios = (function () {
     else feedback(dadosAtuais.linhas.length + " registro(s).");
     atualizarVisibilidadeFinanceiro();
   }
-
   function alternarOrdenacao(col) {
     if (ordenacao.col === col) {
       ordenacao.asc = !ordenacao.asc;
     } else {
       ordenacao.col = col;
-      ordenacao.asc = true;
+      ordenacao.asc = !0;
     }
     renderizarComFiltroEOrdenacao();
   }
-
   function aplicarFiltroBusca() {
     renderizarComFiltroEOrdenacao();
   }
-
   function valoresParametros(rel) {
     var valores = {};
     (rel.params || []).forEach(function (p) {
@@ -1416,11 +1121,6 @@ window.Janelas.relatorios = (function () {
     });
     return valores;
   }
-
-  // Filtros que agem em cima dos dados ja' carregados (sem nova chamada a
-  // API) - diferente de "params"/montarParametros, que viram query string do
-  // fetch. Cada item de rel.filtrosCliente define como filtrar (aplicar) e
-  // este monta o controle (toggle/select/number) e escuta mudancas.
   function montarFiltrosCliente(rel) {
     var wrap = $("relatorios-filtrosCliente");
     wrap.innerHTML = "";
@@ -1433,7 +1133,7 @@ window.Janelas.relatorios = (function () {
     wrap.style.display = "";
     filtros.forEach(function (f) {
       if (f.tipo === "toggle") {
-        filtrosClienteValores[f.nome] = false;
+        filtrosClienteValores[f.nome] = !1;
         var btn = document.createElement("button");
         btn.type = "button";
         btn.className = "atalho";
@@ -1493,7 +1193,6 @@ window.Janelas.relatorios = (function () {
       }
     });
   }
-
   async function montarParametros(rel) {
     var wrap = $("relatorios-parametros");
     wrap.innerHTML = "";
@@ -1518,7 +1217,6 @@ window.Janelas.relatorios = (function () {
       if (p.tipo === "itemMascara") {
         var wrapperIM = document.createElement("div");
         wrapperIM.className = "param-im-wrap";
-
         var iconeIM = document.createElement("i");
         iconeIM.className = "fa-solid fa-magnifying-glass param-im-icon";
         var campoItemIM = document.createElement("input");
@@ -1529,29 +1227,24 @@ window.Janelas.relatorios = (function () {
         campoItemIM.className = "param-im-input";
         wrapperIM.appendChild(iconeIM);
         wrapperIM.appendChild(campoItemIM);
-
         var listaSugestoesIM = document.createElement("div");
         listaSugestoesIM.style.cssText =
           "display:none;position:absolute;top:100%;left:0;right:0;z-index:20;background:var(--card);" +
           "border:1px solid var(--border);border-radius:6px;margin-top:4px;max-height:220px;overflow-y:auto;" +
           "box-shadow:0 4px 12px rgba(0,0,0,.35)";
         wrapperIM.appendChild(listaSugestoesIM);
-
         wrap.appendChild(wrapperIM);
-
         var selectMascaraIM = document.createElement("select");
         selectMascaraIM.id = "relatorios-param-" + p.nome + "_mascara";
         selectMascaraIM.style.display = "none";
         wrap.appendChild(selectMascaraIM);
-
         var avisoMascaraIM = document.createElement("span");
         avisoMascaraIM.style.cssText = "display:none;color:var(--text2);font-size:12px";
         wrap.appendChild(avisoMascaraIM);
-
         var timerMascaraIM = null;
         var timerSugestoesIM = null;
         var resetarMascaraIM = function () {
-          mascaraEstado.obrigatoria = false;
+          mascaraEstado.obrigatoria = !1;
           mascaraEstado.itemVerificado = null;
           selectMascaraIM.style.display = "none";
           selectMascaraIM.innerHTML = "";
@@ -1563,6 +1256,7 @@ window.Janelas.relatorios = (function () {
         };
         var verificarMascaraIM = async function () {
           var codigo = campoItemIM.value.trim();
+          campoItemIM.dispatchEvent(new CustomEvent("item-definido", { detail: codigo }));
           if (!codigo) {
             resetarMascaraIM();
             return;
@@ -1574,14 +1268,14 @@ window.Janelas.relatorios = (function () {
           try {
             var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/estrutura/mascaras-item?cod_item=" + encodeURIComponent(codigo) + "&empresa_id=" + EMPRESA_ID);
             var data = await res.json();
-            if (minhaChamada !== mascaraEstado.token) return; // digitou outro codigo antes desta resposta chegar
+            if (minhaChamada !== mascaraEstado.token) return;
             if (!res.ok) {
               resetarMascaraIM();
               return;
             }
             var mascaras = data.mascaras || [];
             if (mascaras.length) {
-              mascaraEstado.obrigatoria = true;
+              mascaraEstado.obrigatoria = !0;
               mascaraEstado.itemVerificado = codigo;
               selectMascaraIM.innerHTML = "";
               var optVazia = document.createElement("option");
@@ -1598,7 +1292,7 @@ window.Janelas.relatorios = (function () {
               avisoMascaraIM.textContent = "Máscara.";
               avisoMascaraIM.style.display = "";
             } else {
-              mascaraEstado.obrigatoria = false;
+              mascaraEstado.obrigatoria = !1;
               mascaraEstado.itemVerificado = codigo;
               avisoMascaraIM.style.display = "none";
             }
@@ -1607,10 +1301,6 @@ window.Janelas.relatorios = (function () {
             resetarMascaraIM();
           }
         };
-        // Autocomplete: sugere itens com estrutura cadastrada conforme
-        // digita (busca por prefixo, case-insensitive no backend) - clicar
-        // numa sugestao preenche o campo com a grafia exata do banco e ja
-        // dispara a checagem de mascara pra esse item.
         var buscarSugestoesIM = async function () {
           var termo = campoItemIM.value.trim();
           if (termo.length < 2) {
@@ -1620,7 +1310,7 @@ window.Janelas.relatorios = (function () {
           try {
             var res = await window.Mazi.fetchComTimeout(API_BASE + (p.endpointSugestoes || "/api/estrutura/itens-sugestao") + "?termo=" + encodeURIComponent(termo) + "&empresa_id=" + EMPRESA_ID);
             var data = await res.json();
-            if (campoItemIM.value.trim() !== termo) return; // usuario ja mudou o texto - descarta resposta atrasada
+            if (campoItemIM.value.trim() !== termo) return;
             var itens = (res.ok && data.itens) || [];
             if (!itens.length) {
               esconderSugestoesIM();
@@ -1638,7 +1328,7 @@ window.Janelas.relatorios = (function () {
                 opcao.style.background = "";
               });
               opcao.addEventListener("mousedown", function (e) {
-                e.preventDefault(); // evita o blur do campo antes do clique registrar
+                e.preventDefault();
                 campoItemIM.value = it.cod_item;
                 esconderSugestoesIM();
                 verificarMascaraIM();
@@ -1661,7 +1351,7 @@ window.Janelas.relatorios = (function () {
           if (campoItemIM.value.trim().length >= 2) buscarSugestoesIM();
         });
         campoItemIM.addEventListener("blur", function () {
-          setTimeout(esconderSugestoesIM, 150); // da tempo do mousedown da sugestao disparar antes de esconder
+          setTimeout(esconderSugestoesIM, 150);
         });
         continue;
       }
@@ -1671,20 +1361,37 @@ window.Janelas.relatorios = (function () {
       var campo;
       if (p.tipo === "select") {
         campo = document.createElement("select");
+        var preencherSelect = function (opcoes) {
+          campo.innerHTML = "";
+          (opcoes || []).forEach(function (op) {
+            var opt = document.createElement("option");
+            opt.value = op.value;
+            opt.textContent = op.label;
+            campo.appendChild(opt);
+          });
+        };
         var opcoes = p.opcoes;
         if (!opcoes && typeof p.carregarOpcoes === "function") {
-          try {
-            opcoes = await p.carregarOpcoes();
-          } catch (e) {
-            opcoes = [];
+          var campoPai = p.dependeDe ? $("relatorios-param-" + p.dependeDe) : null;
+          var carregarDoPai = async function (valorPai) {
+            try {
+              return await p.carregarOpcoes(valorPai);
+            } catch (e) {
+              return [];
+            }
+          };
+          opcoes = await carregarDoPai(campoPai ? campoPai.value.trim() : undefined);
+          if (campoPai) {
+            var tokenPai = 0;
+            campoPai.addEventListener("item-definido", async function (ev) {
+              var meuToken = ++tokenPai;
+              var novas = await carregarDoPai(ev.detail);
+              if (meuToken !== tokenPai) return;
+              preencherSelect(novas);
+            });
           }
         }
-        (opcoes || []).forEach(function (op) {
-          var opt = document.createElement("option");
-          opt.value = op.value;
-          opt.textContent = op.label;
-          campo.appendChild(opt);
-        });
+        preencherSelect(opcoes);
         if (p.padrao !== undefined) campo.value = p.padrao;
       } else if (p.tipo === "checkbox") {
         campo = document.createElement("input");
@@ -1723,7 +1430,6 @@ window.Janelas.relatorios = (function () {
         adicionarItemAcumulado(rel);
       });
       wrap.appendChild(btnAdicionar);
-
       var btnCalcular = document.createElement("button");
       btnCalcular.type = "button";
       btnCalcular.className = "btn-limpar";
@@ -1732,7 +1438,6 @@ window.Janelas.relatorios = (function () {
         calcularItensAcumulados(rel);
       });
       wrap.appendChild(btnCalcular);
-
       var listaAcumulados = document.createElement("div");
       listaAcumulados.id = "relatorios-itensAcumulados";
       listaAcumulados.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;width:100%";
@@ -1740,11 +1445,6 @@ window.Janelas.relatorios = (function () {
       renderizarChipsAcumulados();
     }
   }
-
-  // Pega o codigo/quantidade/mascara digitados agora nos campos do
-  // parametro "itemMascara"/"quantidade" e poe na lista de itens
-  // acumulados (ver permiteMultiplosItens) - limpa os campos em seguida pra
-  // o usuario digitar o proximo item.
   function adicionarItemAcumulado(rel) {
     var paramItem = (rel.params || []).find(function (p) {
       return p.tipo === "itemMascara";
@@ -1776,20 +1476,11 @@ window.Janelas.relatorios = (function () {
       tmascItemId = Number(selectMascaraEl.value);
       mascaraLabel = selectMascaraEl.options[selectMascaraEl.selectedIndex].textContent;
     }
-    itensAcumulados.push({
-      cod_item: codigo,
-      quantidade: quantidade,
-      tmasc_item_id: tmascItemId,
-      mascaraLabel: mascaraLabel,
-    });
+    itensAcumulados.push({ cod_item: codigo, quantidade: quantidade, tmasc_item_id: tmascItemId, mascaraLabel: mascaraLabel });
     feedback("");
     campoItem.value = "";
     campoQtde.value = paramQtde.padrao || 1;
-    mascaraEstado = {
-      obrigatoria: false,
-      itemVerificado: null,
-      token: mascaraEstado.token,
-    };
+    mascaraEstado = { obrigatoria: !1, itemVerificado: null, token: mascaraEstado.token };
     var selectMascaraLimpar = $("relatorios-param-" + paramItem.nome + "_mascara");
     if (selectMascaraLimpar) {
       selectMascaraLimpar.style.display = "none";
@@ -1798,7 +1489,6 @@ window.Janelas.relatorios = (function () {
     renderizarChipsAcumulados();
     campoItem.focus();
   }
-
   function renderizarChipsAcumulados() {
     var cont = $("relatorios-itensAcumulados");
     if (!cont) return;
@@ -1821,7 +1511,6 @@ window.Janelas.relatorios = (function () {
     var contadorEl = $("relatorios-qtdAcumulados");
     if (contadorEl) contadorEl.textContent = itensAcumulados.length;
   }
-
   async function calcularItensAcumulados(rel) {
     if (!itensAcumulados.length) {
       feedback("Adicione pelo menos um item antes de calcular.");
@@ -1831,16 +1520,13 @@ window.Janelas.relatorios = (function () {
     M.showLoading("Calculando posição dos itens...");
     var minhaBusca = ++buscaToken;
     try {
-      var qs = new URLSearchParams({
-        empresa_id: String(EMPRESA_ID),
-        itens: JSON.stringify(itensAcumulados),
-      });
+      var qs = new URLSearchParams({ empresa_id: String(EMPRESA_ID), itens: JSON.stringify(itensAcumulados) });
       var res = await window.Mazi.fetchComTimeout(API_BASE + rel.endpointMultiplosItens + "?" + qs.toString());
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Falha ao consultar.");
       if (minhaBusca !== buscaToken) return;
       dadosAtuais = { colunas: data.columns, linhas: data.rows };
-      ordenacao = { col: -1, asc: true };
+      ordenacao = { col: -1, asc: !0 };
       renderizarComFiltroEOrdenacao();
       if (data.avisos && data.avisos.length) {
         feedback($("relatorios-feedback").textContent + " " + data.avisos.join(" "));
@@ -1852,7 +1538,6 @@ window.Janelas.relatorios = (function () {
       if (minhaBusca === buscaToken) M.hideLoading();
     }
   }
-
   async function buscar(rel) {
     var valores = valoresParametros(rel);
     for (var i = 0; i < (rel.params || []).length; i++) {
@@ -1880,9 +1565,9 @@ window.Janelas.relatorios = (function () {
       var res = await window.Mazi.fetchComTimeout(API_BASE + rel.endpoint + (qs ? "?" + qs : ""));
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Falha ao consultar.");
-      if (minhaBusca !== buscaToken) return; // uma busca mais nova ja comecou - descarta esta resposta atrasada
+      if (minhaBusca !== buscaToken) return;
       dadosAtuais = { colunas: data.columns, linhas: data.rows };
-      ordenacao = { col: -1, asc: true };
+      ordenacao = { col: -1, asc: !0 };
       $("relatorios-busca").value = "";
       renderizarComFiltroEOrdenacao();
     } catch (e) {
@@ -1892,18 +1577,17 @@ window.Janelas.relatorios = (function () {
       if (minhaBusca === buscaToken) M.hideLoading();
     }
   }
-
   async function abrirRelatorio(rel) {
     $("relatorios-hub").style.display = "none";
     $("relatorios-visualizacao").style.display = "block";
     $("relatorios-tituloRelatorio").textContent = rel.label;
     relatorioAtual = rel;
     dadosAtuais = { colunas: [], linhas: [] };
-    ordenacao = { col: -1, asc: true };
-    mascaraEstado = { obrigatoria: false, itemVerificado: null, token: 0 };
+    ordenacao = { col: -1, asc: !0 };
+    mascaraEstado = { obrigatoria: !1, itemVerificado: null, token: 0 };
     itensAcumulados = [];
     $("relatorios-busca").value = "";
-    buscaSoCodigo = false;
+    buscaSoCodigo = !1;
     $("relatorios-busca").placeholder = "Buscar em qualquer coluna...";
     var toggleSoCodigo = $("relatorios-toggleSoCodigo");
     toggleSoCodigo.classList.remove("ativo");
@@ -1932,64 +1616,45 @@ window.Janelas.relatorios = (function () {
     atualizarVisibilidadeFinanceiro();
     montarFiltrosCliente(rel);
     await montarParametros(rel);
-    if (rel.buscarAoAbrir === false) {
+    if (rel.buscarAoAbrir === !1) {
       feedback("Informe os filtros desejados e clique em Buscar.");
     } else {
       buscar(rel);
     }
   }
-
   function voltar() {
     $("relatorios-visualizacao").style.display = "none";
     $("relatorios-hub").style.display = "block";
     $("relatorios-container").classList.remove("largo");
   }
-
   var graficoMensal = null;
   var graficosBarra = {};
   var faturamentoToken = 0;
-  // Senha do grafico mensal: so em memoria (nada em localStorage), e
-  // descartada ao sair da tela de Faturamento - reabrir pede de novo. Quem
-  // valida e o backend (header X-Senha-Faturamento, 401 se errada).
   var senhaFaturamentoMensal = null;
-
   function corGrafico() {
     return getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#3b82f6";
   }
-
   function faturamentoFeedback(texto) {
     $("faturamento-feedback").textContent = texto || "";
   }
-
   function formatarMoedaBR(valor) {
-    return (
-      "R$ " +
-      (Number(valor) || 0).toLocaleString("pt-BR", {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      })
-    );
+    return "R$ " + (Number(valor) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
-
   function formatarDataBR(iso) {
     if (!iso) return "";
     var partes = String(iso).split("-");
     return partes.length === 3 ? partes[2] + "/" + partes[1] + "/" + partes[0] : iso;
   }
-
   async function carregarFaturamentoResumoMes(senha) {
-    var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/fiscal/faturamento-resumo-mes?empresa_id=" + EMPRESA_ID, {
-      headers: { "X-Senha-Faturamento": senha || "" },
-    });
+    var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/fiscal/faturamento-resumo-mes?empresa_id=" + EMPRESA_ID, { headers: { "X-Senha-Faturamento": senha || "" } });
     if (res.status === 401) {
       var erroSenha = new Error("Senha incorreta.");
-      erroSenha.senhaInvalida = true;
+      erroSenha.senhaInvalida = !0;
       throw erroSenha;
     }
     if (!res.ok) throw new Error("HTTP " + res.status);
     return res.json();
   }
-
   function renderizarCardsFaturamento(dados) {
     $("faturamento-resumoProdutos").textContent = formatarMoedaBR(dados.produtos);
     $("faturamento-resumoImpostos").textContent = formatarMoedaBR(dados.impostos);
@@ -1998,14 +1663,11 @@ window.Janelas.relatorios = (function () {
     $("faturamento-resumoTotal").textContent = formatarMoedaBR(dados.total);
     $("faturamento-resumoPeriodo").textContent = "Período: " + formatarDataBR(dados.dt_ini) + " a " + formatarDataBR(dados.dt_fim);
   }
-
   async function carregarFaturamentoMensal(senha) {
-    var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/fiscal/faturamento-mensal?empresa_id=" + EMPRESA_ID, {
-      headers: { "X-Senha-Faturamento": senha || "" },
-    });
+    var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/fiscal/faturamento-mensal?empresa_id=" + EMPRESA_ID, { headers: { "X-Senha-Faturamento": senha || "" } });
     if (res.status === 401) {
       var erroSenha = new Error("Senha incorreta.");
-      erroSenha.senhaInvalida = true;
+      erroSenha.senhaInvalida = !0;
       throw erroSenha;
     }
     if (!res.ok) throw new Error("HTTP " + res.status);
@@ -2025,29 +1687,21 @@ window.Janelas.relatorios = (function () {
     }
     return { labels: labels, valores: valores };
   }
-
   async function carregarFaturamentoAgrupado(endpoint, ordem, dtIni, dtFim) {
-    var qs = new URLSearchParams({
-      empresa_id: String(EMPRESA_ID),
-      order_by: ordem,
-      limit: "15",
-    });
+    var qs = new URLSearchParams({ empresa_id: String(EMPRESA_ID), order_by: ordem, limit: "15" });
     if (dtIni) qs.set("dt_ini", dtIni);
     if (dtFim) qs.set("dt_fim", dtFim);
     var res = await window.Mazi.fetchComTimeout(API_BASE + endpoint + "?" + qs.toString());
     var data = await res.json();
     return data.rows || [];
   }
-
-  // Chart.js e carregado sob demanda (so quando um relatorio com grafico abre).
   function comChart(fn) {
-    if (window.Chart) return true;
+    if (window.Chart) return !0;
     window.Mazi.carregarScript(window.Mazi.LIBS.chart).then(fn, function (e) {
       console.error(e);
     });
-    return false;
+    return !1;
   }
-
   function renderizarGraficoMensal(dados) {
     if (
       !comChart(function () {
@@ -2058,28 +1712,10 @@ window.Janelas.relatorios = (function () {
     if (graficoMensal) graficoMensal.destroy();
     graficoMensal = new Chart($("faturamento-chartMensal").getContext("2d"), {
       type: "bar",
-      data: {
-        labels: dados.labels,
-        datasets: [
-          {
-            label: "Faturamento",
-            data: dados.valores,
-            backgroundColor: corGrafico(),
-          },
-        ],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: { display: false },
-          title: { display: true, text: "Faturamento - últimos 12 meses" },
-        },
-        scales: { y: { beginAtZero: true } },
-      },
+      data: { labels: dados.labels, datasets: [{ label: "Faturamento", data: dados.valores, backgroundColor: corGrafico() }] },
+      options: { responsive: !0, maintainAspectRatio: !1, plugins: { legend: { display: !1 }, title: { display: !0, text: "Faturamento - últimos 12 meses" } }, scales: { y: { beginAtZero: !0 } } },
     });
   }
-
   function renderizarGraficoBarra(canvasId, rows, valorIdx, titulo) {
     if (
       !comChart(function () {
@@ -2104,19 +1740,9 @@ window.Janelas.relatorios = (function () {
           },
         ],
       },
-      options: {
-        indexAxis: "y",
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: { display: false },
-          title: { display: true, text: titulo },
-        },
-        scales: { x: { beginAtZero: true } },
-      },
+      options: { indexAxis: "y", responsive: !0, maintainAspectRatio: !1, plugins: { legend: { display: !1 }, title: { display: !0, text: titulo } }, scales: { x: { beginAtZero: !0 } } },
     });
   }
-
   async function atualizarFaturamento() {
     faturamentoFeedback("Carregando...");
     var minhaExec = ++faturamentoToken;
@@ -2126,12 +1752,10 @@ window.Janelas.relatorios = (function () {
     try {
       var dtIni = $("faturamento-dtIni").value;
       var dtFim = $("faturamento-dtFim").value;
-      // Cards do resumo + grafico mensal: so com a senha ja digitada nesta
-      // visita a tela (ver desbloquearGraficoMensal).
       if (senhaFaturamentoMensal) {
         try {
           var resumoMes = await carregarFaturamentoResumoMes(senhaFaturamentoMensal);
-          if (!aindaValido()) return; // clique/atualizacao mais nova em andamento - descarta esta rodada inteira
+          if (!aindaValido()) return;
           renderizarCardsFaturamento(resumoMes);
           var mensal = await carregarFaturamentoMensal(senhaFaturamentoMensal);
           if (!aindaValido()) return;
@@ -2159,7 +1783,6 @@ window.Janelas.relatorios = (function () {
       faturamentoFeedback("Erro: " + e.message);
     }
   }
-
   function abrirFaturamento() {
     $("relatorios-hub").style.display = "none";
     $("relatorios-faturamento").style.display = "block";
@@ -2167,13 +1790,11 @@ window.Janelas.relatorios = (function () {
     $("faturamento-dtFim").value = hojeISO();
     atualizarFaturamento();
   }
-
   function voltarFaturamento() {
     $("relatorios-faturamento").style.display = "none";
     $("relatorios-hub").style.display = "block";
     bloquearGraficoMensal("");
   }
-
   function bloquearGraficoMensal(mensagemErro) {
     senhaFaturamentoMensal = null;
     if (graficoMensal) {
@@ -2190,7 +1811,6 @@ window.Janelas.relatorios = (function () {
     $("faturamento-senhaMensal").value = "";
     $("faturamento-senhaMensalErro").textContent = mensagemErro || "";
   }
-
   async function desbloquearGraficoMensal(ev) {
     ev.preventDefault();
     var senha = $("faturamento-senhaMensal").value;
@@ -2212,12 +1832,6 @@ window.Janelas.relatorios = (function () {
       $("faturamento-senhaMensalErro").textContent = e.senhaInvalida ? "Senha incorreta." : "Erro: " + e.message;
     }
   }
-  // Impressao da lista atual (respeitando busca/filtros/ordenacao) - mesmo
-  // esquema do "Imprimir estrutura completa" da janela Estrutura (nova aba,
-  // tabela HTML, chama print()). Quando o relatorio define
-  // colunaIndentacao (ex: NUM_LLC no relatorio de Posicao por Estrutura),
-  // usa o valor dessa coluna pra recuar visualmente o Código, reforcando a
-  // hierarquia - like a estrutura impressa la.
   function imprimirRelatorioAtual() {
     if (!relatorioAtual) return;
     var colunasOriginais = dadosAtuais.colunas || [];
@@ -2295,45 +1909,25 @@ window.Janelas.relatorios = (function () {
       janela.print();
     };
   }
-
   function moedaBR(valor) {
-    return (Number(valor) || 0).toLocaleString("pt-BR", {
-      style: "currency",
-      currency: "BRL",
-    });
+    return (Number(valor) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   }
-
   function numeroBR(valor) {
-    return (Number(valor) || 0).toLocaleString("pt-BR", {
-      maximumFractionDigits: 4,
-    });
+    return (Number(valor) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 4 });
   }
-
-  // Item barato (parafuso a R$ 0,4209) arredondado pra 2 casas nao fecha com o
-  // total da linha; nesse caso mostra 4 casas pra conta bater na conferencia.
   function moedaBRPrecisa(valor) {
     var n = Number(valor) || 0;
     if (n !== 0 && Math.abs(n) < 1) {
-      return (
-        "R$ " +
-        n.toLocaleString("pt-BR", {
-          minimumFractionDigits: 4,
-          maximumFractionDigits: 4,
-        })
-      );
+      return "R$ " + n.toLocaleString("pt-BR", { minimumFractionDigits: 4, maximumFractionDigits: 4 });
     }
     return moedaBR(n);
   }
-
   function atualizarVisibilidadeFinanceiro() {
     var btn = $("relatorios-btnFinanceiro");
     if (!btn) return;
     var temDados = !!(relatorioAtual && relatorioAtual.relatorioFinanceiro && dadosAtuais.linhas && dadosAtuais.linhas.length);
     btn.style.display = temDados ? "" : "none";
   }
-
-  // As maquinas "que o usuario mandou produzir": no modo Adicionar/Calcular
-  // sao os itens acumulados; no modo normal e' o unico item do formulario.
   function itensRaizFinanceiro() {
     if (itensAcumulados.length) {
       return itensAcumulados.map(function (item) {
@@ -2346,10 +1940,6 @@ window.Janelas.relatorios = (function () {
     if (!codigo || !quantidade || quantidade <= 0) return [];
     return [{ cod_item: codigo, quantidade: quantidade }];
   }
-
-  // Le os dados completos do ultimo fetch (dadosAtuais.linhas), nao o que
-  // sobrou dos filtros de tela - a falta de MP existe independente do filtro
-  // que o usuario deixou ligado.
   function itensFaltaFinanceiro() {
     var colunas = dadosAtuais.colunas || [];
     var idxTipo = colunas.indexOf("TIPO_ITEM");
@@ -2361,13 +1951,9 @@ window.Janelas.relatorios = (function () {
         return linha[idxTipo] === "C" && Number(linha[idxSaldo]) < 0;
       })
       .map(function (linha) {
-        return {
-          cod_item: linha[idxCod],
-          saldo_negativo: Math.abs(Number(linha[idxSaldo])),
-        };
+        return { cod_item: linha[idxCod], saldo_negativo: Math.abs(Number(linha[idxSaldo])) };
       });
   }
-
   function linhasMaquinas(itens) {
     return itens
       .map(function (item) {
@@ -2388,16 +1974,11 @@ window.Janelas.relatorios = (function () {
       })
       .join("");
   }
-
   function linhasMateriaPrima(itens) {
     return itens
       .map(function (item) {
         var um = item.um_estoque ? " " + esc(item.um_estoque) : "";
-        // O lote minimo elevou a compra acima da necessidade - destaca, porque e'
-        // a diferenca entre o que falta e o que o comprador vai ter que pedir.
         var subiuPorLote = Number(item.qtde_comprar) > Number(item.qtde_falta);
-        // Preco da NF vira referencia quando a unidade de compra difere da de
-        // estoque (parafuso cotado por cento, consumido por peca).
         var refNf = item.um_nf && item.um_nf !== item.um_estoque ? "<div class='ref'>" + moedaBRPrecisa(item.preco_nf) + "/" + esc(item.um_nf) + "</div>" : "";
         return (
           "<tr><td>" +
@@ -2424,22 +2005,17 @@ window.Janelas.relatorios = (function () {
       })
       .join("");
   }
-
   function htmlRelatorioFinanceiro(data) {
     var maquinas = data.maquinas || [];
     var fornecedores = data.fornecedores || [];
     var semPreco = data.sem_preco || [];
     var faturamento = Number(data.faturamento_total) || 0;
     var custoMp = Number(data.custo_mp_total) || 0;
-
-    // Sem largura fixa cada tabela se auto-dimensiona pelo proprio conteudo e as
-    // colunas numericas caem em posicoes diferentes de um fornecedor pro outro.
     var COLS_MAQ = "<colgroup><col style='width:15%'><col style='width:43%'><col style='width:12%'><col style='width:15%'><col style='width:15%'></colgroup>";
     var COLS_MP =
       "<colgroup><col style='width:13%'><col style='width:31%'><col style='width:11%'><col style='width:9%'><col style='width:12%'><col style='width:12%'><col style='width:12%'></colgroup>";
     var CABECALHO_MP =
       "<thead><tr><th>Código</th><th>Descrição</th><th class='num'>Falta</th><th class='num'>Lote mín.</th><th class='num'>A Comprar</th><th class='num'>Preço unit.</th><th class='num'>Total</th></tr></thead>";
-
     var htmlMaquinas =
       "<table>" +
       COLS_MAQ +
@@ -2448,7 +2024,6 @@ window.Janelas.relatorios = (function () {
       "</tbody><tfoot><tr><td colspan='4'>Faturamento total</td><td class='num'>" +
       moedaBR(faturamento) +
       "</td></tr></tfoot></table>";
-
     var htmlFornecedores = fornecedores.length
       ? fornecedores
           .map(function (forn) {
@@ -2470,7 +2045,6 @@ window.Janelas.relatorios = (function () {
         moedaBR(custoMp) +
         "</div>"
       : "<p class='vazio'>Nenhuma matéria-prima em falta.</p>";
-
     var htmlSemPreco = semPreco.length
       ? "<h2>Sem preço cadastrado</h2><p class='nota'>Não há nota fiscal de entrada histórica para estes itens — o custo abaixo não entra no total.</p>" +
         "<table>" +
@@ -2499,12 +2073,9 @@ window.Janelas.relatorios = (function () {
           .join("") +
         "</tbody></table>"
       : "";
-
     return (
       "<!doctype html><html lang='pt-BR'><head><meta charset='UTF-8'><title>Relatório Financeiro de Produção</title><style>" +
       "@page{size:A4 portrait;margin:14mm}" +
-      // Na tela a aba abre na largura toda do monitor e as colunas esticam; o
-      // limite faz a visualizacao bater com a caixa do A4 da impressao.
       "body{font-family:Arial,Helvetica,sans-serif;color:#111;font-size:11px;max-width:182mm;margin:0 auto;padding:8mm}" +
       "@media print{body{max-width:none;margin:0;padding:0}}" +
       "h1{font-size:16px;margin:0 0 2px 0}" +
@@ -2535,7 +2106,6 @@ window.Janelas.relatorios = (function () {
       "</body></html>"
     );
   }
-
   async function gerarRelatorioFinanceiro() {
     if (!relatorioAtual) return;
     var raiz = itensRaizFinanceiro();
@@ -2544,8 +2114,6 @@ window.Janelas.relatorios = (function () {
       return;
     }
     feedback("");
-    // A aba precisa ser aberta ainda dentro do gesto do clique: depois do await
-    // o navegador nao trata mais a chamada como acao do usuario e bloqueia o pop-up.
     var janela = window.open("", "_blank");
     if (!janela) {
       feedback("O navegador bloqueou a janela do relatório. Permita pop-ups pra este site e tente novamente.");
@@ -2556,11 +2124,7 @@ window.Janelas.relatorios = (function () {
     );
     M.showLoading("Gerando relatório financeiro...");
     try {
-      var qs = new URLSearchParams({
-        empresa_id: String(EMPRESA_ID),
-        itens_raiz: JSON.stringify(raiz),
-        itens_falta: JSON.stringify(itensFaltaFinanceiro()),
-      });
+      var qs = new URLSearchParams({ empresa_id: String(EMPRESA_ID), itens_raiz: JSON.stringify(raiz), itens_falta: JSON.stringify(itensFaltaFinanceiro()) });
       var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/ppcp/relatorio-financeiro?" + qs.toString());
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Falha ao gerar o relatório financeiro.");
@@ -2578,7 +2142,6 @@ window.Janelas.relatorios = (function () {
       M.hideLoading();
     }
   }
-
   function montar() {
     M = window.Mazi;
     montarHub();
@@ -2610,11 +2173,6 @@ window.Janelas.relatorios = (function () {
       if (e.target === e.currentTarget) fecharModalFalta();
     });
     $("relatorios-modalFaltaSalvar").addEventListener("click", salvarModalFalta);
-    // Fechar dos modais genericos de Ordens/Pedidos de Compra (reaproveitados
-    // no drill-down do MPS, ver abrirModalItemOrigem) - registrados aqui
-    // porque as janelas Ordens/Pedidos de Compra só montam (e ligam seus
-    // proprios botoes de fechar) na primeira vez que sao abertas, o que pode
-    // nunca ter acontecido se o usuario for direto pra Relatórios.
     $("ordens-fecharModal").addEventListener("click", function () {
       $("ordens-modalInfo").classList.remove("aberto");
     });

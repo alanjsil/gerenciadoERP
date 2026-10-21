@@ -4,11 +4,12 @@
   "lsp": true,
 
   "mcp": {
-    "oracle": {
-      "type": "local",
-      "command": ["node", "C:\\oracle-mcp-server\\dist\\index.js"],
-      "cwd": "C:\\oracle-mcp-server",
-      "enabled": true
+    "servers": {
+      "oracle": {
+        "type": "local",
+        "command": ["node", "C:\\oracle-mcp-server\\dist\\index.js"],
+        "cwd": "C:\\oracle-mcp-server"
+      }
     }
   },
 

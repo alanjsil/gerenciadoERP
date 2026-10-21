@@ -1,21 +1,5 @@
-// MAZI Mobile - Ordens de Producao (OF) + Pedidos de Compra + Estoque +
-// Estrutura + Faltas (public/mobile.html).
-// Autocontido de proposito: nao depende de main-logic.js / janelas/*.js,
-// entao nada daqui muda a versao desktop. Usa as MESMAS rotas da versao
-// desktop (/api/ordens-producao/listar, /api/ordens-producao/detalhe,
-// /api/suprimentos/faltas-listar, /api/suprimentos/faltas-atualizar,
-// /api/estoque/saldo, /api/pedidos-compra/listar, /api/estrutura/listar) e a
-// MESMA chave de empresa no localStorage (mazi_empresa_id) e de tema
-// (mazi_tema).
-//
-// Cada aba e' um "modulo" com o mesmo desenho: um objeto de estado com os
-// dados crus (null = ainda nao carregado), uma funcao <x>DeApi que normaliza
-// a resposta, uma filtrar<X>() que aplica os filtros do topo e chama
-// iniciarLista(), e uma carregar<X>() que bate no endpoint. O array VIEWS no
-// fim do arquivo amarra tudo na navegacao.
 (function () {
   "use strict";
-
   var EMPRESA_KEY = "mazi_empresa_id";
   var VIEW_KEY = "mazi_mobile_view";
   var EMPRESAS = [
@@ -23,9 +7,8 @@
     { id: 3, nome: "Mazi Automotiva" },
     { id: 5, nome: "Castersul" },
   ];
-  var LOTE = 40; // cards renderizados por vez (scroll infinito)
+  var LOTE = 40;
   var TIMEOUT_MS = 60000;
-
   function $(id) {
     return document.getElementById(id);
   }
@@ -44,28 +27,16 @@
   function esc(s) {
     if (s === null || s === undefined) return "";
     return String(s).replace(/[&<>"']/g, function (c) {
-      return {
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&#39;",
-      }[c];
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   }
   function fmtN(v, casas) {
     var n = Number(v || 0);
     if (casas === undefined) casas = n % 1 === 0 ? 0 : 2;
-    return n.toLocaleString("pt-BR", {
-      minimumFractionDigits: casas,
-      maximumFractionDigits: Math.max(casas, 2),
-    });
+    return n.toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: Math.max(casas, 2) });
   }
   function fmtBRL(v) {
-    return Number(v || 0).toLocaleString("pt-BR", {
-      style: "currency",
-      currency: "BRL",
-    });
+    return Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   }
   function isoParaData(iso) {
     var p = String(iso || "")
@@ -81,13 +52,9 @@
       .split("-");
     return p.length === 3 ? p[2] + "/" + p[1] + "/" + p[0].slice(2) : "";
   }
-  // "DD/MM/YYYY" (formato que o backend manda em dtEmissao/dtEntrega) ->
-  // "DD/MM/AA", que e' o que cabe num card de celular.
   function brCurto(br) {
     var p = String(br || "").split("/");
-    return p.length === 3
-      ? p[0] + "/" + p[1] + "/" + p[2].slice(2)
-      : String(br || "");
+    return p.length === 3 ? p[0] + "/" + p[1] + "/" + p[2].slice(2) : String(br || "");
   }
   function arred(v, casas) {
     var f = Math.pow(10, casas);
@@ -110,7 +77,6 @@
       t = setTimeout(fn, ms);
     };
   }
-
   function empresaId() {
     var v = Number(lsGet(EMPRESA_KEY));
     return EMPRESAS.some(function (e) {
@@ -119,7 +85,6 @@
       ? v
       : 1;
   }
-
   async function api(url, opcoes) {
     opcoes = opcoes || {};
     var ctrl = new AbortController();
@@ -133,23 +98,15 @@
       try {
         data = await res.json();
       } catch (e) {}
-      if (!res.ok)
-        throw new Error((data && data.detail) || "Erro " + res.status);
+      if (!res.ok) throw new Error((data && data.detail) || "Erro " + res.status);
       return data;
     } catch (e) {
-      if (e && e.name === "AbortError")
-        throw new Error("Tempo limite excedido (" + TIMEOUT_MS / 1000 + "s).", {
-          cause: e,
-        });
+      if (e && e.name === "AbortError") throw new Error("Tempo limite excedido (" + TIMEOUT_MS / 1000 + "s).", { cause: e });
       throw e;
     } finally {
       clearTimeout(timer);
     }
   }
-
-  // ------------------------------------------------------------------
-  // Toast
-  // ------------------------------------------------------------------
   var toastTimer;
   function toast(msg, erro) {
     var el = $("m-toast");
@@ -164,20 +121,10 @@
       erro ? 4500 : 2500,
     );
   }
-
-  // ------------------------------------------------------------------
-  // Bottom sheet (com suporte ao botao/gesto "voltar" do Android)
-  // ------------------------------------------------------------------
-  var sheetAberto = false;
-  // Navegacao dentro do sheet (Compras: item -> pedido; Estrutura: produto ->
-  // componente -> pai ...). Cada "abrir*" recebe um callback `voltar` que
-  // redesenha a tela anterior; htmlVoltar() emite o botao quando ha um. O
-  // botao/gesto "voltar" do Android continua fechando o sheet inteiro.
+  var sheetAberto = !1;
   var voltarSheet = null;
   function htmlVoltar() {
-    return voltarSheet
-      ? '<button class="m-voltar" data-acao="voltar"><i class="fa-solid fa-arrow-left"></i>Voltar</button>'
-      : "";
+    return voltarSheet ? '<button class="m-voltar" data-acao="voltar"><i class="fa-solid fa-arrow-left"></i>Voltar</button>' : "";
   }
   function abrirSheet(titulo, corpoHtml, rodapeHtml) {
     $("m-sheetTitulo").innerHTML = titulo;
@@ -188,7 +135,7 @@
     $("m-sheet").classList.add("aberto");
     $("m-sheetScrim").classList.add("aberto");
     if (!sheetAberto) {
-      sheetAberto = true;
+      sheetAberto = !0;
       try {
         history.pushState({ mSheet: 1 }, "");
       } catch (e) {}
@@ -196,10 +143,9 @@
   }
   function fecharSheet(viaHistorico) {
     if (!sheetAberto) return;
-    sheetAberto = false;
+    sheetAberto = !1;
     voltarSheet = null;
-    if (document.activeElement && document.activeElement.blur)
-      document.activeElement.blur();
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     $("m-sheet").classList.remove("aberto");
     $("m-sheet").style.transform = "";
     $("m-sheetScrim").classList.remove("aberto");
@@ -210,10 +156,8 @@
     }
   }
   window.addEventListener("popstate", function () {
-    if (sheetAberto) fecharSheet(true);
+    if (sheetAberto) fecharSheet(!0);
   });
-
-  // arrastar pra baixo pela alca/cabecalho fecha o sheet
   (function () {
     var y0 = null,
       dy = 0;
@@ -234,20 +178,13 @@
       else $("m-sheet").style.transform = "";
       y0 = null;
     }
-    [
-      document.querySelector(".m-sheet-alca"),
-      document.querySelector(".m-sheet-cab"),
-    ].forEach(function (el) {
-      el.addEventListener("touchstart", ini, { passive: true });
-      el.addEventListener("touchmove", mov, { passive: true });
+    [document.querySelector(".m-sheet-alca"), document.querySelector(".m-sheet-cab")].forEach(function (el) {
+      el.addEventListener("touchstart", ini, { passive: !0 });
+      el.addEventListener("touchmove", mov, { passive: !0 });
       el.addEventListener("touchend", fim);
       el.addEventListener("touchcancel", fim);
     });
   })();
-
-  // ------------------------------------------------------------------
-  // Lista com scroll infinito
-  // ------------------------------------------------------------------
   var render = { dados: [], mostrados: 0, alvo: null, fn: null };
   function iniciarLista(alvo, dados, fn) {
     render.alvo = alvo;
@@ -283,32 +220,14 @@
       { rootMargin: "600px" },
     ).observe($("m-sentinela"));
   }
-
   function estado(html) {
     $("m-estado").innerHTML = html || "";
   }
   function skeleton(alvo) {
-    alvo.innerHTML =
-      '<div class="m-skel"></div><div class="m-skel"></div><div class="m-skel"></div><div class="m-skel"></div>';
+    alvo.innerHTML = '<div class="m-skel"></div><div class="m-skel"></div><div class="m-skel"></div><div class="m-skel"></div>';
   }
-
-  // ------------------------------------------------------------------
-  // FALTAS
-  // ------------------------------------------------------------------
-  var STATUS_INFO = {
-    enviado: { label: "Aguard. previsão", cls: "amarelo" },
-    previsao_ok: { label: "Aguard. receb.", cls: "azul" },
-    recebido: { label: "Recebido", cls: "verde" },
-  };
-  var faltas = {
-    linhas: null,
-    filtradas: [],
-    status: "",
-    previsao: "",
-    carregando: false,
-    atualizadoEm: null,
-  };
-
+  var STATUS_INFO = { enviado: { label: "Aguard. previsão", cls: "amarelo" }, previsao_ok: { label: "Aguard. receb.", cls: "azul" }, recebido: { label: "Recebido", cls: "verde" } };
+  var faltas = { linhas: null, filtradas: [], status: "", previsao: "", carregando: !1, atualizadoEm: null };
   function faltasDeApi(data) {
     var c = data.columns;
     var ix = function (n) {
@@ -334,16 +253,10 @@
       var p = isoParaData(o.previsao);
       o.atrasada = !!(p && !o.chegou && p < H);
       o.semOrdem = o.ordemDesc === "-";
-      o._busca = [o.cod, o.desc, o.ordem, o.ordemDesc, o.obs]
-        .join(" ")
-        .toLowerCase();
+      o._busca = [o.cod, o.desc, o.ordem, o.ordemDesc, o.obs].join(" ").toLowerCase();
       return o;
     });
   }
-
-  // Mesma regra dos filtros do relatorio desktop (relatorios.js,
-  // suprimentosFaltas.filtrosCliente): status vazio = tudo que nao e'
-  // "recebido"; previsao atrasada = tem previsao, nao chegou, previsao < hoje.
   function passaStatus(o, st) {
     return st ? o.status === st : o.status !== "recebido";
   }
@@ -351,16 +264,14 @@
     if (pv === "com") return !!o.previsao;
     if (pv === "sem") return !o.previsao;
     if (pv === "atrasada") return o.atrasada;
-    return true;
+    return !0;
   }
-
   function filtrarFaltas() {
     if (!faltas.linhas) return;
     var q = $("f-busca").value.trim().toLowerCase();
     var base = faltas.linhas.filter(function (o) {
       return !q || o._busca.indexOf(q) !== -1;
     });
-    // contagem nos chips de status (respeita busca + filtro de previsao)
     document.querySelectorAll("#f-chipsStatus .m-chip").forEach(function (b) {
       var st = b.dataset.status;
       var n = base.filter(function (o) {
@@ -371,12 +282,9 @@
     });
     faltas.filtradas = base
       .filter(function (o) {
-        return (
-          passaStatus(o, faltas.status) && passaPrevisao(o, faltas.previsao)
-        );
+        return passaStatus(o, faltas.status) && passaPrevisao(o, faltas.previsao);
       })
       .sort(function (a, b) {
-        // atrasadas primeiro, depois solicitacao mais recente
         if (a.atrasada !== b.atrasada) return a.atrasada ? -1 : 1;
         return String(b.dataSol).localeCompare(String(a.dataSol));
       });
@@ -384,33 +292,14 @@
       return o.atrasada;
     }).length;
     $("m-resumo").innerHTML =
-      "<b>" +
-      faltas.filtradas.length +
-      "</b> faltas" +
-      (nAtr
-        ? ' · <b style="color:var(--red-text)">' + nAtr + "</b> atrasadas"
-        : "") +
-      (faltas.atualizadoEm ? " · " + faltas.atualizadoEm : "");
-    estado(
-      faltas.filtradas.length
-        ? ""
-        : '<i class="fa-regular fa-circle-check" style="font-size:1.6rem;display:block;margin-bottom:8px"></i>Nenhuma falta com esses filtros.',
-    );
+      "<b>" + faltas.filtradas.length + "</b> faltas" + (nAtr ? ' · <b style="color:var(--red-text)">' + nAtr + "</b> atrasadas" : "") + (faltas.atualizadoEm ? " · " + faltas.atualizadoEm : "");
+    estado(faltas.filtradas.length ? "" : '<i class="fa-regular fa-circle-check" style="font-size:1.6rem;display:block;margin-bottom:8px"></i>Nenhuma falta com esses filtros.');
     iniciarLista($("f-lista"), faltas.filtradas, cardFalta);
   }
-
   function cardFalta(o, i) {
     var st = STATUS_INFO[o.status];
     var cls = o.atrasada ? " atrasada" : o.semOrdem ? " sem-ordem" : "";
-    var prev = o.previsao
-      ? '<span class="' +
-        (o.atrasada ? "alerta" : "") +
-        '">Prev. <b>' +
-        esc(isoParaBr(o.previsao)) +
-        "</b>" +
-        (o.atrasada ? " ⚠" : "") +
-        "</span>"
-      : "<span>Sem previsão</span>";
+    var prev = o.previsao ? '<span class="' + (o.atrasada ? "alerta" : "") + '">Prev. <b>' + esc(isoParaBr(o.previsao)) + "</b>" + (o.atrasada ? " ⚠" : "") + "</span>" : "<span>Sem previsão</span>";
     return (
       '<button class="m-card' +
       cls +
@@ -420,9 +309,7 @@
       '<div class="m-card-topo"><span class="m-cod">' +
       esc(o.cod) +
       "</span>" +
-      (st
-        ? '<span class="m-badge ' + st.cls + '">' + st.label + "</span>"
-        : "") +
+      (st ? '<span class="m-badge ' + st.cls + '">' + st.label + "</span>" : "") +
       "</div>" +
       '<div class="m-desc">' +
       esc(o.desc) +
@@ -434,62 +321,37 @@
       "<span>Estq. <b>" +
       esc(fmtN(o.qtdEstoque)) +
       "</b></span>" +
-      (o.ordem
-        ? "<span>OF <b>" +
-          esc(o.ordem) +
-          "</b>" +
-          (o.semOrdem
-            ? ' <span class="m-badge amarelo">não aberta</span>'
-            : "") +
-          "</span>"
-        : "") +
+      (o.ordem ? "<span>OF <b>" + esc(o.ordem) + "</b>" + (o.semOrdem ? ' <span class="m-badge amarelo">não aberta</span>' : "") + "</span>" : "") +
       prev +
-      (o.dataSol
-        ? "<span>Sol. <b>" + esc(isoParaBr(o.dataSol)) + "</b></span>"
-        : "") +
+      (o.dataSol ? "<span>Sol. <b>" + esc(isoParaBr(o.dataSol)) + "</b></span>" : "") +
       "</div>" +
-      (o.obs
-        ? '<div class="m-obs"><i class="fa-regular fa-comment"></i> ' +
-          esc(o.obs) +
-          "</div>"
-        : "") +
+      (o.obs ? '<div class="m-obs"><i class="fa-regular fa-comment"></i> ' + esc(o.obs) + "</div>" : "") +
       "</button>"
     );
   }
-
   async function carregarFaltas() {
     if (faltas.carregando) return;
-    faltas.carregando = true;
-    girar(true);
+    faltas.carregando = !0;
+    girar(!0);
     if (!faltas.linhas) {
       skeleton($("f-lista"));
       estado("");
     }
     try {
-      var data = await api(
-        "/api/suprimentos/faltas-listar?empresa_id=" + empresaId(),
-      );
+      var data = await api("/api/suprimentos/faltas-listar?empresa_id=" + empresaId());
       faltas.linhas = faltasDeApi(data);
-      faltas.atualizadoEm = new Date().toLocaleTimeString("pt-BR", {
-        hour: "2-digit",
-        minute: "2-digit",
-      });
+      faltas.atualizadoEm = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
       if (view === "faltas") filtrarFaltas();
     } catch (e) {
       if (!faltas.linhas) {
         $("f-lista").innerHTML = "";
-        estado(
-          "Erro ao carregar a Lista de Faltas:<br>" +
-            esc(e.message) +
-            '<br><button class="m-btn primario" data-acao="recarregar">Tentar novamente</button>',
-        );
-      } else toast("Erro: " + e.message, true);
+        estado("Erro ao carregar a Lista de Faltas:<br>" + esc(e.message) + '<br><button class="m-btn primario" data-acao="recarregar">Tentar novamente</button>');
+      } else toast("Erro: " + e.message, !0);
     } finally {
-      faltas.carregando = false;
-      girar(false);
+      faltas.carregando = !1;
+      girar(!1);
     }
   }
-
   function abrirFalta(o) {
     voltarSheet = null;
     var st = STATUS_INFO[o.status];
@@ -533,20 +395,11 @@
       esc(o.obs) +
       "</textarea></div>" +
       (o.chegou
-        ? '<div class="m-nota"><i class="fa-solid fa-circle-check" style="color:var(--green)"></i> Já marcado como chegado' +
-          (o.dataChegada ? " em " + esc(isoParaBr(o.dataChegada)) : "") +
-          ".</div>"
+        ? '<div class="m-nota"><i class="fa-solid fa-circle-check" style="color:var(--green)"></i> Já marcado como chegado' + (o.dataChegada ? " em " + esc(isoParaBr(o.dataChegada)) : "") + ".</div>"
         : '<label class="m-switch" for="fs-chegou"><span><i class="fa-solid fa-box-open" style="color:var(--green);margin-right:8px"></i>Marcar como chegou hoje</span><input type="checkbox" id="fs-chegou" /></label>') +
       '<p class="m-erro" id="fs-erro"></p>';
     abrirSheet(
-      esc(o.cod) +
-        (st
-          ? ' <span class="m-badge ' +
-            st.cls +
-            '" style="vertical-align:2px">' +
-            st.label +
-            "</span>"
-          : ""),
+      esc(o.cod) + (st ? ' <span class="m-badge ' + st.cls + '" style="vertical-align:2px">' + st.label + "</span>" : ""),
       corpo,
       '<button class="m-btn" data-acao="fechar">Cancelar</button><button class="m-btn primario" id="fs-salvar">Salvar</button>',
     );
@@ -563,7 +416,6 @@
       salvarFalta(o, this);
     });
   }
-
   async function salvarFalta(o, btn) {
     var params = new URLSearchParams();
     params.set("id", o.id);
@@ -572,35 +424,20 @@
     params.set("solicitacao", $("fs-obs").value.trim());
     var chk = $("fs-chegou");
     if (chk && chk.checked) params.set("chegou", "true");
-    btn.disabled = true;
+    btn.disabled = !0;
     btn.textContent = "Salvando...";
     try {
-      await api("/api/suprimentos/faltas-atualizar?" + params.toString(), {
-        method: "POST",
-      });
+      await api("/api/suprimentos/faltas-atualizar?" + params.toString(), { method: "POST" });
       fecharSheet();
       toast("Falta " + o.cod + " atualizada");
       carregarFaltas();
     } catch (e) {
       $("fs-erro").textContent = "Erro: " + e.message;
-      btn.disabled = false;
+      btn.disabled = !1;
       btn.textContent = "Salvar";
     }
   }
-
-  // ------------------------------------------------------------------
-  // ESTOQUE
-  // ------------------------------------------------------------------
-  var estoque = {
-    itens: null,
-    almoxes: [],
-    exibidos: [],
-    soCodigo: false,
-    carregando: false,
-    atualizadoEm: null,
-  };
-
-  // mesma regra de categoria da janela Estoque desktop (getAlmoxCategory)
+  var estoque = { itens: null, almoxes: [], exibidos: [], soCodigo: !1, carregando: !1, atualizadoEm: null };
   function catAlmox(cod) {
     var n = parseInt(cod, 10);
     if (isNaN(n)) return "outros";
@@ -608,7 +445,6 @@
     if (n >= 902) return "externo";
     return "interno";
   }
-
   function estoqueDeApi(data) {
     var ix = {};
     data.columns.forEach(function (c, i) {
@@ -635,18 +471,10 @@
       };
     });
   }
-
   function montarFiltrosEstoque() {
     var mapa = {};
     estoque.itens.forEach(function (i) {
-      var g =
-        mapa[i.almox] ||
-        (mapa[i.almox] = {
-          cod: i.almox,
-          desc: i.almoxD,
-          valor: 0,
-          cat: i.cat,
-        });
+      var g = mapa[i.almox] || (mapa[i.almox] = { cod: i.almox, desc: i.almoxD, valor: 0, cat: i.cat });
       g.valor += i.valor;
     });
     estoque.almoxes = Object.keys(mapa)
@@ -656,11 +484,7 @@
       .sort(function (a, b) {
         return b.valor - a.valor;
       });
-    var cats = {
-      interno: "Internos",
-      externo: "Externos",
-      inativo: "Inativos",
-    };
+    var cats = { interno: "Internos", externo: "Externos", inativo: "Inativos" };
     var selCat = $("e-cat");
     var catAtual = selCat.value;
     selCat.innerHTML =
@@ -689,36 +513,19 @@
           return !cat || a.cat === cat;
         })
         .map(function (a) {
-          return (
-            '<option value="' +
-            esc(a.cod) +
-            '">' +
-            esc(a.desc || a.cod) +
-            "</option>"
-          );
+          return '<option value="' + esc(a.cod) + '">' + esc(a.desc || a.cod) + "</option>";
         })
         .join("");
     sel.value = atual;
     if (sel.value !== atual) sel.value = "";
   }
-
-  // agrupa por codigo quando nenhum almoxarifado esta selecionado (igual
-  // desktop: agruparPorCod), com custo medio ponderado pelo saldo
   function agruparPorCod(itens) {
     var g = {},
       ordem = [];
     itens.forEach(function (i) {
       var x = g[i.cod];
       if (!x) {
-        x = g[i.cod] = {
-          cod: i.cod,
-          desc: i.desc,
-          unid: i.unid,
-          sld: 0,
-          valor: 0,
-          _cp: 0,
-          linhas: [],
-        };
+        x = g[i.cod] = { cod: i.cod, desc: i.desc, unid: i.unid, sld: 0, valor: 0, _cp: 0, linhas: [] };
         ordem.push(i.cod);
       }
       x.sld += i.sld;
@@ -739,34 +546,25 @@
       return x;
     });
   }
-
   function filtrarEstoque() {
     if (!estoque.itens) return;
     var q = $("e-busca").value.trim().toLowerCase();
     var cat = $("e-cat").value;
     var almox = $("e-almox").value;
     var fil = estoque.itens.filter(function (i) {
-      if (cat && i.cat !== cat) return false;
-      if (almox && String(i.almox) !== almox) return false;
-      if (q && (estoque.soCodigo ? i._cod : i._busca).indexOf(q) === -1)
-        return false;
-      return true;
+      if (cat && i.cat !== cat) return !1;
+      if (almox && String(i.almox) !== almox) return !1;
+      if (q && (estoque.soCodigo ? i._cod : i._busca).indexOf(q) === -1) return !1;
+      return !0;
     });
     estoque.exibidos = agruparPorCod(fil);
     var totalValor = estoque.exibidos.reduce(function (s, x) {
       return s + x.valor;
     }, 0);
-    $("m-resumo").innerHTML =
-      "<b>" +
-      estoque.exibidos.length.toLocaleString("pt-BR") +
-      "</b> itens · <b>" +
-      fmtBRL(totalValor) +
-      "</b>" +
-      (estoque.atualizadoEm ? " · " + estoque.atualizadoEm : "");
+    $("m-resumo").innerHTML = "<b>" + estoque.exibidos.length.toLocaleString("pt-BR") + "</b> itens · <b>" + fmtBRL(totalValor) + "</b>" + (estoque.atualizadoEm ? " · " + estoque.atualizadoEm : "");
     estado(estoque.exibidos.length ? "" : "Nenhum item encontrado.");
     iniciarLista($("e-lista"), estoque.exibidos, cardEstoque);
   }
-
   function cardEstoque(x, i) {
     var nAlm = x.linhas.length;
     return (
@@ -776,11 +574,7 @@
       '<div class="m-card-topo"><span class="m-cod">' +
       esc(x.cod) +
       "</span>" +
-      (nAlm > 1
-        ? '<span class="m-badge azul">' + nAlm + " almox.</span>"
-        : '<span class="m-badge" style="color:var(--text2)">' +
-          esc(x.linhas[0].almoxD) +
-          "</span>") +
+      (nAlm > 1 ? '<span class="m-badge azul">' + nAlm + " almox.</span>" : '<span class="m-badge" style="color:var(--text2)">' + esc(x.linhas[0].almoxD) + "</span>") +
       "</div>" +
       '<div class="m-desc">' +
       esc(x.desc) +
@@ -801,7 +595,6 @@
       "</div></button>"
     );
   }
-
   function abrirItemEstoque(x) {
     voltarSheet = null;
     var linhas = x.linhas.slice().sort(function (a, b) {
@@ -832,9 +625,7 @@
           return (
             '<div class="m-almox"><div class="m-almox-nome">' +
             esc(l.almoxD || l.almox) +
-            (l.mascara
-              ? "<small>Máscara: " + esc(l.mascara) + "</small>"
-              : "") +
+            (l.mascara ? "<small>Máscara: " + esc(l.mascara) + "</small>" : "") +
             '</div><div class="m-almox-val"><b' +
             (l.sld < 0 ? ' style="color:var(--red-text)"' : "") +
             ">" +
@@ -846,18 +637,12 @@
         })
         .join("") +
       "</div></div>";
-    abrirSheet(
-      '<i class="fa-solid fa-box" style="color:var(--accent)"></i> ' +
-        esc(x.cod),
-      corpo,
-      "",
-    );
+    abrirSheet('<i class="fa-solid fa-box" style="color:var(--accent)"></i> ' + esc(x.cod), corpo, "");
   }
-
   async function carregarEstoque() {
     if (estoque.carregando) return;
-    estoque.carregando = true;
-    girar(true);
+    estoque.carregando = !0;
+    girar(!0);
     if (!estoque.itens) {
       skeleton($("e-lista"));
       estado("");
@@ -865,55 +650,22 @@
     try {
       var data = await api("/api/estoque/saldo?empresa_id=" + empresaId());
       estoque.itens = estoqueDeApi(data);
-      estoque.atualizadoEm = new Date().toLocaleTimeString("pt-BR", {
-        hour: "2-digit",
-        minute: "2-digit",
-      });
+      estoque.atualizadoEm = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
       montarFiltrosEstoque();
       if (view === "estoque") filtrarEstoque();
     } catch (e) {
       if (!estoque.itens) {
         $("e-lista").innerHTML = "";
-        estado(
-          "Erro ao consultar o estoque:<br>" +
-            esc(e.message) +
-            '<br><button class="m-btn primario" data-acao="recarregar">Tentar novamente</button>',
-        );
-      } else toast("Erro: " + e.message, true);
+        estado("Erro ao consultar o estoque:<br>" + esc(e.message) + '<br><button class="m-btn primario" data-acao="recarregar">Tentar novamente</button>');
+      } else toast("Erro: " + e.message, !0);
     } finally {
-      estoque.carregando = false;
-      girar(false);
+      estoque.carregando = !1;
+      girar(!1);
     }
   }
-
-  // Rotulos de POSICAO/TIPO do cabecalho do pedido de compra (na base sao
-  // codigos de 1-3 letras; o backend manda cru).
-  var POSICAO_COMPRA = {
-    P: "Pendente",
-    A: "Atendido",
-    C: "Cancelado",
-    E: "Encerrado",
-  };
+  var POSICAO_COMPRA = { P: "Pendente", A: "Atendido", C: "Cancelado", E: "Encerrado" };
   var TIPO_COMPRA = { OCL: "Ordem de compra", OCS: "Ordem de serviço" };
-
-  // ------------------------------------------------------------------
-  // PEDIDOS DE COMPRA
-  // ------------------------------------------------------------------
-  // /api/pedidos-compra/listar ja devolve SO item com saldo em aberto
-  // (QTDE - ATENDIDA - CANCELADA > 0), um objeto por pedido com itens[]
-  // dentro. Aqui o payload e' achatado em uma linha por item de pedido e
-  // reagrupado na hora de exibir: "por item" (todo pedido aberto de um mesmo
-  // codigo junto - a pergunta do PPCP: "quanto desse item esta comprado e pra
-  // quando") ou "por pedido" (a visao do comprador).
-  var compras = {
-    linhas: null, // uma por item de pedido em aberto
-    exibidos: [], // grupos (por item) ou pedidos, conforme compras.agrupar
-    agrupar: "item",
-    soCodigo: false,
-    carregando: false,
-    atualizadoEm: null,
-  };
-
+  var compras = { linhas: null, exibidos: [], agrupar: "item", soCodigo: !1, carregando: !1, atualizadoEm: null };
   function comprasDeApi(data) {
     var H = hoje0().getTime();
     var linhas = [];
@@ -954,42 +706,29 @@
           ts: ts,
           obs: it.obs || "",
           atrasado: !!(ts && ts < H),
-          // dias ate a entrega; negativo = atrasado, null = sem data
           dias: ts ? Math.round((ts - H) / 86400000) : null,
         };
         l._cod = String(l.cod).toLowerCase();
-        l._busca = [l.cod, l.desc, ped.num, ped.forn, l.obs]
-          .join(" ")
-          .toLowerCase();
+        l._busca = [l.cod, l.desc, ped.num, ped.forn, l.obs].join(" ").toLowerCase();
         ped.linhas.push(l);
         linhas.push(l);
       });
     });
     return linhas;
   }
-
   function maisCritica(linhas) {
     return linhas.reduce(function (m, l) {
       if (!l.ts) return m;
       return !m || l.ts < m.ts ? l : m;
     }, null);
   }
-
   function agruparComprasPorCod(linhas) {
     var g = {};
     var ordem = [];
     linhas.forEach(function (l) {
       var x = g[l.cod];
       if (!x) {
-        x = g[l.cod] = {
-          tipo: "item",
-          cod: l.cod,
-          desc: l.desc,
-          unid: l.unid,
-          pend: 0,
-          valor: 0,
-          linhas: [],
-        };
+        x = g[l.cod] = { tipo: "item", cod: l.cod, desc: l.desc, unid: l.unid, pend: 0, valor: 0, linhas: [] };
         ordem.push(l.cod);
       }
       x.pend += l.pend;
@@ -1006,13 +745,12 @@
       }).length;
       var fs = {};
       x.linhas.forEach(function (l) {
-        fs[l.ped.forn] = true;
+        fs[l.ped.forn] = !0;
       });
       x.fornecedores = Object.keys(fs);
       return x;
     });
   }
-
   function agruparComprasPorPedido(linhas) {
     var g = new Map();
     var ordem = [];
@@ -1037,9 +775,6 @@
     });
     return ordem;
   }
-
-  // Ordena pela entrega mais critica (sem data vai pro fim) e, em empate, pelo
-  // maior valor pendente - a ordem em que o comprador cobra.
   function ordenarPorCritica(grupos) {
     return grupos.sort(function (a, b) {
       var ta = a.critica ? a.critica.ts : Infinity;
@@ -1048,7 +783,6 @@
       return b.valor - a.valor;
     });
   }
-
   function filtrarCompras() {
     if (!compras.linhas) return;
     var q = $("c-busca").value.trim().toLowerCase();
@@ -1057,11 +791,7 @@
           return (compras.soCodigo ? l._cod : l._busca).indexOf(q) !== -1;
         })
       : compras.linhas;
-    compras.exibidos = ordenarPorCritica(
-      compras.agrupar === "pedido"
-        ? agruparComprasPorPedido(linhas)
-        : agruparComprasPorCod(linhas),
-    );
+    compras.exibidos = ordenarPorCritica(compras.agrupar === "pedido" ? agruparComprasPorPedido(linhas) : agruparComprasPorCod(linhas));
     var valor = linhas.reduce(function (t, l) {
       return t + l.valorPend;
     }, 0);
@@ -1076,42 +806,25 @@
       " · <b>" +
       fmtBRL(valor) +
       "</b> em aberto" +
-      (atrasados
-        ? ' · <b style="color:var(--red-text)">' + atrasados + "</b> atrasados"
-        : "") +
+      (atrasados ? ' · <b style="color:var(--red-text)">' + atrasados + "</b> atrasados" : "") +
       (compras.atualizadoEm ? " · " + compras.atualizadoEm : "");
-    estado(
-      compras.exibidos.length
-        ? ""
-        : '<i class="fa-regular fa-face-smile" style="font-size:1.6rem;display:block;margin-bottom:8px"></i>Nenhum item de compra em aberto com esses filtros.',
-    );
+    estado(compras.exibidos.length ? "" : '<i class="fa-regular fa-face-smile" style="font-size:1.6rem;display:block;margin-bottom:8px"></i>Nenhum item de compra em aberto com esses filtros.');
     iniciarLista($("c-lista"), compras.exibidos, cardCompra);
   }
-
-  // Entrega no canto direito do card, vermelha quando vencida.
   function htmlEntrega(critica, atrasados) {
     if (!critica) return "Sem data de entrega";
     var txt = "Entrega " + esc(brCurto(critica.dtEntrega));
     if (!critica.atrasado) return txt;
-    return (
-      '<span class="alerta">' +
-      txt +
-      " ⚠" +
-      (atrasados > 1 ? " (" + atrasados + ")" : "") +
-      "</span>"
-    );
+    return '<span class="alerta">' + txt + " ⚠" + (atrasados > 1 ? " (" + atrasados + ")" : "") + "</span>";
   }
-
   function classeUrgencia(critica) {
     if (!critica) return "";
     if (critica.atrasado) return " critico";
     return critica.dias !== null && critica.dias <= 7 ? " proximo" : "";
   }
-
   function cardCompra(x, i) {
     return x.tipo === "pedido" ? cardCompraPedido(x, i) : cardCompraItem(x, i);
   }
-
   function cardCompraItem(x, i) {
     var nPed = x.linhas.length;
     return (
@@ -1145,16 +858,11 @@
       "</div>" +
       "</div>" +
       '<div class="m-meta"><span><i class="fa-solid fa-truck-fast"></i> ' +
-      esc(
-        x.fornecedores.length > 1
-          ? x.fornecedores.length + " fornecedores"
-          : x.fornecedores[0] || "-",
-      ) +
+      esc(x.fornecedores.length > 1 ? x.fornecedores.length + " fornecedores" : x.fornecedores[0] || "-") +
       "</span></div>" +
       "</button>"
     );
   }
-
   function cardCompraPedido(x, i) {
     var p = x.ped;
     var local = [p.cidade, p.uf].filter(Boolean).join("/");
@@ -1167,9 +875,7 @@
       '<div class="m-card-topo"><span class="m-cod">' +
       esc(p.num) +
       "</span>" +
-      (p.tipo
-        ? '<span class="m-badge neutro">' + esc(p.tipo) + "</span>"
-        : "") +
+      (p.tipo ? '<span class="m-badge neutro">' + esc(p.tipo) + "</span>" : "") +
       "</div>" +
       '<div class="m-desc">' +
       esc(p.forn) +
@@ -1192,40 +898,29 @@
       "</div></button>"
     );
   }
-
   async function carregarCompras() {
     if (compras.carregando) return;
-    compras.carregando = true;
-    girar(true);
+    compras.carregando = !0;
+    girar(!0);
     if (!compras.linhas) {
       skeleton($("c-lista"));
       estado("");
     }
     try {
-      var data = await api(
-        "/api/pedidos-compra/listar?empresa_id=" + empresaId(),
-      );
+      var data = await api("/api/pedidos-compra/listar?empresa_id=" + empresaId());
       compras.linhas = comprasDeApi(data);
-      compras.atualizadoEm = new Date().toLocaleTimeString("pt-BR", {
-        hour: "2-digit",
-        minute: "2-digit",
-      });
+      compras.atualizadoEm = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
       if (view === "compras") filtrarCompras();
     } catch (e) {
       if (!compras.linhas) {
         $("c-lista").innerHTML = "";
-        estado(
-          "Erro ao consultar os pedidos de compra:<br>" +
-            esc(e.message) +
-            '<br><button class="m-btn primario" data-acao="recarregar">Tentar novamente</button>',
-        );
-      } else toast("Erro: " + e.message, true);
+        estado("Erro ao consultar os pedidos de compra:<br>" + esc(e.message) + '<br><button class="m-btn primario" data-acao="recarregar">Tentar novamente</button>');
+      } else toast("Erro: " + e.message, !0);
     } finally {
-      compras.carregando = false;
-      girar(false);
+      compras.carregando = !1;
+      girar(!1);
     }
   }
-
   function abrirItemCompra(x, voltar) {
     voltarSheet = voltar || null;
     var linhas = x.linhas.slice().sort(function (a, b) {
@@ -1246,9 +941,7 @@
       fmtBRL(x.valor) +
       "</b></div>" +
       '<div class="m-info"><span>Entrega + próxima</span><b' +
-      (x.critica && x.critica.atrasado
-        ? ' style="color:var(--red-text)"'
-        : "") +
+      (x.critica && x.critica.atrasado ? ' style="color:var(--red-text)"' : "") +
       ">" +
       esc(x.critica ? x.critica.dtEntrega : "—") +
       "</b></div>" +
@@ -1270,9 +963,7 @@
             i +
             '"><div class="m-lin-esq"><div class="m-lin-tit">' +
             esc(l.ped.num) +
-            (l.atrasado
-              ? '<span class="m-badge vermelho">atrasado</span>'
-              : "") +
+            (l.atrasado ? '<span class="m-badge vermelho">atrasado</span>' : "") +
             '</div><small class="m-lin-sub">' +
             esc(l.ped.forn) +
             "</small></div>" +
@@ -1290,12 +981,7 @@
         })
         .join("") +
       "</div></div>";
-    abrirSheet(
-      '<i class="fa-solid fa-cart-shopping" style="color:var(--accent)"></i> ' +
-        esc(x.cod),
-      corpo,
-      "",
-    );
+    abrirSheet('<i class="fa-solid fa-cart-shopping" style="color:var(--accent)"></i> ' + esc(x.cod), corpo, "");
     $("ci-linhas").addEventListener("click", function (e) {
       var b = e.target.closest("[data-lin]");
       if (!b) return;
@@ -1305,7 +991,6 @@
       });
     });
   }
-
   function abrirPedidoCompra(ped, destacarCod, voltar) {
     voltarSheet = voltar || null;
     var linhas = ped.linhas.slice().sort(function (a, b) {
@@ -1343,11 +1028,7 @@
       fmtBRL(pendTotal) +
       "</b></div>" +
       "</div>" +
-      (ped.obs
-        ? '<div class="m-obs"><i class="fa-regular fa-comment"></i> ' +
-          esc(ped.obs) +
-          "</div>"
-        : "") +
+      (ped.obs ? '<div class="m-obs"><i class="fa-regular fa-comment"></i> ' + esc(ped.obs) + "</div>" : "") +
       '<div class="m-campo" style="margin-top:14px"><label>Itens em aberto (' +
       linhas.length +
       ')</label><div class="m-linhas">' +
@@ -1381,34 +1062,10 @@
       '<div class="m-total"><span>Valor em aberto</span><b>' +
       fmtBRL(pendTotal) +
       "</b></div>";
-    abrirSheet(
-      '<i class="fa-solid fa-file-invoice" style="color:var(--accent)"></i> ' +
-        esc(ped.num),
-      corpo,
-      "",
-    );
+    abrirSheet('<i class="fa-solid fa-file-invoice" style="color:var(--accent)"></i> ' + esc(ped.num), corpo, "");
   }
-
-  // ------------------------------------------------------------------
-  // ESTRUTURA (BOM)
-  // ------------------------------------------------------------------
-  // /api/estrutura/listar devolve um produto por (item base, mascara) com os
-  // componentes de UM nivel. A explosao multinivel e' feita aqui no cliente,
-  // descendo de componente em componente pela propria lista (mesma logica da
-  // versao desktop) - de proposito nao usa CLI_AUX_EP_PR: esta tela e' pra
-  // conferir a estrutura cadastrada, nao pra nettar necessidade.
-  var EXP_MAX_LINHAS = 1500; // teto da arvore, pra nao travar o celular
-  var estrutura = {
-    produtos: null,
-    porCodigo: null, // Map cod -> primeiro produto com aquele codigo
-    porCodMasc: null, // Map "cod|mascaraId" -> produto
-    paisPorComp: null, // Map cod (minusculo) -> produtos que usam o item
-    exibidos: [],
-    soCodigo: false,
-    carregando: false,
-    atualizadoEm: null,
-  };
-
+  var EXP_MAX_LINHAS = 1500;
+  var estrutura = { produtos: null, porCodigo: null, porCodMasc: null, paisPorComp: null, exibidos: [], soCodigo: !1, carregando: !1, atualizadoEm: null };
   function montarIndicesEstrutura() {
     var porCodigo = new Map();
     var porCodMasc = new Map();
@@ -1417,9 +1074,6 @@
       if (!porCodigo.has(p.codigo)) porCodigo.set(p.codigo, p);
       porCodMasc.set(p.codigo + "|" + (p.mascaraItemIdP || ""), p);
     });
-    // Indice de "onde e' usado": uma passada por item BASE, nao por variante
-    // de mascara - TCAD_EST_ITE nao guarda mascara, entao as variantes do
-    // mesmo codigo repetem exatamente a mesma lista de componentes.
     var vistos = new Set();
     estrutura.produtos.forEach(function (p) {
       if (vistos.has(p.codigo)) return;
@@ -1435,30 +1089,19 @@
     estrutura.porCodMasc = porCodMasc;
     estrutura.paisPorComp = pais;
   }
-
   function paisDe(cod) {
-    return (
-      (estrutura.paisPorComp &&
-        estrutura.paisPorComp.get(String(cod).toLowerCase())) ||
-      []
-    );
+    return (estrutura.paisPorComp && estrutura.paisPorComp.get(String(cod).toLowerCase())) || [];
   }
-
   function filtrarEstrutura() {
     if (!estrutura.produtos) return;
     var q = $("s-busca").value.trim().toLowerCase();
     var comps = 0;
     estrutura.exibidos = estrutura.produtos.filter(function (p) {
-      if (!q) return true;
+      if (!q) return !0;
       if (estrutura.soCodigo) return p.codigo.toLowerCase().indexOf(q) !== -1;
-      if (p.busca.indexOf(q) !== -1) return true;
-      // busca tambem DENTRO dos componentes: achar "que produto usa a peca X"
-      // e' metade do uso dessa tela
+      if (p.busca.indexOf(q) !== -1) return !0;
       return p.componentes.some(function (c) {
-        return (
-          c.codigo.toLowerCase().indexOf(q) !== -1 ||
-          String(c.descricao).toLowerCase().indexOf(q) !== -1
-        );
+        return c.codigo.toLowerCase().indexOf(q) !== -1 || String(c.descricao).toLowerCase().indexOf(q) !== -1;
       });
     });
     estrutura.exibidos.forEach(function (p) {
@@ -1471,42 +1114,23 @@
       comps.toLocaleString("pt-BR") +
       "</b> componentes" +
       (estrutura.atualizadoEm ? " · " + estrutura.atualizadoEm : "");
-    estado(
-      estrutura.exibidos.length
-        ? ""
-        : "Nenhum produto com estrutura para esses filtros.",
-    );
+    estado(estrutura.exibidos.length ? "" : "Nenhum produto com estrutura para esses filtros.");
     iniciarLista($("s-lista"), estrutura.exibidos, cardEstrutura);
   }
-
   function badgeTipoComp(tipoItem) {
-    if (tipoItem === "F")
-      return '<span class="m-badge roxo"><i class="fa-solid fa-industry"></i> Fab.</span>';
-    if (tipoItem === "C")
-      return '<span class="m-badge azul"><i class="fa-solid fa-cart-shopping"></i> Comp.</span>';
-    return tipoItem
-      ? '<span class="m-badge neutro">' + esc(tipoItem) + "</span>"
-      : "";
+    if (tipoItem === "F") return '<span class="m-badge roxo"><i class="fa-solid fa-industry"></i> Fab.</span>';
+    if (tipoItem === "C") return '<span class="m-badge azul"><i class="fa-solid fa-cart-shopping"></i> Comp.</span>';
+    return tipoItem ? '<span class="m-badge neutro">' + esc(tipoItem) + "</span>" : "";
   }
-
-  // Fantasma e' do vinculo pai->filho (TCAD_EST_ITE.TP_ESTRUTURA = 'F'), nao do item.
   function badgeFantasma(fantasma) {
-    return fantasma
-      ? '<span class="m-badge amarelo"><i class="fa-solid fa-ghost"></i> Fantasma</span>'
-      : "";
+    return fantasma ? '<span class="m-badge amarelo"><i class="fa-solid fa-ghost"></i> Fantasma</span>' : "";
   }
-
   function cardEstrutura(p, i) {
-    // quando o termo casou por componente (e nao pelo produto), mostra qual -
-    // senao o card parece nao ter nada a ver com o que foi digitado
     var q = $("s-busca").value.trim().toLowerCase();
     var achado = null;
     if (q && !estrutura.soCodigo && p.busca.indexOf(q) === -1) {
       achado = p.componentes.filter(function (c) {
-        return (
-          c.codigo.toLowerCase().indexOf(q) !== -1 ||
-          String(c.descricao).toLowerCase().indexOf(q) !== -1
-        );
+        return c.codigo.toLowerCase().indexOf(q) !== -1 || String(c.descricao).toLowerCase().indexOf(q) !== -1;
       })[0];
     }
     return (
@@ -1516,9 +1140,7 @@
       '<div class="m-card-topo"><span class="m-cod">' +
       esc(p.codigo) +
       "</span>" +
-      (p.mascara
-        ? '<span class="m-badge neutro">' + esc(p.mascara) + "</span>"
-        : "") +
+      (p.mascara ? '<span class="m-badge neutro">' + esc(p.mascara) + "</span>" : "") +
       "</div>" +
       '<div class="m-desc">' +
       esc(p.descricao) +
@@ -1528,35 +1150,18 @@
       p.componentes.length +
       (p.componentes.length > 1 ? " componentes" : " componente") +
       "</span>" +
-      (p.totalFabricados
-        ? '<span class="m-badge roxo"><i class="fa-solid fa-industry"></i> ' +
-          p.totalFabricados +
-          "</span>"
-        : "") +
-      (p.totalComprados
-        ? '<span class="m-badge azul"><i class="fa-solid fa-cart-shopping"></i> ' +
-          p.totalComprados +
-          "</span>"
-        : "") +
-      (p.unidade
-        ? '<span class="m-badge neutro">' + esc(p.unidade) + "</span>"
-        : "") +
+      (p.totalFabricados ? '<span class="m-badge roxo"><i class="fa-solid fa-industry"></i> ' + p.totalFabricados + "</span>" : "") +
+      (p.totalComprados ? '<span class="m-badge azul"><i class="fa-solid fa-cart-shopping"></i> ' + p.totalComprados + "</span>" : "") +
+      (p.unidade ? '<span class="m-badge neutro">' + esc(p.unidade) + "</span>" : "") +
       "</div>" +
-      (achado
-        ? '<div class="m-hint"><i class="fa-solid fa-link"></i><span>Usa ' +
-          esc(achado.codigo) +
-          " — " +
-          esc(achado.descricao) +
-          "</span></div>"
-        : "") +
+      (achado ? '<div class="m-hint"><i class="fa-solid fa-link"></i><span>Usa ' + esc(achado.codigo) + " — " + esc(achado.descricao) + "</span></div>" : "") +
       "</button>"
     );
   }
-
   async function carregarEstrutura() {
     if (estrutura.carregando) return;
-    estrutura.carregando = true;
-    girar(true);
+    estrutura.carregando = !0;
+    girar(!0);
     if (!estrutura.produtos) {
       skeleton($("s-lista"));
       estado("");
@@ -1565,42 +1170,28 @@
       var data = await api("/api/estrutura/listar?empresa_id=" + empresaId());
       estrutura.produtos = data.produtos || [];
       montarIndicesEstrutura();
-      estrutura.atualizadoEm = new Date().toLocaleTimeString("pt-BR", {
-        hour: "2-digit",
-        minute: "2-digit",
-      });
+      estrutura.atualizadoEm = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
       if (view === "estrutura") filtrarEstrutura();
     } catch (e) {
       if (!estrutura.produtos) {
         $("s-lista").innerHTML = "";
-        estado(
-          "Erro ao consultar a estrutura:<br>" +
-            esc(e.message) +
-            '<br><button class="m-btn primario" data-acao="recarregar">Tentar novamente</button>',
-        );
-      } else toast("Erro: " + e.message, true);
+        estado("Erro ao consultar a estrutura:<br>" + esc(e.message) + '<br><button class="m-btn primario" data-acao="recarregar">Tentar novamente</button>');
+      } else toast("Erro: " + e.message, !0);
     } finally {
-      estrutura.carregando = false;
-      girar(false);
+      estrutura.carregando = !1;
+      girar(!1);
     }
   }
-
-  // Explosao multinivel: cada linha leva a quantidade unitaria (por unidade do
-  // pai) e a acumulada (por unidade do produto raiz). Corta em ciclo
-  // (estrutura circular cadastrada errado) e em EXP_MAX_LINHAS.
   function explodirEstrutura(prod) {
     var linhas = [];
     var ciclos = [];
-    var truncou = false;
+    var truncou = !1;
     function resolver(cod, mascId) {
-      return (
-        estrutura.porCodMasc.get(cod + "|" + (mascId || "")) ||
-        estrutura.porCodigo.get(cod)
-      );
+      return estrutura.porCodMasc.get(cod + "|" + (mascId || "")) || estrutura.porCodigo.get(cod);
     }
     function descer(c, nivel, fator, caminho) {
       if (linhas.length >= EXP_MAX_LINHAS) {
-        truncou = true;
+        truncou = !0;
         return;
       }
       var filho = resolver(c.codigo, c.mascaraId);
@@ -1626,40 +1217,18 @@
       novo.add(c.codigo);
       filho.componentes.forEach(function (f) {
         descer(
-          {
-            codigo: f.codigo,
-            mascaraId: f.mascaraIdFilho,
-            descricao: f.descricao,
-            unidade: f.unidade,
-            quantidade: f.quantidade,
-            tipoItem: f.tipoItem,
-            fantasma: f.fantasma,
-          },
+          { codigo: f.codigo, mascaraId: f.mascaraIdFilho, descricao: f.descricao, unidade: f.unidade, quantidade: f.quantidade, tipoItem: f.tipoItem, fantasma: f.fantasma },
           nivel + 1,
           acum,
           novo,
         );
       });
     }
-    descer(
-      {
-        codigo: prod.codigo,
-        mascaraId: prod.mascaraItemIdP,
-        descricao: prod.descricao,
-        unidade: prod.unidade,
-        quantidade: 1,
-        tipoItem: "F",
-      },
-      0,
-      1,
-      new Set(),
-    );
+    descer({ codigo: prod.codigo, mascaraId: prod.mascaraItemIdP, descricao: prod.descricao, unidade: prod.unidade, quantidade: 1, tipoItem: "F" }, 0, 1, new Set());
     return { linhas: linhas, ciclos: ciclos, truncou: truncou };
   }
-
   function painelComponentes(prod) {
-    if (!prod.componentes.length)
-      return '<div class="m-nota">Nenhum componente cadastrado.</div>';
+    if (!prod.componentes.length) return '<div class="m-nota">Nenhum componente cadastrado.</div>';
     return (
       '<div class="m-linhas">' +
       prod.componentes
@@ -1689,7 +1258,6 @@
       "</div>"
     );
   }
-
   function painelExplosao(prod) {
     var r = explodirEstrutura(prod);
     var html =
@@ -1701,16 +1269,12 @@
             Math.min(l.nivel, 9) +
             (l.ciclo ? " ciclo" : "") +
             '"><div class="m-arv-esq">' +
-            (l.nivel
-              ? '<span class="m-arv-recuo" style="padding-left:' +
-                Math.min(l.nivel - 1, 7) * 11 +
-                'px">↳</span>'
-              : "") +
+            (l.nivel ? '<span class="m-arv-recuo" style="padding-left:' + Math.min(l.nivel - 1, 7) * 11 + 'px">↳</span>' : "") +
             '<div class="m-arv-txt"><span class="m-arv-cod">' +
             esc(l.cod) +
             "</span>" +
             (l.ciclo ? " (estrutura circular)" : "") +
-            (l.fantasma ? " " + badgeFantasma(true) : "") +
+            (l.fantasma ? " " + badgeFantasma(!0) : "") +
             '<small class="m-arv-desc">' +
             esc(l.desc) +
             "</small></div></div>" +
@@ -1730,22 +1294,13 @@
         esc(r.ciclos.slice(0, 3).join(", ")) +
         (r.ciclos.length > 3 ? " e outros" : "") +
         " — a descida foi interrompida nesses pontos.</div>";
-    if (r.truncou)
-      html +=
-        '<div class="m-nota" style="margin-top:10px">Árvore grande: mostrando as primeiras ' +
-        EXP_MAX_LINHAS +
-        " linhas. Use a versão desktop para a explosão completa.</div>";
-    html +=
-      '<div class="m-total"><span>Linhas na explosão</span><b>' +
-      r.linhas.length +
-      "</b></div>";
+    if (r.truncou) html += '<div class="m-nota" style="margin-top:10px">Árvore grande: mostrando as primeiras ' + EXP_MAX_LINHAS + " linhas. Use a versão desktop para a explosão completa.</div>";
+    html += '<div class="m-total"><span>Linhas na explosão</span><b>' + r.linhas.length + "</b></div>";
     return html;
   }
-
   function painelPais(cod) {
     var pais = paisDe(cod);
-    if (!pais.length)
-      return '<div class="m-nota">Este item não é componente de nenhum produto com estrutura cadastrada.</div>';
+    if (!pais.length) return '<div class="m-nota">Este item não é componente de nenhum produto com estrutura cadastrada.</div>';
     return (
       '<div class="m-linhas">' +
       pais
@@ -1771,7 +1326,6 @@
       "</div>"
     );
   }
-
   function abrirProdutoEstrutura(prod, voltar) {
     voltarSheet = voltar || null;
     var nPais = paisDe(prod.codigo).length;
@@ -1803,14 +1357,7 @@
       '<div class="m-painel" id="s-p-comp"></div>' +
       '<div class="m-painel" id="s-p-exp" hidden></div>' +
       '<div class="m-painel" id="s-p-pais" hidden></div>';
-    abrirSheet(
-      '<i class="fa-solid fa-sitemap" style="color:var(--accent)"></i> ' +
-        esc(prod.codigo),
-      corpo,
-      "",
-    );
-
-    // paineis montados por demanda: a explosao multinivel e' o calculo caro
+    abrirSheet('<i class="fa-solid fa-sitemap" style="color:var(--accent)"></i> ' + esc(prod.codigo), corpo, "");
     var montados = {};
     function mostrar(qual) {
       ["comp", "exp", "pais"].forEach(function (k) {
@@ -1820,7 +1367,7 @@
         t.classList.toggle("ativo", t.dataset.painel === qual);
       });
       if (montados[qual]) return;
-      montados[qual] = true;
+      montados[qual] = !0;
       if (qual === "comp") $("s-p-comp").innerHTML = painelComponentes(prod);
       else if (qual === "exp") $("s-p-exp").innerHTML = painelExplosao(prod);
       else $("s-p-pais").innerHTML = painelPais(prod.codigo);
@@ -1841,26 +1388,15 @@
     $("s-p-pais").addEventListener("click", function (e) {
       var b = e.target.closest("[data-pai]");
       if (!b) return;
-      abrirProdutoEstrutura(
-        paisDe(prod.codigo)[Number(b.dataset.pai)],
-        voltarAqui,
-      );
+      abrirProdutoEstrutura(paisDe(prod.codigo)[Number(b.dataset.pai)], voltarAqui);
     });
   }
-
-  // Componente sem estrutura propria (ultimo nivel): so faz sentido mostrar
-  // onde ele e' usado.
   function abrirComponenteEstrutura(c, voltar) {
     voltarSheet = voltar || null;
     var voltarAqui = function () {
       abrirComponenteEstrutura(c, voltar);
     };
-    var tipoLabel =
-      c.tipoItem === "F"
-        ? "Fabricado"
-        : c.tipoItem === "C"
-          ? "Comprado"
-          : c.tipoItem || "—";
+    var tipoLabel = c.tipoItem === "F" ? "Fabricado" : c.tipoItem === "C" ? "Comprado" : c.tipoItem || "—";
     var corpo =
       htmlVoltar() +
       '<div class="m-info-grid">' +
@@ -1878,39 +1414,14 @@
       painelPais(c.codigo) +
       "</div></div>" +
       '<div class="m-nota">Sem estrutura própria cadastrada — item de último nível.</div>';
-    abrirSheet(
-      '<i class="fa-solid fa-cube" style="color:var(--accent)"></i> ' +
-        esc(c.codigo),
-      corpo,
-      "",
-    );
+    abrirSheet('<i class="fa-solid fa-cube" style="color:var(--accent)"></i> ' + esc(c.codigo), corpo, "");
     $("s-c-pais").addEventListener("click", function (e) {
       var b = e.target.closest("[data-pai]");
       if (!b) return;
-      abrirProdutoEstrutura(
-        paisDe(c.codigo)[Number(b.dataset.pai)],
-        voltarAqui,
-      );
+      abrirProdutoEstrutura(paisDe(c.codigo)[Number(b.dataset.pai)], voltarAqui);
     });
   }
-
-  // ------------------------------------------------------------------
-  // ORDENS DE PRODUCAO (OF)
-  // ------------------------------------------------------------------
-  // /api/ordens-producao/listar devolve so as ordens ABERTAS (sem OFE), em
-  // formato enxuto; roteiro/apontamentos/componentes vem sob demanda de
-  // /api/ordens-producao/detalhe ao abrir o sheet (mesma divisao da desktop).
-  // O risco usa a mesma regra de classificarRisco da janela Ordens: so conta
-  // quem ainda tem pendente; "atrasada" = prazo (DT_FINAL) antes de hoje;
-  // "vence em breve" = ate 3 dias uteis.
-  var ordens = {
-    itens: null,
-    exibidos: [],
-    soCodigo: false,
-    carregando: false,
-    atualizadoEm: null,
-  };
-
+  var ordens = { itens: null, exibidos: [], soCodigo: !1, carregando: !1, atualizadoEm: null };
   function riscoOrdem(o) {
     if (!o.qtdePendente || o.qtdePendente <= 0 || !o.dtFinalTs) return "";
     var h = hoje0();
@@ -1930,13 +1441,9 @@
     }
     return "emdia";
   }
-
   function ordensDeApi(data) {
     return (data.ordens || []).map(function (o) {
-      o.pct =
-        o.qtde > 0
-          ? Math.max(0, Math.min(100, Math.round((o.qtdeEntregue / o.qtde) * 100)))
-          : 0;
+      o.pct = o.qtde > 0 ? Math.max(0, Math.min(100, Math.round((o.qtdeEntregue / o.qtde) * 100))) : 0;
       o.risco = riscoOrdem(o);
       o.centros = o.centrosTrabalho || [];
       o._cod = String(o.codItem).toLowerCase();
@@ -1944,7 +1451,6 @@
       return o;
     });
   }
-
   function montarSelectCentros() {
     var mapa = {};
     ordens.itens.forEach(function (o) {
@@ -1959,19 +1465,12 @@
       Object.keys(mapa)
         .sort()
         .map(function (k) {
-          return (
-            '<option value="' +
-            esc(k) +
-            '">' +
-            esc(k + (mapa[k] ? " — " + mapa[k] : "")) +
-            "</option>"
-          );
+          return '<option value="' + esc(k) + '">' + esc(k + (mapa[k] ? " — " + mapa[k] : "")) + "</option>";
         })
         .join("");
     sel.value = atual;
     if (sel.value !== atual) sel.value = "";
   }
-
   function filtrarOrdens() {
     if (!ordens.itens) return;
     var q = $("o-busca").value.trim().toLowerCase();
@@ -1983,12 +1482,10 @@
           return c.cod === centro;
         })
       )
-        return false;
-      if (q && (ordens.soCodigo ? o._cod : o._busca).indexOf(q) === -1)
-        return false;
-      return true;
+        return !1;
+      if (q && (ordens.soCodigo ? o._cod : o._busca).indexOf(q) === -1) return !1;
+      return !0;
     });
-    // atrasadas primeiro, depois vence em breve, depois pelo prazo mais proximo
     var peso = { atrasada: 0, atencao: 1, emdia: 2, "": 3 };
     ordens.exibidos = base.sort(function (a, b) {
       if (peso[a.risco] !== peso[b.risco]) return peso[a.risco] - peso[b.risco];
@@ -2001,29 +1498,18 @@
       "<b>" +
       ordens.exibidos.length.toLocaleString("pt-BR") +
       "</b> ordens" +
-      (nAtr
-        ? ' · <b style="color:var(--red-text)">' + nAtr + "</b> atrasadas"
-        : "") +
+      (nAtr ? ' · <b style="color:var(--red-text)">' + nAtr + "</b> atrasadas" : "") +
       (ordens.atualizadoEm ? " · " + ordens.atualizadoEm : "");
-    estado(
-      ordens.exibidos.length
-        ? ""
-        : '<i class="fa-regular fa-circle-check" style="font-size:1.6rem;display:block;margin-bottom:8px"></i>Nenhuma ordem com esses filtros.',
-    );
+    estado(ordens.exibidos.length ? "" : '<i class="fa-regular fa-circle-check" style="font-size:1.6rem;display:block;margin-bottom:8px"></i>Nenhuma ordem com esses filtros.');
     iniciarLista($("o-lista"), ordens.exibidos, cardOrdem);
   }
-
   function badgeRiscoOrdem(r) {
-    if (r === "atrasada")
-      return '<span class="m-badge vermelho"><i class="fa-solid fa-triangle-exclamation"></i> Atrasada</span>';
-    if (r === "atencao")
-      return '<span class="m-badge amarelo"><i class="fa-solid fa-clock"></i> Vence em breve</span>';
+    if (r === "atrasada") return '<span class="m-badge vermelho"><i class="fa-solid fa-triangle-exclamation"></i> Atrasada</span>';
+    if (r === "atencao") return '<span class="m-badge amarelo"><i class="fa-solid fa-clock"></i> Vence em breve</span>';
     return "";
   }
-
   function cardOrdem(o, i) {
-    var cls =
-      o.risco === "atrasada" ? " critico" : o.risco === "atencao" ? " proximo" : "";
+    var cls = o.risco === "atrasada" ? " critico" : o.risco === "atencao" ? " proximo" : "";
     var centros = o.centros
       .map(function (c) {
         return c.cod;
@@ -2069,60 +1555,40 @@
       '<div class="m-prog"><i style="width:' +
       o.pct +
       '%"></i></div>' +
-      (centros
-        ? '<div class="m-sub" style="margin-top:6px"><i class="fa-solid fa-gears"></i> ' +
-          esc(centros) +
-          "</div>"
-        : "") +
-      (o.mensagemMrp
-        ? '<div class="m-hint"><i class="fa-solid fa-wand-magic-sparkles"></i><span>MRP: ' +
-          esc(o.mensagemMrp.replace(/\.$/, "")) +
-          "</span></div>"
-        : "") +
+      (centros ? '<div class="m-sub" style="margin-top:6px"><i class="fa-solid fa-gears"></i> ' + esc(centros) + "</div>" : "") +
+      (o.mensagemMrp ? '<div class="m-hint"><i class="fa-solid fa-wand-magic-sparkles"></i><span>MRP: ' + esc(o.mensagemMrp.replace(/\.$/, "")) + "</span></div>" : "") +
       "</button>"
     );
   }
-
   async function carregarOrdens() {
     if (ordens.carregando) return;
-    ordens.carregando = true;
-    girar(true);
+    ordens.carregando = !0;
+    girar(!0);
     if (!ordens.itens) {
       skeleton($("o-lista"));
       estado("");
     }
     try {
-      var data = await api(
-        "/api/ordens-producao/listar?empresa_id=" + empresaId(),
-      );
+      var data = await api("/api/ordens-producao/listar?empresa_id=" + empresaId());
       ordens.itens = ordensDeApi(data);
-      ordens.atualizadoEm = new Date().toLocaleTimeString("pt-BR", {
-        hour: "2-digit",
-        minute: "2-digit",
-      });
+      ordens.atualizadoEm = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
       montarSelectCentros();
       if (view === "ordens") filtrarOrdens();
     } catch (e) {
       if (!ordens.itens) {
         $("o-lista").innerHTML = "";
-        estado(
-          "Erro ao consultar as ordens de produção:<br>" +
-            esc(e.message) +
-            '<br><button class="m-btn primario" data-acao="recarregar">Tentar novamente</button>',
-        );
-      } else toast("Erro: " + e.message, true);
+        estado("Erro ao consultar as ordens de produção:<br>" + esc(e.message) + '<br><button class="m-btn primario" data-acao="recarregar">Tentar novamente</button>');
+      } else toast("Erro: " + e.message, !0);
     } finally {
-      ordens.carregando = false;
-      girar(false);
+      ordens.carregando = !1;
+      girar(!1);
     }
   }
-
   function painelRoteiroOrdem(det) {
     var ops = (det.roteiro || []).filter(function (op) {
       return op.seq !== null && op.seq !== undefined;
     });
-    if (!ops.length)
-      return '<div class="m-nota">Ordem sem roteiro cadastrado.</div>';
+    if (!ops.length) return '<div class="m-nota">Ordem sem roteiro cadastrado.</div>';
     return (
       '<div class="m-linhas">' +
       ops
@@ -2140,14 +1606,9 @@
             esc(op.seq) +
             " · " +
             esc(op.descOperacao) +
-            (concluida
-              ? '<span class="m-badge verde">concluída</span>'
-              : "") +
+            (concluida ? '<span class="m-badge verde">concluída</span>' : "") +
             '</div><small class="m-lin-sub">' +
-            esc(
-              (op.descCentro || "") +
-                (op.codCentro ? " (" + op.codCentro + ")" : ""),
-            ) +
+            esc((op.descCentro || "") + (op.codCentro ? " (" + op.codCentro + ")" : "")) +
             "</small></div>" +
             '<div class="m-lin-dir"><b>' +
             (aps.length ? fmtN(qtdApont) + " apont." : "sem apont.") +
@@ -2160,7 +1621,6 @@
       "</div>"
     );
   }
-
   function painelComponentesOrdem(det) {
     var comps = [];
     (det.roteiro || []).forEach(function (op) {
@@ -2168,8 +1628,7 @@
         comps.push(c);
       });
     });
-    if (!comps.length)
-      return '<div class="m-nota">Nenhum componente na ordem.</div>';
+    if (!comps.length) return '<div class="m-nota">Nenhum componente na ordem.</div>';
     return (
       '<div class="m-linhas">' +
       comps
@@ -2178,9 +1637,7 @@
           return (
             '<div class="m-lin"><div class="m-lin-esq"><div class="m-lin-tit">' +
             esc(c.codItem) +
-            (c.mascaraDesc
-              ? '<span class="m-badge neutro">' + esc(c.mascaraDesc) + "</span>"
-              : "") +
+            (c.mascaraDesc ? '<span class="m-badge neutro">' + esc(c.mascaraDesc) + "</span>" : "") +
             '</div><small class="m-lin-sub">' +
             esc(c.descItem) +
             "</small></div>" +
@@ -2200,8 +1657,7 @@
       "</div>"
     );
   }
-
-  var ordemTok = 0; // descarta resposta de uma ordem que ja foi trocada/fechada
+  var ordemTok = 0;
   async function abrirOrdem(o) {
     voltarSheet = null;
     var tok = ++ordemTok;
@@ -2248,35 +1704,15 @@
       '<div class="m-prog" style="margin:0 0 12px"><i style="width:' +
       o.pct +
       '%"></i></div>' +
-      (o.mensagemMrp
-        ? '<div class="m-hint" style="margin:0 0 12px"><i class="fa-solid fa-wand-magic-sparkles"></i><span>MRP: ' +
-          esc(o.mensagemMrp.replace(/\.$/, "")) +
-          "</span></div>"
-        : "") +
+      (o.mensagemMrp ? '<div class="m-hint" style="margin:0 0 12px"><i class="fa-solid fa-wand-magic-sparkles"></i><span>MRP: ' + esc(o.mensagemMrp.replace(/\.$/, "")) + "</span></div>" : "") +
       '<div id="o-det"><div class="m-skel"></div><div class="m-skel"></div></div>';
-    abrirSheet(
-      '<i class="fa-solid fa-industry" style="color:var(--accent)"></i> OF ' +
-        esc(o.numOrdem) +
-        " " +
-        badgeRiscoOrdem(o.risco),
-      corpo,
-      "",
-    );
+    abrirSheet('<i class="fa-solid fa-industry" style="color:var(--accent)"></i> OF ' + esc(o.numOrdem) + " " + badgeRiscoOrdem(o.risco), corpo, "");
     var det;
     try {
-      var data = await api(
-        "/api/ordens-producao/detalhe?num_ordem=" +
-          encodeURIComponent(o.numOrdem) +
-          "&empresa_id=" +
-          empresaId(),
-      );
+      var data = await api("/api/ordens-producao/detalhe?num_ordem=" + encodeURIComponent(o.numOrdem) + "&empresa_id=" + empresaId());
       det = data.ordem;
     } catch (e) {
-      if (tok === ordemTok && $("o-det"))
-        $("o-det").innerHTML =
-          '<div class="m-nota" style="color:var(--red-text)">Erro ao carregar o detalhe: ' +
-          esc(e.message) +
-          "</div>";
+      if (tok === ordemTok && $("o-det")) $("o-det").innerHTML = '<div class="m-nota" style="color:var(--red-text)">Erro ao carregar o detalhe: ' + esc(e.message) + "</div>";
       return;
     }
     if (tok !== ordemTok || !$("o-det")) return;
@@ -2302,7 +1738,7 @@
       '<div class="m-painel" id="o-p-rot"></div>' +
       '<div class="m-painel" id="o-p-comp" hidden></div>';
     $("o-p-rot").innerHTML = painelRoteiroOrdem(det);
-    var compMontado = false;
+    var compMontado = !1;
     $("o-tabs").addEventListener("click", function (e) {
       var t = e.target.closest(".m-tab");
       if (!t) return;
@@ -2313,18 +1749,11 @@
         b.classList.toggle("ativo", b === t);
       });
       if (qual === "comp" && !compMontado) {
-        compMontado = true;
+        compMontado = !0;
         $("o-p-comp").innerHTML = painelComponentesOrdem(det);
       }
     });
   }
-
-  // ------------------------------------------------------------------
-  // Navegacao / shell
-  // ------------------------------------------------------------------
-  // Uma entrada por aba, na ordem em que aparecem na barra de baixo. Toda a
-  // navegacao (trocar de aba, botao atualizar, trocar de empresa) trabalha em
-  // cima dessa tabela - aba nova e' uma entrada aqui, nada de if/else por view.
   var VIEWS = {
     ordens: {
       titulo: '<i class="fa-solid fa-industry"></i> OF',
@@ -2410,14 +1839,12 @@
   };
   var NOMES_VIEW = Object.keys(VIEWS);
   var view = VIEWS[lsGet(VIEW_KEY)] ? lsGet(VIEW_KEY) : "faltas";
-
   function girar(on) {
     var algum = NOMES_VIEW.some(function (k) {
       return VIEWS[k].st.carregando;
     });
     $("m-btnAtualizar").classList.toggle("girando", !!on || algum);
   }
-
   function ativarView(v) {
     view = v;
     lsSet(VIEW_KEY, v);
@@ -2439,11 +1866,9 @@
     if (cfg.temDados()) cfg.filtrar();
     else cfg.carregar();
   }
-
   function recarregarAtual() {
     VIEWS[view].carregar();
   }
-
   function abrirMenu() {
     var claro = document.documentElement.getAttribute("data-theme") === "light";
     abrirSheet(
@@ -2464,14 +1889,10 @@
       "",
     );
   }
-
   function aplicarThemeColor() {
     var claro = document.documentElement.getAttribute("data-theme") === "light";
-    document
-      .querySelector('meta[name="theme-color"]')
-      .setAttribute("content", claro ? "#f4f5f8" : "#0f1117");
+    document.querySelector('meta[name="theme-color"]').setAttribute("content", claro ? "#f4f5f8" : "#0f1117");
   }
-
   function iniciar() {
     aplicarThemeColor();
     var selEmp = $("m-empresa");
@@ -2481,14 +1902,11 @@
     selEmp.value = String(empresaId());
     selEmp.addEventListener("change", function () {
       lsSet(EMPRESA_KEY, selEmp.value);
-      // toda aba perde o dado da empresa anterior; a que estiver na tela
-      // recarrega na hora, as outras na proxima vez que forem abertas
       NOMES_VIEW.forEach(function (k) {
         VIEWS[k].limpar();
       });
       ativarView(view);
     });
-
     document.querySelectorAll(".m-aba").forEach(function (b) {
       b.addEventListener("click", function () {
         if (b.dataset.view !== view) ativarView(b.dataset.view);
@@ -2497,8 +1915,6 @@
     });
     $("m-btnAtualizar").addEventListener("click", recarregarAtual);
     $("m-btnMenu").addEventListener("click", abrirMenu);
-
-    // Faltas
     $("f-busca").addEventListener("input", debounce(filtrarFaltas, 250));
     $("f-chipsStatus").addEventListener("click", function (e) {
       var b = e.target.closest(".m-chip");
@@ -2523,15 +1939,11 @@
       var c = e.target.closest(".m-card");
       if (c) abrirFalta(faltas.filtradas[Number(c.dataset.i)]);
     });
-
-    // Estoque
     $("e-busca").addEventListener("input", debounce(filtrarEstoque, 250));
     $("e-soCodigo").addEventListener("click", function () {
       estoque.soCodigo = !estoque.soCodigo;
       this.setAttribute("aria-pressed", String(estoque.soCodigo));
-      $("e-busca").placeholder = estoque.soCodigo
-        ? "Buscar só no código..."
-        : "Código ou descrição...";
+      $("e-busca").placeholder = estoque.soCodigo ? "Buscar só no código..." : "Código ou descrição...";
       filtrarEstoque();
     });
     $("e-cat").addEventListener("change", function () {
@@ -2543,15 +1955,11 @@
       var c = e.target.closest(".m-card");
       if (c) abrirItemEstoque(estoque.exibidos[Number(c.dataset.i)]);
     });
-
-    // Compras
     $("c-busca").addEventListener("input", debounce(filtrarCompras, 250));
     $("c-soCodigo").addEventListener("click", function () {
       compras.soCodigo = !compras.soCodigo;
       this.setAttribute("aria-pressed", String(compras.soCodigo));
-      $("c-busca").placeholder = compras.soCodigo
-        ? "Buscar só no código do item..."
-        : "Item, pedido, fornecedor...";
+      $("c-busca").placeholder = compras.soCodigo ? "Buscar só no código do item..." : "Item, pedido, fornecedor...";
       filtrarCompras();
     });
     $("c-seg").addEventListener("click", function (e) {
@@ -2571,31 +1979,22 @@
       if (x.tipo === "pedido") abrirPedidoCompra(x.ped, null, null);
       else abrirItemCompra(x, null);
     });
-
-    // Estrutura
     $("s-busca").addEventListener("input", debounce(filtrarEstrutura, 300));
     $("s-soCodigo").addEventListener("click", function () {
       estrutura.soCodigo = !estrutura.soCodigo;
       this.setAttribute("aria-pressed", String(estrutura.soCodigo));
-      $("s-busca").placeholder = estrutura.soCodigo
-        ? "Buscar só no código do produto..."
-        : "Código, descrição, componente...";
+      $("s-busca").placeholder = estrutura.soCodigo ? "Buscar só no código do produto..." : "Código, descrição, componente...";
       filtrarEstrutura();
     });
     $("s-lista").addEventListener("click", function (e) {
       var c = e.target.closest(".m-card");
-      if (c)
-        abrirProdutoEstrutura(estrutura.exibidos[Number(c.dataset.i)], null);
+      if (c) abrirProdutoEstrutura(estrutura.exibidos[Number(c.dataset.i)], null);
     });
-
-    // Ordens de Produção (OF)
     $("o-busca").addEventListener("input", debounce(filtrarOrdens, 250));
     $("o-soCodigo").addEventListener("click", function () {
       ordens.soCodigo = !ordens.soCodigo;
       this.setAttribute("aria-pressed", String(ordens.soCodigo));
-      $("o-busca").placeholder = ordens.soCodigo
-        ? "Buscar só no código do item..."
-        : "Ordem, código ou descrição...";
+      $("o-busca").placeholder = ordens.soCodigo ? "Buscar só no código do item..." : "Ordem, código ou descrição...";
       filtrarOrdens();
     });
     $("o-centro").addEventListener("change", filtrarOrdens);
@@ -2603,15 +2002,11 @@
       var c = e.target.closest(".m-card");
       if (c) abrirOrdem(ordens.exibidos[Number(c.dataset.i)]);
     });
-
-    // Enter no teclado fecha o teclado virtual
     ["o-busca", "f-busca", "e-busca", "c-busca", "s-busca"].forEach(function (id) {
       $(id).addEventListener("keydown", function (e) {
         if (e.key === "Enter") this.blur();
       });
     });
-
-    // Sheet / acoes genericas
     $("m-sheetScrim").addEventListener("click", function () {
       fecharSheet();
     });
@@ -2627,8 +2022,7 @@
         if (voltarSheet) voltarSheet();
       } else if (acao === "recarregar") recarregarAtual();
       else if (acao === "tema") {
-        var claro =
-          document.documentElement.getAttribute("data-theme") === "light";
+        var claro = document.documentElement.getAttribute("data-theme") === "light";
         var novo = claro ? "dark" : "light";
         document.documentElement.setAttribute("data-theme", novo);
         lsSet("mazi_tema", novo);
@@ -2636,17 +2030,12 @@
         fecharSheet();
       }
     });
-
-    // Voltando pro app depois de um tempo em segundo plano: atualiza sozinho
     var escondidoEm = 0;
     document.addEventListener("visibilitychange", function () {
       if (document.hidden) escondidoEm = Date.now();
-      else if (escondidoEm && Date.now() - escondidoEm > 5 * 60 * 1000)
-        recarregarAtual();
+      else if (escondidoEm && Date.now() - escondidoEm > 5 * 60 * 1000) recarregarAtual();
     });
-
     ativarView(view);
   }
-
   iniciar();
 })();
