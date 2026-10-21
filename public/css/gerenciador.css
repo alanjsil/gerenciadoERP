@@ -2374,7 +2374,8 @@ tbody tr:last-child td {
 #janela-relatorios .btn-secundario,
 #janela-cargamaquina .btn-perigo,
 #janela-cargamaquina .btn-salvar,
-#janela-cargamaquina .btn-secundario {
+#janela-cargamaquina .btn-secundario,
+#mazi-modalSenha .btn-salvar {
   border: none;
   padding: 10px 20px;
   border-radius: 8px;
@@ -2397,7 +2398,8 @@ tbody tr:last-child td {
   color: #fff;
 }
 #janela-config .btn-salvar,
-#janela-cargamaquina .btn-salvar {
+#janela-cargamaquina .btn-salvar,
+#mazi-modalSenha .btn-salvar {
   background: var(--accent);
   color: #fff;
 }

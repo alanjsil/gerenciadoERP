@@ -163,6 +163,20 @@ window.Janelas.cargamaquina = (function () {
   async function configSet(chave, valor, senha) {
     await CC.configSet(M, chave, valor, senha);
   }
+  // Turnos/feriados/recursos alteram o cálculo de todos: salvar exige a senha (modal
+  // compartilhado Mazi.comSenha). Devolve true se salvou, false se cancelou ou deu erro.
+  async function configSetComSenha(chave, valor, titulo, idFeedback) {
+    try {
+      var ok = await M.comSenha(titulo, "Alterar a configuração da Carga Máquina exige senha.", async function (senha) {
+        await configSet(chave, valor, senha);
+        return !0;
+      });
+      return !!ok;
+    } catch (e) {
+      feedbackConfig(idFeedback, e.message || "Erro ao salvar.");
+      return !1;
+    }
+  }
   function garantirConfigCarregada() {
     if (estado._configPromise) return estado._configPromise;
     estado._configPromise = (async function () {
@@ -1333,7 +1347,7 @@ window.Janelas.cargamaquina = (function () {
     if (estado._turnosWired) return;
     estado._turnosWired = !0;
     $("cargamaquina-btnSalvarTurnos").addEventListener("click", async function () {
-      estado.turnos = {
+      var novo = {
         turno1Inicio: $("cargamaquina-turno1Inicio").value || "07:30",
         turno1Fim: $("cargamaquina-turno1Fim").value || "11:40",
         turno2Inicio: $("cargamaquina-turno2Inicio").value || "12:40",
@@ -1342,7 +1356,8 @@ window.Janelas.cargamaquina = (function () {
         pisoDtInicial: $("cargamaquina-pisoDtInicialInput").checked,
         verificarMaterial: $("cargamaquina-verificarMaterialInput").checked,
       };
-      await configSet(CHAVE_TURNOS, estado.turnos);
+      if (!(await configSetComSenha(CHAVE_TURNOS, novo, "Salvar turnos", "cargamaquina-feedbackTurnos"))) return;
+      estado.turnos = novo;
       invalidarTurnosConfigCache();
       feedbackConfig("cargamaquina-feedbackTurnos", 'Configurações salvas — clique em "Calcular Carga Máquina" para aplicar.');
     });
@@ -1401,7 +1416,7 @@ window.Janelas.cargamaquina = (function () {
       renderFeriadosUI();
     });
     $("cargamaquina-btnSalvarFeriados").addEventListener("click", async function () {
-      await configSet(CHAVE_FERIADOS, estado.feriados);
+      if (!(await configSetComSenha(CHAVE_FERIADOS, estado.feriados, "Salvar feriados", "cargamaquina-feedbackFeriados"))) return;
       invalidarTurnosConfigCache();
       feedbackConfig("cargamaquina-feedbackFeriados", 'Feriados salvos — clique em "Calcular Carga Máquina" para aplicar.');
     });
@@ -1550,8 +1565,8 @@ window.Janelas.cargamaquina = (function () {
         atual[campo] = Number(input.value) || (campo === "eficiencia" ? 100 : 1);
         novo[cod] = atual;
       });
+      if (!(await configSetComSenha(CHAVE_RECURSOS_CENTROS, novo, "Salvar capacidade dos centros", "cargamaquina-feedbackRecursos"))) return;
       estado.recursosCentros = novo;
-      await configSet(CHAVE_RECURSOS_CENTROS, estado.recursosCentros);
       feedbackConfig("cargamaquina-feedbackRecursos", 'Capacidade dos centros salva — clique em "Calcular Carga Máquina" para aplicar.');
     });
   }

@@ -27,7 +27,6 @@ window.RelatorioMaquinas = (function () {
   var ordenacao = { k: "codItem", asc: !0 };
   var cargaToken = 0;
   var graficos = {};
-  var senhaSessao = null; // senha aceita nesta aba; pedida de novo se o servidor recusar
 
   function $(id) {
     return document.getElementById(id);
@@ -68,67 +67,9 @@ window.RelatorioMaquinas = (function () {
     return Math.round((new Date(b + "T00:00:00") - new Date(a + "T00:00:00")) / 86400000);
   }
 
-  // ---------------------------------------------------------------- senha
-  // Mesma senha do faturamento/cálculo da Carga Máquina (header X-Senha-Faturamento).
-  var senhaPendente = null;
-  function pedirSenha(titulo, texto, erro) {
-    return new Promise(function (resolve) {
-      senhaPendente = resolve;
-      $("maq-senhaTitulo").textContent = titulo;
-      $("maq-senhaTexto").textContent = texto;
-      $("maq-senhaErro").textContent = erro || "";
-      $("maq-senha").value = "";
-      $("maq-modalSenha").classList.add("show");
-      setTimeout(function () {
-        $("maq-senha").focus();
-      }, 50);
-    });
-  }
-  function fecharSenha(valor) {
-    $("maq-senha").value = "";
-    $("maq-modalSenha").classList.remove("show");
-    var r = senhaPendente;
-    senhaPendente = null;
-    if (r) r(valor);
-  }
-  var senhaLigada = !1;
-  function ligarModalSenha() {
-    if (senhaLigada) return;
-    senhaLigada = !0;
-    $("maq-fecharModalSenha").addEventListener("click", function () {
-      fecharSenha(null);
-    });
-    $("maq-modalSenha").addEventListener("click", function (e) {
-      if (e.target === this) fecharSenha(null);
-    });
-    $("maq-formSenha").addEventListener("submit", function (e) {
-      e.preventDefault();
-      var s = $("maq-senha").value;
-      if (s) fecharSenha(s);
-    });
-  }
-  // Roda acao(senha); se o servidor responder 401, pede a senha de novo com a mensagem de erro.
-  // Devolve o resultado da ação, ou null se o usuário cancelar.
-  async function comSenha(titulo, texto, acao) {
-    ligarModalSenha();
-    var erro = "";
-    var senha = senhaSessao;
-    for (;;) {
-      if (!senha) {
-        senha = await pedirSenha(titulo, texto, erro);
-        if (!senha) return null;
-      }
-      try {
-        var r = await acao(senha);
-        senhaSessao = senha;
-        return r;
-      } catch (e) {
-        if (!e.senhaInvalida) throw e;
-        senhaSessao = null;
-        senha = null;
-        erro = "Senha incorreta.";
-      }
-    }
+  // Senha (X-Senha-Faturamento): modal e retentativa ficam em Mazi.comSenha (main-logic.js).
+  function comSenha(titulo, texto, acao) {
+    return window.Mazi.comSenha(titulo, texto, acao);
   }
   async function chamarApi(metodo, caminho, senha, corpo) {
     var opcoes = { method: metodo, headers: { "X-Senha-Faturamento": senha || "" } };

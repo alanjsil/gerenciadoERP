@@ -1,14 +1,5 @@
 !(function () {
-  var STORES = [
-    "estoque",
-    "estrutura",
-    "ordens",
-    "pedidosCompra",
-    "pedidosVenda",
-    "roteiros",
-    "cargaMaquinaSnapshot",
-    "cargaMaquinaCenarios",
-  ];
+  var STORES = ["estoque", "estrutura", "ordens", "pedidosCompra", "pedidosVenda", "roteiros", "cargaMaquinaSnapshot", "cargaMaquinaCenarios"];
   var EMPRESA_KEY = "mazi_empresa_id";
   var EMPRESA_PADRAO = 1;
   var EMPRESAS_DISPONIVEIS = [
@@ -62,11 +53,7 @@
       return await fetch(url, opcoesFinais);
     } catch (e) {
       if (e && e.name === "AbortError") {
-        var erroTimeout = new Error(
-          "Tempo limite excedido ao consultar o servidor (" +
-            Math.round(timeoutMs / 1000) +
-            "s).",
-        );
+        var erroTimeout = new Error("Tempo limite excedido ao consultar o servidor (" + Math.round(timeoutMs / 1000) + "s).");
         erroTimeout.isTimeout = true;
         throw erroTimeout;
       }
@@ -80,8 +67,7 @@
     if (!dataBr) return null;
     var partes = dataBr.split("/");
     if (partes.length !== 3) return null;
-    var ano =
-      partes[2].length === 4 ? Number(partes[2]) : Number("20" + partes[2]);
+    var ano = partes[2].length === 4 ? Number(partes[2]) : Number("20" + partes[2]);
     var ts = new Date(ano, Number(partes[1]) - 1, Number(partes[0])).getTime();
     return isNaN(ts) ? null : ts;
   }
@@ -104,8 +90,7 @@
       registros.forEach(function (o) {
         if (o.tipoOrdem === "OFE") return;
         idx.ordensPorId.set(o.id, o);
-        if (!idx.ordensPorItem.has(o.codItem))
-          idx.ordensPorItem.set(o.codItem, []);
+        if (!idx.ordensPorItem.has(o.codItem)) idx.ordensPorItem.set(o.codItem, []);
         idx.ordensPorItem.get(o.codItem).push(o);
       });
     } else if (tipo === "estrutura") {
@@ -147,14 +132,12 @@
     return (
       dbPromise ||
       (dbPromise = new Promise(function (resolve, reject) {
-        if (!("indexedDB" in window))
-          return reject(new Error("IndexedDB indisponivel."));
+        if (!("indexedDB" in window)) return reject(new Error("IndexedDB indisponivel."));
         var req = indexedDB.open("MaziMRP", 6);
         req.onupgradeneeded = function (e) {
           var dbc = e.target.result;
           var tx = req.transaction;
-          if (!dbc.objectStoreNames.contains("estoque"))
-            dbc.createObjectStore("estoque", { keyPath: "chave" });
+          if (!dbc.objectStoreNames.contains("estoque")) dbc.createObjectStore("estoque", { keyPath: "chave" });
           if (!dbc.objectStoreNames.contains("estrutura"))
             dbc
               .createObjectStore("estrutura", {
@@ -162,25 +145,18 @@
                 autoIncrement: true,
               })
               .createIndex("codigo", "codigo", { unique: false });
-          if (!dbc.objectStoreNames.contains("ordens"))
-            dbc.createObjectStore("ordens", { keyPath: "numOrdem" });
-          if (!dbc.objectStoreNames.contains("pedidosCompra"))
-            dbc.createObjectStore("pedidosCompra", { keyPath: "numPedido" });
-          if (!dbc.objectStoreNames.contains("pedidosVenda"))
-            dbc.createObjectStore("pedidosVenda", { keyPath: "numPedido" });
-          if (!dbc.objectStoreNames.contains("roteiros"))
-            dbc.createObjectStore("roteiros", { keyPath: "codigo" });
-          if (!dbc.objectStoreNames.contains("ordensVistas"))
-            dbc.createObjectStore("ordensVistas", { keyPath: "numOrdem" });
+          if (!dbc.objectStoreNames.contains("ordens")) dbc.createObjectStore("ordens", { keyPath: "numOrdem" });
+          if (!dbc.objectStoreNames.contains("pedidosCompra")) dbc.createObjectStore("pedidosCompra", { keyPath: "numPedido" });
+          if (!dbc.objectStoreNames.contains("pedidosVenda")) dbc.createObjectStore("pedidosVenda", { keyPath: "numPedido" });
+          if (!dbc.objectStoreNames.contains("roteiros")) dbc.createObjectStore("roteiros", { keyPath: "codigo" });
+          if (!dbc.objectStoreNames.contains("ordensVistas")) dbc.createObjectStore("ordensVistas", { keyPath: "numOrdem" });
           // Carga Maquina: snapshot do ultimo agendamento calculado e cenarios
           // nomeados salvos pelo usuario (ambos esvaziados ao trocar de empresa,
           // ver STORES acima - referenciam numeros de ordem de uma empresa
           // especifica). A config (turnos/feriados/recursos) mora no config.json
           // do servidor.
-          if (!dbc.objectStoreNames.contains("cargaMaquinaSnapshot"))
-            dbc.createObjectStore("cargaMaquinaSnapshot", { keyPath: "id" });
-          if (!dbc.objectStoreNames.contains("cargaMaquinaCenarios"))
-            dbc.createObjectStore("cargaMaquinaCenarios", { keyPath: "id" });
+          if (!dbc.objectStoreNames.contains("cargaMaquinaSnapshot")) dbc.createObjectStore("cargaMaquinaSnapshot", { keyPath: "id" });
+          if (!dbc.objectStoreNames.contains("cargaMaquinaCenarios")) dbc.createObjectStore("cargaMaquinaCenarios", { keyPath: "id" });
           // "configuracoes" so guardava a chave "ordensVistas" (nunca foi uma
           // config de verdade) - migra o mapa numOrdem->timestamp pra store
           // dedicada e remove a store antiga.
@@ -215,10 +191,7 @@
     try {
       var dbc = await abrirDB();
       return await new Promise(function (resolve, reject) {
-        var req = dbc
-          .transaction(store, "readonly")
-          .objectStore(store)
-          .get(chave);
+        var req = dbc.transaction(store, "readonly").objectStore(store).get(chave);
         req.onsuccess = function () {
           resolve(req.result || null);
         };
@@ -254,10 +227,7 @@
     try {
       var dbc = await abrirDB();
       return await new Promise(function (resolve, reject) {
-        var req = dbc
-          .transaction(store, "readonly")
-          .objectStore(store)
-          .getAll();
+        var req = dbc.transaction(store, "readonly").objectStore(store).getAll();
         req.onsuccess = function () {
           resolve(req.result || []);
         };
@@ -306,17 +276,10 @@
         resolve(true);
       };
       tx.onerror = function () {
-        reject(
-          tx.error || new Error("Erro ao substituir dados de " + store + "."),
-        );
+        reject(tx.error || new Error("Erro ao substituir dados de " + store + "."));
       };
       tx.onabort = function () {
-        reject(
-          tx.error ||
-            new Error(
-              "Transacao cancelada ao substituir dados de " + store + ".",
-            ),
-        );
+        reject(tx.error || new Error("Transacao cancelada ao substituir dados de " + store + "."));
       };
     });
   }
@@ -343,8 +306,7 @@
     for (var i = 0; i < STORES.length; i++) {
       try {
         var registros = await dbGetAll(STORES[i]);
-        if (registros && registros.length)
-          construirIndices(STORES[i], registros);
+        if (registros && registros.length) construirIndices(STORES[i], registros);
       } catch (e) {}
     }
   })();
@@ -393,14 +355,11 @@
   function cacheStatus(el, ts, estado, msgErro) {
     if (typeof el === "string") el = document.getElementById(el);
     if (!el) return;
-    var quando = ts
-      ? "Atualizado em: " + new Date(ts).toLocaleString("pt-BR")
-      : "Dados do cache local";
+    var quando = ts ? "Atualizado em: " + new Date(ts).toLocaleString("pt-BR") : "Dados do cache local";
     var antigo = ts ? Date.now() - ts > CACHE_ANTIGO_MS : estado !== "ok";
     var txt = quando;
     if (estado === "atualizando") txt += " · atualizando…";
-    else if (estado === "erro")
-      txt += " · falha ao atualizar" + (msgErro ? " (" + msgErro + ")" : "");
+    else if (estado === "erro") txt += " · falha ao atualizar" + (msgErro ? " (" + msgErro + ")" : "");
     el.textContent = txt;
     el.title = estado === "erro" && msgErro ? msgErro : "";
     el.classList.toggle("cache-atualizando", estado === "atualizando");
@@ -448,8 +407,73 @@
     fontes: "/vendor/google-fonts-20261020/fonts.css",
   };
 
+  // Senha das ações protegidas (header X-Senha-Faturamento): modal #mazi-modalSenha, que fica
+  // fora das janelas para funcionar em qualquer uma (Configurações, Relatórios...).
+  // comSenha(titulo, texto, acao) roda acao(senha); se ela lançar erro com .senhaInvalida
+  // (resposta 401), reabre o modal com "Senha incorreta.". Devolve o resultado da ação, ou
+  // null se o usuário fechar o modal. A senha aceita fica em memória até recarregar a página.
+  var senhaSessao = null;
+  var senhaPendente = null;
+  var senhaLigada = false;
+  function fecharModalSenha(valor) {
+    document.getElementById("mazi-senha").value = "";
+    document.getElementById("mazi-modalSenha").classList.remove("show");
+    var r = senhaPendente;
+    senhaPendente = null;
+    if (r) r(valor);
+  }
+  function pedirSenha(titulo, texto, erro) {
+    if (!senhaLigada) {
+      senhaLigada = true;
+      document.getElementById("mazi-fecharModalSenha").addEventListener("click", function () {
+        fecharModalSenha(null);
+      });
+      document.getElementById("mazi-modalSenha").addEventListener("click", function (e) {
+        if (e.target === this) fecharModalSenha(null);
+      });
+      document.getElementById("mazi-formSenha").addEventListener("submit", function (e) {
+        e.preventDefault();
+        var s = document.getElementById("mazi-senha").value;
+        if (s) fecharModalSenha(s);
+      });
+    }
+    if (senhaPendente) fecharModalSenha(null);
+    return new Promise(function (resolve) {
+      senhaPendente = resolve;
+      document.getElementById("mazi-senhaTitulo").textContent = titulo;
+      document.getElementById("mazi-senhaTexto").textContent = texto;
+      document.getElementById("mazi-senhaErro").textContent = erro || "";
+      document.getElementById("mazi-senha").value = "";
+      document.getElementById("mazi-modalSenha").classList.add("show");
+      setTimeout(function () {
+        document.getElementById("mazi-senha").focus();
+      }, 50);
+    });
+  }
+  async function comSenha(titulo, texto, acao) {
+    var erro = "";
+    var senha = senhaSessao;
+    for (;;) {
+      if (!senha) {
+        senha = await pedirSenha(titulo, texto, erro);
+        if (!senha) return null;
+      }
+      try {
+        var r = await acao(senha);
+        senhaSessao = senha;
+        return r;
+      } catch (e) {
+        if (!e.senhaInvalida) throw e;
+        senhaSessao = null;
+        senha = null;
+        erro = "Senha incorreta.";
+      }
+    }
+  }
+
   window.Mazi = {
     LIBS: LIBS,
+    comSenha: comSenha,
     cacheLer: cacheLer,
     cacheMarcar: cacheMarcar,
     cacheStatus: cacheStatus,
@@ -488,9 +512,7 @@
                   ? valor == null
                     ? ""
                     : String(valor)
-                  : '"' +
-                    String(valor == null ? "" : valor).replace(/"/g, '""') +
-                    '"';
+                  : '"' + String(valor == null ? "" : valor).replace(/"/g, '""') + '"';
             })
             .join(";"),
         );
@@ -501,16 +523,8 @@
       function pad(n) {
         return String(n).padStart(2, "0");
       }
-      var data =
-        agora.getFullYear() +
-        "-" +
-        pad(agora.getMonth() + 1) +
-        "-" +
-        pad(agora.getDate());
-      var hora =
-        pad(agora.getHours()) +
-        pad(agora.getMinutes()) +
-        pad(agora.getSeconds());
+      var data = agora.getFullYear() + "-" + pad(agora.getMonth() + 1) + "-" + pad(agora.getDate());
+      var hora = pad(agora.getHours()) + pad(agora.getMinutes()) + pad(agora.getSeconds());
       var a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
       a.download = nome + "_mazi_" + data + "-" + hora + ".csv";
@@ -518,8 +532,7 @@
       URL.revokeObjectURL(a.href);
     },
     showLoading: function (msg) {
-      document.getElementById("loadingText").textContent =
-        msg || "Processando...";
+      document.getElementById("loadingText").textContent = msg || "Processando...";
       document.getElementById("loadingOverlay").classList.add("show");
     },
     hideLoading: function () {

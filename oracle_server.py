@@ -469,7 +469,7 @@ def _ts_ms(dt):
     except (OSError, OverflowError, ValueError):
         # No Windows, timestamp() falha para datas antes de 1970 (ex.: 01/01/1900 do ERP).
         # Calcula pela diferença ao epoch, aplicando o fuso local atual.
-        offset = datetime.now().astimezone().utcoffset()
+        offset = datetime.now().astimezone().utcoffset() or timedelta(0)
         return int((d - datetime(1970, 1, 1) - offset).total_seconds() * 1000)
 #endregion
 
@@ -3041,9 +3041,9 @@ def _est_enriquecer(itens, d0, d1, cobertura, limite):
     return out
 
 def _est_somar(itens):
-    s = dict(n=0, est0=0.0, est1=0.0, ef_q=0.0, ef_p=0.0, compras=0.0, saida=0.0, parado=0.0, parado0=0.0,
+    s: dict[str, Any] = dict(n=0, est0=0.0, est1=0.0, ef_q=0.0, ef_p=0.0, compras=0.0, saida=0.0, parado=0.0, parado0=0.0,
              excesso=0.0, evit90=0.0, evit180=0.0, aval90=0.0, dep900=0.0)
-    idade = {"ini": {f: 0.0 for f in EST_FAIXAS}, "fim": {f: 0.0 for f in EST_FAIXAS}}
+    idade: dict[str, dict[Any, float]] = {"ini": {f: 0.0 for f in EST_FAIXAS}, "fim": {f: 0.0 for f in EST_FAIXAS}}
     for e in itens:
         s["n"] += 1 if e["q1"] > 0 else 0
         s["est0"] += e["v0"]; s["est1"] += e["v1"]; s["ef_q"] += e["ef_q"]; s["ef_p"] += e["ef_p"]
@@ -3053,7 +3053,7 @@ def _est_somar(itens):
         if e["faixa1"]: idade["fim"][e["faixa1"]] += e["v1"]
         if e["faixa0"]: idade["ini"][e["faixa0"]] += e["v0"]
     s["var"] = s["est1"] - s["est0"]
-    r = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in s.items()}
+    r: dict[str, Any] = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in s.items()}
     r["idade"] = {a: {f: round(v, 2) for f, v in d.items()} for a, d in idade.items()}
     return r
 
@@ -3146,9 +3146,9 @@ def _est_contexto(empresa_id, dt_ini, dt_fim, cobertura, limite, atualizar=False
     if not (math.isfinite(cobertura) and cobertura > 0) or limite <= 0:
         raise HTTPException(status_code=400, detail="Cobertura e limite devem ser maiores que zero.")
     ult = _est_buscar_ultimo_lancamento(empresa_id)
-    if ult is None and not dt_fim:
-        raise HTTPException(status_code=404, detail="Empresa sem lancamentos no razao de estoque.")
     d1 = _est_parse_data(dt_fim, ult)
+    if d1 is None:
+        raise HTTPException(status_code=404, detail="Empresa sem lancamentos no razao de estoque.")
     d0 = _est_parse_data(dt_ini, d1 - timedelta(days=365))
     if d0 >= d1:
         raise HTTPException(status_code=400, detail="A data inicial deve ser anterior a data final.")
@@ -4101,9 +4101,9 @@ def carga_maquina_config_salvar(body: dict, x_senha_faturamento: str | None = He
     chave = body.get("chave")
     if not chave:
         raise HTTPException(status_code=400, detail="Campo 'chave' é obrigatório.")
-    # Tempos padrão alteram o cálculo de todos: exigem a mesma senha do cálculo.
-    if chave == "temposPadrao":
-        _exigir_senha_faturamento_mensal(x_senha_faturamento)
+    # Toda chave (turnos, feriados, recursosCentros, temposPadrao) altera o cálculo de todos:
+    # exige a mesma senha do cálculo.
+    _exigir_senha_faturamento_mensal(x_senha_faturamento)
     with _config_lock:
         _config_cache[chave] = body.get("valor")
         _save_config(_config_cache)
@@ -4126,7 +4126,7 @@ def _gravar_json_atomico(caminho: Path, dado):
     tmp.write_text(json.dumps(dado, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     tmp.replace(caminho)
 
-def _ler_json(caminho: Path, padrao=None):
+def _ler_json(caminho: Path, padrao: Any = None) -> Any:
     if not caminho.exists():
         return padrao
     try:
@@ -4332,7 +4332,7 @@ def calendario_maquinas_gerar(empresa_id: int = 1, x_senha_faturamento: str | No
     agora = datetime.now().isoformat(timespec="seconds")
     with _dados_carga_lock:
         caminho = _caminho_maquinas(empresa_id)
-        dados = _ler_json(caminho, None) or {"ordens": []}
+        dados: dict[str, Any] = _ler_json(caminho, None) or {"ordens": []}
         ja_gravadas = {o["id"] for o in dados["ordens"]}
         novas = 0
         for (oid, num, tipo, cod, desc, um, qtde, pend, ent, emi, fim) in rows:
@@ -4420,7 +4420,7 @@ if _pasta_metas is None:
     log_evento("Painel de metas desativado: painel_metas_rotas.py não encontrado")
 else:
     try:
-        from painel_metas_rotas import criar_router_metas
+        from painel_metas_rotas import criar_router_metas  # pyright: ignore[reportMissingImports]
         app.include_router(criar_router_metas(db_cursor, log_evento))
     except ImportError as _e:
         log_evento(f"Painel de metas desativado: falha ao importar painel_metas_rotas ({_e})", erro=True)

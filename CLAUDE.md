@@ -173,7 +173,8 @@ quando várias abas disparam ao mesmo tempo. `logs/` não é versionado.
 Máquinas (`POST /api/calendario-maquinas/gerar` e `PUT /api/calendario-maquinas/itens`, ambos com senha,
 gravam só em `data/calendario-maquinas/<empresa_id>/`; ver o parágrafo do Calendário de Máquinas abaixo), `PUT
 /api/carga-maquina/config` (grava `data/carga-maquina/config.json` em disco; até 2026-10-08 ficava no `config.json` da raiz — a migração automática já rodou e foi removida em 2026-10-09; escrita atômica via arquivo temporário +
-`replace`, protegida por `_config_lock`; cache em memória `_config_cache`), as rotas de **resultado
+`replace`, protegida por `_config_lock`; cache em memória `_config_cache`; desde 2026-10-21 **toda chave**
+— turnos, feriados, recursosCentros, temposPadrao — exige a senha `X-Senha-Faturamento`), as rotas de **resultado
 do cálculo da Carga Máquina** (ver parágrafo abaixo), `POST
 /api/suprimentos/faltas-atualizar` (grava no portal externo da Lista de Faltas, fora do Oracle) e os
 dois `conn.commit()` de `/api/perfil-item/listar` e `/api/perfil-item/detalhe`, que existem porque a
@@ -199,8 +200,13 @@ de máquinas editada em Configurações > Calendário de Máquinas (autocomplete
 `GET`/`PUT /api/calendario-maquinas/itens`, que recusa código inexistente na empresa) e gravada em
 `data/calendario-maquinas/<empresa_id>/itens.json` — sem esse arquivo, a empresa 1 usa a semente
 `ITENS_PADRAO_MAQUINAS`. **Salvar a lista e Gerar exigem a senha `X-Senha-Faturamento`** (a mesma do
-faturamento/cálculo da Carga Máquina); o modal `#maq-modalSenha` fica fora das janelas porque é usado
-pelo relatório e por Configurações.
+faturamento/cálculo da Carga Máquina).
+
+**Senha no frontend**: `Mazi.comSenha(titulo, texto, acao)` (`main-logic.js`) abre o modal compartilhado
+`#mazi-modalSenha` (fora das janelas, para funcionar em Configurações e Relatórios), roda `acao(senha)` e,
+se ela lançar erro com `.senhaInvalida` (401), reabre com "Senha incorreta."; a senha aceita fica em
+memória até recarregar. Usado pelo Calendário de Máquinas e pelos botões de salvar turnos/recursos/feriados
+da Carga Máquina. O cálculo e os tempos padrão da Carga Máquina ainda usam o modal próprio da janela.
 `POST /api/calendario-maquinas/gerar` grava as ordens **abertas** (`FINAL=0`; na prática OFA/OFM — as
 OFE desses itens já ficam encerradas) e **acumula**: ordem já gravada mantém o `gravadoEm` original.
 `GET /api/calendario-maquinas/dados` lê o JSON e, pelos IDs gravados, busca o status atual da ordem e

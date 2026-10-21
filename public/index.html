@@ -31,19 +31,19 @@
       <p id="loadingText">Processando...</p>
     </div>
 
-    <!-- Senha do Calendário de Máquinas: fora das janelas porque é usada pelo relatório (Gerar)
-         e por Configurações (salvar a lista de máquinas). Ver relatorios-maquinas.js. -->
-    <div class="modal-overlay" id="maq-modalSenha">
+    <!-- Modal de senha compartilhado (Mazi.comSenha em main-logic.js): fica fora das janelas
+         porque é usado por Configurações e Relatórios. -->
+    <div class="modal-overlay" id="mazi-modalSenha">
       <div class="modal-box modal-senha">
-        <button class="modal-close" id="maq-fecharModalSenha" type="button">&times;</button>
+        <button class="modal-close" id="mazi-fecharModalSenha" type="button">&times;</button>
         <div class="modal-senha-icone">
           <i class="fa-solid fa-lock"></i>
         </div>
-        <h2 id="maq-senhaTitulo">Calendário de Máquinas</h2>
-        <p class="modal-senha-texto" id="maq-senhaTexto">Esta ação exige senha.</p>
-        <form id="maq-formSenha" autocomplete="off">
-          <input type="password" id="maq-senha" class="modal-senha-input" placeholder="Digite a senha" autocomplete="new-password" />
-          <span id="maq-senhaErro" class="modal-senha-erro"></span>
+        <h2 id="mazi-senhaTitulo">Senha</h2>
+        <p class="modal-senha-texto" id="mazi-senhaTexto">Esta ação exige senha.</p>
+        <form id="mazi-formSenha" autocomplete="off">
+          <input type="password" id="mazi-senha" class="modal-senha-input" placeholder="Digite a senha" autocomplete="new-password" />
+          <span id="mazi-senhaErro" class="modal-senha-erro"></span>
           <button class="btn-salvar modal-senha-btn" type="submit"><i class="fa-solid fa-unlock"></i> Confirmar</button>
         </form>
       </div>

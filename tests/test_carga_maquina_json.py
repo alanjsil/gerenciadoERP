@@ -1,6 +1,6 @@
 """
 Testes do fluxo de salvar o resultado da Carga Maquina em JSON (snapshot +
-cenarios) e da senha em PUT /api/carga-maquina/config (chave temposPadrao).
+cenarios) e da senha em PUT /api/carga-maquina/config (todas as chaves).
 
 Diferente de test_endpoints.py, estes testes escrevem em disco - por isso
 redirecionam CARGA_DADOS_DIR/CONFIG_PATH para uma pasta temporaria (nunca
@@ -233,9 +233,12 @@ def test_config_tempos_senha_correta_grava(client, pasta_isolada):
     assert (pasta_isolada / "carga-maquina" / "config.json").exists()
 
 
-def test_config_outras_chaves_continuam_sem_senha(client):
+def test_config_outras_chaves_exigem_senha(client, pasta_isolada):
+    # Desde 2026-10-21 turnos/feriados/recursos tambem exigem senha (alteram o calculo de todos).
     for chave in ("turnos", "feriados", "recursosCentros"):
         r = client.put("/api/carga-maquina/config", json={"chave": chave, "valor": []})
+        assert r.status_code == 401, chave
+        r = client.put("/api/carga-maquina/config", json={"chave": chave, "valor": []}, headers={"X-Senha-Faturamento": SENHA})
         assert r.status_code == 200, chave
 
 
