@@ -31,6 +31,24 @@
       <p id="loadingText">Processando...</p>
     </div>
 
+    <!-- Senha do Calendário de Máquinas: fora das janelas porque é usada pelo relatório (Gerar)
+         e por Configurações (salvar a lista de máquinas). Ver relatorios-maquinas.js. -->
+    <div class="modal-overlay" id="maq-modalSenha">
+      <div class="modal-box modal-senha">
+        <button class="modal-close" id="maq-fecharModalSenha" type="button">&times;</button>
+        <div class="modal-senha-icone">
+          <i class="fa-solid fa-lock"></i>
+        </div>
+        <h2 id="maq-senhaTitulo">Calendário de Máquinas</h2>
+        <p class="modal-senha-texto" id="maq-senhaTexto">Esta ação exige senha.</p>
+        <form id="maq-formSenha" autocomplete="off">
+          <input type="password" id="maq-senha" class="modal-senha-input" placeholder="Digite a senha" autocomplete="new-password" />
+          <span id="maq-senhaErro" class="modal-senha-erro"></span>
+          <button class="btn-salvar modal-senha-btn" type="submit"><i class="fa-solid fa-unlock"></i> Confirmar</button>
+        </form>
+      </div>
+    </div>
+
     <!-- ===================== Shell ===================== -->
     <div id="appShell">
       <!-- ===================== Menu lateral ===================== -->
@@ -933,7 +951,9 @@
                 <button class="btn-secundario" id="maq-prev" type="button" title="Mês anterior"><i class="fa-solid fa-chevron-left"></i></button>
                 <input type="month" id="maq-mes" />
                 <button class="btn-secundario" id="maq-next" type="button" title="Próximo mês"><i class="fa-solid fa-chevron-right"></i></button>
-                <button class="btn-limpar" id="maq-btnGerar" type="button" title="Grava as ordens abertas das máquinas que ainda não estão na lista"><i class="fa-solid fa-floppy-disk"></i> Gerar</button>
+                <button class="btn-limpar" id="maq-btnGerar" type="button" title="Grava as ordens abertas das máquinas que ainda não estão na lista">
+                  <i class="fa-solid fa-floppy-disk"></i> Gerar
+                </button>
                 <span class="maq-info" id="maq-info"></span>
               </div>
               <span class="config-feedback" id="maq-feedback"></span>
@@ -951,6 +971,20 @@
                   <tbody id="maq-tbody"></tbody>
                 </table>
               </div>
+              <h3 class="maq-titulo-tabela"><i class="fa-solid fa-gauge-high"></i> Indicadores</h3>
+              <div class="maq-kpis" id="maq-kpis"></div>
+              <div class="maq-graficos">
+                <div class="maq-grafico">
+                  <div class="maq-grafico-titulo"><i class="fa-solid fa-chart-line"></i> Produção no mês <span id="maq-graficoMesNome"></span></div>
+                  <div class="maq-grafico-area"><canvas id="maq-chartMes"></canvas></div>
+                </div>
+                <div class="maq-grafico">
+                  <div class="maq-grafico-titulo"><i class="fa-solid fa-chart-bar"></i> Atendimento por máquina</div>
+                  <div class="maq-grafico-area" id="maq-chartMaquinasArea"><canvas id="maq-chartMaquinas"></canvas></div>
+                </div>
+              </div>
+              <h3 class="maq-titulo-tabela"><i class="fa-solid fa-hourglass-half"></i> Ordens sem produção desde a gravação</h3>
+              <div class="maq-paradas" id="maq-paradas"></div>
             </div>
             <div id="relatorios-estoque" style="display: none">
               <div class="relatorios-toolbar">
@@ -1003,7 +1037,31 @@
               <button class="modal-tab ativo" data-painel="config-painelEmpresa" type="button"><i class="fa-solid fa-building"></i> Empresa</button>
               <button class="modal-tab" data-painel="config-painelStore" type="button"><i class="fa-solid fa-database"></i> Store</button>
               <button class="modal-tab" data-painel="config-painelCargaMaquina" type="button"><i class="fa-solid fa-chart-gantt"></i> Carga Máquina</button>
+              <button class="modal-tab" data-painel="config-painelMaquinas" type="button"><i class="fa-solid fa-calendar-days"></i> Calendário de Máquinas</button>
               <button class="modal-tab" data-painel="config-painelAparencia" type="button"><i class="fa-solid fa-sun"></i> Aparência</button>
+            </div>
+            <div class="modal-painel" id="config-painelMaquinas">
+              <div class="config-secao">
+                <div class="config-secao-titulo"><i class="fa-solid fa-gears"></i> Máquinas acompanhadas</div>
+                <p class="config-secao-desc">
+                  Itens cujas ordens abertas entram no Calendário de Máquinas (Relatórios &gt; PPCP) ao clicar em Gerar. Busque pelo código e escolha na lista; só códigos que existem na empresa são
+                  aceitos. Salvar exige senha.
+                </p>
+                <div class="dataline" style="margin-bottom: 10px">
+                  <div class="maq-cfg-busca">
+                    <i class="fa-solid fa-magnifying-glass"></i>
+                    <input type="text" id="maq-cfgBusca" placeholder="Código da máquina (mín. 2 letras)..." autocomplete="off" />
+                    <div class="maq-cfg-sugestoes" id="maq-cfgSugestoes"></div>
+                  </div>
+                  <span class="maq-info" id="maq-cfgContagem"></span>
+                </div>
+                <div class="maq-cfg-lista" id="maq-cfgLista"></div>
+                <div class="dataline" style="margin-top: 14px">
+                  <button class="btn-salvar" id="maq-cfgSalvar" type="button"><i class="fa-solid fa-floppy-disk"></i> Salvar lista</button>
+                  <button class="btn-secundario" id="maq-cfgDescartar" type="button">Descartar alterações</button>
+                  <span class="config-feedback" id="maq-cfgFeedback"></span>
+                </div>
+              </div>
             </div>
             <div class="modal-painel ativo" id="config-painelEmpresa">
               <div class="config-secao">

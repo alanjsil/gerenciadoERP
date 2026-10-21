@@ -467,6 +467,9 @@ window.Janelas.config = (function () {
           window.Janelas.cargamaquina.prepararConfigRecursosCentros();
           window.Janelas.cargamaquina.prepararConfigFeriados();
         }
+        if (tab.dataset.painel === "config-painelMaquinas" && window.RelatorioMaquinas) {
+          window.RelatorioMaquinas.montarConfig();
+        }
       });
     });
     $("config-btnExportarOrdens").addEventListener("click", exportarComFeedback("Ordens", exportarOrdens));

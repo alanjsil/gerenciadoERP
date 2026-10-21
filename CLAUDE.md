@@ -169,9 +169,9 @@ vai também para `stderr` e para `logs/erros.log`. `_ip_atual`/`_req_id` são `c
 `_req_id` (6 hex por requisição) que permite casar "Conexao Oracle aberta"/"ERRO" com a rota certa
 quando várias abas disparam ao mesmo tempo. `logs/` não é versionado.
 
-**Escrita**: o app é quase todo somente-leitura, com cinco exceções conhecidas — `POST
-/api/calendario-maquinas/gerar` (acrescenta as ordens abertas das máquinas do PCP em
-`data/calendario-maquinas/<empresa_id>/ordens.json`; ver o parágrafo do Calendário de Máquinas abaixo), `PUT
+**Escrita**: o app é quase todo somente-leitura, com cinco exceções conhecidas — o Calendário de
+Máquinas (`POST /api/calendario-maquinas/gerar` e `PUT /api/calendario-maquinas/itens`, ambos com senha,
+gravam só em `data/calendario-maquinas/<empresa_id>/`; ver o parágrafo do Calendário de Máquinas abaixo), `PUT
 /api/carga-maquina/config` (grava `data/carga-maquina/config.json` em disco; até 2026-10-08 ficava no `config.json` da raiz — a migração automática já rodou e foi removida em 2026-10-09; escrita atômica via arquivo temporário +
 `replace`, protegida por `_config_lock`; cache em memória `_config_cache`), as rotas de **resultado
 do cálculo da Carga Máquina** (ver parágrafo abaixo), `POST
@@ -195,14 +195,23 @@ só o cálculo em si exige a senha) e sem histórico além dos cenários nomeado
 em `tests/test_carga_maquina_json.py` (snapshot, cenários e senha dos tempos padrão).
 
 **Calendário de Máquinas (Relatórios > PPCP, desde 2026-10-20)**: acompanha a produção de uma lista
-fixa de máquinas (`ITENS_CALENDARIO_MAQUINAS` em `oracle_server.py`, códigos como `ESTM24`, `MPR11`).
+de máquinas editada em Configurações > Calendário de Máquinas (autocomplete de `/api/estoque/itens-sugestao`;
+`GET`/`PUT /api/calendario-maquinas/itens`, que recusa código inexistente na empresa) e gravada em
+`data/calendario-maquinas/<empresa_id>/itens.json` — sem esse arquivo, a empresa 1 usa a semente
+`ITENS_PADRAO_MAQUINAS`. **Salvar a lista e Gerar exigem a senha `X-Senha-Faturamento`** (a mesma do
+faturamento/cálculo da Carga Máquina); o modal `#maq-modalSenha` fica fora das janelas porque é usado
+pelo relatório e por Configurações.
 `POST /api/calendario-maquinas/gerar` grava as ordens **abertas** (`FINAL=0`; na prática OFA/OFM — as
 OFE desses itens já ficam encerradas) e **acumula**: ordem já gravada mantém o `gravadoEm` original.
 `GET /api/calendario-maquinas/dados` lê o JSON e, pelos IDs gravados, busca o status atual da ordem e
 a produção por dia, que vem dos apontamentos da **última operação** do roteiro (`TORDENS_MOVTO`) —
 `TORDENS.DT_ENTREGA` só guarda a última entrega. Frontend em
 `public/js/janelas/relatorios-maquinas.js` (`window.RelatorioMaquinas`): apontamento anterior ao
-`gravadoEm` aparece esmaecido no calendário e não conta no "Fabricado".
+`gravadoEm` aparece esmaecido no calendário e não conta no "Fabricado". Abaixo do grid ficam os
+indicadores (KPIs de abertas/atrasadas/idade/ritmo/previsão, gráficos Chart.js de produção no mês e
+atendimento por máquina, lista de ordens sem produção); feriados vêm da config compartilhada da Carga
+Máquina (`CargaComum.configGet("feriados")`). As fontes (IBM Plex Mono, Big Shoulders Display) são
+Google Fonts **baixadas** para `public/vendor/google-fonts-20261020/` (`Mazi.LIBS.fontes`), não CDN.
 
 Coisas importantes que não ficam óbvias lendo um endpoint isolado:
 

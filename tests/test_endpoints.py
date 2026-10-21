@@ -328,3 +328,19 @@ def test_calendario_maquinas_dados(client):
     for o in dados["ordens"]:
         assert {"id", "numOrdem", "codItem", "qtdePendenteGravacao", "dtEmissao", "gravadoEm"} <= o.keys()
     salvar_snapshot("calendario_maquinas_dados", dados)
+
+
+def test_calendario_maquinas_itens(client):
+    dados = assert_ok(client.get("/api/calendario-maquinas/itens", params={"empresa_id": EMPRESA_ID}))
+    assert isinstance(dados["itens"], list)
+    for i in dados["itens"]:
+        assert {"cod", "descricao"} <= i.keys()
+    salvar_snapshot("calendario_maquinas_itens", dados)
+
+
+def test_calendario_maquinas_escrita_exige_senha(client):
+    # Sem senha nada e gravado: 401 antes de tocar no disco.
+    r = client.put("/api/calendario-maquinas/itens", params={"empresa_id": EMPRESA_ID}, json={"itens": []})
+    assert r.status_code == 401
+    r = client.post("/api/calendario-maquinas/gerar", params={"empresa_id": EMPRESA_ID})
+    assert r.status_code == 401

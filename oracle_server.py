@@ -4214,24 +4214,30 @@ def carga_maquina_cenario_excluir(cenario_id: str, empresa_id: int = 1):
 
 #region Rotas: Calendário de Máquinas (PPCP)
 # Acompanha a produção das máquinas do PCP. "Gerar" grava as ordens ABERTAS (FINAL=0, qualquer
-# TIPO_ORDEM - na prática OFA/OFM; as OFE desses itens já ficam encerradas) dos itens abaixo em
-# data/calendario-maquinas/<empresa_id>/ordens.json, guardando o ID da ordem para rastreio.
+# TIPO_ORDEM - na prática OFA/OFM; as OFE desses itens já ficam encerradas) dos itens configurados
+# em data/calendario-maquinas/<empresa_id>/ordens.json, guardando o ID da ordem para rastreio.
 # Gerar de novo ACUMULA: ordens já gravadas mantêm o gravadoEm original, só entram IDs novos.
 # Ao abrir, o GET busca o status atual de cada ordem gravada e a produção por dia, que vem dos
 # apontamentos da ÚLTIMA operação do roteiro (TORDENS_MOVTO) - TORDENS.DT_ENTREGA só guarda a
 # última entrega, não serve para o dia a dia.
-# TODO: lista fixa por enquanto; vira configuração se mudar com frequência.
-ITENS_CALENDARIO_MAQUINAS = [
-    "CMH16", "CSC12T", "CSM12T", "CSPHM60T", "CTC2", "DEHM32T", "DEHPM32T", "DPM3.1T",
-    "DPR7", "DPSB16T", "DRM3.1T", "EPHM20/10T", "ESTM24", "FCM14", "MAP55/21 DUPLA",
-    "MAP55/21 SIMPLES", "MGHM32T", "MGM32T", "MHPM32T 500MM", "MHPM32T 600MM", "MP130",
-    "MP60MAXX", "MP95 SLIM", "MPR11", "MPRE15", "MSR1", "RFLE3100G3K", "SHM20T",
-    "CTC", "HERCULES", "DAM3T", "APOLO", "TITAN",
-]
+# A lista de máquinas é editada em Configurações > Calendário de Máquinas e fica em
+# .../<empresa_id>/itens.json. Gerar e salvar a lista exigem a mesma senha do faturamento/cálculo.
 MAQUINAS_DADOS_DIR = Path(__file__).resolve().parent / "data" / "calendario-maquinas"
+# Semente da empresa 1, usada só enquanto itens.json não existe (lista passada pelo PCP em 2026-10-20).
+ITENS_PADRAO_MAQUINAS = [
+    "APOLO", "CMH16", "CSC12T", "CSM12T", "CSPHM60T", "CTC", "CTC2", "DAM3T", "DEHM32T",
+    "DEHPM32T", "DPM3.1T", "DPR7", "DPSB16T", "DRM3.1T", "EPHM20/10T", "ESTM24", "FCM14",
+    "HERCULES", "MAP55/21 DUPLA", "MAP55/21 SIMPLES", "MGHM32T", "MGM32T", "MHPM32T 500MM",
+    "MHPM32T 600MM", "MP130", "MP60MAXX", "MP95 SLIM", "MPR11", "MPRE15", "MSR1", "RFLE3100G3K",
+    "SHM20T", "TITAN",
+]
+MAX_ITENS_MAQUINAS = 300
 
 def _caminho_maquinas(empresa_id: int) -> Path:
     return MAQUINAS_DADOS_DIR / str(int(empresa_id)) / "ordens.json"
+
+def _caminho_itens_maquinas(empresa_id: int) -> Path:
+    return MAQUINAS_DADOS_DIR / str(int(empresa_id)) / "itens.json"
 
 def _binds_lista(prefixo: str, valores: list) -> tuple[str, dict]:
     # ":p0, :p1, ..." + dict de binds, para IN com lista variável.
@@ -4244,10 +4250,71 @@ def _data_iso(v):
 def _num(v):
     return float(v) if v is not None else None
 
+def _codigos_maquinas(empresa_id: int) -> list[str]:
+    with _dados_carga_lock:
+        salvo = _ler_json(_caminho_itens_maquinas(empresa_id), None)
+    if salvo is None:
+        return list(ITENS_PADRAO_MAQUINAS) if int(empresa_id) == 1 else []
+    return [i["cod"] for i in salvo.get("itens") or []]
+
+def _descricoes_itens(cursor, empresa_id: int, codigos: list[str]) -> dict:
+    # {COD_ITEM: descrição} só dos códigos que existem na empresa.
+    if not codigos:
+        return {}
+    in_itens, binds = _binds_lista("c", codigos)
+    binds["empresa_id"] = empresa_id
+    cursor.execute(montar_ctes(f"""
+        SELECT DISTINCT COD_ITEM, ITEM_DESC_TECNICA
+          FROM CLI_ITENS_VW
+         WHERE EMPR_ID = :empresa_id
+           AND COD_ITEM IN ({in_itens})
+    """), binds)
+    return {cod: desc for (cod, desc) in cursor.fetchall()}
+
+@app.get("/api/calendario-maquinas/itens")
+@rota_api
+def calendario_maquinas_itens(empresa_id: int = 1):
+    # Lista configurada (com descrição). Sem itens.json ainda, devolve a semente da empresa.
+    codigos = _codigos_maquinas(empresa_id)
+    with db_cursor() as (conn, cursor):
+        descricoes = _descricoes_itens(cursor, empresa_id, codigos)
+    return {"itens": [{"cod": c, "descricao": descricoes.get(c)} for c in codigos]}
+
+@app.put("/api/calendario-maquinas/itens")
+@rota_api
+def calendario_maquinas_itens_salvar(body: dict, empresa_id: int = 1,
+                                     x_senha_faturamento: str | None = Header(default=None)):
+    _exigir_senha_faturamento_mensal(x_senha_faturamento)
+    brutos = body.get("itens")
+    if not isinstance(brutos, list):
+        raise HTTPException(status_code=400, detail="Campo 'itens' (lista de códigos) é obrigatório.")
+    codigos = []
+    for c in brutos:
+        c = str(c or "").strip()
+        if c and c not in codigos:
+            codigos.append(c)
+    if len(codigos) > MAX_ITENS_MAQUINAS:
+        raise HTTPException(status_code=400, detail=f"No máximo {MAX_ITENS_MAQUINAS} itens.")
+    with db_cursor() as (conn, cursor):
+        descricoes = _descricoes_itens(cursor, empresa_id, codigos)
+    invalidos = [c for c in codigos if c not in descricoes]
+    if invalidos:
+        raise HTTPException(status_code=400, detail="Código(s) inexistente(s) nesta empresa: " + ", ".join(invalidos))
+    itens = [{"cod": c, "descricao": descricoes[c]} for c in sorted(codigos)]
+    with _dados_carga_lock:
+        _gravar_json_atomico(_caminho_itens_maquinas(empresa_id), {
+            "itens": itens, "atualizadoEm": datetime.now().isoformat(timespec="seconds"),
+        })
+    return {"itens": itens}
+
 @app.post("/api/calendario-maquinas/gerar")
 @rota_api
-def calendario_maquinas_gerar(empresa_id: int = 1):
-    in_itens, binds = _binds_lista("c", ITENS_CALENDARIO_MAQUINAS)
+def calendario_maquinas_gerar(empresa_id: int = 1, x_senha_faturamento: str | None = Header(default=None)):
+    _exigir_senha_faturamento_mensal(x_senha_faturamento)
+    codigos = _codigos_maquinas(empresa_id)
+    if not codigos:
+        raise HTTPException(status_code=400, detail="Nenhuma máquina configurada (Configurações > Calendário de Máquinas).")
+    in_itens, binds = _binds_lista("c", codigos)
     binds["empresa_id"] = empresa_id
     with db_cursor() as (conn, cursor):
         cursor.execute(montar_ctes(f"""

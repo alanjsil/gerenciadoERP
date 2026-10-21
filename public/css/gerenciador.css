@@ -3383,3 +3383,224 @@ tbody tr:last-child td {
     font-size: 0.62rem;
   }
 }
+/* Calendário de Máquinas - fontes (Google Fonts locais em /vendor/google-fonts-20261020,
+   carregadas sob demanda), indicadores e Configurações > Calendário de Máquinas */
+.maq-mono,
+.maq-chip-cod,
+.maq-chip-qtd,
+.maq-tabela .num {
+  font-family: "IBM Plex Mono", Consolas, monospace;
+}
+.maq-stat-valor,
+.maq-kpi-valor,
+.maq-dia-num {
+  font-family: "Big Shoulders Display", "Segoe UI", sans-serif;
+  letter-spacing: 0.01em;
+}
+.maq-stat-valor {
+  font-size: 1.9rem;
+}
+.maq-dia-num {
+  font-size: 1.25rem;
+}
+.maq-dia-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.maq-dia.feriado {
+  background: var(--overlay);
+}
+.maq-feriado {
+  font-size: 0.6rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--text2);
+  color: var(--bg);
+}
+.maq-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.maq-kpi {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+.maq-kpi-topo {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text2);
+}
+.maq-kpi-topo i {
+  color: var(--accent);
+}
+.maq-kpi-valor {
+  font-size: 2rem;
+  font-weight: 700;
+  color: var(--heading);
+  margin: 4px 0 2px;
+  font-variant-numeric: tabular-nums;
+}
+.maq-kpi-sub {
+  font-size: 0.75rem;
+  color: var(--text2);
+}
+.maq-kpi.alerta {
+  border-color: var(--red);
+}
+.maq-kpi.alerta .maq-kpi-topo i,
+.maq-kpi.alerta .maq-kpi-valor {
+  color: var(--red-soft-text);
+}
+.maq-graficos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  gap: 12px;
+}
+.maq-grafico {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  min-width: 0;
+}
+.maq-grafico-titulo {
+  font-weight: 600;
+  color: var(--heading);
+  margin-bottom: 8px;
+}
+.maq-grafico-titulo i {
+  color: var(--accent);
+  margin-right: 4px;
+}
+.maq-grafico-titulo span {
+  font-weight: 400;
+  color: var(--text2);
+}
+.maq-grafico-area {
+  position: relative;
+  height: 280px;
+}
+.maq-vencido {
+  color: var(--red-soft-text);
+}
+.maq-vazio {
+  color: var(--text2);
+  padding: 12px 0;
+}
+.maq-vazio i {
+  color: var(--green);
+  margin-right: 4px;
+}
+.maq-cfg-busca {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  max-width: 460px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0 10px;
+}
+.maq-cfg-busca i {
+  color: var(--text2);
+}
+.maq-cfg-busca input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  padding: 8px 0;
+  outline: none;
+}
+.maq-cfg-sugestoes {
+  display: none;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  margin-top: 4px;
+  max-height: 260px;
+  overflow-y: auto;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.35);
+}
+.maq-cfg-sug {
+  padding: 8px 10px;
+  cursor: pointer;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.85rem;
+}
+.maq-cfg-sug span {
+  color: var(--text2);
+}
+.maq-cfg-sug:hover {
+  background: var(--overlay);
+}
+.maq-cfg-sug.ja {
+  opacity: 0.6;
+}
+.maq-cfg-sug.ja i {
+  color: var(--green);
+}
+.maq-cfg-sug.vazio {
+  cursor: default;
+  color: var(--text2);
+}
+.maq-cfg-lista {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 6px;
+}
+.maq-cfg-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 0.82rem;
+  min-width: 0;
+}
+.maq-cfg-item .maq-mono {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.maq-cfg-desc {
+  flex: 1;
+  color: var(--text2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.maq-cfg-remover {
+  background: none;
+  border: none;
+  color: var(--text2);
+  cursor: pointer;
+  padding: 2px 4px;
+}
+.maq-cfg-remover:hover {
+  color: var(--red-soft-text);
+}
+@media (max-width: 640px) {
+  .maq-graficos {
+    grid-template-columns: 1fr;
+  }
+}

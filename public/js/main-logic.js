@@ -445,6 +445,7 @@
     chart: "/vendor/chartjs-4.4.1/chart.umd.min.js",
     vis: "/vendor/vis-timeline-7.7.3/vis-timeline-graph2d.min.js",
     visCss: "/vendor/vis-timeline-7.7.3/vis-timeline-graph2d.min.css",
+    fontes: "/vendor/google-fonts-20261020/fonts.css",
   };
 
   window.Mazi = {
