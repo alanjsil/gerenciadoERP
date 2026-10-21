@@ -27,8 +27,8 @@ from fastapi.middleware.gzip import GZipMiddleware
 from contextlib import contextmanager, asynccontextmanager
 from fastapi.exception_handlers import http_exception_handler
 from fastapi import FastAPI, HTTPException, Request, Header, Query
-from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from fastapi.responses import HTMLResponse, FileResponse, JSONResponse, Response
 #endregion
 
 def load_env(filename=".env"):
@@ -83,6 +83,11 @@ FALTAS_API_URL = os.environ.get(
 )
 
 FALTAS_API_COMPANY = os.environ.get("FALTAS_API_COMPANY", "maquinas")
+
+# Analise de Estoque (rotas /api/estoque-analise): a consulta item a item varre o razao de custos
+# inteiro (TCUSTO_ESTQ), entao tem timeout proprio (10 min) e o resultado fica em cache em memoria.
+ESTOQUE_ANALISE_CALL_TIMEOUT_MS = int(os.environ.get("ESTOQUE_ANALISE_CALL_TIMEOUT_MS", "600000"))
+ESTOQUE_ANALISE_CACHE_TTL_S = int(os.environ.get("ESTOQUE_ANALISE_CACHE_TTL_S", "1800"))
 #endregion
 
 #region Config operacional (config.json)
@@ -494,6 +499,12 @@ def root_mobile():
     resp = _pagina("public/mobile.html")
     resp.delete_cookie("mazi_forcar_desktop")
     return resp
+
+@app.get("/.well-known/appspecific/com.chrome.devtools.json", include_in_schema=False)
+def chrome_devtools():
+    # O Chrome DevTools pede este arquivo (Workspaces automatico) em localhost;
+    # 204 evita o 404 recorrente no log.
+    return Response(status_code=204)
 
 @app.get("/api/health")
 def health():
@@ -2637,11 +2648,18 @@ def estoque_almoxarifados(empresa_id: int = 1):
     # Lista de depositos (almoxarifados) da empresa, pro filtro do Extrato de Item.
     with db_cursor() as (conn, cursor):
         cursor.execute("""
-            SELECT ID, COD_ALMOX, DESCRICAO
-              FROM FOCCO3I.TALMOXARIFADOS
-             WHERE EMPR_ID = :empresa_id
-             ORDER BY LPAD(COD_ALMOX, 6, '0')
-        """, {"empresa_id": empresa_id})
+            SELECT a.ID, a.COD_ALMOX, a.DESCRICAO
+              FROM FOCCO3I.TALMOXARIFADOS a
+             WHERE a.EMPR_ID = :empresa_id
+               AND (:cod_item IS NULL OR a.ID IN (
+                    SELECT CASE WHEN c.ENT_SAI = 'E' THEN m.ALMOX_ID_DEST ELSE m.ALMOX_ID_ORIG END
+                      FROM FOCCO3I.TCUSTO_ESTQ c
+                      JOIN FOCCO3I.TITENS_ESTOQUE te ON te.ID = c.ITESTQ_ID
+                      JOIN FOCCO3I.TMOV_ESTQ m ON m.ID = c.MOV_ESTQ_ID
+                     WHERE UPPER(te.COD_ITEM) = UPPER(:cod_item)
+                       AND c.EMPR_ID = :empresa_id))
+             ORDER BY LPAD(a.COD_ALMOX, 6, '0')
+        """, {"empresa_id": empresa_id, "cod_item": cod})
         return {"almoxarifados": [{"id": r[0], "cod": r[1], "descricao": r[2]} for r in cursor.fetchall()]}
 
 @app.get("/api/estoque/extrato-item")
