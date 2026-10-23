@@ -134,7 +134,7 @@ window.RelatorioEstoque = (function () {
   }
   async function requisitar(url, opcoes) {
     var res = await M.fetchComTimeout(url, opcoes);
-    var corpo = null;
+    var corpo;
     try {
       corpo = await res.json();
     } catch (e) {

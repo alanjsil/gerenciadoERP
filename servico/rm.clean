@@ -10,3 +10,4 @@ __pycache__
 tests\__snapshots__
 tests\__pycache__
 backups/
+.playwright-mcp/

@@ -1614,7 +1614,7 @@ window.Janelas.cargamaquina = (function () {
   async function apiCarga(caminho, opcoes) {
     var sep = caminho.indexOf("?") >= 0 ? "&" : "?";
     var res = await M.fetchComTimeout(API_BASE + "/api/carga-maquina/" + caminho + sep + "empresa_id=" + EMPRESA_ID, Object.assign({ timeoutMs: 120000 }, opcoes || {}));
-    var data = null;
+    var data;
     try {
       data = await res.json();
     } catch (e) {
@@ -1653,7 +1653,7 @@ window.Janelas.cargamaquina = (function () {
     atualizarStatusSnapshot();
   }
   async function carregarEstadoAtivo() {
-    var registro = null;
+    var registro;
     try {
       registro = await apiCarga("snapshot");
       if (registro && registro.operacoes && registro.operacoes.length) {
