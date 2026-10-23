@@ -153,6 +153,16 @@ necessidade` (uma OF aberta é motivo válido para não abrir uma ordem nova daq
   MRP descarta o ramo (nem o item fantasma nem nada abaixo dele, por aquele vínculo, entra no netting).
   A janela Estrutura devolve `fantasma` por componente e exibe o badge no desktop, no mobile e no CSV.
   Na empresa 1, 152 dos 10.591 vínculos vigentes são fantasma (~1,4%).
+- **Componente condicionado à máscara (2026-10-22).** "A estrutura não varia por máscara" estava
+  errado: um vínculo pode ter regra de configuração em `FOCCO3I.TEST_CONF_VAR` (+ `TVARS_EST_CONF`,
+  comparada com `TCONFIG_ITENS` da máscara). Sintoma: o 30.010.2032 aparecia em todas as variantes
+  da MP60MAXX, mas só vai nas com giro (está sob o 30.010.2108, que só entra com CANHAO = "CANHAO COM
+  GIRO"). A janela Estrutura lia `TCAD_EST_ITE` cru e replicava a mesma lista por máscara; agora
+  aplica a regra (E/OU em `ORDEM_EXEC`, quantidade da primeira regra que casou). Conferido contra
+  `FOCCO3I.MAN_PLA_SELECIONA_FILHOS_ITEM` em todas as máscaras ativas: 0 diferença. Em homologação,
+  348 regras vigentes em 297 vínculos de 63 pais. O MRP (`CLI_AUX_EP_PR`) nunca teve o problema.
+  Para conferir um caso, a fonte da verdade é a função do ERP:
+  `TABLE(CAST(FOCCO3I.MAN_PLA_SELECIONA_FILHOS_ITEM(itempr_id, masc_id, SYSDATE, 1, 'S') AS FOCCO3I.TP_DB_TAB_FILHOS))`.
 - **Cuidado com a coincidência de letra.** `tipoItem === 'F'` é **Fabricado** (tipo do item);
   `TP_ESTRUTURA = 'F'` é **Fantasma** (tipo do vínculo). `30.010.1816` é as duas coisas ao mesmo tempo.
 - **A lição do erro do `'Fant'`.** Durante um tempo o código e a documentação comparavam

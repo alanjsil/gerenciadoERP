@@ -12,10 +12,11 @@ rem       "python oracle_server.py"), senao o servico nao consegue abrir a porta
 rem    3. Rodar ESTE arquivo como Administrador (botao direito > Executar como
 rem       administrador).
 rem
+rem  Se mover a pasta depois, rode reparar_caminhos.bat (como Administrador).
 rem  Para remover depois:  nssm stop GerenciadorMazi  &  nssm remove GerenciadorMazi confirm
 rem ==========================================================================
 
-set NSSM=C:\Users\pcp2\Downloads\OC\servico\nssm-2.24\win64\nssm.exe
+set NSSM=%~dp0nssm-2.24\win64\nssm.exe
 set SERVICO=GerenciadorMazi
 set PASTA=%~dp0..
 set PYTHON=C:\Users\pcp2\AppData\Local\Python\pythoncore-3.14-64\python.exe
@@ -37,6 +38,7 @@ if not exist "%PYTHON%" (
 pushd "%PASTA%"
 set PASTA=%CD%
 popd
+if not exist "%PASTA%\logs" mkdir "%PASTA%\logs"
 
 echo Instalando servico %SERVICO% ...
 "%NSSM%" install %SERVICO% "%PYTHON%"

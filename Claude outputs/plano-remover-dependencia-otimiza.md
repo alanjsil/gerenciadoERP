@@ -20,14 +20,14 @@ dos grants/sinônimos foi lido do banco via MCP (`DBA_TAB_PRIVS`, `ALL_SYNONYMS`
 
 ## Contexto
 
-Hoje o usuário do app é o **`PPCP_MAZI_CONSULTA`** (ver
+Hoje o usuário do app é o **`MAZI_CONSULTA`** (ver
 [Outros Docs/criar_user_gerenciador_mazi.sql](Outros%20Docs/criar_user_gerenciador_mazi.sql)) — é
 esse o `DB_USER` do `.env`. O nome `MAZI_APP`, usado na primeira versão deste plano, ficou só no
 histórico (commit `867d230`); o usuário atual veio dos commits `251eb96`/`987ad3c`. Ele só funciona
 porque recebe grant em objetos do schema OTIMIZA + sinônimos no próprio schema. Situação lida no
 banco em **2026-09-30** (já depois da Fase 1): **6 grants em OTIMIZA** (`SELECT` em `CLI_PERFIL_WK` e
 `CLI_AUX_EP_WK`; `EXECUTE` em `CLI_PERFIL_PR`, `CLI_AUX_EP_PR`, `MAZ_RET_SLD_ESTQ_FC`,
-`MAZ_RET_SIT_DEM_ORD_FC`) e **10 sinônimos** em `PPCP_MAZI_CONSULTA`, dos quais 6 já ficaram órfãos
+`MAZ_RET_SIT_DEM_ORD_FC`) e **10 sinônimos** em `MAZI_CONSULTA`, dos quais 6 já ficaram órfãos
 com a Fase 1 (`CLI_IPDV_VW`, `CLI_IPDC_VW`, `CLI_CONF_ITENS_VW`, `TORDENS`, `TDEMANDAS`,
 `TPREV_VENDAS`) — nenhuma query do app usa esses 6 hoje.
 
@@ -73,7 +73,7 @@ Feita como descrito abaixo (`montar_ctes` + `_CTES_VIEWS` em
 [:345](../oracle_server.py#L345) `CLI_ITENS_VW`, [:444](../oracle_server.py#L444) `CLI_IPDV_VW`,
 [:460](../oracle_server.py#L460) `CLI_IPDC_VW`, [:469](../oracle_server.py#L469) `CLI_INFS_VW`,
 [:486](../oracle_server.py#L486) `CLI_CONF_ITENS_VW` e [:508](../oracle_server.py#L508)
-`MAZ_PLANEJAMENTO_PRODUCAO_VW`). Motivo que antecipou a fase: o `PPCP_MAZI_CONSULTA` não consegue receber `SELECT` nas 4 views (ORA-01720 — o
+`MAZ_PLANEJAMENTO_PRODUCAO_VW`). Motivo que antecipou a fase: o `MAZI_CONSULTA` não consegue receber `SELECT` nas 4 views (ORA-01720 — o
 OTIMIZA lê o FOCCO3I via `SELECT ANY TABLE`/role `DBA`, sem grant option, em 48 tabelas base).
 Validação via MCP (`MINUS` nos dois sentidos, CTE × view real): IPDV 333.057, IPDC 194.080, INFS
 415.616, CONF 2.345 linhas — 0 diferença. A decisão pendente da CONF ficou com a versão
@@ -158,7 +158,7 @@ Só o ramo "por demanda" é usado. Portar para Python no endpoint `/api/ppcp/ord
 Estado hoje: `CLI_PERFIL_PR` é chamada em [:2510](../oracle_server.py#L2510) (listar) e
 [:2578](../oracle_server.py#L2578) (detalhe), a GTT `CLI_PERFIL_WK` é lida nas linhas 2530, 2601,
 2618, 2624, 2637 e 2652, e os `SYS_CONTEXT('USERENV','SESSIONID')` (2508, 2575) + `conn.commit()`
-(2539, 2673) continuam no lugar. **Pré-requisito de banco**: em 2026-09-30 o `PPCP_MAZI_CONSULTA`
+(2539, 2673) continuam no lugar. **Pré-requisito de banco**: em 2026-09-30 o `MAZI_CONSULTA`
 **não** tem `SELECT` em `FOCCO3I.TMRP_PAR_ITENS`, `FOCCO3I.TCONFIG_ITENS` nem `FOCCO3I.TVARIAVEIS`
 (tem em `TPERFIL_ITENS` e `TPLANOS`) — sem esses grants a fase não roda.
 
@@ -216,9 +216,9 @@ retorno `(adjacencia, no_para_cod)`:
   usadas nos testes (`amostra` do `conftest.py`), comparando com o que `CLI_AUX_EP_PR` gera.
 - A função tem `PRAGMA AUTONOMOUS_TRANSACTION` + `COMMIT` e chama `MAN_PLA_MONTA_FILHOS_ITEM`:
   ler o fonte desta última para confirmar que **não grava** em tabela permanente.
-- Exige `GRANT EXECUTE ON FOCCO3I.MAN_PLA_SELECIONA_FILHOS_ITEM TO PPCP_MAZI_CONSULTA` (grant, não
+- Exige `GRANT EXECUTE ON FOCCO3I.MAN_PLA_SELECIONA_FILHOS_ITEM TO MAZI_CONSULTA` (grant, não
   criação de objeto). Conferido em 2026-09-30: a função existe e está `VALID` em FOCCO3I, mas o
-  `PPCP_MAZI_CONSULTA` só tem `EXECUTE` em `FOCCO3I.TP_DB_TAB_FILHOS` — o grant ainda não foi feito.
+  `MAZI_CONSULTA` só tem `EXECUTE` em `FOCCO3I.TP_DB_TAB_FILHOS` — o grant ainda não foi feito.
   Se nem isso for aceitável, plano B: voltar à BFS sobre `FOCCO3I.TCAD_EST_ITE` (motor antigo,
   ver `migracao-cli-aux-ep-pr-concluida.md`), aceitando perder a resolução de máscara nos filhos
   configuráveis.
@@ -228,17 +228,17 @@ retorno `(adjacencia, no_para_cod)`:
 Não existe nenhum script novo de grants no repositório: o único `.sql` é
 [Outros Docs/criar_user_gerenciador_mazi.sql](Outros%20Docs/criar_user_gerenciador_mazi.sql) (75
 linhas, sem numeração de seções — os grants em OTIMIZA estão nas linhas 65-70 e os `CREATE SYNONYM`
-nas 72-75). Atenção: o **banco tem 10 sinônimos** em `PPCP_MAZI_CONSULTA`, mais do que o script
+nas 72-75). Atenção: o **banco tem 10 sinônimos** em `MAZI_CONSULTA`, mais do que o script
 registra — além dos 4 do script (`CLI_AUX_EP_PR`, `CLI_AUX_EP_WK`, `CLI_PERFIL_PR`, `CLI_PERFIL_WK`)
 existem `CLI_IPDV_VW`, `CLI_IPDC_VW`, `CLI_CONF_ITENS_VW`, `TORDENS`, `TDEMANDAS` e `TPREV_VENDAS`,
 criados fora dele; esses 6 já **não são usados por nenhuma query** desde a Fase 1.
 
-1. Novo script (ex.: `ajustar_grants_ppcp_mazi_consulta_so_focco.sql`), rodado como OTIMIZA/DBA:
-   - Dá para fazer já, independe das Fases 2-5: `DROP SYNONYM PPCP_MAZI_CONSULTA.CLI_IPDV_VW`,
+1. Novo script (ex.: `ajustar_grants_MAZI_CONSULTA_so_focco.sql`), rodado como OTIMIZA/DBA:
+   - Dá para fazer já, independe das Fases 2-5: `DROP SYNONYM MAZI_CONSULTA.CLI_IPDV_VW`,
      `.CLI_IPDC_VW`, `.CLI_CONF_ITENS_VW`, `.TORDENS`, `.TDEMANDAS`, `.TPREV_VENDAS` (órfãos da
      Fase 1). Drop de sinônimo remove, não cria.
    - Depois das Fases 2-5: `REVOKE` dos 6 grants em objetos OTIMIZA (linhas 65-70 do script atual) e
-     `DROP SYNONYM PPCP_MAZI_CONSULTA.CLI_AUX_EP_PR/.CLI_AUX_EP_WK/.CLI_PERFIL_PR/.CLI_PERFIL_WK`.
+     `DROP SYNONYM MAZI_CONSULTA.CLI_AUX_EP_PR/.CLI_AUX_EP_WK/.CLI_PERFIL_PR/.CLI_PERFIL_WK`.
    - `GRANT SELECT` novos em FOCCO3I: `TMRP_PAR_ITENS`, `TCONFIG_ITENS`, `TVARIAVEIS` (Fase 4);
      `GRANT EXECUTE ON FOCCO3I.MAN_PLA_SELECIONA_FILHOS_ITEM` (Fase 5) — nenhum existe hoje. As
      `TITENS_*_CONF` não são mais necessárias: a Fase 1 ficou com a CTE simplificada.
@@ -259,7 +259,7 @@ criados fora dele; esses 6 já **não são usados por nenhuma query** desde a Fa
 - `SNAPSHOT_PHASE=after pytest tests -q` e comparar `tests/__snapshots__/before` × `after`
   (formato idêntico).
 - Critério de pronto: `grep -nE "OTIMIZA\.|CLI_AUX_EP|CLI_PERFIL|CLI_IP[DC][VC]_VW|CLI_INFS_VW|CLI_CONF_ITENS_VW|MAZ_RET_S" oracle_server.py`
-  só acha comentários. Depois do REVOKE, suíte inteira verde com o `.env` apontando para `PPCP_MAZI_CONSULTA`
+  só acha comentários. Depois do REVOKE, suíte inteira verde com o `.env` apontando para `MAZI_CONSULTA`
   (que já é o `DB_USER` em uso desde a Fase 1).
 - Conferir que nada mais grava: `OTIMIZA.OTM_MENSAGEM` sem linha nova depois de abrir o Perfil do Item.
 - Sessões Oracle abertas (`v$session`) iguais antes/depois de forçar erros nos endpoints alterados.

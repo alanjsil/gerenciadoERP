@@ -1,5 +1,4 @@
 -- Indice em FOCCO3I.TCUSTO_ESTQ para o custo corrente de /api/estoque/saldo.
---
 ALTER SESSION
 SET
   DDL_LOCK_TIMEOUT = 900;

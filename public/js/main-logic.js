@@ -1,4 +1,7 @@
+//#Editado última vez em 22/10/2026
+
 !(function () {
+  // #region Constantes e estado
   var STORES = ["estoque", "estrutura", "ordens", "pedidosCompra", "pedidosVenda", "roteiros", "cargaMaquinaSnapshot", "cargaMaquinaCenarios"];
   var EMPRESA_KEY = "mazi_empresa_id";
   var EMPRESA_PADRAO = 1;
@@ -7,7 +10,23 @@
     { id: 3, nome: "Mazi Automotiva" },
     { id: 5, nome: "Castersul" },
   ];
+  // Timeout padrao pra chamadas fetch() a API local (/api/...)
+  var FETCH_TIMEOUT_MS = 60000;
+  var dbPromise = null;
+  // Acima disso o cabecalho avisa "dados antigos" (ver regiao Cache primeiro)
+  var CACHE_ANTIGO_MS = 4 * 60 * 60 * 1000;
+  // Bibliotecas de terceiros servidas localmente (public/vendor), carregadas
+  // so quando a janela que usa e aberta. A versao no nome da pasta deixa o
+  // servidor mandar Cache-Control "immutable" para elas.
+  var LIBS = {
+    chart: "/vendor/chartjs-4.4.1/chart.umd.min.js",
+    vis: "/vendor/vis-timeline-7.7.3/vis-timeline-graph2d.min.js",
+    visCss: "/vendor/vis-timeline-7.7.3/vis-timeline-graph2d.min.css",
+    fontes: "/vendor/google-fonts-20261020/fonts.css",
+  };
+  // #endregion
 
+  // #region Empresa
   function empresaId() {
     var v = Number(localStorage.getItem(EMPRESA_KEY));
     return v &&
@@ -30,13 +49,105 @@
     return found ? found.nome : "Empresa " + id;
   }
 
-  // Timeout padrao pra chamadas fetch() a API local (/api/...) - sem isso,
-  // se o backend travar numa query Oracle longa, o fetch fica pendurado
-  // indefinidamente sem feedback nenhum pro usuario (loading preso na tela
-  // pra sempre). 60s cobre relatorios pesados (ex.: carga-maquina/ordens,
-  // ppcp/posicao-estrutura) sem soar como travado demais pro usuario.
-  var FETCH_TIMEOUT_MS = 60000;
+  async function setEmpresaId(id) {
+    id = Number(id);
+    if (
+      !EMPRESAS_DISPONIVEIS.some(function (e) {
+        return e.id === id;
+      }) ||
+      id === empresaId()
+    )
+      return;
+    localStorage.setItem(EMPRESA_KEY, String(id));
+    for (var i = 0; i < STORES.length; i++) {
+      try {
+        await dbSubstituirStore(STORES[i], []);
+      } catch (e) {}
+    }
+    location.reload();
+  }
+  // #endregion
 
+  // #region Helpers gerais
+  function fmtNum(v, casas) {
+    // Formata numero pra exibicao (pt-BR): no maximo `casas` decimais (padrao 3),
+    // sem zeros a direita forcados (5 -> "5", 12.3456 -> "12,346"). So exibicao:
+    // calculos devem usar o valor bruto. null/undefined/NaN -> "—".
+    if (v === null || v === undefined || v === "") return "—";
+    var n = Number(v);
+    if (!isFinite(n)) return "—";
+    return n.toLocaleString("pt-BR", {
+      maximumFractionDigits: casas === undefined ? 3 : casas,
+    });
+  }
+
+  function wDataBRparaTs(dataBr) {
+    if (!dataBr) return null;
+    var partes = dataBr.split("/");
+    if (partes.length !== 3) return null;
+    var ano = partes[2].length === 4 ? Number(partes[2]) : Number("20" + partes[2]);
+    var ts = new Date(ano, Number(partes[1]) - 1, Number(partes[0])).getTime();
+    return isNaN(ts) ? null : ts;
+  }
+
+  function esc(s) {
+    var div = document.createElement("div");
+    div.textContent = s;
+    return div.innerHTML;
+  }
+
+  function exportarCSV(nome, colunas, linhas) {
+    var out = [
+      colunas
+        .map(function (c) {
+          return '"' + c.titulo.replace(/"/g, '""') + '"';
+        })
+        .join(";"),
+    ];
+    linhas.forEach(function (linha) {
+      out.push(
+        linha
+          .map(function (valor, i) {
+            var tipo = colunas[i] ? colunas[i].tipo : "texto";
+            return tipo === "numero"
+              ? Number(valor || 0)
+                  .toFixed(2)
+                  .replace(".", ",")
+              : tipo === "cru"
+                ? valor == null
+                  ? ""
+                  : String(valor)
+                : '"' + String(valor == null ? "" : valor).replace(/"/g, '""') + '"';
+          })
+          .join(";"),
+      );
+    });
+    var conteudo = String.fromCharCode(0xfeff) + out.join("\r\n");
+    var blob = new Blob([conteudo], { type: "text/csv;charset=utf-8;" });
+    var agora = new Date();
+    function pad(n) {
+      return String(n).padStart(2, "0");
+    }
+    var data = agora.getFullYear() + "-" + pad(agora.getMonth() + 1) + "-" + pad(agora.getDate());
+    var hora = pad(agora.getHours()) + pad(agora.getMinutes()) + pad(agora.getSeconds());
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = nome + "_mazi_" + data + "-" + hora + ".csv";
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  function showLoading(msg) {
+    document.getElementById("loadingText").textContent = msg || "Processando...";
+    document.getElementById("loadingOverlay").classList.add("show");
+  }
+
+  function hideLoading() {
+    document.getElementById("loadingOverlay").classList.remove("show");
+  }
+  // #endregion
+
+  // #region Rede (fetch com timeout)
   async function fetchComTimeout(url, opcoes) {
     opcoes = opcoes || {};
     var timeoutMs = opcoes.timeoutMs || FETCH_TIMEOUT_MS;
@@ -62,72 +173,9 @@
       clearTimeout(timer);
     }
   }
+  // #endregion
 
-  function wDataBRparaTs(dataBr) {
-    if (!dataBr) return null;
-    var partes = dataBr.split("/");
-    if (partes.length !== 3) return null;
-    var ano = partes[2].length === 4 ? Number(partes[2]) : Number("20" + partes[2]);
-    var ts = new Date(ano, Number(partes[1]) - 1, Number(partes[0])).getTime();
-    return isNaN(ts) ? null : ts;
-  }
-
-  function indexarEstruturaPorCodigo(produtos) {
-    var porCodigo = new Map();
-    var porCodigoMascara = new Map();
-    produtos.forEach(function (p) {
-      if (!porCodigo.has(p.codigo)) porCodigo.set(p.codigo, p);
-      porCodigoMascara.set(p.codigo + "|" + (p.mascaraItemIdP || ""), p);
-    });
-    return { porCodigo: porCodigo, porCodigoMascara: porCodigoMascara };
-  }
-
-  function construirIndices(tipo, registros) {
-    var idx = window.MaziIndex;
-    if (tipo === "ordens") {
-      idx.ordensPorId.clear();
-      idx.ordensPorItem.clear();
-      registros.forEach(function (o) {
-        if (o.tipoOrdem === "OFE") return;
-        idx.ordensPorId.set(o.id, o);
-        if (!idx.ordensPorItem.has(o.codItem)) idx.ordensPorItem.set(o.codItem, []);
-        idx.ordensPorItem.get(o.codItem).push(o);
-      });
-    } else if (tipo === "estrutura") {
-      var indices = indexarEstruturaPorCodigo(registros);
-      idx.produtosPorCodigo = indices.porCodigo;
-      idx.produtosPorCodigoMascara = indices.porCodigoMascara;
-    } else if (tipo === "estoque") {
-      idx.estoquePorChave.clear();
-      registros.forEach(function (item) {
-        idx.estoquePorChave.set(item.chave, item);
-      });
-    } else if (tipo === "pedidosCompra") {
-      idx.pedidosCompraPorId.clear();
-      registros.forEach(function (p) {
-        idx.pedidosCompraPorId.set(p.numPedido, p);
-      });
-    } else if (tipo === "roteiros") {
-      idx.roteirosPorCodigo.clear();
-      registros.forEach(function (r) {
-        idx.roteirosPorCodigo.set(r.codigo, r);
-      });
-    }
-    window.cacheDemandas.clear();
-  }
-
-  window.MaziIndex = {
-    ordensPorId: new Map(),
-    ordensPorItem: new Map(),
-    produtosPorCodigo: new Map(),
-    produtosPorCodigoMascara: new Map(),
-    estoquePorChave: new Map(),
-    pedidosCompraPorId: new Map(),
-    roteirosPorCodigo: new Map(),
-  };
-  window.cacheDemandas = new Map();
-
-  var dbPromise = null;
+  // #region IndexedDB
   function abrirDB() {
     return (
       dbPromise ||
@@ -150,16 +198,8 @@
           if (!dbc.objectStoreNames.contains("pedidosVenda")) dbc.createObjectStore("pedidosVenda", { keyPath: "numPedido" });
           if (!dbc.objectStoreNames.contains("roteiros")) dbc.createObjectStore("roteiros", { keyPath: "codigo" });
           if (!dbc.objectStoreNames.contains("ordensVistas")) dbc.createObjectStore("ordensVistas", { keyPath: "numOrdem" });
-          // Carga Maquina: snapshot do ultimo agendamento calculado e cenarios
-          // nomeados salvos pelo usuario (ambos esvaziados ao trocar de empresa,
-          // ver STORES acima - referenciam numeros de ordem de uma empresa
-          // especifica). A config (turnos/feriados/recursos) mora no config.json
-          // do servidor.
           if (!dbc.objectStoreNames.contains("cargaMaquinaSnapshot")) dbc.createObjectStore("cargaMaquinaSnapshot", { keyPath: "id" });
           if (!dbc.objectStoreNames.contains("cargaMaquinaCenarios")) dbc.createObjectStore("cargaMaquinaCenarios", { keyPath: "id" });
-          // "configuracoes" so guardava a chave "ordensVistas" (nunca foi uma
-          // config de verdade) - migra o mapa numOrdem->timestamp pra store
-          // dedicada e remove a store antiga.
           if (dbc.objectStoreNames.contains("configuracoes")) {
             var storeConfig = tx.objectStore("configuracoes");
             var storeVistas = tx.objectStore("ordensVistas");
@@ -283,60 +323,83 @@
       };
     });
   }
+  // #endregion
 
-  async function setEmpresaId(id) {
-    id = Number(id);
-    if (
-      !EMPRESAS_DISPONIVEIS.some(function (e) {
-        return e.id === id;
-      }) ||
-      id === empresaId()
-    )
-      return;
-    localStorage.setItem(EMPRESA_KEY, String(id));
-    for (var i = 0; i < STORES.length; i++) {
-      try {
-        await dbSubstituirStore(STORES[i], []);
-      } catch (e) {}
-    }
-    location.reload();
-  }
+  // #region Índices em memória (MaziIndex)
+  window.MaziIndex = {
+    ordensPorId: new Map(),
+    ordensPorItem: new Map(),
+    produtosPorCodigo: new Map(),
+    produtosPorCodigoMascara: new Map(),
+    estoquePorChave: new Map(),
+    pedidosCompraPorId: new Map(),
+    roteirosPorCodigo: new Map(),
+  };
 
-  (async function () {
-    for (var i = 0; i < STORES.length; i++) {
-      try {
-        var registros = await dbGetAll(STORES[i]);
-        if (registros && registros.length) construirIndices(STORES[i], registros);
-      } catch (e) {}
-    }
-  })();
+  window.cacheDemandas = new Map();
 
-  function fmtNum(v, casas) {
-    // Formata numero pra exibicao (pt-BR): no maximo `casas` decimais (padrao 3),
-    // sem zeros a direita forcados (5 -> "5", 12.3456 -> "12,346"). So exibicao:
-    // calculos devem usar o valor bruto. null/undefined/NaN -> "—".
-    if (v === null || v === undefined || v === "") return "—";
-    var n = Number(v);
-    if (!isFinite(n)) return "—";
-    return n.toLocaleString("pt-BR", {
-      maximumFractionDigits: casas === undefined ? 3 : casas,
+  function indexarEstruturaPorCodigo(produtos) {
+    var porCodigo = new Map();
+    var porCodigoMascara = new Map();
+    produtos.forEach(function (p) {
+      if (!porCodigo.has(p.codigo)) porCodigo.set(p.codigo, p);
+      porCodigoMascara.set(p.codigo + "|" + (p.mascaraItemIdP || ""), p);
     });
+    return { porCodigo: porCodigo, porCodigoMascara: porCodigoMascara };
   }
 
-  // ---- Cache primeiro (stale-while-revalidate) ------------------------------
+  function construirIndices(tipo, registros) {
+    var idx = window.MaziIndex;
+    if (tipo === "ordens") {
+      idx.ordensPorId.clear();
+      idx.ordensPorItem.clear();
+      registros.forEach(function (o) {
+        if (o.tipoOrdem === "OFE") return;
+        idx.ordensPorId.set(o.id, o);
+        if (!idx.ordensPorItem.has(o.codItem)) idx.ordensPorItem.set(o.codItem, []);
+        idx.ordensPorItem.get(o.codItem).push(o);
+      });
+    } else if (tipo === "estrutura") {
+      var indices = indexarEstruturaPorCodigo(registros);
+      idx.produtosPorCodigo = indices.porCodigo;
+      idx.produtosPorCodigoMascara = indices.porCodigoMascara;
+    } else if (tipo === "estoque") {
+      idx.estoquePorChave.clear();
+      registros.forEach(function (item) {
+        idx.estoquePorChave.set(item.chave, item);
+      });
+    } else if (tipo === "pedidosCompra") {
+      idx.pedidosCompraPorId.clear();
+      registros.forEach(function (p) {
+        idx.pedidosCompraPorId.set(p.numPedido, p);
+      });
+    } else if (tipo === "roteiros") {
+      idx.roteirosPorCodigo.clear();
+      registros.forEach(function (r) {
+        idx.roteirosPorCodigo.set(r.codigo, r);
+      });
+    }
+    window.cacheDemandas.clear();
+  }
+
+  // #endregion
+
+  // #region Cache primeiro (stale-while-revalidate)
   // As janelas de carga em massa (estoque, ordens, estrutura, pedidos) abrem
   // desenhando o que ja esta no IndexedDB e atualizam do banco em segundo
   // plano. O horario da ultima carga boa fica no localStorage, por store e
   // empresa. Acima de CACHE_ANTIGO_MS o cabecalho avisa "dados antigos".
-  var CACHE_ANTIGO_MS = 4 * 60 * 60 * 1000;
+
   function chaveCacheTs(store) {
     return "mazi_cache_ts_" + store + "_" + empresaId();
   }
+
   function cacheMarcar(store, ts) {
     try {
       localStorage.setItem(chaveCacheTs(store), String(ts || Date.now()));
     } catch (e) {}
   }
+
   async function cacheLer(store) {
     try {
       var registros = await dbGetAll(store);
@@ -350,6 +413,7 @@
       return null;
     }
   }
+
   // Escreve no <span id="x-headerDate"> o estado dos dados exibidos.
   // estado: "ok" | "atualizando" | "erro"; msgErro so no estado "erro".
   function cacheStatus(el, ts, estado, msgErro) {
@@ -366,11 +430,14 @@
     el.classList.toggle("cache-erro", estado === "erro");
     el.classList.toggle("cache-antigo", estado !== "ok" && antigo);
   }
+  // #endregion
 
+  // #region Carregamento sob demanda de scripts/CSS
   // Carrega um <script> sob demanda (uma vez so por URL). Usado pelas janelas
   // que dependem de bibliotecas pesadas (vis-timeline, Chart.js), pra elas nao
   // pesarem na abertura da pagina.
   var _scriptsCarregados = {};
+
   function carregarScript(src) {
     if (!_scriptsCarregados[src]) {
       _scriptsCarregados[src] = new Promise(function (resolve, reject) {
@@ -388,6 +455,7 @@
     }
     return _scriptsCarregados[src];
   }
+
   function carregarCSS(href) {
     if (document.querySelector('link[data-href="' + href + '"]')) return;
     var l = document.createElement("link");
@@ -396,17 +464,9 @@
     l.setAttribute("data-href", href);
     document.head.appendChild(l);
   }
+  // #endregion
 
-  // Bibliotecas de terceiros servidas localmente (public/vendor), carregadas
-  // so quando a janela que usa e aberta. A versao no nome da pasta deixa o
-  // servidor mandar Cache-Control "immutable" para elas.
-  var LIBS = {
-    chart: "/vendor/chartjs-4.4.1/chart.umd.min.js",
-    vis: "/vendor/vis-timeline-7.7.3/vis-timeline-graph2d.min.js",
-    visCss: "/vendor/vis-timeline-7.7.3/vis-timeline-graph2d.min.css",
-    fontes: "/vendor/google-fonts-20261020/fonts.css",
-  };
-
+  // #region Gestão de senha
   // Senha das ações protegidas (header X-Senha-Faturamento): modal #mazi-modalSenha, que fica
   // fora das janelas para funcionar em qualquer uma (Configurações, Relatórios...).
   // comSenha(titulo, texto, acao) roda acao(senha); se ela lançar erro com .senhaInvalida
@@ -415,6 +475,7 @@
   var senhaSessao = null;
   var senhaPendente = null;
   var senhaLigada = false;
+
   function fecharModalSenha(valor) {
     document.getElementById("mazi-senha").value = "";
     document.getElementById("mazi-modalSenha").classList.remove("show");
@@ -422,6 +483,7 @@
     senhaPendente = null;
     if (r) r(valor);
   }
+
   function pedirSenha(titulo, texto, erro) {
     if (!senhaLigada) {
       senhaLigada = true;
@@ -450,6 +512,7 @@
       }, 50);
     });
   }
+
   async function comSenha(titulo, texto, acao) {
     var erro = "";
     var senha = senhaSessao;
@@ -470,7 +533,40 @@
       }
     }
   }
+  // #endregion
 
+  // #region Comportamento global de UI
+  // Seleciona todo o texto ao focar um campo de digitação — vale para qualquer
+  // input/textarea, inclusive os criados depois pelas janelas e modais.
+  // Para desligar num campo específico, use o atributo data-sem-selecionar.
+  document.addEventListener("focusin", function (e) {
+    var el = e.target;
+    if (!el.matches || !el.matches('input[type="text"], input[type="search"], input[type="number"], input:not([type]), textarea')) return;
+    if (el.readOnly || el.disabled || el.hasAttribute("data-sem-selecionar")) return;
+    // setTimeout: sem ele, no clique com o mouse o Chrome desfaz a seleção no mouseup
+    setTimeout(function () {
+      if (document.activeElement !== el) return;
+      try {
+        el.select();
+      } catch (_) {
+        /* tipo de input sem suporte a select() */
+      }
+    }, 0);
+  });
+  // #endregion
+
+  // #region Inicialização (reconstrói os índices a partir do IndexedDB)
+  (async function () {
+    for (var i = 0; i < STORES.length; i++) {
+      try {
+        var registros = await dbGetAll(STORES[i]);
+        if (registros && registros.length) construirIndices(STORES[i], registros);
+      } catch (e) {}
+    }
+  })();
+  // #endregion
+
+  // #region API pública (window.Mazi)
   window.Mazi = {
     LIBS: LIBS,
     comSenha: comSenha,
@@ -486,58 +582,10 @@
     dbSubstituirStore: dbSubstituirStore,
     wDataBRparaTs: wDataBRparaTs,
     construirIndices: construirIndices,
-    esc: function (s) {
-      var div = document.createElement("div");
-      div.textContent = s;
-      return div.innerHTML;
-    },
-    exportarCSV: function (nome, colunas, linhas) {
-      var out = [
-        colunas
-          .map(function (c) {
-            return '"' + c.titulo.replace(/"/g, '""') + '"';
-          })
-          .join(";"),
-      ];
-      linhas.forEach(function (linha) {
-        out.push(
-          linha
-            .map(function (valor, i) {
-              var tipo = colunas[i] ? colunas[i].tipo : "texto";
-              return tipo === "numero"
-                ? Number(valor || 0)
-                    .toFixed(2)
-                    .replace(".", ",")
-                : tipo === "cru"
-                  ? valor == null
-                    ? ""
-                    : String(valor)
-                  : '"' + String(valor == null ? "" : valor).replace(/"/g, '""') + '"';
-            })
-            .join(";"),
-        );
-      });
-      var conteudo = String.fromCharCode(0xfeff) + out.join("\r\n");
-      var blob = new Blob([conteudo], { type: "text/csv;charset=utf-8;" });
-      var agora = new Date();
-      function pad(n) {
-        return String(n).padStart(2, "0");
-      }
-      var data = agora.getFullYear() + "-" + pad(agora.getMonth() + 1) + "-" + pad(agora.getDate());
-      var hora = pad(agora.getHours()) + pad(agora.getMinutes()) + pad(agora.getSeconds());
-      var a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = nome + "_mazi_" + data + "-" + hora + ".csv";
-      a.click();
-      URL.revokeObjectURL(a.href);
-    },
-    showLoading: function (msg) {
-      document.getElementById("loadingText").textContent = msg || "Processando...";
-      document.getElementById("loadingOverlay").classList.add("show");
-    },
-    hideLoading: function () {
-      document.getElementById("loadingOverlay").classList.remove("show");
-    },
+    esc: esc,
+    exportarCSV: exportarCSV,
+    showLoading: showLoading,
+    hideLoading: hideLoading,
     storeTemDados: async function (store) {
       return (await dbCount(store)) > 0;
     },
@@ -553,4 +601,5 @@
       return window.cacheDemandas;
     },
   };
+  // #endregion
 })();

@@ -102,7 +102,7 @@ quando possível, conferindo suposições sobre a forma de uma tabela contra o b
 <arquivo>.js` pega erro de sintaxe antes de recarregar o navegador. Para investigar vazamento de
 conexão/sessão Oracle, o teste real (não só leitura de código) é contar sessões abertas direto no
 banco antes e depois de forçar erros de propósito:
-`SELECT COUNT(*) FROM v$session WHERE UPPER(username) = UPPER('PPCP_MAZI_CONSULTA')` — o usuário da
+`SELECT COUNT(*) FROM v$session WHERE UPPER(username) = UPPER('MAZI_CONSULTA')` — o usuário da
 aplicação hoje (`DB_USER` no `.env`; era `Otimiza` até 2026-09-28, e um `MAZI_APP` chegou a ser
 cogitado e não foi adotado). Com o pool de conexões (ver Arquitetura), o esperado **não** é 0: é a
 contagem ficar estável na faixa do pool (1 a 20) e voltar ao mínimo depois da rajada.
@@ -285,10 +285,24 @@ TABLE` (sem grant option), então o `GRANT SELECT` nelas falha com ORA-01720 —
   2026-09-30 e 2026-10-02 esse campo ficou removido porque a comparação antiga era com a string
   `"Fant"` e nunca casava — o erro estava no valor comparado, não na coluna.
   `PAI_ID`/`FILHO_ID` em `TCAD_EST_ITE` referenciam `TITENS.ID` (o item base) — não o nível
-  itempr/máscara, e o vínculo em si não é específico de máscara (ver o comentário de
-  `estrutura_listar`). Itens configuráveis (`TITENS.CONFIGURADO=1`) têm variantes em
-  `FOCCO3I.TMASC_ITEM` (`ITEMPR_ID` → `ID`/`MASCARA`); o próprio estoque/ordens em aberto de um item
-  configurável varia por máscara (`TMASC_ITEM_ID`), mas a estrutura embaixo dele não.
+  itempr/máscara. Itens configuráveis (`TITENS.CONFIGURADO=1`) têm variantes em
+  `FOCCO3I.TMASC_ITEM` (`ITEMPR_ID` → `ID`/`MASCARA`); o estoque/ordens em aberto **e a
+  estrutura** de um item configurável variam por máscara. **Regra de máscara do vínculo
+  (corrigido em 2026-10-22)**: um vínculo pode ter regras em `FOCCO3I.TEST_CONF_VAR`
+  (`CAD_EST_IT_ID` → `TCAD_EST_ITE.ID`; característica `TCARAC_ID`, `CONDICAO` `'E'`/`'O'`,
+  `ORDEM_EXEC`, `QTDE` própria), com as variáveis aceitas em `FOCCO3I.TVARS_EST_CONF`
+  (`EST_CF_VAR_ID`), comparadas com as respostas da máscara em `FOCCO3I.TCONFIG_ITENS`
+  (`TMASC_ITEM_ID`, `TCARAC_ID`, `TVAR_ID`). Avaliação: regras em `ORDEM_EXEC`, cada `CONDICAO`
+  liga a regra às anteriores (a da primeira não conta), quantidade = a da primeira regra que casou.
+  Ex.: MP60MAXX → 30.010.2108 (canhão com giro) só com CANHAO = "CANHAO COM GIRO". Isso **não**
+  é a `DES_FORMULA` (que vem vazia nesses vínculos). A `CLI_AUX_EP_PR` já resolve isso (chama
+  `FOCCO3I.MAN_PLA_SELECIONA_FILHOS_ITEM` com a máscara); `estrutura_listar` resolve em Python
+  (`_carregar_regras_configuracao`/`_avaliar_regras_vinculo`), validado contra a função do ERP em
+  todas as máscaras ativas (394 inclusões e 276 exclusões idênticas). Ela também preenche
+  `mascaraIdFilho` do filho configurável (a única máscara do filho cujas respostas estão contidas
+  nas do pai — bateu com o ERP nos 17 vínculos configurável→configurável), para a explosão
+  multinível descer na variante certa. Sem `SELECT` nessas três tabelas (ver
+  `criar_user_gerenciador_mazi.sql`) a rota devolve `regrasMascara: false` e a lista crua.
   Na exibição, a posição dos componentes é consolidada por `(COD_ITEM, TMASC_ITEM_ID)` — não por
   código só; documentos antigos que dizem "consolidado por código" estão defasados.
 - **GTT + pool de conexões (armadilha)**: as Global Temporary Tables que o app usa

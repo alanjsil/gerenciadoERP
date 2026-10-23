@@ -12,26 +12,20 @@ sistema externo (fora do Oracle), nao e' seguro disparar automaticamente.
 Rodar com: pytest tests -q
 """
 import json
-
 import pytest
-
+from oracle_server import SENHA_FATURAMENTO_MENSAL as SENHA
 from tests._helpers import assert_columns_rows_count, assert_ok, salvar_snapshot
 
-from oracle_server import SENHA_FATURAMENTO_MENSAL as SENHA
-
 EMPRESA_ID = 1
-
 
 def test_root(client):
     r = client.get("/")
     assert r.status_code == 200
     assert "text/html" in r.headers["content-type"]
 
-
 def test_favicon(client):
     r = client.get("/favicon.png")
     assert r.status_code == 200
-
 
 def test_ppcp_ordens_analise_planejador(client):
     dados = assert_ok(client.get(
@@ -40,7 +34,6 @@ def test_ppcp_ordens_analise_planejador(client):
     ))
     assert_columns_rows_count(dados)
     salvar_snapshot("ppcp_ordens_analise_planejador", dados)
-
 
 def test_ppcp_ordem_demandas(client, amostra):
     if "num_ordem_aberta" not in amostra:
@@ -52,7 +45,6 @@ def test_ppcp_ordem_demandas(client, amostra):
     assert "cabecalho" in dados
     assert_columns_rows_count(dados)
     salvar_snapshot("ppcp_ordem_demandas", dados)
-
 
 def test_ppcp_item_linhas_planejamento(client, amostra):
     if "cod_item_mps" not in amostra:
@@ -68,19 +60,16 @@ def test_ppcp_item_linhas_planejamento(client, amostra):
     assert_columns_rows_count(dados)
     salvar_snapshot("ppcp_item_linhas_planejamento", dados)
 
-
 def test_ppcp_mps(client):
     dados = assert_ok(client.get("/api/ppcp/mps", params={"empresa_id": EMPRESA_ID}))
     assert_columns_rows_count(dados)
     assert "COD_ITEM" in dados["columns"]
     salvar_snapshot("ppcp_mps", dados)
 
-
 def test_ppcp_planejadores(client):
     dados = assert_ok(client.get("/api/ppcp/planejadores", params={"empresa_id": EMPRESA_ID}))
     assert "rows" in dados and isinstance(dados["rows"], list)
     salvar_snapshot("ppcp_planejadores", dados)
-
 
 def test_estrutura_itens_sugestao(client, amostra):
     if "termo_busca_estrutura" not in amostra:
@@ -92,7 +81,6 @@ def test_estrutura_itens_sugestao(client, amostra):
     assert "itens" in dados and isinstance(dados["itens"], list)
     salvar_snapshot("estrutura_itens_sugestao", dados)
 
-
 def test_estrutura_mascaras_item(client, amostra):
     cod_item = amostra.get("cod_item_com_estrutura") or amostra.get("cod_item_mps")
     if not cod_item:
@@ -103,7 +91,6 @@ def test_estrutura_mascaras_item(client, amostra):
     ))
     assert "mascaras" in dados and isinstance(dados["mascaras"], list)
     salvar_snapshot("estrutura_mascaras_item", dados)
-
 
 def test_ppcp_posicao_estrutura(client, amostra):
     if "cod_item_com_estrutura" not in amostra:
@@ -123,7 +110,6 @@ def test_ppcp_posicao_estrutura(client, amostra):
     ]
     salvar_snapshot("ppcp_posicao_estrutura", dados)
 
-
 def test_ppcp_posicao_itens(client, amostra):
     if "cod_item_com_estrutura" not in amostra:
         pytest.skip("nenhum item com estrutura cadastrada encontrado")
@@ -135,24 +121,20 @@ def test_ppcp_posicao_itens(client, amostra):
     assert_columns_rows_count(dados)
     salvar_snapshot("ppcp_posicao_itens", dados)
 
-
 def test_fiscal_notas_entrada(client):
     dados = assert_ok(client.get("/api/fiscal/notas-entrada", params={"empresa_id": EMPRESA_ID}))
     assert_columns_rows_count(dados)
     salvar_snapshot("fiscal_notas_entrada", dados)
-
 
 def test_ppcp_dados_planejamento(client):
     dados = assert_ok(client.get("/api/ppcp/dados-planejamento", params={"empresa_id": EMPRESA_ID}))
     assert_columns_rows_count(dados)
     salvar_snapshot("ppcp_dados_planejamento", dados)
 
-
 def test_fiscal_notas_saida(client):
     dados = assert_ok(client.get("/api/fiscal/notas-saida", params={"empresa_id": EMPRESA_ID}))
     assert_columns_rows_count(dados)
     salvar_snapshot("fiscal_notas_saida", dados)
-
 
 def test_fiscal_faturamento_mensal(client):
     dados = assert_ok(client.get(
@@ -162,7 +144,6 @@ def test_fiscal_faturamento_mensal(client):
     ))
     assert "rows" in dados and isinstance(dados["rows"], list)
     salvar_snapshot("fiscal_faturamento_mensal", dados)
-
 
 def test_fiscal_faturamento_resumo_mes(client):
     dados = assert_ok(client.get(
@@ -174,12 +155,10 @@ def test_fiscal_faturamento_resumo_mes(client):
         assert chave in dados
     salvar_snapshot("fiscal_faturamento_resumo_mes", dados)
 
-
 def test_fiscal_faturamento_por_produto(client):
     dados = assert_ok(client.get("/api/fiscal/faturamento-por-produto", params={"empresa_id": EMPRESA_ID}))
     assert "columns" in dados and "rows" in dados
     salvar_snapshot("fiscal_faturamento_por_produto", dados)
-
 
 def test_fiscal_faturamento_por_produto_order_by_invalido(client):
     r = client.get(
@@ -188,24 +167,20 @@ def test_fiscal_faturamento_por_produto_order_by_invalido(client):
     )
     assert r.status_code == 400
 
-
 def test_fiscal_faturamento_por_mascara(client):
     dados = assert_ok(client.get("/api/fiscal/faturamento-por-mascara", params={"empresa_id": EMPRESA_ID}))
     assert "columns" in dados and "rows" in dados
     salvar_snapshot("fiscal_faturamento_por_mascara", dados)
-
 
 def test_fiscal_faturamento_detalhado(client):
     dados = assert_ok(client.get("/api/fiscal/faturamento-detalhado", params={"empresa_id": EMPRESA_ID}))
     assert "columns" in dados and "rows" in dados
     salvar_snapshot("fiscal_faturamento_detalhado", dados)
 
-
 def test_perfil_item_planos(client):
     dados = assert_ok(client.get("/api/perfil-item/planos", params={"empresa_id": EMPRESA_ID}))
     assert_columns_rows_count(dados)
     salvar_snapshot("perfil_item_planos", dados)
-
 
 def test_perfil_item_listar(client, amostra):
     if "plano_id" not in amostra:
@@ -216,7 +191,6 @@ def test_perfil_item_listar(client, amostra):
     ))
     assert_columns_rows_count(dados)
     salvar_snapshot("perfil_item_listar", dados)
-
 
 def test_perfil_item_detalhe(client, amostra):
     if "itempr_id_perfil" not in amostra:
@@ -234,19 +208,16 @@ def test_perfil_item_detalhe(client, amostra):
         assert chave in dados and "columns" in dados[chave]
     salvar_snapshot("perfil_item_detalhe", dados)
 
-
 def test_estoque_saldo(client):
     dados = assert_ok(client.get("/api/estoque/saldo", params={"empresa_id": EMPRESA_ID}))
     assert_columns_rows_count(dados)
     salvar_snapshot("estoque_saldo", dados)
-
 
 def test_pedidos_venda_listar(client):
     dados = assert_ok(client.get("/api/pedidos-venda/listar", params={"empresa_id": EMPRESA_ID}))
     assert "pedidos" in dados and isinstance(dados["pedidos"], list)
     assert dados["count"] == len(dados["pedidos"])
     salvar_snapshot("pedidos_venda_listar", dados)
-
 
 def test_suprimentos_faltas_listar(client):
     r = client.get("/api/suprimentos/faltas-listar", params={"empresa_id": EMPRESA_ID})
@@ -256,20 +227,17 @@ def test_suprimentos_faltas_listar(client):
     assert_columns_rows_count(dados)
     salvar_snapshot("suprimentos_faltas_listar", dados)
 
-
 def test_pedidos_compra_listar(client):
     dados = assert_ok(client.get("/api/pedidos-compra/listar", params={"empresa_id": EMPRESA_ID}))
     assert "pedidos" in dados and isinstance(dados["pedidos"], list)
     assert dados["count"] == len(dados["pedidos"])
     salvar_snapshot("pedidos_compra_listar", dados)
 
-
 def test_ordens_producao_listar(client):
     dados = assert_ok(client.get("/api/ordens-producao/listar", params={"empresa_id": EMPRESA_ID}))
     assert "ordens" in dados and isinstance(dados["ordens"], list)
     assert dados["count"] == len(dados["ordens"])
     salvar_snapshot("ordens_producao_listar", dados)
-
 
 def test_ordens_producao_detalhe(client, amostra):
     if "num_ordem_aberta" not in amostra:
@@ -281,7 +249,6 @@ def test_ordens_producao_detalhe(client, amostra):
     assert "ordem" in dados
     salvar_snapshot("ordens_producao_detalhe", dados)
 
-
 def test_carga_maquina_ordens(client):
     dados = assert_ok(client.get(
         "/api/carga-maquina/ordens",
@@ -292,7 +259,6 @@ def test_carga_maquina_ordens(client):
     assert dados["count"] == len(dados["ordens"])
     salvar_snapshot("carga_maquina_ordens", dados)
 
-
 def test_carga_maquina_config(client):
     # So' o GET: e' leitura pura (nao bate no Oracle, le config.json em disco).
     # O PUT fica de fora de proposito, como o POST de faltas-atualizar - rodar
@@ -301,22 +267,55 @@ def test_carga_maquina_config(client):
     dados = assert_ok(client.get("/api/carga-maquina/config"))
     assert isinstance(dados, dict)
 
-
 def test_estrutura_listar(client):
     dados = assert_ok(client.get("/api/estrutura/listar", params={"empresa_id": EMPRESA_ID}))
     assert "produtos" in dados and isinstance(dados["produtos"], list)
     assert dados["count"] == len(dados["produtos"])
+    assert "regrasMascara" in dados
+    # campos internos (_vinculoId etc.) nao podem vazar para o cliente
+    for p in dados["produtos"]:
+        for c in p["componentes"]:
+            assert not any(k.startswith("_") for k in c), c
     salvar_snapshot("estrutura_listar", dados)
 
+def test_estrutura_listar_respeita_regra_de_mascara(client):
+    # Regressao do bug de 2026-10-22: o 30.010.2108 (canhao com giro) aparecia em
+    # todas as mascaras da MP60MAXX. Pela regra do ERP (TEST_CONF_VAR) ele so entra
+    # nas mascaras "CANHAO COM GIRO", e o 30.010.1426 so nas "CANHAO NORMAL".
+    dados = assert_ok(client.get("/api/estrutura/listar", params={"empresa_id": EMPRESA_ID}))
+    if not dados.get("regrasMascara"):
+        pytest.skip("usuario do app sem SELECT nas tabelas de regra (TEST_CONF_VAR etc.)")
+    variantes = [p for p in dados["produtos"] if p["codigo"] == "MP60MAXX" and p["mascara"]]
+    if not variantes:
+        pytest.skip("MP60MAXX sem mascaras ativas nesta base")
+    for p in variantes:
+        codigos = {c["codigo"] for c in p["componentes"]}
+        if "COM GIRO" in p["mascara"]:
+            assert "30.010.2108" in codigos, p["mascara"]
+        elif "CANHAO NORMAL" in p["mascara"]:
+            assert "30.010.2108" not in codigos, p["mascara"]
+
+def test_avaliar_regras_vinculo_e_ou_sequencial():
+    # Offline: a CONDICAO de cada regra a liga as anteriores (a da 1a nao conta) e a
+    # quantidade e a da primeira regra que casou - mesmo resultado da funcao do ERP
+    # MAN_PLA_SELECIONA_FILHOS_ITEM (caso real: MP130 -> 40.020.0417).
+    from oracle_server import _avaliar_regras_vinculo
+
+    def regra(ordem, cond, tcarac, tvars, qtde):
+        return {"ordem": ordem, "id": ordem, "condicao": cond, "tcarac": tcarac,
+                "tvars": set(tvars), "qtde": qtde}
+
+    regras = [regra(10, "E", 1, [10], 1), regra(20, "O", 2, [20], 2), regra(30, "O", 2, [21], 3)]
+    assert _avaliar_regras_vinculo(regras, {1: {11}, 2: {21}}) == (True, 3)
+    assert _avaliar_regras_vinculo(regras, {1: {10}, 2: {99}}) == (True, 1)
+    assert _avaliar_regras_vinculo(regras, {1: {11}, 2: {99}}) == (False, None)
+    assert _avaliar_regras_vinculo([regra(10, "E", 1, [10], 5)], {}) == (False, None)
 
 def test_roteiros_listar(client):
     dados = assert_ok(client.get("/api/roteiros/listar", params={"empresa_id": EMPRESA_ID}))
     assert "roteiros" in dados and isinstance(dados["roteiros"], list)
     assert dados["count"] == len(dados["roteiros"])
     salvar_snapshot("roteiros_listar", dados)
-
-
-
 
 def test_calendario_maquinas_dados(client):
     # So leitura: o POST /gerar fica de fora porque grava em data/ (mesma regra do
@@ -329,14 +328,12 @@ def test_calendario_maquinas_dados(client):
         assert {"id", "numOrdem", "codItem", "qtdePendenteGravacao", "dtEmissao", "gravadoEm"} <= o.keys()
     salvar_snapshot("calendario_maquinas_dados", dados)
 
-
 def test_calendario_maquinas_itens(client):
     dados = assert_ok(client.get("/api/calendario-maquinas/itens", params={"empresa_id": EMPRESA_ID}))
     assert isinstance(dados["itens"], list)
     for i in dados["itens"]:
         assert {"cod", "descricao"} <= i.keys()
     salvar_snapshot("calendario_maquinas_itens", dados)
-
 
 def test_calendario_maquinas_escrita_exige_senha(client):
     # Sem senha nada e gravado: 401 antes de tocar no disco.

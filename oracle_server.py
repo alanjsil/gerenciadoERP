@@ -1936,11 +1936,15 @@ def estrutura_listar(empresa_id: int = 1):
     # diretos) para a janela Estrutura. Nao usa CLI_AUX_EP_PR de proposito: aqui se
     # confere o cadastro, nao se netta necessidade (ver migracao-cli-aux-ep-pr-concluida.md).
     #
-    # Fonte: FOCCO3I.TCAD_EST_ITE. PAI_ID/FILHO_ID sao TITENS.ID (item base), entao a
-    # lista de componentes nao varia por mascara. Para produto configurado
-    # (TITENS.CONFIGURADO=1) a mesma lista e replicada uma vez por mascara ativa
-    # (TMASC_ITEM), para o modal filtrar ordens por mascara. A DES_FORMULA (condicional
-    # por configuracao, ~0,08% dos vinculos) nao e resolvida: vale a quantidade crua.
+    # Fonte: FOCCO3I.TCAD_EST_ITE. PAI_ID/FILHO_ID sao TITENS.ID (item base), mas a
+    # lista de componentes de um produto configurado VARIA por mascara: um vinculo pode
+    # ter regras de configuracao em FOCCO3I.TEST_CONF_VAR (ex.: MP60MAXX -> 30.010.2108
+    # so entra com CANHAO = "CANHAO COM GIRO"). Para produto configurado
+    # (TITENS.CONFIGURADO=1) sai um produto por mascara ativa (TMASC_ITEM), cada um com
+    # os componentes que a regra libera para aquela mascara e a quantidade da regra
+    # (ver _filtrar_componentes_por_mascara). Validado em 2026-10-22 contra a funcao do
+    # ERP FOCCO3I.MAN_PLA_SELECIONA_FILHOS_ITEM em todas as mascaras ativas (homol).
+    # A DES_FORMULA do vinculo continua sem ser resolvida (vale a quantidade crua).
     #
     # Filtros (regras em licoes-auditorias-e-correcoes.md):
     #   - vinculo vigente: DT_FIM nulo ou >= hoje (DT_INI nao e filtrado);
@@ -1950,7 +1954,7 @@ def estrutura_listar(empresa_id: int = 1):
             SELECT pai.ITEMPR_ID, pai.COD_ITEM, pai.ITEM_DESC_TECNICA, pai.COD_UNID_MED, pai.ITEM_CONFIGURADO,
                    t.SEQ_ORD, t.QTDE,
                    filho.COD_ITEM, filho.ITEM_DESC_TECNICA, filho.COD_UNID_MED, filho.ITEG_TP_ITEM,
-                   t.TP_ESTRUTURA
+                   t.TP_ESTRUTURA, t.ID, filho.ITEMPR_ID, filho.ITEM_CONFIGURADO
               FROM FOCCO3I.TCAD_EST_ITE t
               JOIN CLI_ITENS_VW pai ON pai.ITEM_ID = t.PAI_ID AND pai.EMPR_ID = t.EMPR_ID
               JOIN CLI_ITENS_VW filho ON filho.ITEM_ID = t.FILHO_ID AND filho.EMPR_ID = t.EMPR_ID
@@ -1981,13 +1985,20 @@ def estrutura_listar(empresa_id: int = 1):
              ORDER BY m.ITEMPR_ID, m.MASCARA
         """, {"empresa_id": empresa_id})
         mascara_rows = cursor.fetchall()
+
+        # Regras de configuracao dos vinculos + respostas de cada mascara. Exige
+        # SELECT em TEST_CONF_VAR, TVARS_EST_CONF e TCONFIG_ITENS (ver
+        # criar_user_gerenciador_mazi.sql); sem o grant, cai no comportamento antigo
+        # (lista crua em todas as mascaras) em vez de derrubar a janela.
+        regras_por_vinculo, respostas_por_mascara, regras_ok = _carregar_regras_configuracao(cursor, empresa_id)
         cursor.close()
 
         bases = {}
         ordem_bases = []
         for row in estrutura_rows:
             (pai_itempr_id, pai_cod, pai_desc, pai_um, pai_configurado,
-             seq_ord, qtde, filho_cod, filho_desc, filho_um, filho_tp_item, tp_estrutura) = row
+             seq_ord, qtde, filho_cod, filho_desc, filho_um, filho_tp_item, tp_estrutura,
+             vinculo_id, filho_itempr_id, filho_configurado) = row
             base = bases.get(pai_itempr_id)
             if base is None:
                 base = {
@@ -2011,6 +2022,11 @@ def estrutura_listar(empresa_id: int = 1):
                 "fantasma": tp_estrutura == "F",
                 "mascaraIdFilho": "",
                 "seqOrd": seq_ord,
+                # Campos internos (removidos antes de responder): vinculo para achar a
+                # regra, itempr/configurado do filho para resolver a mascara dele.
+                "_vinculoId": vinculo_id,
+                "_filhoItemprId": filho_itempr_id,
+                "_filhoConfigurado": bool(filho_configurado),
             })
 
         # Um produto por mascara (ou um so, sem mascara, para item nao configurado).
@@ -2021,14 +2037,19 @@ def estrutura_listar(empresa_id: int = 1):
 
         produtos = []
         for base in ordem_bases:
-            comps = base["componentes"]
-            total_fab = sum(1 for c in comps if c["tipoItem"] == "F")
-            total_comp = sum(1 for c in comps if c["tipoItem"] == "C")
+            comps_crus = base["componentes"]
             busca = (base["codigo"] + " " + (base["descricao"] or "")).lower()
             variantes = mascaras_por_itempr.get(base["itemprId"]) if base["configurado"] else None
             if not variantes:
                 variantes = [(None, "")]
             for masc_id, mascara in variantes:
+                if masc_id and regras_ok:
+                    comps = _filtrar_componentes_por_mascara(
+                        comps_crus, masc_id, regras_por_vinculo, respostas_por_mascara)
+                else:
+                    comps = [_componente_publico(c) for c in comps_crus]
+                total_fab = sum(1 for c in comps if c["tipoItem"] == "F")
+                total_comp = sum(1 for c in comps if c["tipoItem"] == "C")
                 produtos.append({
                     "id": str(base["itemprId"]) + ("-" + str(masc_id) if masc_id else ""),
                     "mascaraItemIdP": str(masc_id) if masc_id else "",
@@ -2041,7 +2062,128 @@ def estrutura_listar(empresa_id: int = 1):
                     "totalComprados": total_comp,
                     "busca": busca,
                 })
-        return {"produtos": produtos, "count": len(produtos)}
+        # regrasMascara=False: sem acesso as tabelas de regra; a lista saiu crua
+        # (igual em todas as mascaras), como antes de 2026-10-22.
+        return {"produtos": produtos, "count": len(produtos), "regrasMascara": regras_ok}
+
+
+def _carregar_regras_configuracao(cursor, empresa_id):
+    # Devolve (regras_por_vinculo, respostas_por_mascara, ok).
+    #   regras_por_vinculo: {TCAD_EST_ITE.ID: [(ordem, regra_id, condicao, tcarac_id,
+    #                        {tvar_id...}, qtde), ...]} ja ordenado por ORDEM_EXEC;
+    #   respostas_por_mascara: {TMASC_ITEM.ID: {"itempr": ITEMPR_ID,
+    #                           "resp": {tcarac_id: {tvar_id...}}}} (so mascaras ativas
+    #                           com TITENS_PLAN_CONF, mesma regra da lista de mascaras).
+    try:
+        cursor.execute("""
+            SELECT c.CAD_EST_IT_ID, c.ID, c.ORDEM_EXEC, c.CONDICAO, c.TCARAC_ID, c.QTDE, v.TVAR_ID
+              FROM FOCCO3I.TEST_CONF_VAR c
+              JOIN FOCCO3I.TCAD_EST_ITE t ON t.ID = c.CAD_EST_IT_ID
+              LEFT JOIN FOCCO3I.TVARS_EST_CONF v ON v.EST_CF_VAR_ID = c.ID
+             WHERE t.EMPR_ID = :empresa_id
+               AND (t.DT_FIM IS NULL OR t.DT_FIM >= TRUNC(SYSDATE))
+               AND (c.DT_INI IS NULL OR c.DT_INI <= SYSDATE)
+               AND (c.DT_FIM IS NULL OR c.DT_FIM >= TRUNC(SYSDATE))
+        """, {"empresa_id": empresa_id})
+        regra_rows = cursor.fetchall()
+        cursor.execute("""
+            SELECT ci.TMASC_ITEM_ID, m.ITEMPR_ID, ci.TCARAC_ID, ci.TVAR_ID
+              FROM FOCCO3I.TCONFIG_ITENS ci
+              JOIN FOCCO3I.TMASC_ITEM m ON m.ID = ci.TMASC_ITEM_ID AND m.SIT = 1
+              JOIN FOCCO3I.TITENS_EMPR ie ON ie.ID = m.ITEMPR_ID AND ie.EMPR_ID = :empresa_id
+             WHERE ci.TVAR_ID IS NOT NULL
+               AND EXISTS (SELECT 1 FROM FOCCO3I.TITENS_PLAN_CONF p WHERE p.TMASC_ITEM_ID = m.ID)
+        """, {"empresa_id": empresa_id})
+        resposta_rows = cursor.fetchall()
+    except oracledb.DatabaseError as exc:
+        log_evento(
+            "AVISO estrutura_listar: regras de configuracao por mascara indisponiveis "
+            f"({exc}). Lista sai crua em todas as mascaras; conferir os grants de "
+            "TEST_CONF_VAR/TVARS_EST_CONF/TCONFIG_ITENS em criar_user_gerenciador_mazi.sql.",
+            erro=True)
+        return {}, {}, False
+
+    regras = {}
+    for vinculo_id, regra_id, ordem, condicao, tcarac_id, qtde, tvar_id in regra_rows:
+        lista = regras.setdefault(vinculo_id, {})
+        regra = lista.get(regra_id)
+        if regra is None:
+            regra = lista[regra_id] = {"ordem": ordem or 0, "id": regra_id,
+                                       "condicao": (condicao or "O").upper(),
+                                       "tcarac": tcarac_id, "tvars": set(), "qtde": qtde}
+        if tvar_id is not None:
+            regra["tvars"].add(tvar_id)
+    regras_por_vinculo = {
+        v: sorted(lista.values(), key=lambda r: (r["ordem"], r["id"]))
+        for v, lista in regras.items()
+    }
+
+    respostas = {}
+    for masc_id, itempr_id, tcarac_id, tvar_id in resposta_rows:
+        info = respostas.setdefault(masc_id, {"itempr": itempr_id, "resp": {}})
+        info["resp"].setdefault(tcarac_id, set()).add(tvar_id)
+    return regras_por_vinculo, respostas, True
+
+
+def _avaliar_regras_vinculo(regras, resp):
+    # Mesma logica do ERP (conferida contra MAN_PLA_SELECIONA_FILHOS_ITEM): as regras
+    # do vinculo sao avaliadas em ORDEM_EXEC; cada uma casa se a resposta da mascara
+    # para a caracteristica (TCARAC_ID) esta entre as variaveis da regra; a CONDICAO
+    # de cada regra ('E'/'O') a liga ao resultado das anteriores (a da primeira nao
+    # conta). A quantidade e a da primeira regra que casou.
+    # Devolve (entra, qtde_da_regra_ou_None).
+    resultado = None
+    qtde = None
+    for r in regras:
+        casou = bool(r["tvars"] & resp.get(r["tcarac"], set()))
+        if resultado is None:
+            resultado = casou
+        elif r["condicao"] == "E":
+            resultado = resultado and casou
+        else:
+            resultado = resultado or casou
+        if casou and qtde is None:
+            qtde = r["qtde"]
+    return bool(resultado), qtde
+
+
+def _resolver_mascara_filho(filho_itempr_id, resp_pai, respostas_por_mascara):
+    # Mascara do filho configuravel sob uma mascara do pai: a unica mascara ativa do
+    # filho cujas respostas estao TODAS contidas nas respostas do pai (bateu com o
+    # TMASC_ITEM_ID devolvido pelo ERP nos 17 vinculos configuravel->configuravel em
+    # 2026-10-22). Ambiguo ou sem candidato -> "" (como antes). Sao poucos casos
+    # (dezenas), entao a varredura simples de respostas_por_mascara basta.
+    candidatas = [
+        masc_id for masc_id, info in respostas_por_mascara.items()
+        if info["itempr"] == filho_itempr_id and info["resp"]
+        and all(vars_ <= resp_pai.get(tc, set()) for tc, vars_ in info["resp"].items())
+    ]
+    return str(candidatas[0]) if len(candidatas) == 1 else ""
+
+
+def _componente_publico(c, **sobrescrever):
+    publico = {k: v for k, v in c.items() if not k.startswith("_")}
+    publico.update(sobrescrever)
+    return publico
+
+
+def _filtrar_componentes_por_mascara(comps, masc_id, regras_por_vinculo, respostas_por_mascara):
+    resp = (respostas_por_mascara.get(masc_id) or {}).get("resp", {})
+    saida = []
+    for c in comps:
+        regras = regras_por_vinculo.get(c["_vinculoId"])
+        extra = {}
+        if regras:
+            entra, qtde_regra = _avaliar_regras_vinculo(regras, resp)
+            if not entra:
+                continue
+            if qtde_regra is not None:
+                extra["quantidade"] = float(qtde_regra)
+        if c["_filhoConfigurado"] and resp:
+            extra["mascaraIdFilho"] = _resolver_mascara_filho(
+                c["_filhoItemprId"], resp, respostas_por_mascara)
+        saida.append(_componente_publico(c, **extra))
+    return saida
 #endregion
 
 #region Rotas: Roteiros
