@@ -13,7 +13,7 @@ Rodar com: pytest tests -q
 """
 import json
 import pytest
-from oracle_server import SENHA_FATURAMENTO_MENSAL as SENHA
+from main import SENHA_FATURAMENTO_MENSAL as SENHA
 from tests._helpers import assert_columns_rows_count, assert_ok, salvar_snapshot
 
 EMPRESA_ID = 1
@@ -231,6 +231,14 @@ def test_pedidos_compra_listar(client):
     dados = assert_ok(client.get("/api/pedidos-compra/listar", params={"empresa_id": EMPRESA_ID}))
     assert "pedidos" in dados and isinstance(dados["pedidos"], list)
     assert dados["count"] == len(dados["pedidos"])
+    # vinculo com ordem de terceiro (industrializacao): campo sempre presente no item
+    # (None quando nao ha vinculo ou quando falta o grant de TORDENS_TERC)
+    assert isinstance(dados["vinculoTerceiro"], bool)
+    for ped in dados["pedidos"]:
+        for it in ped["itens"]:
+            assert "ordemTerceiro" in it
+            if it["ordemTerceiro"]:
+                assert {"numOrdem", "ofNum", "ofTipo", "ofCodItem", "ofAberta"} <= set(it["ordemTerceiro"])
     salvar_snapshot("pedidos_compra_listar", dados)
 
 def test_ordens_producao_listar(client):
@@ -247,6 +255,9 @@ def test_ordens_producao_detalhe(client, amostra):
         params={"empresa_id": EMPRESA_ID, "num_ordem": amostra["num_ordem_aberta"]},
     ))
     assert "ordem" in dados
+    assert isinstance(dados["ordem"]["terceiros"], list)
+    for t in dados["ordem"]["terceiros"]:
+        assert {"numOrdem", "qtde", "seq", "descOperacao", "pedidos"} <= set(t)
     salvar_snapshot("ordens_producao_detalhe", dados)
 
 def test_carga_maquina_ordens(client):
@@ -299,7 +310,7 @@ def test_avaliar_regras_vinculo_e_ou_sequencial():
     # Offline: a CONDICAO de cada regra a liga as anteriores (a da 1a nao conta) e a
     # quantidade e a da primeira regra que casou - mesmo resultado da funcao do ERP
     # MAN_PLA_SELECIONA_FILHOS_ITEM (caso real: MP130 -> 40.020.0417).
-    from oracle_server import _avaliar_regras_vinculo
+    from main import _avaliar_regras_vinculo
 
     def regra(ordem, cond, tcarac, tvars, qtde):
         return {"ordem": ordem, "id": ordem, "condicao": cond, "tcarac": tcarac,

@@ -1435,7 +1435,7 @@ tbody tr:last-child td {
 }
 #janela-ordens .drill-lista {
   display: grid;
-  grid-template-columns: 140px minmax(110px, 1fr) minmax(70px, auto) minmax(44px, auto) minmax(160px, auto) 82px 92px minmax(96px, auto);
+  grid-template-columns: 140px minmax(110px, 1fr) minmax(70px, auto) minmax(44px, auto) minmax(44px, auto) minmax(160px, auto) 82px 92px minmax(96px, auto);
   column-gap: 14px;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -1518,29 +1518,30 @@ tbody tr:last-child td {
   background: var(--overlay-soft);
   color: var(--text2);
 }
-#janela-ordens .drill-visto {
+#janela-ordens .drill-controle {
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: 4px;
 }
-#janela-ordens .btn-visto {
+#janela-ordens .btn-controle {
   width: 24px;
   height: 24px;
   background: #fff0;
   border: none;
   color: var(--text2);
-  font-size: 15px;
+  font-size: 16px;
   cursor: pointer;
   transition: 0.15s;
 }
-#janela-ordens .btn-visto:hover {
+#janela-ordens .btn-controle:hover {
   transform: scale(1.15);
   color: var(--accent);
 }
-#janela-ordens .btn-visto.ativo {
-  color: var(--accent);
+#janela-ordens .btn-controle.ativo {
+  color: var(--green, #22c55e);
 }
-#janela-ordens .drill-visto-data {
+#janela-ordens .drill-controle-data {
   font-size: 11px;
   font-family: Consolas, "Courier New", monospace;
   color: var(--text2);

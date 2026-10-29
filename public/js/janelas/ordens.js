@@ -58,16 +58,45 @@ window.Janelas.ordens = (function () {
     $("ordens-progressWrap").style.display = erro ? "none" : "flex";
     $("ordens-btnTentarNovamente").style.display = erro ? "inline-block" : "none";
   }
-  async function obterVistosMap() {
-    var registros = await M.dbGetAll("ordensVistas");
-    var mapa = {};
-    registros.forEach(function (r) {
-      if (r.vistoEm) mapa[r.numOrdem] = r.vistoEm;
-    });
-    return mapa;
+  // Controle PCP / Almoxarife: marcas compartilhadas, gravadas no servidor (data/controle-ordens).
+  var CONTROLE_PAPEIS = {
+    pcp: { rotulo: "PCP", chave: "controle-pcp", icone: "fa-paper-plane", dica: "enviada pelo PCP" },
+    almox: { rotulo: "Almoxarife", chave: "controle-almox", icone: "fa-boxes-packing", dica: "enviada para separação" },
+  };
+  var controleMapa = {};
+  function dataCurtaIso(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/.exec(iso || "");
+    return m ? { curta: m[3] + "/" + m[2], completa: m[3] + "/" + m[2] + "/" + m[1] + " " + m[4] } : { curta: "", completa: "" };
   }
-  async function salvarVistoConfig(numOrdem, valor) {
-    await M.dbPut("ordensVistas", { numOrdem: numOrdem, vistoEm: valor });
+  function aplicarControle(registros) {
+    registros.forEach(function (o) {
+      var c = controleMapa[o.numOrdem] || {};
+      o.pcp = (c.pcp && c.pcp.em) || null;
+      o.almox = (c.almox && c.almox.em) || null;
+    });
+  }
+  async function buscarControle() {
+    try {
+      var res = await M.fetchComTimeout(API_BASE + "/api/controle-ordens?empresa_id=" + EMPRESA_ID);
+      var data = await res.json();
+      if (!res.ok) return !1;
+      controleMapa = data.ordens || {};
+      return !0;
+    } catch (_) {
+      return !1;
+    }
+  }
+  async function atualizarControle() {
+    if (!state.ordens.length || !(await buscarControle())) return;
+    aplicarControle(state.ordens);
+    state.ordens.forEach(function (o) {
+      var ix = M.MaziIndex.ordensPorId.get(o.id);
+      if (ix && ix !== o) {
+        ix.pcp = o.pcp;
+        ix.almox = o.almox;
+      }
+    });
+    filtrar();
   }
   function popularSelectCentros(registros) {
     var mapa = {};
@@ -94,11 +123,9 @@ window.Janelas.ordens = (function () {
   var tsDados = null;
   var dadosDoBanco = !1;
   async function exibirOrdens(registros, ts, doCache) {
-    var vistos = await obterVistosMap();
     if (doCache && dadosDoBanco) return;
-    registros.forEach(function (o) {
-      o.visto = vistos[o.numOrdem] || null;
-    });
+    registros.forEach(function (o) {});
+    aplicarControle(registros);
     state.ordens = registros;
     popularSelectCentros(registros);
     state.linhas = ["Empresa: " + window.Mazi.empresaNome(), "Ordens carregadas: " + registros.length, "Escopo: Ordens abertas (exceto OFE)"];
@@ -107,6 +134,7 @@ window.Janelas.ordens = (function () {
     $("ordens-dashboard").style.display = "block";
     renderizarOrdens();
     window.atualizarBadgesSidebar && window.atualizarBadgesSidebar();
+    if (!doCache) atualizarControle();
   }
   async function carregarDoCache() {
     var c = await window.Mazi.cacheLer("ordens");
@@ -217,10 +245,10 @@ window.Janelas.ordens = (function () {
   }
   function renderContador(filtradasBase) {
     var total = filtradasBase.length;
-    var encontradas = filtradasBase.filter(function (o) {
-      return o.visto;
+    var enviadas = filtradasBase.filter(function (o) {
+      return o.pcp;
     }).length;
-    $("ordens-contadorOrdens").textContent = pad3(total) + "/" + pad3(encontradas);
+    $("ordens-contadorOrdens").textContent = pad3(total) + "/" + pad3(enviadas);
   }
   function filtrar() {
     if (!state.ordens.length) {
@@ -234,11 +262,7 @@ window.Janelas.ordens = (function () {
     var filtradasBase = state.ordens.filter(function (o) {
       return passaFiltrosBase(o, busca);
     });
-    var filtradas = state.filtroVisto
-      ? filtradasBase.filter(function (o) {
-          return o.visto;
-        })
-      : filtradasBase;
+    var filtradas = filtradasBase;
     ordenarLista(filtradas);
     state.ordensFiltradas = filtradas;
     var grupos = agruparPorCodigo(filtradas);
@@ -413,11 +437,30 @@ window.Janelas.ordens = (function () {
       return o.dtFinalTs < menor.dtFinalTs ? o : menor;
     });
   }
+  function controleCelulaHtml(o, papel) {
+    var cfg = CONTROLE_PAPEIS[papel];
+    var em = o[papel];
+    var d = dataCurtaIso(em);
+    return (
+      '<span class="drill-controle">' +
+      '<button type="button" class="btn-controle' +
+      (em ? " ativo" : "") +
+      '" data-papel="' +
+      papel +
+      '" title="' +
+      (em ? "Desmarcar (" + cfg.dica + " em " + esc(d.completa) + ") - exige senha" : "Marcar como " + cfg.dica + " - exige senha do " + cfg.rotulo) +
+      '"><i class="fa-solid ' +
+      (em ? "fa-square-check" : "fa-square") +
+      '"></i></button>' +
+      (em ? '<span class="drill-controle-data" title="' + esc(d.completa) + '">' + esc(d.curta) + "</span>" : "") +
+      "</span>"
+    );
+  }
   function renderDrillHtml(grupo) {
     var html =
       '<div class="drill-lista">' +
       '<div class="drill-cols drill-cabecalho">' +
-      "<span>Ordem</span><span>Máscara</span><span>MRP</span><span>Visto</span><span>Datas</span>" +
+      "<span>Ordem</span><span>Máscara</span><span>MRP</span><span>PCP</span><span>Almox.</span><span>Datas</span>" +
       '<span class="drill-col-num">Total</span><span class="drill-col-pend">Pendente</span><span></span>' +
       "</div>";
     grupo.ordens.forEach(function (o) {
@@ -435,16 +478,8 @@ window.Janelas.ordens = (function () {
         '<span class="drill-msg">' +
         badgeMensagemMrpHtml(o.mensagemMrp) +
         "</span>" +
-        '<span class="drill-visto">' +
-        '<button type="button" class="btn-visto' +
-        (o.visto ? " ativo" : "") +
-        '" title="' +
-        (o.visto ? "Desmarcar como vista (Vista em " + esc(o.visto) + ")" : "Marcar como vista (grava data e hora)") +
-        '"><i class="fa-solid ' +
-        (o.visto ? "fa-eye" : "fa-eye-slash") +
-        '"></i></button>' +
-        (o.visto ? '<span class="drill-visto-data" title="' + esc(o.visto) + '">' + esc(o.visto.split(" ")[0]) + "</span>" : "") +
-        "</span>" +
+        controleCelulaHtml(o, "pcp") +
+        controleCelulaHtml(o, "almox") +
         '<span class="drill-periodo">' +
         esc(o.dtInicial) +
         " &rarr; " +
@@ -526,8 +561,6 @@ window.Janelas.ordens = (function () {
       state.ordenacao = "recente";
       state.filtroMrp = "todos";
       state.filtroCentro = "todos";
-      state.filtroVisto = !1;
-      $("ordens-chkSoVistas").classList.remove("ativo");
       state.filtroAtrasado = !1;
       $("ordens-toggleAtrasado").classList.remove("ativo");
       $("ordens-selectMrp").value = "todos";
@@ -589,7 +622,8 @@ window.Janelas.ordens = (function () {
     var data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Erro ao buscar detalhe da ordem.");
     var detalhe = data.ordem;
-    detalhe.visto = ordem.visto || null;
+    detalhe.pcp = ordem.pcp || null;
+    detalhe.almox = ordem.almox || null;
     detalhe._busca = (detalhe.codItem + " " + detalhe.descricao + " " + detalhe.numOrdem).toLowerCase();
     M.MaziIndex.ordensPorId.set(id, detalhe);
     var listaItem = M.MaziIndex.ordensPorItem.get(detalhe.codItem);
@@ -608,6 +642,35 @@ window.Janelas.ordens = (function () {
       }
     }
     return detalhe;
+  }
+  // Industrializacao: ordem(ns) de terceiro da OF e pedido(s) de compra gerado(s) por elas
+  // (ordem.terceiros vem de /api/ordens-producao/detalhe; vazio/ausente = OF sem terceiro).
+  function htmlTerceiros(ordem) {
+    var h = "";
+    (ordem.terceiros || []).forEach(function (t) {
+      var op = t.seq != null ? " (op. " + esc(t.seq) + (t.descOperacao ? " — " + esc(t.descOperacao) : "") + ")" : "";
+      h += '<div class="linha"><b>Ordem de terceiro:</b> ' + esc(t.numOrdem) + op + " &middot; " + num(t.qtde) + " " + esc(ordem.unidMed) + "</div>";
+      if (!t.pedidos || !t.pedidos.length) {
+        h += '<div class="linha" style="padding-left:14px"><b>Pedido de compra:</b> ainda não emitido</div>';
+        return;
+      }
+      t.pedidos.forEach(function (p) {
+        h +=
+          '<div class="linha" style="padding-left:14px"><b>Pedido de compra:</b> ' +
+          esc(p.numPedido) +
+          " (item " +
+          esc(p.numItem) +
+          ")" +
+          (p.fornecedor ? " — " + esc(p.fornecedor) : "") +
+          " &middot; Qtde " +
+          num(p.qtde) +
+          " &middot; Saldo " +
+          num(p.saldo) +
+          (p.dtEntrega ? " &middot; Entrega " + esc(p.dtEntrega) : "") +
+          "</div>";
+      });
+    });
+    return h;
   }
   async function abrirModalOrdem(id) {
     var ordem;
@@ -646,6 +709,7 @@ window.Janelas.ordens = (function () {
       " &middot; <b>Liberação:</b> " +
       (ordem.dtLiberacao ? esc(ordem.dtLiberacao) : "Não liberada") +
       "</div>" +
+      htmlTerceiros(ordem) +
       '<div class="progresso-wrap"><div class="progresso-bar"><div class="progresso-fill" style="width:' +
       pctBar +
       '%"></div></div><div style="font-size:12px;margin-top:4px">' +
@@ -844,29 +908,63 @@ window.Janelas.ordens = (function () {
     $("ordens-painelVisao").classList.add("ativo");
     $("ordens-modalOrdem").classList.add("aberto");
   }
-  async function marcarVisto(id) {
-    var ordem = M.MaziIndex.ordensPorId.get(id);
-    if (!ordem) return;
-    var novoValor = ordem.visto ? null : new Date().toLocaleString("pt-BR");
-    var atualizada = Object.assign({}, ordem, { visto: novoValor });
-    await salvarVistoConfig(ordem.numOrdem, novoValor);
+  function substituirNoIndice(atualizada) {
     var idx = M.MaziIndex;
-    idx.ordensPorId.set(id, atualizada);
+    idx.ordensPorId.set(atualizada.id, atualizada);
     for (var i = 0; i < state.ordens.length; i++) {
-      if (String(state.ordens[i].numOrdem) === String(ordem.numOrdem)) {
+      if (String(state.ordens[i].numOrdem) === String(atualizada.numOrdem)) {
         state.ordens[i] = atualizada;
         break;
       }
     }
-    var listaItem = idx.ordensPorItem.get(ordem.codItem);
+    var listaItem = idx.ordensPorItem.get(atualizada.codItem);
     if (listaItem) {
       for (var k = 0; k < listaItem.length; k++) {
-        if (String(listaItem[k].numOrdem) === String(ordem.numOrdem)) {
+        if (String(listaItem[k].numOrdem) === String(atualizada.numOrdem)) {
           listaItem[k] = atualizada;
           break;
         }
       }
     }
+  }
+  async function marcarControle(id, papel) {
+    var ordem = M.MaziIndex.ordensPorId.get(id);
+    var cfg = CONTROLE_PAPEIS[papel];
+    if (!ordem || !cfg) return;
+    var marcar = !ordem[papel];
+    try {
+      var reg = await M.comSenha(
+        cfg.rotulo,
+        (marcar ? "Marcar" : "Desmarcar") + " a ordem " + ordem.numOrdem + " (" + cfg.dica + "). Digite a senha do " + cfg.rotulo + ".",
+        async function (senha) {
+          var res = await M.fetchComTimeout(API_BASE + "/api/controle-ordens/" + encodeURIComponent(ordem.numOrdem) + "?empresa_id=" + EMPRESA_ID + "&papel=" + papel, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json", "X-Senha-Controle": senha },
+            body: JSON.stringify({ marcado: marcar }),
+          });
+          var data = await res.json().catch(function () {
+            return {};
+          });
+          if (res.status === 401) {
+            var e401 = new Error("Senha incorreta.");
+            e401.senhaInvalida = !0;
+            throw e401;
+          }
+          if (!res.ok) throw new Error(data.detail || "Erro ao gravar a marca.");
+          return data;
+        },
+        { chave: cfg.chave, ttlMs: 3600000 },
+      );
+    } catch (e) {
+      alert("Não foi possível gravar: " + (e && e.message ? e.message : e));
+      return;
+    }
+    if (!reg) return;
+    if (reg.registro) controleMapa[ordem.numOrdem] = reg.registro;
+    else delete controleMapa[ordem.numOrdem];
+    var c = reg.registro || {};
+    var atualizada = Object.assign({}, ordem, { pcp: (c.pcp && c.pcp.em) || null, almox: (c.almox && c.almox.em) || null });
+    substituirNoIndice(atualizada);
     filtrar();
   }
   function montar() {
@@ -874,12 +972,12 @@ window.Janelas.ordens = (function () {
     $("ordens-btnReset").addEventListener("click", carregarDoBanco);
     $("ordens-btnTentarNovamente").addEventListener("click", carregarDoBanco);
     $("ordens-tbodyGrupos").addEventListener("click", function (e) {
-      var btnVisto = e.target.closest(".btn-visto");
-      if (btnVisto) {
+      var btnControle = e.target.closest(".btn-controle");
+      if (btnControle) {
         e.preventDefault();
         e.stopPropagation();
-        var drillItemV = e.target.closest(".drill-item");
-        if (drillItemV) marcarVisto(drillItemV.dataset.id);
+        var drillItemC = e.target.closest(".drill-item");
+        if (drillItemC) marcarControle(drillItemC.dataset.id, btnControle.dataset.papel);
         return;
       }
       var drillItem = e.target.closest(".drill-item");
@@ -940,12 +1038,6 @@ window.Janelas.ordens = (function () {
       filtrar();
     });
     $("ordens-btnLimpar").addEventListener("click", limparFiltros);
-    $("ordens-chkSoVistas").addEventListener("click", function () {
-      state.filtroVisto = !state.filtroVisto;
-      this.classList.toggle("ativo", state.filtroVisto);
-      state.paginaAtual = 1;
-      filtrar();
-    });
     $("ordens-selectMrp").addEventListener("change", function () {
       state.filtroMrp = this.value;
       state.paginaAtual = 1;
@@ -997,7 +1089,9 @@ window.Janelas.ordens = (function () {
     carregarDoBanco();
     carregarDoCache();
   }
-  function ativar() {}
+  function ativar() {
+    atualizarControle();
+  }
   function desativar() {}
   return { montar: montar, ativar: ativar, desativar: desativar, recarregar: carregarDoBanco };
 })();

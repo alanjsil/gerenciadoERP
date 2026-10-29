@@ -22,7 +22,7 @@ Dependências: `fastapi`, `uvicorn`, `oracledb` (+ `pytest`/`httpx` para a suít
 instale manualmente se faltar. Lê as configurações de conexão do Oracle, `SERVER_PORT` e a URL da
 Lista de Faltas (`FALTAS_API_URL`/`FALTAS_API_COMPANY`) do `.env` (ver `load_env()` no topo de
 `oracle_server.py`). Roda sem `--reload`; **reinicie o processo depois de editar
-`oracle_server.py`** para as mudanças fazerem efeito.
+`oracle_server.py` ou `main.py`** para as mudanças fazerem efeito.
 
 **Em produção roda como serviço do Windows** (`GerenciadorMazi`, via NSSM), com início no boot,
 reinício automático se o processo morrer e um watchdog que reinicia o serviço se
@@ -109,7 +109,29 @@ contagem ficar estável na faixa do pool (1 a 20) e voltar ao mínimo depois da 
 
 ## Arquitetura
 
-### Backend: um arquivo só, `oracle_server.py`
+### Backend: dois arquivos — `oracle_server.py` (infra) e `main.py` (Gerenciador)
+
+Desde 2026-10-27 o backend é dividido em dois arquivos (plano e motivos em
+`Claude outputs/plano-modularizar-oracle-server.md`):
+
+- **`oracle_server.py` — infraestrutura, estável e reutilizável**: `load_env`, variáveis `DB_*`/pool, logs
+  (`log_evento`, `log_excecao`), pool/`get_connection`/`db_cursor`/`_close_db`, `lifespan`, o `app` FastAPI e
+  seus middlewares, `rota_api` + helpers de data (`_linhas_com_datas_str`, `_fmt_data_br`, `_ts_ms`), `/api/health`
+  e `iniciar()` (sobe o uvicorn). **Sem regra de negócio.** Funções externas (ex.: `painel_metas_rotas.py`) recebem
+  `db_cursor`/`log_evento` por parâmetro; nenhum arquivo de rotas deve fazer `import oracle_server` além do `main.py`.
+- **`main.py` — o projeto Gerenciador**: todas as rotas, consultas, `montar_ctes`/`_CTES_VIEWS`, helpers de BOM,
+  config e dados em disco da Carga Máquina, arquivos estáticos/PWA, 404 e o carregamento do `/metas`. É onde se
+  edita no dia a dia; importa o `app` e os helpers de `oracle_server.py`. **Rota nova vai no `main.py`**
+  (`@app.get(...)` + `@rota_api` + `with db_cursor() as ...`, como antes).
+- **Pontos de entrada**: `python oracle_server.py` (NSSM e `iniciar.bat` não mudam) ou `python main.py`. No primeiro,
+  `oracle_server.py` registra o alias `sys.modules["oracle_server"]` antes de importar o `main` — sem isso o arquivo
+  seria carregado duas vezes (dois `app`, dois pools). Rotinas de startup do Gerenciador entram na lista
+  `ao_iniciar` (ex.: limpeza do Controle de Ordens), que o `lifespan` executa depois de criar o pool.
+- **Testes**: `tests/conftest.py` faz `import main` (registra as rotas em `oracle_server.app`); os testes que fazem
+  `monkeypatch` em regras de negócio apontam para `main` (`import main as srv`). `python tests/inventario_rotas.py`
+  lista as rotas registradas (comparar antes/depois de qualquer refactor).
+
+Os trechos abaixo que dizem "`oracle_server.py`" para rota, CTE, helper ou constante de negócio referem-se agora ao `main.py`.
 
 Um único app FastAPI. Todo acesso ao banco passa por `db_cursor()` (context manager que pega uma
 conexão via `get_connection()` e garante a devolução num `finally` via `_close_db(conn)`, mesmo se

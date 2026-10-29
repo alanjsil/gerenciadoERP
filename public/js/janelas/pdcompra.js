@@ -355,7 +355,7 @@ window.Janelas.pdcompra = (function () {
     var h = "";
     h += '<div class="modal-section-title"><i class="fa-solid fa-boxes-stacked"></i> Itens do Pedido (' + ped.totalItens + ")</div>";
     h += '<div class="tabela-grupos-wrap"><table class="comp-tabela" style="border:none;border-radius:0;margin:0">';
-    h += "<thead><tr><th>#</th><th>Codigo</th><th>Descricao</th><th>Qtde</th><th>Atendida</th><th>Unit.</th><th>Bruto</th><th>Unid.</th><th>Entrega</th></tr></thead><tbody>";
+    h += "<thead><tr><th>#</th><th>Código</th><th>Descrição</th><th>Qtde</th><th>Atendida</th><th>Unit.</th><th>Bruto</th><th>Unid.</th><th>Entrega</th></tr></thead><tbody>";
     if (!ped.itens || !ped.itens.length) {
       h += '<tr><td colspan="9" style="text-align:center;color:var(--text2);padding:20px">Nenhum item</td></tr>';
     } else {
@@ -393,14 +393,21 @@ window.Janelas.pdcompra = (function () {
       });
     }
     h += "</tbody></table></div>";
+    h += '<div class="modal-section-title"><i class="fa-solid fa-file-lines"></i> Dados do Pedido</div>';
+    h += campoModal("Código Pedido", ped.numPedido);
+    h += campoModal("Emissão", ped.dtEmissao);
+    // Industrialização: item do pedido -> ordem de terceiro -> OF (so itens que tem vinculo)
+    (ped.itens || []).forEach(function (it) {
+      var ot = it.ordemTerceiro;
+      if (!ot) return;
+      var txt = "Ordem de terceiro " + ot.numOrdem + " → OF " + ot.ofNum + (ot.ofTipo ? " (" + ot.ofTipo + ")" : "") + (ot.ofCodItem ? " · " + ot.ofCodItem : "");
+      h += campoModal("Item " + it.numItem + " — Industrialização", txt);
+    });
     h += '<div class="modal-section-title"><i class="fa-solid fa-building"></i> Dados do Fornecedor</div>';
     h += campoModal("Fornecedor", ped.cliente);
-    if (ped.endForn) h += campoModal("Endereco", ped.endForn);
+    if (ped.endForn) h += campoModal("Endereço", ped.endForn);
     if (ped.bairroForn) h += campoModal("Bairro", ped.bairroForn);
     h += campoModal("Cidade/UF", (ped.cidadeForn || "") + " - " + (ped.ufForn || ""));
-    h += '<div class="modal-section-title"><i class="fa-solid fa-file-lines"></i> Dados do Pedido</div>';
-    h += campoModal("Codigo Pedido", ped.numPedido);
-    h += campoModal("Emissao", ped.dtEmissao);
     h += '<div class="modal-section-title"><i class="fa-solid fa-dollar-sign"></i> Valores</div>';
     h += campoModal("Valor Bruto", fmtBRL(ped.cfVlrBrt));
     h += campoModal("Valor Liquido", fmtBRL(ped.cfVlrLiq));
@@ -410,7 +417,7 @@ window.Janelas.pdcompra = (function () {
       h += campoModal("Tipo", ped.tipo);
     }
     if (ped.obs) {
-      h += '<div class="modal-section-title"><i class="fa-solid fa-sticky-note"></i> Observacoes</div>';
+      h += '<div class="modal-section-title"><i class="fa-solid fa-sticky-note"></i> Observações</div>';
       h += '<div class="det-campo"><div class="det-valor" style="white-space:pre-wrap;width:100%">' + esc(ped.obs) + "</div></div>";
     }
     $("pdcompra-modalDetalheBody").innerHTML = h;

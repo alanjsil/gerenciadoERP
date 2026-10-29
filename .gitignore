@@ -23,12 +23,14 @@ OTM/
 _Pica/
 backups/
 .vscode/
+servico/
 META-INF/
 .mcp.json
 Versão */
 sqlnet.log
 Backup.rar
 Injection.zip
+oracle_config/
 .playwright-mcp/
 oracle-mcp-server/
 instantclient-oracle/
@@ -40,3 +42,15 @@ instantclient-oracle/
 
 # Dados gravados pelo servidor (calculo da Carga Maquina)
 data/
+
+# Pacotes .whl/.zip baixados so' pra instalar offline (pytest/httpx atras do proxy)
+wheels/
+wheels_*.zip
+*.whl
+
+# Ambientes virtuais Python
+.venv/
+venv/
+
+# Config local do Claude Code (permissoes da maquina, nao do projeto)
+.claude/settings.local.json

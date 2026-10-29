@@ -8,7 +8,7 @@ tocam em data/ nem em config.json reais) e nao dependem de dado do Oracle.
 """
 import pytest
 
-import oracle_server
+import main as oracle_server  # regras de negocio agora em main.py
 
 EMPRESA = 1
 OUTRA_EMPRESA = 3

@@ -6,6 +6,7 @@ import pytest
 from starlette.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import main  # noqa: E402,F401  (registra as rotas em oracle_server.app)
 from oracle_server import app  # noqa: E402
 
 EMPRESA_ID = 1

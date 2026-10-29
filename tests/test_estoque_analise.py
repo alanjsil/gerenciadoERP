@@ -15,7 +15,7 @@ from datetime import date, timedelta
 import pytest
 from fastapi import HTTPException
 
-import oracle_server as srv
+import main as srv
 from tests._helpers import assert_columns_rows_count, assert_ok, salvar_snapshot
 
 EMPRESA_ID = 1

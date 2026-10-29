@@ -404,15 +404,15 @@ window.Janelas.pdvenda = (function () {
     if (ped.csVlrDescPdv > 0) h += campoModal("Descontos", fmtBRL(ped.csVlrDescPdv));
     if (ped.csVlrAcresPdv > 0) h += campoModal("Acrescimos", fmtBRL(ped.csVlrAcresPdv));
     h += '<div class="modal-section-title"><i class="fa-solid fa-flag"></i> Status</div>';
-    h += campoModal("Situacao", ped.sitPdv === "LIB" ? "Liberado" : ped.sitPdv === "BLQ" ? "Bloqueado" : ped.sitPdv);
-    h += campoModal("Posicao", ped.cfPosicao || ped.posPdv);
-    h += campoModal("Situacao Com./Fin.", ped.cfSituacao);
+    h += campoModal("Situação", ped.sitPdv === "LIB" ? "Liberado" : ped.sitPdv === "BLQ" ? "Bloqueado" : ped.sitPdv);
+    h += campoModal("Posição", ped.cfPosicao || ped.posPdv);
+    h += campoModal("Situação Com./Fin.", ped.cfSituacao);
     if (ped.obs) {
-      h += '<div class="modal-section-title"><i class="fa-solid fa-sticky-note"></i> Observacoes</div>';
+      h += '<div class="modal-section-title"><i class="fa-solid fa-sticky-note"></i> Observações</div>';
       h += '<div class="det-campo"><div class="det-valor" style="white-space:pre-wrap;width:100%">' + esc(ped.obs) + "</div></div>";
     }
     if (ped.obsCli) {
-      h += '<div class="modal-section-title"><i class="fa-solid fa-sticky-note"></i> Observacoes Cliente</div>';
+      h += '<div class="modal-section-title"><i class="fa-solid fa-sticky-note"></i> Observações Cliente</div>';
       h += '<div class="det-campo"><div class="det-valor" style="white-space:pre-wrap;width:100%">' + esc(ped.obsCli) + "</div></div>";
     }
     $("pdvenda-modalDetalheBody").innerHTML = h;

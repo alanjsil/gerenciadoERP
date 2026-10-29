@@ -59,12 +59,7 @@ razões por trás de decisões que não são óbvias lendo um trecho isolado.
   Faltar essa chamada num módulo faz o indicador da sidebar (`storeTemDados`, que conta a store) ficar
   sempre apagado ou sempre aceso, independente do que o banco tem. Todos os módulos de carga fazem isso
   hoje; ao criar um novo, faça também.
-- **Dado de aplicação não mora em "configuração" genérica.** `ordensVistas` (quais ordens o usuário já
-  revisou) é dado do usuário, não cache do banco, então tem store própria (`numOrdem` → `vistoEm`) e
-  fica **fora** do array `STORES` que a troca de empresa esvazia. O botão "Limpar tudo" foi removido
-  justamente porque tudo o que vem do banco é reescrito a cada carga, e uma exceção numa lista de
-  limpeza é o tipo de coisa fácil de esquecer (foi o que quebrou a promessa do botão: `ordensVistas`
-  sobrevivia ao reset). A store antiga `configuracoes` foi extinta com migração de versão do banco.
+
 - **Código morto: confirme por busca no repositório inteiro, e não só funções.** A varredura inicial
   checou apenas funções sem chamada e deixou passar constantes e variáveis soltas no topo de módulo
   (`CHAVE_MRP`, `PADRAO_MRP`, `depositosDisponiveis`), que só apareceram quando alguém perguntou. A mesma

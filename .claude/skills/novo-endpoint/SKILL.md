@@ -1,7 +1,7 @@
 ---
 name: novo-endpoint
 description: >
-  Checklist passo a passo para adicionar uma rota GET nova em oracle_server.py (Gerenciador MAZI) e, opcionalmente, expor o resultado como um relatório novo em public/js/janelas/relatorios.js. Use esta skill sempre que o pedido for para criar/adicionar/expor um endpoint, uma rota de API, uma consulta nova ao Oracle, ou um relatório novo no dashboard MAZI — mesmo que o usuário não
+  Checklist passo a passo para adicionar uma rota GET nova em main.py (Gerenciador MAZI) e, opcionalmente, expor o resultado como um relatório novo em public/js/janelas/relatorios.js. Use esta skill sempre que o pedido for para criar/adicionar/expor um endpoint, uma rota de API, uma consulta nova ao Oracle, ou um relatório novo no dashboard MAZI — mesmo que o usuário não
   diga explicitamente "endpoint" ou "relatório" (ex.: "preciso ver X agrupado por Y", "cria uma tela que mostra...", "adiciona uma consulta que traz...").
   Também use ao escrever o teste pytest correspondente em tests/test_endpoints.py.
   Cobre as convenções específicas deste projeto: db_cursor(), empresa_id, montar_ctes, saldo de estoque via CTEs SLD_ESTQ*, explosão de estrutura via CLI_AUX_EP_PR, formato de retorno {columns, rows, count}, e o framework genérico de RELATORIOS no frontend.
@@ -9,7 +9,7 @@ description: >
 
 # Adicionar endpoint/relatório novo (Gerenciador MAZI)
 
-Este projeto é um único `oracle_server.py` (FastAPI) na frente de um Oracle vivo (ERP
+Este projeto tem dois arquivos Python: `oracle_server.py` (infra: pool, `db_cursor`, logs, `app`) e `main.py` (rotas e regras, onde se edita), com um app FastAPI na frente de um Oracle vivo (ERP
 Focco3i/Otimiza), mais um frontend sem build. As convenções abaixo existem por motivos concretos
 (views que podem estar `INVALID`, sessões Oracle que vazam se não fechadas, dado que muda o tempo
 todo) — siga-as em vez de escrever a query "óbvia", porque a versão óbvia costuma já ter sido
@@ -24,7 +24,7 @@ desatualizadas. Se o MCP `oracle` estiver disponível na sessão, use `describe_
 nova. Isso é bem mais barato que escrever a rota, rodar, e só então descobrir que a coluna se chama
 diferente.
 
-## Passo 1 — escreva a rota em `oracle_server.py`
+## Passo 1 — escreva a rota em `main.py`
 
 Toda rota nova segue a mesma forma. Um exemplo real do repo (`/api/estrutura/itens-sugestao`):
 
@@ -72,7 +72,7 @@ Pontos que não são opcionais:
   de passar para `cursor.execute`. Essa view pode estar `INVALID` como objeto real do Oracle; a
   função detecta a referência via regex e reescreve a query como uma CTE (`WITH CLI_ITENS_VW
 AS (...)`) que não depende do objeto compilado. Procure por `montar_ctes(` em
-  `oracle_server.py` para ver usos reais; forma:
+  `main.py` para ver usos reais; forma:
   ```python
   cursor.execute(montar_ctes("""
       SELECT DISTINCT civ.COD_ITEM, civ.ITEM_DESC_TECNICA
@@ -110,7 +110,7 @@ tmasc_item_id)`.
 - **Nunca dispare automaticamente uma rota de escrita** (`POST` que grava no ERP) ao testar — bata
   só nos efeitos de leitura primeiro; escrita em sistema externo exige confirmação do usuário.
 
-Depois de editar `oracle_server.py`, **reinicie o processo** (`python oracle_server.py`) — ele roda
+Depois de editar `main.py`, **reinicie o processo** (`python oracle_server.py`) — ele roda
 sem `--reload`, então a mudança não pega sozinha.
 
 ## Passo 2 — escreva o teste em `tests/test_endpoints.py`

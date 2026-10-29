@@ -765,6 +765,31 @@ window.Janelas.relatorios = (function () {
     { col: "LOTE_MIN", label: "Lote Mínimo", comUnidade: !0 },
     { col: "LOTE_MULT", label: "Lote Múltiplo", comUnidade: !0 },
   ];
+  // Linhas DD da Linha do Tempo: tooltip (codigo + descricao do item dono da ordem)
+  // e duplo clique abrindo o Perfil do Item desse item.
+  async function ligarOrigemDemandasPerfilItem(plano, chamada) {
+    var linhas = Array.prototype.slice.call(document.querySelectorAll("#relatorios-modalDemandasBody tr.perfil-dd"));
+    if (!linhas.length) return;
+    var refs = linhas.map(function (tr) {
+      return tr.getAttribute("data-ref");
+    });
+    try {
+      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/perfil-item/origem-demandas?refs=" + encodeURIComponent(refs.join(",")) + "&plano=" + encodeURIComponent(plano) + "&empresa_id=" + EMPRESA_ID);
+      var data = await res.json();
+      if (!res.ok || chamada !== modalDemandasToken) return;
+      linhas.forEach(function (tr) {
+        var it = (data.itens || {})[tr.getAttribute("data-ref")];
+        if (!it) return;
+        tr.style.cursor = "pointer";
+        tr.title = it.cod_item + " — " + (it.descricao || "") + "\n(duplo clique para abrir o Perfil do Item)";
+        tr.addEventListener("dblclick", function () {
+          abrirModalPerfilItem(it.itempr_id, it.tmasc_item_id, it.cod_item, it.descricao);
+        });
+      });
+    } catch (e) {
+      /* tooltip e' opcional: falha silenciosa */
+    }
+  }
   async function abrirModalPerfilItem(itemprId, tmascItemId, codItem, descItem) {
     var plano = valoresParametros(relatorioAtual).plano;
     $("relatorios-modalDemandasTitulo").innerHTML = '<i class="fa-solid fa-id-card" style="color:var(--accent)"></i> Perfil do Item — ' + esc(codItem);
@@ -787,6 +812,7 @@ window.Janelas.relatorios = (function () {
       if (!res.ok) throw new Error(data.detail || "Falha ao consultar.");
       if (minhaChamada !== modalDemandasToken) return;
       $("relatorios-modalDemandasBody").innerHTML = renderModalPerfilItem(data, codItem, descItem);
+      ligarOrigemDemandasPerfilItem(plano, minhaChamada);
       var toggleParamResumo = $("perfilItemToggleParamResumo");
       if (toggleParamResumo) {
         toggleParamResumo.addEventListener("click", function () {
@@ -875,9 +901,11 @@ window.Janelas.relatorios = (function () {
         var ehDemanda = tipo && String(tipo).charAt(0) === "D";
         var estiloLinha = ehDemanda ? ' style="color:var(--red)"' : "";
         var estqProjNeg = valorNumericoBruto(estqProj) !== null && valorNumericoBruto(estqProj) < 0;
+        var attrDD = tipo === "DD" && referencia ? ' class="perfil-dd" data-ref="' + esc(referencia) + '"' : "";
         html +=
           "<tr" +
           estiloLinha +
+          attrDD +
           "><td>" +
           esc(tipo || "—") +
           "</td><td>" +

@@ -14,7 +14,7 @@
       ".env": true,
       "data": true,
       "logs": true,
-      "*.git*": true,
+      // "*.git*": true,
       "*cache*": true,
       ".claude": true,
       ".vscode": true,
@@ -89,7 +89,7 @@
     // =========================================================
     // FORMATAÇÃO
     // =========================================================
-    "editor.formatOnSave": true,
+    //"editor.formatOnSave": true,
 
     // Formatter padrão global
     "editor.defaultFormatter": "esbenp.prettier-vscode",
@@ -176,7 +176,7 @@
     // =========================================================
     "[html]": {
       "editor.defaultFormatter": "esbenp.prettier-vscode",
-      "editor.formatOnSave": true,
+      //"editor.formatOnSave": true,
     },
 
     // =========================================================
@@ -184,7 +184,7 @@
     // =========================================================
     "[css]": {
       "editor.defaultFormatter": "esbenp.prettier-vscode",
-      "editor.formatOnSave": true,
+      //"editor.formatOnSave": true,
     },
 
     // =========================================================
@@ -192,11 +192,11 @@
     // =========================================================
     "[json]": {
       "editor.defaultFormatter": "esbenp.prettier-vscode",
-      "editor.formatOnSave": true,
+      //"editor.formatOnSave": true,
     },
     "[jsonc]": {
       "editor.defaultFormatter": "esbenp.prettier-vscode",
-      "editor.formatOnSave": true,
+      //"editor.formatOnSave": true,
     },
 
     // =========================================================
@@ -204,7 +204,7 @@
     // =========================================================
     "[markdown]": {
       "editor.defaultFormatter": "esbenp.prettier-vscode",
-      "editor.formatOnSave": true,
+      //"editor.formatOnSave": true,
       "diffEditor.ignoreTrimWhitespace": false,
     },
 

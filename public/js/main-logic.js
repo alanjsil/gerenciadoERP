@@ -197,13 +197,10 @@
           if (!dbc.objectStoreNames.contains("pedidosCompra")) dbc.createObjectStore("pedidosCompra", { keyPath: "numPedido" });
           if (!dbc.objectStoreNames.contains("pedidosVenda")) dbc.createObjectStore("pedidosVenda", { keyPath: "numPedido" });
           if (!dbc.objectStoreNames.contains("roteiros")) dbc.createObjectStore("roteiros", { keyPath: "codigo" });
-          if (!dbc.objectStoreNames.contains("ordensVistas")) dbc.createObjectStore("ordensVistas", { keyPath: "numOrdem" });
           if (!dbc.objectStoreNames.contains("cargaMaquinaSnapshot")) dbc.createObjectStore("cargaMaquinaSnapshot", { keyPath: "id" });
           if (!dbc.objectStoreNames.contains("cargaMaquinaCenarios")) dbc.createObjectStore("cargaMaquinaCenarios", { keyPath: "id" });
           if (dbc.objectStoreNames.contains("configuracoes")) {
             var storeConfig = tx.objectStore("configuracoes");
-            var storeVistas = tx.objectStore("ordensVistas");
-            var getReq = storeConfig.get("ordensVistas");
             getReq.onsuccess = function () {
               var registro = getReq.result;
               var mapa = (registro && registro.valor) || {};
@@ -513,9 +510,39 @@
     });
   }
 
-  async function comSenha(titulo, texto, acao) {
+  // opcoes (opcional): { chave, ttlMs } -> senha própria dessa chave (ex.: "controle-pcp"), guardada no
+  // sessionStorage (mazi_senha_<chave>, some ao fechar a aba) por ttlMs após ser digitada, em vez da senha única da sessão.
+  function lerSenhaTTL(chave) {
+    try {
+      var r = JSON.parse(sessionStorage.getItem("mazi_senha_" + chave) || "null");
+      if (r && r.s && r.exp > Date.now()) return r;
+    } catch (_) {
+      /* sessionStorage indisponível ou JSON inválido: pede a senha de novo */
+    }
+    return null;
+  }
+  function gravarSenhaTTL(chave, senha, ttlMs) {
+    var atual = lerSenhaTTL(chave);
+    if (atual && atual.s === senha) return;
+    try {
+      sessionStorage.setItem("mazi_senha_" + chave, JSON.stringify({ s: senha, exp: Date.now() + ttlMs }));
+    } catch (_) {
+      /* sem sessionStorage: a senha só vale nesta ação */
+    }
+  }
+  function apagarSenhaTTL(chave) {
+    try {
+      sessionStorage.removeItem("mazi_senha_" + chave);
+    } catch (_) {
+      /* ignora */
+    }
+  }
+  async function comSenha(titulo, texto, acao, opcoes) {
+    var chave = opcoes && opcoes.chave;
+    var ttlMs = (opcoes && opcoes.ttlMs) || 3600000;
     var erro = "";
-    var senha = senhaSessao;
+    var guardada = chave ? lerSenhaTTL(chave) : null;
+    var senha = chave ? (guardada && guardada.s) || null : senhaSessao;
     for (;;) {
       if (!senha) {
         senha = await pedirSenha(titulo, texto, erro);
@@ -523,11 +550,13 @@
       }
       try {
         var r = await acao(senha);
-        senhaSessao = senha;
+        if (chave) gravarSenhaTTL(chave, senha, ttlMs);
+        else senhaSessao = senha;
         return r;
       } catch (e) {
         if (!e.senhaInvalida) throw e;
-        senhaSessao = null;
+        if (chave) apagarSenhaTTL(chave);
+        else senhaSessao = null;
         senha = null;
         erro = "Senha incorreta.";
       }
