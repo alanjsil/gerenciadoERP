@@ -1,23 +1,36 @@
 # Sugestão de Produção e Capacidade — Cálculos e Consultas
 
-> **Verificado em 2026-09-30:** PROPOSTA não implementada.
+> **Verificado em 2026-09-30 (status reconferido em 2026-10-29):** PROPOSTA não implementada.
 >
 > **Este documento não descreve nenhum recurso existente do Gerenciador MAZI.** É o registro de
 > uma análise feita ad-hoc (consulta SQL rodada à mão + planilhas), não uma especificação de algo
-> que esteja no código. Auditoria de 30/09/2026, conferida diretamente:
+> que esteja no código. Auditoria de 30/09/2026, reconferida em 29/10/2026 (já depois da divisão do
+> backend: rotas e CTEs agora moram em `../main.py`; o `../oracle_server.py` ficou só com infraestrutura):
 >
-> - **Não existe endpoint.** Nenhuma rota do `../oracle_server.py` implementa essa análise
->   (não há nada tipo `/api/ppcp/sugestao-producao`, `/api/ppcp/capacidade` etc.).
+> - **Não existe endpoint.** Nenhuma rota do `../main.py` implementa essa análise
+>   (as rotas `/api/ppcp/*` hoje são `mps`, `planejadores`, `item-linhas-planejamento`,
+>   `ordens-analise-planejador`, `ordem-demandas`, `posicao-estrutura`, `posicao-itens`,
+>   `relatorio-financeiro` e `dados-planejamento`; nada tipo `/api/ppcp/sugestao-producao` ou
+>   `/api/ppcp/capacidade`).
 > - **Não existe tela.** Nenhuma entrada do array `RELATORIOS` em
 >   [`../public/js/janelas/relatorios.js`](../public/js/janelas/relatorios.js) e nenhuma janela de
 >   `../public/js/janelas/` expõe isso.
-> - **`TMOV_ESTQ`/`TTP_MOV_ESTQ` não são lidas por lugar nenhum do código.** O único lugar onde
->   `TMOV_ESTQ` aparece no `oracle_server.py` é um **comentário** explicando por que a união
->   `TIPO='ORD_ENT'` da view `MAZ_PLANEJAMENTO_PRODUCAO_VW` foi omitida da cópia-CTE.
-> - As duas tabelas **existem** em `FOCCO3I` (confirmado em 30/09/2026 via `ALL_TABLES`) e o
->   usuário restrito da aplicação **já tem `GRANT SELECT` em `FOCCO3I.TMOV_ESTQ`** (ver
->   `Outros Docs/criar_user_gerenciador_mazi.sql`), então a consulta da §5 é executável como está —
->   só nunca foi transformada em endpoint.
+> - **`TMOV_ESTQ`/`TTP_MOV_ESTQ` não são lidas por nenhuma rota _desta análise_, mas o código as
+>   usa hoje:** o relatório **Extrato de Item** (e consultas de custo/valorização de estoque) em
+>   `../main.py` faz `JOIN FOCCO3I.TMOV_ESTQ` (via `TCUSTO_ESTQ.MOV_ESTQ_ID`) e
+>   `FOCCO3I.TTP_MOV_ESTQ` (ver `funcao-relatorio-extrato-item.md`). Um comentário em `../main.py`
+>   perto de `MAZ_PLANEJAMENTO_PRODUCAO_VW_CTE` diz que a união `TIPO='ORD_ENT'` foi omitida porque
+>   `TMOV_ESTQ` "não existe mais" — **isso é falso**: a tabela existe (estrutura reconferida em
+>   29/10/2026 via MCP Oracle) e é lida em produção. A omissão do `ORD_ENT` na cópia-CTE é uma
+>   escolha (nenhum endpoint usa esse tipo), não consequência de a tabela ter sumido; não use esse
+>   comentário como argumento contra a §4.
+> - As duas tabelas **existem** em `FOCCO3I` (confirmado em 30/09/2026 via `ALL_TABLES`; colunas
+>   usadas na §5 — `TMOV_ESTQ.DT/QTDE/ENT_SAI/TMVES_ID/EMPR_ID/ITESTQ_ID` e
+>   `TTP_MOV_ESTQ.SIGLA/DESCRICAO` — reconferidas em 29/10/2026) e o usuário restrito da aplicação
+>   **já tem `GRANT SELECT` em `FOCCO3I.TMOV_ESTQ` e `FOCCO3I.TTP_MOV_ESTQ`** (ver
+>   `Outros Docs/criar_user_gerenciador_mazi.sql`; o usuário atual é `MAZI_CONSULTA`), então a
+>   consulta da §5 é executável como está — só nunca foi transformada em endpoint.
+> - O inventário de pendências está em `../Ações pendentes.md` §8 (itens 8.1 a 8.3 em diante).
 > - Os entregáveis da §8 (`sugestao_producao.xlsx`, `producao_x_capacidade.xlsx`, o calendário em
 >   HTML) **não estão no repositório**.
 >
@@ -25,11 +38,13 @@
 > referencia `OTIMIZA.CLI_ITENS_VW` e `OTIMIZA.MAZ_PLANEJAMENTO_PRODUCAO_VW` pelo nome real, e o
 > app **nunca** faz isso (essas views podem ficar `INVALID` e o usuário da app não tem grant nelas
 > — ORA-01720). O caminho certo é escrever a query citando os nomes **sem schema** e passar por
-> `montar_ctes(sql)`, que prefixa as cópias-CTE mantidas em `_CTES_VIEWS` no `../oracle_server.py`.
+> `montar_ctes(sql)`, que prefixa as cópias-CTE mantidas em `_CTES_VIEWS` no `../main.py`.
 > Ver a seção de Arquitetura do `CLAUDE.md`. Lembrar também de parametrizar `empresa_id` em vez de
-> fixar `1`.
+> fixar `1`. **O estoque também precisa mudar:** a `OTIMIZA.MAZ_RET_SLD_ESTQ_FC` usada na §2/§5 foi
+> substituída no app (2026-10-01) pelas CTEs `SLD_ESTQ`/`SLD_ESTQ_TOT`/`SLD_ESTQ_MASC` (precisam do bind
+> `:empresa_id`, colunas com prefixo `S_`/`T_`/`M_`); ao virar endpoint, não chamar a função.
 >
-> Documentação de apoio (não é endpoint do `../oracle_server.py`, foi feita direto via consulta ao
+> Documentação de apoio (não é endpoint do `../main.py`, foi feita direto via consulta ao
 > Oracle) para o pedido recorrente do Alan: "o que devemos produzir, dado o estoque, a venda dos
 > últimos 3 meses e a capacidade real de produção". Guardar aqui evita reconstruir o raciocínio do
 > zero a cada vez.
@@ -48,12 +63,12 @@ Cruzar três coisas por item fabricado:
 
 ## 2. Fontes de dados
 
-| Dado                       | Origem                                                                  | Observação                                                                                                                                                                                 |
-| -------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Item / cadastro / LLC      | `OTIMIZA.CLI_ITENS_VW`                                                  | `LLC = 0` = produto final (não é matéria-prima/componente). Coluna `LLC` vem de `FOCCO3I.TITENS_PLANEJAMENTO.LLC` (low-level code oficial do MRP).                                         |
-| Estoque atual              | `OTIMIZA.MAZ_RET_SLD_ESTQ_FC(EMPR_ID, ITEM_ID, TMASC_ITEM_ID, NULL, 1)` | Função já usada nos relatórios do sistema (Análise de Planejamento, MPS). Para item configurado (com máscara/variação) soma por `TMASC_ITEM_ID`; para item normal, `TMASC_ITEM_ID = NULL`. |
-| Média venda 3 meses        | `OTIMIZA.MAZ_PLANEJAMENTO_PRODUCAO_VW`, `TIPO = 'NFS_MED3M'`            | Cada linha já vem com `QTDE_CORRIGIDA / 3` (nota fiscal de saída, `RECEITA=1`, `SIT_NF != 'C'`, últimos 3 meses móveis). Somar `QTDE` das linhas desse tipo por item dá a média mensal.    |
-| Capacidade / produção real | `FOCCO3I.TMOV_ESTQ` + `FOCCO3I.TTP_MOV_ESTQ`                            | Ver seção 4.                                                                                                                                                                               |
+| Dado                       | Origem                                                                  | Observação                                                                                                                                                                                                                                      |
+| -------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Item / cadastro / LLC      | `OTIMIZA.CLI_ITENS_VW`                                                  | `LLC = 0` = produto final (não é matéria-prima/componente). Coluna `LLC` vem de `FOCCO3I.TITENS_PLANEJAMENTO.LLC` (low-level code oficial do MRP).                                                                                              |
+| Estoque atual              | `OTIMIZA.MAZ_RET_SLD_ESTQ_FC(EMPR_ID, ITEM_ID, TMASC_ITEM_ID, NULL, 1)` | (Em 09/2026 era a função usada pelos relatórios; desde 2026-10-01 o app usa as CTEs `SLD_ESTQ*` no lugar — ver aviso no topo.) Para item configurado (com máscara/variação) soma por `TMASC_ITEM_ID`; para item normal, `TMASC_ITEM_ID = NULL`. |
+| Média venda 3 meses        | `OTIMIZA.MAZ_PLANEJAMENTO_PRODUCAO_VW`, `TIPO = 'NFS_MED3M'`            | Cada linha já vem com `QTDE_CORRIGIDA / 3` (nota fiscal de saída, `RECEITA=1`, `SIT_NF != 'C'`, últimos 3 meses móveis). Somar `QTDE` das linhas desse tipo por item dá a média mensal.                                                         |
+| Capacidade / produção real | `FOCCO3I.TMOV_ESTQ` + `FOCCO3I.TTP_MOV_ESTQ`                            | Ver seção 4.                                                                                                                                                                                                                                    |
 
 ### 2.1 `MAZ_PLANEJAMENTO_PRODUCAO_VW` — tipos relevantes
 

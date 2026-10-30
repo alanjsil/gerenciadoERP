@@ -1,7 +1,8 @@
 # Relatório Financeiro da Posição por Estrutura
 
-> **Verificado em 2026-10-20** contra `ppcp_relatorio_financeiro` em
-> [`../oracle_server.py`](../oracle_server.py) e contra as funções do relatório em
+> **Verificado em 2026-10-29** contra `ppcp_relatorio_financeiro` em
+> [`../main.py`](../main.py) (desde 2026-10-27 as rotas moram no `main.py`; o `oracle_server.py`
+> ficou só com a infraestrutura) e contra as funções do relatório em
 > [`../public/js/janelas/relatorios.js`](../public/js/janelas/relatorios.js).
 
 ## O que é
@@ -26,7 +27,7 @@ aparecem no rodapé das respectivas seções.
 
 ## Backend — `GET /api/ppcp/relatorio-financeiro`
 
-Em [`../oracle_server.py`](../oracle_server.py), função `ppcp_relatorio_financeiro`, logo após os
+Em [`../main.py`](../main.py), função `ppcp_relatorio_financeiro`, logo após os
 helpers `_consultar_em_lotes` e `_agrupar_quantidades`.
 
 | Parâmetro     | Formato                                                 |
@@ -47,7 +48,7 @@ Três consultas, todas filtradas por `empresa_id` e com os códigos como bind va
 TITENS`, com `SIT_NF <> 'C' AND RECEITA = 1` (mesmo critério de `FATURAMENTO_FILTRO_RECEITA` dos
   relatórios de faturamento). Preço em `TITENS_NFS.PRECO_UNIT`.
 - **Compra** (`sql_entrada`): `TNFS_ENTRADA → TITENS_NFE → TFORNECEDORES → TITENS_SUPRIMENTOS →
-TITENS_EMPR → TITENS` (mesma cadeia de `fiscal_notas_entrada`), fornecedor em
+TITENS_EMPR → TITENS` (mesma cadeia de `fiscal_notas_entrada`, sem o `TTIPOS_NF_ENT`), fornecedor em
   `TFORNECEDORES.DESCRICAO`, data em `DT_ENT`. Traz também a unidade da NF (`TUNID_MED`) e o preço já
   convertido (abaixo).
 - **Planejamento** (`sql_planejamento`): `TITENS → TITENS_EMPR → TITENS_ESTOQUE` (+

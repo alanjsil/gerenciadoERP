@@ -1,10 +1,13 @@
 window.Janelas = window.Janelas || {};
+
 window.Janelas.estoque = (function () {
   var M = null;
   var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
   var EMPRESA_ID = window.Mazi.empresaId();
   var carregando = !1;
   var debouncedFilter = debounce(filterTable, 300);
+  var tsDados = null;
+  var dadosDoBanco = !1;
   var state = {
     allItems: [],
     warehouseData: [],
@@ -150,8 +153,6 @@ window.Janelas.estoque = (function () {
     $("estoque-progressWrap").style.display = erro ? "none" : "flex";
     $("estoque-btnTentarNovamente").style.display = erro ? "inline-block" : "none";
   }
-  var tsDados = null;
-  var dadosDoBanco = !1;
   function exibirItens(items, ts) {
     var repInfo = ["Empresa: " + window.Mazi.empresaNome(), "Itens carregados: " + items.length, "Atualizado em: " + (ts ? new Date(ts).toLocaleString("pt-BR") : "(cache local)")];
     aplicarItensCarregados(items, repInfo);

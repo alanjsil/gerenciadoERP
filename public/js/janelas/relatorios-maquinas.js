@@ -1,9 +1,5 @@
 window.RelatorioMaquinas = (function () {
   "use strict";
-  // Calendário de Máquinas (Relatórios > PPCP). "Gerar" grava no servidor as ordens abertas
-  // das máquinas configuradas; ao abrir, o servidor devolve o status atual de cada ordem gravada
-  // e a produção por dia (apontamentos da última operação). Ver /api/calendario-maquinas/*.
-  // Também monta a aba Configurações > Calendário de Máquinas (lista de máquinas, com senha).
   var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
   var COLUNAS = [
     { k: "numOrdem", nome: "Ordem", num: !0 },
@@ -27,7 +23,7 @@ window.RelatorioMaquinas = (function () {
   var ordenacao = { k: "codItem", asc: !0 };
   var cargaToken = 0;
   var graficos = {};
-
+  var cfg = { salvos: [], itens: [], token: 0, timerSug: null, montado: !1 };
   function $(id) {
     return document.getElementById(id);
   }
@@ -66,8 +62,6 @@ window.RelatorioMaquinas = (function () {
   function diasEntre(a, b) {
     return Math.round((new Date(b + "T00:00:00") - new Date(a + "T00:00:00")) / 86400000);
   }
-
-  // Senha (X-Senha-Faturamento): modal e retentativa ficam em Mazi.comSenha (main-logic.js).
   function comSenha(titulo, texto, acao) {
     return window.Mazi.comSenha(titulo, texto, acao);
   }
@@ -87,10 +81,6 @@ window.RelatorioMaquinas = (function () {
     if (!res.ok) throw new Error((j && j.detail) || "Erro " + res.status);
     return j;
   }
-
-  // ------------------------------------------------------------ indexação
-  // Apontamento anterior à gravação da ordem aparece no calendário (esmaecido), mas não conta
-  // como "Fabricado": o acompanhamento começa no dia em que a ordem foi gravada.
   function indexar() {
     ordemPorId = {};
     porDia = {};
@@ -109,14 +99,11 @@ window.RelatorioMaquinas = (function () {
     });
     $("maq-info").textContent = dados ? ordens.length + " ordens · última gravação " + dataHoraBR(dados.atualizadoEm) : "Nenhuma ordem gravada ainda. Clique em Gerar.";
   }
-  // Fabricado (só pós-gravação) num dia.
   function fabricadoNoDia(k) {
     return (porDia[k] || []).reduce(function (s, p) {
       return s + (p.antes ? 0 : p.qtde);
     }, 0);
   }
-
-  // --------------------------------------------------------------- resumo
   function desenharResumo() {
     var ordens = (dados && dados.ordens) || [];
     var pend = 0;
@@ -137,9 +124,6 @@ window.RelatorioMaquinas = (function () {
       })
       .join("");
   }
-
-  // ----------------------------------------------------------- calendário
-  // Semanas seg-sex do mês: cada semana é um array de 5 posições (data ISO ou null).
   function semanasDoMes() {
     var semanas = [];
     var atual = null;
@@ -217,8 +201,6 @@ window.RelatorioMaquinas = (function () {
     });
     $("maq-calendario").innerHTML = h;
   }
-
-  // --------------------------------------------------------------- tabela
   function desenharTabela() {
     var ordens = ((dados && dados.ordens) || []).slice();
     var k = ordenacao.k;
@@ -275,9 +257,6 @@ window.RelatorioMaquinas = (function () {
           .join("")
       : '<tr><td colspan="' + COLUNAS.length + '" class="maq-tabela-vazia">Nenhuma ordem gravada.</td></tr>';
   }
-
-  // ----------------------------------------------------------- indicadores
-  // Ritmo = fabricado (pós-gravação) nos últimos JANELA_RITMO dias úteis até hoje, por dia útil.
   function ritmoRecente() {
     var d = new Date();
     var dias = 0;
@@ -423,7 +402,6 @@ window.RelatorioMaquinas = (function () {
       },
     };
   }
-  // Produção diária do mês exibido (barras) + acumulado (linha), só dias úteis.
   function desenharGraficoMes() {
     var nomeMes = new Date(ano, mes, 1).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
     $("maq-graficoMesNome").textContent = "· " + nomeMes.charAt(0).toUpperCase() + nomeMes.slice(1);
@@ -457,7 +435,6 @@ window.RelatorioMaquinas = (function () {
       options: o,
     });
   }
-  // Por máquina: fabricado x falta (pendente na gravação − fabricado), barras empilhadas.
   function desenharGraficoMaquinas() {
     var porCod = {};
     ((dados && dados.ordens) || []).forEach(function (o) {
@@ -493,7 +470,6 @@ window.RelatorioMaquinas = (function () {
     desenharGraficoMaquinas();
     desenharParadas();
   }
-
   function desenhar() {
     desenharResumo();
     desenharCalendario();
@@ -507,8 +483,6 @@ window.RelatorioMaquinas = (function () {
     desenharCalendario();
     desenharGraficoMes();
   }
-
-  // ----------------------------------------------------------- carga/gerar
   async function carregarFeriados() {
     try {
       var lista = await window.CargaComum.configGet(M, "feriados", []);
@@ -558,7 +532,6 @@ window.RelatorioMaquinas = (function () {
       if (meu === cargaToken) feedback("Erro ao gerar: " + e.message, !0);
     }
   }
-
   function montar() {
     M = window.Mazi;
     $("maq-btnVoltar").addEventListener("click", voltar);
@@ -611,9 +584,6 @@ window.RelatorioMaquinas = (function () {
     $("relatorios-maquinas").style.display = "none";
     $("relatorios-hub").style.display = "block";
   }
-
-  // ------------------------------------------- Configurações > Máquinas
-  var cfg = { salvos: [], itens: [], token: 0, timerSug: null, montado: !1 };
   function cfgFeedback(t, erro) {
     var el = $("maq-cfgFeedback");
     el.textContent = t || "";
@@ -682,7 +652,6 @@ window.RelatorioMaquinas = (function () {
     cfgEsconderSugestoes();
     cfgDesenhar();
   }
-  // Autocomplete: só dá para incluir escolhendo uma sugestão vinda do ERP (código existente).
   async function cfgBuscarSugestoes() {
     var termo = $("maq-cfgBusca").value.trim();
     if (termo.length < 2) {
@@ -733,7 +702,6 @@ window.RelatorioMaquinas = (function () {
       cfgFeedback("Erro ao salvar: " + e.message, !0);
     }
   }
-  // Chamado por Janelas.config.montar() (a aba fica em Configurações).
   function montarConfig() {
     if (cfg.montado) return;
     cfg.montado = !0;
@@ -765,6 +733,5 @@ window.RelatorioMaquinas = (function () {
     window.Mazi.carregarCSS(window.Mazi.LIBS.fontes);
     cfgCarregar();
   }
-
   return { abrir: abrir, voltar: voltar, montarConfig: montarConfig };
 })();

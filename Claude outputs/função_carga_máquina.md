@@ -1,8 +1,5 @@
 # Carga Máquina — arquitetura e cálculos
 
-> **Verificado em 2026-10-20** contra `oracle_server.py`, `public/js/janelas/cargamaquina.js`
-> (~3080 linhas) e `public/js/carga-comum.js` (~550 linhas).
-
 Documenta o módulo **Carga Máquina** ([`../public/js/janelas/cargamaquina.js`](../public/js/janelas/cargamaquina.js)):
 um mini-APS (_Advanced Planning & Scheduling_) que calcula, **no browser**, um agendamento
 _fill-forward_ por centro de trabalho a partir das ordens de produção abertas lidas ao vivo do
@@ -11,6 +8,10 @@ calculado no cliente, a partir de dados brutos de roteiro/capacidade. O resultad
 guardado como JSON no servidor (§8) para os demais usuários só consultarem.
 
 Ler este documento antes de mexer em agendamento, disponibilidade de material ou no Gantt.
+
+_Última revisão completa: 2026-10-29, conferida contra [`../main.py`](../main.py) (região "Rotas: Carga
+Máquina"), [`cargamaquina.js`](../public/js/janelas/cargamaquina.js),
+[`carga-comum.js`](../public/js/carga-comum.js), `index.html` e `tests/test_carga_maquina_json.py`._
 
 ## Índice
 
@@ -27,22 +28,24 @@ Ler este documento antes de mexer em agendamento, disponibilidade de material ou
 
 ---
 
-## 1. Fonte de dados — `GET /api/carga-maquina/ordens` ([`../oracle_server.py`](../oracle_server.py), `carga_maquina_ordens`)
+## 1. Fonte de dados — `GET /api/carga-maquina/ordens` ([`../main.py`](../main.py), `carga_maquina_ordens`)
 
 Endpoint **bulk** (3 queries, sem N+1): traz de uma vez todas as ordens de produção abertas da
 empresa, cada uma com o roteiro completo e, por operação, os componentes que ela consome. Exige o
-header `X-Senha-Faturamento` (mesma senha do Faturamento; 401 se errada) — gerar um cálculo novo é
-protegido, ver §8.
+header `X-Senha-Faturamento` (mesma senha do Faturamento; 401 se errada, via
+`_exigir_senha_faturamento_mensal`) — gerar um cálculo novo é protegido, ver §8.
 
 Escopo (igual a `/api/ordens-producao/listar`): `TORDENS.FINAL = 0 AND TIPO_ORDEM <> 'OFE'`,
 filtrado por `empresa_id`.
 
 ### Query 1 — cabeçalho da ordem
 
-`FOCCO3I.TORDENS` + `CLI_ITENS_VW` (via `montar_ctes`) para `COD_ITEM`/`DESC_TECNICA`/unidade.
+`FOCCO3I.TORDENS` + `CLI_ITENS_VW` (`JOIN … ON z.ITPL_ID = o.ITPL_ID`, via `montar_ctes`) para
+`COD_ITEM`/`ITEM_DESC_TECNICA`/unidade, ordenado por `DT_INICIAL`.
 Devolve por ordem: `id, numOrdem, tipoOrdem, codItem, mascaraId, descricao, unidMed, qtde,
 qtdeEntregue, qtdeRefugo, qtdePendente, situacao, dtInicial/dtFinal (texto), dtInicialTs/dtFinalTs
-(epoch-ms)`.
+(epoch-ms)`. `situacao` já sai como rótulo (`SITUACAO_ORDEM_MAP`: `L`→Liberada, `F`→Firme,
+`P`→Planejada). Sem ordem aberta, devolve `{"ordens": [], "count": 0}` sem rodar as outras queries.
 
 ### Query 2 — roteiro de TODAS as ordens abertas de uma vez
 
@@ -60,7 +63,8 @@ SELECT r.ORDEM_ID, r.ID, r.SEQ, op.COD_OPERACAO, op.DESCRICAO, op.ORIGEM,
 
 - **`TOPERACAO.ORIGEM`** — `'I'` (Interno) / `'T'` (Terceiro), por operação-mestre. Mapeado no Python
   (`ORIGEM_OPERACAO_MAP`) para `"Interno"`/`"Terceiro"`. Este é o único endpoint que lê o campo do
-  banco; os outros que têm um campo `"origem"` o devolvem vazio, fixo.
+  banco; os outros que têm um campo `"origem"` o devolvem vazio, fixo. Valor fora de `I`/`T` passa cru (ou
+  `""` se nulo) e, no front, é tratado como Interno no visual (só `"Terceiro"` muda a classe).
 - **`r.UNID_MED_ID`** (via `TUNID_MED.COD_UNID_MED`) — unidade do `TEMPO` da linha de roteiro.
   Valores vistos: `S` (segundo), `MIN` (minuto), `H` (hora); às vezes `UN`/`PC` quando a linha não
   representa tempo de verdade. `TORDENS_ROT.TEMPO_PREPAR` **não** passa por essa conversão — é sempre
@@ -87,6 +91,11 @@ SELECT co.TORDEN_ROT_ID, i.COD_ITEM, i.DESC_TECNICA, d.TMASC_ITEM_ID,
 `TORDENS_ROT.ID`) consome cada linha de `TDEMANDAS`. É o único endpoint que a lê; todos os outros usam
 `TDEMANDAS` achatado no nível da ordem. Colunas da tabela: `ID, DEMANDA_ID, PER_CONSUMO,
 TORDEN_ROT_ID, IND_GERADO, IND_REM_RET`.
+
+Cada componente devolve `codItem, mascaraId, descItem, unidMed, qtdeNecessaria (d.QTDE),
+qtdeRequisitada, qtdePendenteNecessidade (d.QTDE_PENDENTE), mascaraDesc`; o motor consome
+`qtdePendenteNecessidade` e só cai em `qtdeNecessaria` se aquele vier nulo (§5). Componente cuja
+`TORDEN_ROT_ID` não casa com nenhuma linha de roteiro carregada é descartado.
 
 Python agrupa as 3 queries em memória e devolve `{ordens: [{...cabeçalho, roteiro: [{...op,
 componentes: [...]}]}], count}` (não segue o contrato `{columns, rows, count}`). Ordem de grandeza
@@ -125,31 +134,39 @@ se houver).
 
 ## 3. Configuração compartilhada
 
-A configuração mora em **um JSON no servidor** (`data/carga-maquina/config.json`), compartilhada por
-todos os usuários **e por todas as empresas** — trocar de empresa não altera turnos, feriados nem
-recursos.
+A configuração mora em **um JSON no servidor** (`data/carga-maquina/config.json`, `CONFIG_PATH` em
+`main.py`), compartilhada por todos os usuários **e por todas as empresas** — trocar de empresa não
+altera turnos, feriados nem recursos.
 
-- `GET /api/carga-maquina/config` devolve o dict inteiro.
+- `GET /api/carga-maquina/config` devolve o dict inteiro (livre, sem senha).
 - `PUT /api/carga-maquina/config` grava **uma chave por vez** (corpo `{"chave", "valor"}`), para uma aba
-  não sobrescrever com payload parcial o que outra salvou. A chave `temposPadrao` exige a senha
-  (`X-Senha-Faturamento`); as demais não.
+  não sobrescrever com payload parcial o que outra salvou. **Desde 2026-10-21 toda chave exige a senha**
+  (`X-Senha-Faturamento`): `turnos`, `feriados`, `recursosCentros` e `temposPadrao` alteram o cálculo de
+  todos. Sem `chave` → 400; senha errada ou ausente → 401.
 - Backend: `_load_config`/`_save_config`/`_config_cache` + `_config_lock`, escrita atômica. Frontend:
   `CargaComum.configGet(M, chave, padrao)` / `configSet(M, chave, valor, senha)` (um único GET por
-  carregamento de página, cacheado numa promise); em `cargamaquina.js` existem wrappers locais de uma
-  linha com o mesmo nome.
+  carregamento de página, cacheado numa promise; o `PUT` bem-sucedido substitui o cache pelo dict
+  devolvido; 401 vira erro com `.senhaInvalida = true`); em `cargamaquina.js` existem wrappers locais
+  de uma linha com o mesmo nome. Se o `GET` falhar, `configGet` cai no padrão (`{}`), sem erro.
+- Salvar turnos/feriados/recursos passa por `configSetComSenha`, que usa o modal compartilhado
+  `Mazi.comSenha` (§8); os tempos padrão usam o modal próprio da janela.
 
 Chaves (constantes `CHAVE_*` em `cargamaquina.js`):
 
 - **`turnos`** — `{turno1Inicio, turno1Fim, turno2Inicio, turno2Fim, agendamento, pisoDtInicial,
 verificarMaterial}`. Padrão: `07:30-11:40` / `12:40-17:30`, `agendamento: true`,
   `pisoDtInicial: false`, `verificarMaterial: true`.
-- **`feriados`** — `[{data:"YYYY-MM-DD", nome}]`. Padrão embutido `FERIADOS_PADRAO` (nacionais
-  2026/2027), editável/restaurável pela UI.
+- **`feriados`** — `[{data:"YYYY-MM-DD", nome}]`. Padrão embutido `FERIADOS_PADRAO` (nacionais de
+  nov/2026 a dez/2027), editável/restaurável pela UI. Passada essa data, a lista precisa ser estendida
+  à mão (Configurações > Carga Máquina > Feriados), senão o motor trata feriado como dia útil.
 - **`temposPadrao`** — `{"<codCentro>::<codOperacao>": segundosPorUnidade}`.
 - **`recursosCentros`** — `{codCentro: {quantidade, eficiencia, nome?, ordem?, excluido?}}`. `ordem` é
-  a posição de exibição (botões ▲▼ na tabela de config); `excluido: true` é só filtro de exibição da
-  tela de config, nunca afeta o motor (`recursoCentro()` enxerga qualquer centro com operações reais,
-  configurado ou não — default 1 recurso / 100% de eficiência).
+  a posição de exibição (botões ▲▼ na tabela de config; também ordena as faixas do Gantt, centro sem
+  `ordem` vai para o fim em ordem numérica de código); `excluido: true` (botão ✕) é só filtro de
+  exibição da tela de config, nunca afeta o motor (`recursoCentro()` enxerga qualquer centro com
+  operações reais, configurado ou não — default 1 recurso / 100% de eficiência). "Restaurar lista
+  padrão" zera o objeto inteiro (só persiste ao salvar). `nome` serve para centros cadastrados à mão que
+  ainda não aparecem nas ordens.
 
 `CENTROS_PADRAO` (15 centros fixos no código) é só uma **semente** para a tabela de config não
 começar vazia; é unida aos centros vistos nas ordens carregadas (`centrosPadraoUniao`), nunca um
@@ -160,7 +177,9 @@ para aplicar". O cálculo é **sempre sob demanda** (botão "Calcular Carga Máq
 
 Armazenamento local (IndexedDB `MaziMRP`): só a store `cargaMaquinaSnapshot` (cache do snapshot do
 servidor, usado apenas se o servidor estiver fora do ar) é usada por este módulo. `cargaMaquinaCenarios`
-(ainda listada em `STORES` de `main-logic.js`) e `cargaMaquinaConfig` não são lidas nem escritas aqui.
+ainda é criada no upgrade do banco e continua em `STORES` de `main-logic.js` (portanto é esvaziada na
+troca de empresa), mas ninguém a lê nem escreve — cenários vivem no servidor. `cargaMaquinaConfig` nem é
+mais criada (bancos antigos a mantêm vazia).
 
 ---
 
@@ -195,6 +214,11 @@ Dado um array ordenado de intervalos já ocupados **de uma pista** (um recurso p
 instante mínimo + duração: percorre os intervalos e o primeiro "buraco" onde a operação cabe inteira
 vence. _First-fit_, O(n) por tentativa.
 
+`obterTurnosConfig` converte os `HH:MM` em minutos e guarda o resultado num cache (`turnosConfigCacheRef`)
+que **precisa ser invalidado** (`invalidarTurnosConfigCache`) sempre que turnos ou feriados mudam.
+`proximoInstanteUtil`/`avancarHorasUteis` têm guarda de 3650 dias / 20 000 iterações para não travar com
+config absurda (ex.: todos os dias feriado).
+
 ### Passe único (`executarPasseAgendamento(ops, agora, respeitarPisoErp, pisosMateriais)`)
 
 1. Agrupa por `numOrdem` e ordena as operações de cada ordem por `seq` (sempre sequencial dentro da
@@ -208,7 +232,19 @@ vence. _First-fit_, O(n) por tentativa.
 4. Por operação: acha/cria as `recurso.quantidade` pistas paralelas do centro, calcula
    `horasAgendamento = horasTotal / eficiência` (piso mínimo `PISO_DURACAO_OPERACAO_HORAS = 0.08` h,
    ≈ 4,8 min, para nunca haver duração zero), escolhe a pista com **menor fim** (balanceamento guloso),
-   reserva o slot (+1 s de folga) e encadeia o fim para a próxima operação da mesma ordem.
+   reserva o slot (+1 s de folga) e encadeia o fim para a próxima operação da mesma ordem. O início
+   gravado (`agInicioDate`) é `proximoInstanteUtil(slot.inicio)`, `agRecurso` é o índice da pista (1..N)
+   e `agHoras` a duração usada.
+5. Operação **sem centro** (`codCentro` vazio) é agendada num centro virtual `_sem_centro` (1 recurso,
+   100%); no Gantt/Carga aparece como "(sem centro)". Operação `semTempo` com preparo zero também ocupa
+   o piso de 0,08 h.
+
+Particularidade do piso do ERP: com `respeitarPisoErp` ligado, `centroProntoDesde[centro]` é fixado
+**uma vez**, com a `DT_INICIAL` da primeira operação (na ordem de prioridade) que toca aquele centro, e vale
+para todas as ordens seguintes naquele centro — não é a `DT_INICIAL` de cada ordem. Cada ordem ainda usa a
+própria `DT_INICIAL` como âncora (`prevFimOrdem`), então o efeito é só um piso adicional por centro.
+Operações **Terceiro** são agendadas exatamente como as Internas (mesmo calendário e mesma capacidade);
+a origem só afeta a cor da borda e o filtro.
 
 ### Orquestrador (`calcularAgendamento`)
 
@@ -228,11 +264,18 @@ funções abaixo moram em `carga-comum.js`; `cargamaquina.js` as chama por wrapp
 - **Saldo atual**: `M.MaziIndex.estoquePorChave` (janela Estoque), somado por `codigo|mascaraId` — a
   chave do store inclui almoxarifado, então soma todos.
 - **Compras pendentes**: `M.MaziIndex.pedidosCompraPorId` (janela Pedidos de Compra), linhas com
-  `qtde - qtdAtendida - qtdCancelada > 0` e `dtEntregaTs` preenchida.
+  `qtde - qtdAtendida - qtdCancelada > 0` e `dtEntregaTs` preenchida. Indexadas **só por código**
+  (`it.codigo`) — a máscara é ignorada, então um recebimento de uma variante configurável cobre a falta
+  de qualquer outra variante do mesmo código. Linha de pedido sem data de entrega nunca conta.
+- **Pré-requisito**: estoque e pedidos de compra vêm do IndexedDB preenchido pelas janelas Estoque e
+  Pedidos de Compra. Se elas não carregaram (ou estão desatualizadas), o saldo é 0 e a checagem acusa
+  falta em tudo — o cálculo não busca esses dados por conta própria.
 - **Produção pendente**: das **próprias operações agendadas neste cálculo** — cada ordem "entrega" sua
   `qtdePendente` inteira no instante em que a **última** operação dela termina (evento atômico, sem
   entrega parcial). Indexada por `codigo|mascaraId` exato e por `codigo` sozinho (fallback).
-- **Consumo**: uma operação com componentes consome cada um no **início** dela (`agInicioDate`).
+- **Consumo**: uma operação com componentes consome cada um no **início** dela (`agInicioDate`), na
+  quantidade `qtdePendenteNecessidade` (cai em `qtdeNecessaria` só se aquela for nula; quantidade ≤ 0 é
+  ignorada). O saldo parte de um evento em `Date(0)` com o estoque atual.
 
 `construirTimelineItem` monta, por item, uma lista de eventos `{data, delta}` (saldo inicial + compras
 
@@ -247,10 +290,17 @@ códigos afetados ficam em `estado._alertasMascaraMaterial` (um `Set` recriado a
 `calcularAgendamento`) e o painel "Máscara ambígua na checagem de material" de
 `renderViolacoesMaterial` os lista, além de um `console.warn` (uma vez por código).
 
+Um problema é identificado por `numOrdem§seq`. `dataDisponivel` da operação é a **maior** das datas dos
+itens faltantes; se **qualquer** item faltante não tem previsão (`semPrevisao`), a operação inteira fica
+sem data (`null`) — um item sem previsão trava o empurrão mesmo que os outros tenham.
+
 **Loop de ponto-fixo**: cada rodada acha os problemas do agendamento atual; para cada um com
 `dataDisponivel` conhecida, registra um "piso" para a ordem inteira (`pisosMateriais[numOrdem]`) se for
 mais tarde que o já registrado; se algum piso mudou, roda `executarPasseAgendamento` de novo do zero
-(não incrementalmente). Para quando não sobra problema ou nenhum piso muda. Ordens sem previsão de
+(não incrementalmente). Para quando não sobra problema, nenhum piso muda ou chega a
+`MAX_ITERACOES_MATERIAL` (6) rodadas — nesse último caso o resultado pode ainda conter faltas
+resolvíveis; a avaliação final (`problemasFinais`) é refeita depois do loop e é ela que marca as
+operações. Ordens sem previsão de
 recebimento que resolva a falta (`semPrevisao: true`) **nunca** têm a data movida — ficam
 permanentemente marcadas, sem entrar no loop.
 
@@ -269,9 +319,16 @@ material em **algum** momento do loop, mesmo que resolvido no final — ver lege
 
 Só pós-processamento, não afeta o cálculo: por ordem, `fimReal = max(agFimDate || dtFinalDate)` entre
 as operações; se `fimReal > DT_FINAL` (prazo do ERP), é violação (`atrasoDias =
-ceil((fimReal-prazo)/86400000)`). Roda sempre sobre o conjunto **completo** — os filtros de
-busca/data/Interno-Terceiro só afetam o Gantt e a lista por centro (aba Carga), nunca KPIs, Ocupação
-ou Violações.
+ceil((fimReal-prazo)/86400000)`), ordenadas por atraso decrescente. Com o agendamento desligado
+`fimReal` é a própria `DT_FINAL`, então nunca há violação. Roda sempre sobre o conjunto **completo** — os
+filtros de busca/data/Interno-Terceiro só afetam o Gantt, o gráfico por centro e a lista por centro
+(aba Carga), nunca KPIs, Ocupação, Violações nem a lateral de ordens.
+
+**Ocupação por centro** (`pctOcupacaoCentro`): `(horasProducao + horasPreparo) / (capacidade horária ×
+dias úteis do período)`, onde o período vai do menor início ao maior fim agendado do centro, a capacidade
+horária é `(duração turno 1 + turno 2) × recursos × eficiência` e os dias úteis descontam fim de semana
+e feriado (mínimo 1). Cartão verde < 70%, amarelo 70–90%, vermelho > 90%; **gargalo** = centro de maior
+ocupação, só se > 90%.
 
 ---
 
@@ -283,8 +340,9 @@ do Gantt (`position:absolute`, `pointer-events:none`), com pontos calculados via
 (`M x1,y1 C midX,y1 midX,y2 x2,y2`), redesenhada em todo `timeline.on("changed")` (pan/zoom) e via
 `ResizeObserver` no container.
 
-Desenhadas ao **clicar** numa operação (`destacarCadeiaPrecedencia`), não permanentemente para todas
-as operações (ruído visual + custo). Dois tipos de par:
+Desenhadas ao **clicar** numa operação (`destacarCadeiaPrecedencia`) ou ao escolher uma ordem na lateral
+(`destacarOrdemNoGantt`), não permanentemente para todas as operações (ruído visual + custo). O clique
+seleciona todos os blocos da ordem; duplo clique abre o modal da operação. Dois tipos de par:
 
 - **`sequencia`** — entre operações consecutivas (por `seq`) da **mesma ordem**, sempre desenhada.
   Azul; vermelha se a ordem está com violação de prazo.
@@ -304,16 +362,18 @@ O resultado do cálculo vive no **servidor** (a "verdade" é única para todos o
 e os demais só consultam. O servidor **não interpreta** o payload — guarda e devolve o mesmo JSON que o
 frontend serializa (`serializarOperacoes`: `Date` vira epoch-ms; `desserializarOperacoes` desfaz).
 
-| Rota (todas com `empresa_id`)           | Função                                                                              |
-| --------------------------------------- | ----------------------------------------------------------------------------------- |
-| `GET`/`PUT /api/carga-maquina/snapshot` | O cálculo "atual" (`{id:"atual", operacoes, meta}`); `GET` devolve `null` se não há |
-| `GET /api/carga-maquina/cenarios`       | Só metadados (`id, nome, criadoEm, totalOperacoes`), mais novo primeiro             |
-| `GET`/`PUT`/`DELETE …/cenarios/{id}`    | Um cenário nomeado completo                                                         |
+| Rota (todas com `empresa_id`)           | Função                                                                                                                                                                |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`/`PUT /api/carga-maquina/snapshot` | O cálculo "atual" (`{id:"atual", operacoes, meta}`); `GET` devolve `null` se não há. `PUT` exige `operacoes` (lista, pode ser vazia) e acrescenta `salvoNoServidorEm` |
+| `GET /api/carga-maquina/cenarios`       | Só metadados (`id, nome, criadoEm, totalOperacoes`), mais novo primeiro                                                                                               |
+| `GET`/`PUT`/`DELETE …/cenarios/{id}`    | Um cenário nomeado completo. `PUT` exige `nome` e `operacoes`; `GET` inexistente → 404; `DELETE` inexistente é idempotente                                            |
 
 Arquivos em `data/carga-maquina/<empresa_id>/snapshot.json` e `.../cenarios/<id>.json` +
 `_indice.json` (`data/` está no `.gitignore`). Escrita atômica (tmp + `replace`) sob
-`_dados_carga_lock`. O `id` do cenário é validado por regex (`[A-Za-z0-9_-]{1,64}`) contra path
-traversal. `DELETE` move o arquivo para `cenarios/_excluidos/` em vez de apagar.
+`_dados_carga_lock`; arquivo corrompido é lido como "não existe" (`null`/`{}`). O `id` do cenário é
+validado por regex (`[A-Za-z0-9_-]{1,64}`) contra path traversal e `_indice` é reservado. `DELETE` move o
+arquivo para `cenarios/_excluidos/<id>_<timestamp>.json` em vez de apagar (a lixeira não tem tela nem rota
+de restauração — recuperar é copiar o arquivo à mão).
 
 No frontend:
 
@@ -322,21 +382,55 @@ No frontend:
 - `carregarEstadoAtivo()` lê do servidor (que manda, mesmo se vazio); só cai no cache local se o
   servidor estiver indisponível, avisando que a cópia pode estar desatualizada.
 - `ativar()` da janela nunca recalcula sozinho — só carrega o snapshot; sem snapshot, mostra "Nenhum
-  cálculo salvo ainda" com o botão de calcular.
+  cálculo salvo ainda" com o botão de calcular. Snapshot com lista vazia de operações é tratado como
+  "sem cálculo".
+- `calcularCargaMaquina(senha)` (menu Gestão > Calcular, ou o botão da tela inicial): `GET /ordens` com a
+  senha → `construirOperacoesDeOrdens` → `recalcularAgendamento` → `salvarEstadoAtivo`. Sem ordens
+  abertas mostra o aviso "Nenhuma ordem de produção em aberto" e **não** sobrescreve o snapshot.
 - Salvar um cenário nomeado (`id = "cm_" + timestamp`) cria o cenário e também atualiza o snapshot
   ativo. Carregar um cenário sobrescreve o snapshot ativo e re-renderiza.
 
-**Senha**: gerar um cálculo novo (`GET /ordens`) e alterar `temposPadrao` exigem a senha do
-Faturamento, enviada em `X-Senha-Faturamento` (401 se errada; o modal reabre com "Senha incorreta.").
-A senha não é guardada — cada ação pede. Ver o snapshot salvo e abrir cenários é livre. **Não há
-controle de quem pode salvar** snapshot/cenário: qualquer um que abra a aba e salve sobrescreve o
-snapshot de todos, e não há histórico além dos cenários nomeados.
+**Senha**: gerar um cálculo novo (`GET /ordens`) e **qualquer** `PUT /config` (turnos, feriados,
+recursos e tempos padrão) exigem a senha do Faturamento, enviada em `X-Senha-Faturamento` (401 se errada;
+o modal reabre com "Senha incorreta."). Dois mecanismos de modal convivem:
 
-Testes: `tests/test_carga_maquina_json.py` (snapshot, cenários e senha dos tempos padrão).
+- **Calcular** e **Salvar Tempos Padrão** usam o modal próprio da janela (`cargamaquina-modalSenhaCalculo`):
+  a senha não é guardada, cada ação pede.
+- **Salvar turnos / feriados / recursos** usam o modal compartilhado `Mazi.comSenha` (CLAUDE.md): a senha
+  aceita fica em memória até recarregar a página, então os salvamentos seguintes não pedem de novo.
+
+Ver o snapshot salvo, abrir cenários, **salvar** snapshot/cenário e excluir cenário são livres (nenhuma
+dessas rotas pede senha). **Não há controle de quem pode salvar**: qualquer um que abra a aba e salve um
+cenário sobrescreve o snapshot de todos, e não há histórico além dos cenários nomeados.
+
+Testes: `tests/test_carga_maquina_json.py` — snapshot (vazio, roundtrip, sobrescrita, isolamento por
+empresa, acentos, arquivo corrompido), cenários (CRUD, ordenação, índice, 404, id inválido, path
+traversal, lixeira) e senha do `PUT /config` (ausente/errada → 401, correta grava, todas as chaves
+exigem). `GET /ordens` tem só um smoke de contrato em `tests/test_endpoints.py`
+(`test_carga_maquina_ordens`, ao vivo no Oracle); não há teste do front/motor de agendamento.
 
 ---
 
 ## 9. Frontend: Gantt, layout, config UI
+
+**Estrutura da janela** (`index.html`, `#janela-cargamaquina`): cabeçalho com o status do snapshot e o
+menu **Gestão** (Calcular Carga Máquina / Salvar Cenário / Cenários Salvos), e três abas:
+
+- **Gantt** — lateral de ordens (recolhida por padrão, busca própria, não obedece aos filtros da aba
+  Carga), barra de zoom (±1,4×, ajustar, ir para hoje, tela cheia `#appShell.cm-fullscreen`, Esc sai),
+  legenda e o timeline. Duplo clique abre o modal da operação (dados da ordem/operação, agendamento
+  calculado, situação de prazo, material, componentes, "Localizar na lateral").
+- **Carga** — filtros (busca, De/Até, Interno/Terceiro), 4 KPIs (horas totais, ordens, operações,
+  gargalo), gráfico Chart.js de horas por centro (produção × preparo, empilhado), cartões de Ocupação,
+  Violações de Prazo, Risco de Falta de Material (+ aviso de máscara ambígua) e lista de operações por
+  centro. Os filtros recortam o Gantt, o gráfico e a lista por centro; KPIs, Ocupação e Violações usam o
+  conjunto completo (§6).
+- **Tempo Padrão** — fica **aqui, na janela**, não em Configurações: lista por centro as operações vistas
+  nas ordens, com badges "N sem tempo"/"N estimado", e um campo seg/un por operação. Valor ≤ 0 apaga a
+  entrada. Salvar pede senha (§8).
+
+A aba Carga só renderiza o gráfico ao ser aberta (`renderChart` no clique da aba), e o Gantt chama
+`timeline.redraw()` ao voltar.
 
 - **vis-timeline 7.7.3**, local em `public/vendor/vis-timeline-7.7.3/`, baixado **sob demanda**
   (`M.LIBS.vis`/`M.LIBS.visCss`, `M.carregarScript`/`carregarCSS`) no `montar()` da janela;
@@ -349,7 +443,15 @@ Testes: `tests/test_carga_maquina_json.py` (snapshot, cenários e senha dos temp
   sobrepõem.
 - **`groupHeightMode: "fitItems"`** — cada faixa fica do tamanho exato do conteúdo.
 - **Navegação (`min`/`max`)**: só trava o passado (`min` = 1 dia antes da operação mais cedo
-  renderizada). Sem `max`.
+  renderizada). Sem `max`. Zoom entre 1 h e 365 dias (`zoomMin`/`zoomMax`).
+- **Fundo (fora do turno / feriado)**: itens `type: "background"` gerados por `construirItensInativos`
+  para a faixa da primeira à última operação ± 21 dias, limitada a 400 dias de extensão (acima disso o
+  fundo termina antes do fim do Gantt). Fim de semana e feriado pintam o dia inteiro (`cm-bg-inativo` /
+  `cm-bg-feriado`); dia útil pinta antes do turno 1, o intervalo entre turnos e depois do último turno.
+- **Marcador "Início do planejamento"**: `addCustomTime(agendamentoAgora)` quando há agendamento; sem
+  agendamento, usa o `showCurrentTime` nativo.
+- **Janela de dados**: operação sem início ou sem fim (nem agendado, nem da ordem) não é desenhada.
+  Quando `fim <= início` o bloco ganha a duração mínima de 0,08 h.
 - **Tooltip**: o vis-timeline injeta o próprio estilo de `.vis-tooltip` em runtime com
   `white-space:nowrap`, o que colapsa `\n` numa linha só. Sobrescrito com `!important`
   (`white-space: pre-line`) em `gerenciador.css`, porque a regra da lib vem depois no cascade.
@@ -367,10 +469,20 @@ Testes: `tests/test_carga_maquina_json.py` (snapshot, cenários e senha dos temp
   `flex:1` com scroll próprio (exceto a do Gantt, onde o pan é do vis-timeline). Aplicado no
   `.container`, não no `.janela` — o `window-manager.js` alterna `.janela` via `style.display` inline,
   e mexer nisso quebraria a troca de abas.
-- **Config UI** (aba "Carga Máquina" em Configurações): turnos + 3 toggles (Ativar Agendamento / Não
-  adiantar antes da data inicial do ERP / Verificar material); tabela de Recursos por Centro com
-  botões ▲▼ de reordenação (persiste `recursosCentros[cod].ordem`, usado para ordenar as linhas do
-  Gantt); feriados com adicionar/remover/restaurar padrão; aba Tempo Padrão (protegida por senha).
+- **Config UI** (painel "Carga Máquina" em Configurações, `config-painelCargaMaquina`): três seções, cada
+  uma com o próprio botão de salvar (todos pedem senha, §8):
+  - _Turnos e opções_: os 4 horários + 3 toggles (Ativar Agendamento / Não adiantar antes da data inicial
+    do ERP / Verificar disponibilidade de material).
+  - _Recursos por Centro_: quantidade de recursos e eficiência (%) por centro, adicionar centro à mão,
+    ✕ para ocultar, ▲▼ para reordenar (persiste `recursosCentros[cod].ordem`, usado para ordenar as
+    faixas do Gantt) e "Restaurar lista padrão".
+  - _Feriados_: adicionar (data + nome), remover, restaurar padrão.
+
+  `prepararConfigTurnos/Feriados/RecursosCentros` (expostas em `window.Janelas.cargamaquina`) preenchem
+  esses painéis e ligam os botões uma única vez (`_turnosWired` etc.). Nenhum salvamento recalcula nada.
+
+- **Modal de senha do cálculo** (`cargamaquina-modalSenhaCalculo`) é reaproveitado para "Calcular" e
+  "Salvar Tempos Padrão" (variável `acaoSenha`); no Calcular, 401 reabre o modal com "Senha incorreta.".
 
 ---
 
@@ -388,6 +500,16 @@ Testes: `tests/test_carga_maquina_json.py` (snapshot, cenários e senha dos temp
   manual.
 - **Vigência não filtrada**: o roteiro/estrutura não é filtrado por `DT_INI`/`DT_FIM` de vigência (mesmo
   gap documentado no `CLAUDE.md` para a Estrutura).
+- **Quantidade usada = `QTDE_PENDENTE` da ordem** para todas as operações: o tempo de produção é
+  `tempo/un × qtdePendente`, sem considerar apontamento parcial por operação (o ERP não o expõe aqui).
+- **Terceiro = Interno no motor**: operação de origem Terceiro consome capacidade de centro e calendário
+  como qualquer outra (§4). Se o terceiro tiver prazo fixo/lead time próprio, isso não é modelado.
+- **Checagem de material depende de outras janelas**: usa estoque e pedidos de compra do IndexedDB (§5);
+  compras são casadas só por código, sem máscara.
+- **Feriados padrão acabam em dez/2027** (§3): depois disso, cadastrar na tela de Configurações.
+- **Lixeira de cenários sem interface** (§8): restauração é manual, copiando de `cenarios/_excluidos/`.
+- **Sem teste automatizado do motor**: `tests/` cobre a persistência JSON, a senha e o contrato de
+  `/ordens` (§8); o agendamento, a checagem de material e o Gantt só se validam no navegador.
 - **Cálculo sempre sob demanda** (botão "Calcular"): trocar de aba, reabrir a janela ou salvar uma
   config nunca recalcula sozinho.
 - **Sem tempo por operação no ERP**: `TORDENS_ROT` não tem data de início/fim por operação, só a ordem

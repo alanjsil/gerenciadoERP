@@ -1,4 +1,5 @@
 window.Janelas = window.Janelas || {};
+
 window.Janelas.config = (function () {
   var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
   var EMPRESA_ID = window.Mazi.empresaId();

@@ -4,8 +4,11 @@
 
 **Data:** 17/09/2026
 **Status:** implementado, validado ao vivo, endpoint de diagnóstico removido
-**Arquivo afetado:** `oracle_server.py` (`_montar_estrutura_via_ep`, `_nettar_estrutura`,
-`/api/ppcp/posicao-estrutura`, `/api/ppcp/posicao-itens`), repo "Gerenciador MAZI"
+**Arquivo afetado:** `main.py` (`_montar_estrutura_via_ep`, `_nettar_estrutura`,
+`/api/ppcp/posicao-estrutura`, `/api/ppcp/posicao-itens`), repo "Gerenciador MAZI". (Histórico, 2026-10-27:
+até então esse código morava em `oracle_server.py`; a divisão em `oracle_server.py` — infraestrutura — e
+`main.py` — rotas e consultas — levou tudo isso para `main.py`. Números de linha deste documento foram
+trocados por nome de função/região `#region`.)
 
 Este documento substitui, na prática, a causa raiz comum descrita em duas correções anteriores:
 
@@ -102,7 +105,7 @@ Refeitos os mesmos três casos de teste dos fixes anteriores, direto contra o se
 ## Limpeza pós-migração
 
 - Endpoint temporário de diagnóstico `/api/debug/consulta-ep` (usado só durante a investigação)
-  **removido** de `oracle_server.py` após a validação acima.
+  **removido** (do `oracle_server.py` da época; hoje `main.py`, onde não existe) após a validação acima.
 
 ## Pontos em aberto (não bloqueiam a migração, mas vale acompanhar)
 
@@ -118,11 +121,13 @@ Refeitos os mesmos três casos de teste dos fixes anteriores, direto contra o se
 
 ## Nota da verificação (2026-09-30)
 
-Conferido em [`../oracle_server.py`](../oracle_server.py), em
+(Histórico, 2026-09-30 — referências a `oracle_server.py` e números de linha abaixo eram do arquivo
+da época; a seção foi ajustada em 2026-10-29 para citar `main.py` e funções.) Conferido em
+[`../main.py`](../main.py) (então `oracle_server.py`), em
 [`../tests/test_endpoints.py`](../tests/test_endpoints.py) e contra o banco (MCP `oracle-local`,
 somente leitura):
 
-- **`_montar_estrutura_via_ep` (~linha 663):** presente e inalterado na essência — executa
+- **`_montar_estrutura_via_ep` (região "Helpers de explosão de estrutura (BOM)" do `main.py`):** presente e inalterado na essência — executa
   `BEGIN CLI_AUX_EP_PR(:v_itempr_id, :v_masc_id, SYSDATE, 'ITENS_ESTR', 1); END;` e em seguida lê
   `CLI_AUX_EP_WK` (join em `FOCCO3I.TITENS_EMPR`/`FOCCO3I.TITENS` para resolver `ITEM_ID`/`COD_ITEM`),
   com `NULLIF(w.TMASC_ITEM_ID, 0)` e `w.IND_FANTASMA`. Cada nó é a dupla `(item_id, tmasc_item_id)`,
@@ -133,25 +138,28 @@ somente leitura):
   `CLI_SEL_FILHOS_FC(V_ITEMPR_ID, V_MASC_ID, TP_QTDE, 'S', V_DATA)`. `CLI_AUX_EP_WK` é Global
   Temporary Table (`ALL_OBJECTS.TEMPORARY = 'Y'`) e a procedure está `VALID`. Logo a restrição
   "**uma raiz por chamada, lida antes da próxima**" continua real — está documentada no código em
-  `ppcp_posicao_itens` (~linha 1544) e em `plano_alvo_dados` (~linha 3606).
-- **Consumidor novo, posterior a este documento:** `/api/plano-alvo/dados` (`plano_alvo_dados`,
-  ~linha 3545) também usa `_montar_estrutura_via_ep` + `_ordem_topologica_estrutura`, mas **sem**
+  `ppcp_posicao_itens` (e, na época, também em `plano_alvo_dados`, removida em 2026-10-09).
+- **Consumidor novo, posterior a este documento (histórico — removido em 2026-10-09 junto com a janela
+  Plano-Alvo; hoje só `ppcp_posicao_estrutura` e `ppcp_posicao_itens` chamam o helper):**
+  `/api/plano-alvo/dados` (`plano_alvo_dados`) também usava `_montar_estrutura_via_ep` + `_ordem_topologica_estrutura`, mas **sem**
   netting (a árvore de cada raiz é devolvida intacta e o netting acontece no frontend, contra o
-  IndexedDB). Ele não mescla as árvores entre raízes, ao contrário de `ppcp_posicao_itens`.
+  IndexedDB). Ele não mesclava as árvores entre raízes, ao contrário de `ppcp_posicao_itens`.
 - **Imprecisão de redação na seção "Identidade do nó", bala "Exibição":** o texto fala em
   "consolidar por código"; o código de `ppcp_posicao_itens` consolida por **`(COD_ITEM,
-TMASC_ITEM_ID)`** (~linhas 1617-1626) e soma `pos_por_no` dos nós daquele par (~linhas 1628-1635).
+TMASC_ITEM_ID)`** (bloco de consolidação de `ppcp_posicao_itens`) e soma `pos_por_no` dos nós daquele par.
   Consolidação por código puro só acontece de fato para componente não configurável (todo nó dele tem
   `tmasc_item_id = None`). `/api/ppcp/posicao-estrutura` não consolida — continua uma linha por
   ocorrência na árvore.
-- **Testes:** `tests/test_endpoints.py` não tem **nenhuma** marcação `pytest.mark`/`xfail` hoje —
-  `test_ppcp_posicao_estrutura` (linha 106), `test_ppcp_posicao_itens` (linha 125) e
-  `test_plano_alvo_dados` (linha 305) são testes normais, como o `CLAUDE.md` afirma. (Suíte não
-  executada nesta auditoria: ela bate no Oracle ao vivo.)
+- **Testes:** `tests/test_endpoints.py` não tem **nenhuma** marcação `pytest.mark`/`xfail` (reconferido em
+  2026-10-29) — `test_ppcp_posicao_estrutura` e `test_ppcp_posicao_itens` são testes normais, como o
+  `CLAUDE.md` afirma; `test_plano_alvo_dados` foi removido com o Plano-Alvo. (O único `xfail` da suíte hoje
+  é o do Extrato de Item, em `tests/test_extrato_item.py`, sem relação com a estrutura.) Suíte não
+  executada nesta auditoria: ela bate no Oracle ao vivo.
 - **`TP_QTDE` / `P_TIPO`:** ver a seção seguinte (investigados em 2026-10-02).
-- **Referências obsoletas ainda dentro do código** (não alteradas nesta auditoria):
-  `oracle_server.py` ~linhas 1418 e 2013 apontam para `claude/plano-migracao-cli-aux-ep-pr.md`, que
-  foi removido — este documento é o substituto, hoje em `Claude outputs/`.
+- **Referência obsoleta ainda dentro do código** (não alterada nesta auditoria; reconferida em
+  2026-10-29): um comentário em `ppcp_posicao_estrutura` (`main.py`) aponta para
+  `claude/plano-migracao-cli-aux-ep-pr.md`, que foi removido — este documento é o substituto, hoje em
+  `Claude outputs/`. (Eram duas ocorrências em `oracle_server.py`; só uma sobrou no `main.py`.)
 
 ## Investigação do item 3.4 (2026-10-02)
 
@@ -163,7 +171,7 @@ corretos e não há ação de código.**
   perda cadastrada); com outro valor, a `QTDE` crua. Para MRP o `1` é o desejado.
 - **Armadilha:** o mesmo parâmetro também vira a quantidade do item raiz e o `p_qtde_pai` de
   `CLI_SEL_FILHOS_FC` (multiplicador da explosão). Com `1` é neutro; qualquer outro valor escalaria
-  a árvore *e* trocaria a coluna ao mesmo tempo. Não usar `TP_QTDE` para escalar a raiz.
+  a árvore _e_ trocaria a coluna ao mesmo tempo. Não usar `TP_QTDE` para escalar a raiz.
 - **`P_TIPO`:** só `'ITENS_ESTR'` faz algo. Qualquer outro valor trunca as GTTs, não popula nada e
   dá `commit` — a rota receberia árvore vazia sem erro.
 - **"Regra de validação":** `FOCCO3I.MAN_PLA_SELECIONA_FILHOS_ITEM` só delega (tipo `'P'` = produção,

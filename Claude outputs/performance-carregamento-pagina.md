@@ -3,6 +3,12 @@
 Motivo: internet lenta — a página demorava para abrir mesmo antes das consultas SQL.
 Escopo: só o carregamento da página/frontend; nenhuma query foi alterada.
 
+_Revisado em 2026-10-29: desde a divisão de 2026-10-27 o middleware de gzip fica em `oracle_server.py`
+(infraestrutura) e o servidor de estáticos (`_html_versionado`, `_pagina`, `_StaticComCache`) em `main.py`.
+A numeração da tabela pula o item 2 (ideia descartada na época, nunca renumerada). Ver também o
+auto-refresh das 5 janelas de carga em massa a cada 30 min (`window-manager.js`, `AUTO_REFRESH_MS`),
+adicionado depois deste trabalho._
+
 ## O que mudou
 
 | #   | Mudança                                                                                                                                      | Onde                                                                                                                                                                      |
@@ -10,7 +16,7 @@ Escopo: só o carregamento da página/frontend; nenhuma query foi alterada.
 | 1   | Cache primeiro: a janela desenha o que está no IndexedDB e atualiza do banco em segundo plano                                                | `main-logic.js` (`cacheLer`, `cacheMarcar`, `cacheStatus`), `estoque.js`, `ordens.js`, `estrutura.js`, `pdvenda.js`, `pdcompra.js`, `gerenciador.css` (classes `cache-*`) |
 | 3   | Compressão gzip em toda resposta > 1 KB (HTML, JS, CSS e JSON da API)                                                                        | `oracle_server.py` (`GZipMiddleware`)                                                                                                                                     |
 | 4   | Font Awesome, Chart.js e vis-timeline servidos de `public/vendor/` (sem CDN); Chart.js e vis-timeline só baixam quando a janela que usa abre | `public/vendor/`, `index.html`, `mobile.html`, `404.html`, `main-logic.js` (`LIBS`, `carregarScript`, `carregarCSS`), `cargamaquina.js`, `relatorios.js`                  |
-| 5   | Cache do navegador: `?v=<mtime>` automático nas tags do HTML + `Cache-Control: immutable` para `/vendor` e URLs versionadas                  | `oracle_server.py` (`_html_versionado`, `_pagina`, `_StaticComCache`)                                                                                                     |
+| 5   | Cache do navegador: `?v=<mtime>` automático nas tags do HTML + `Cache-Control: immutable` para `/vendor` e URLs versionadas                  | `main.py` (`_html_versionado`, `_pagina`, `_StaticComCache`)                                                                                                              |
 
 ## Tamanhos (gzip -6)
 

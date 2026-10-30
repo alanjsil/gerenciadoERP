@@ -1,7 +1,25 @@
 window.Janelas = window.Janelas || {};
+
 window.Janelas.relatorios = (function () {
   var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
+  var dadosAtuais = { colunas: [], linhas: [] };
+  var buscaToken = 0;
+  var itemOrigemToken = 0;
+  var modalDemandasToken = 0;
+  var ordenacao = { col: -1, asc: !0 };
+  var relatorioAtual = null;
+  var buscaSoCodigo = !1;
+  var filtrosClienteValores = {};
+  var mascaraEstado = { obrigatoria: !1, itemVerificado: null, token: 0 };
+  var itensAcumulados = [];
+  var faltaModalId = null;
+  var faltaModalQtdOriginal = "";
+  var graficoMensal = null;
+  var graficosBarra = {};
+  var faturamentoToken = 0;
+  var senhaFaturamentoMensal = null;
   var EMPRESA_ID = window.Mazi.empresaId();
+  var GRUPOS_ICONE = { PPCP: "fa-industry", Fiscal: "fa-file-invoice-dollar", Financeiro: "fa-sack-dollar", Suprimentos: "fa-truck-field", "Perfil do Item": "fa-id-card" };
   function hojeISO() {
     var d = new Date();
     return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
@@ -388,7 +406,6 @@ window.Janelas.relatorios = (function () {
   function feedback(texto) {
     $("relatorios-feedback").textContent = texto || "";
   }
-  var GRUPOS_ICONE = { PPCP: "fa-industry", Fiscal: "fa-file-invoice-dollar", Financeiro: "fa-sack-dollar", Suprimentos: "fa-truck-field", "Perfil do Item": "fa-id-card" };
   function montarHub() {
     var hub = $("relatorios-hub");
     hub.innerHTML = "";
@@ -433,16 +450,6 @@ window.Janelas.relatorios = (function () {
       hub.appendChild(secao);
     });
   }
-  var dadosAtuais = { colunas: [], linhas: [] };
-  var buscaToken = 0;
-  var itemOrigemToken = 0;
-  var modalDemandasToken = 0;
-  var ordenacao = { col: -1, asc: !0 };
-  var relatorioAtual = null;
-  var buscaSoCodigo = !1;
-  var filtrosClienteValores = {};
-  var mascaraEstado = { obrigatoria: !1, itemVerificado: null, token: 0 };
-  var itensAcumulados = [];
   function ehColunaIdentificadora(nomeCol) {
     var n = nomeCol || "";
     return /(^|_)ID$/i.test(n) || /^NUM_/i.test(n) || /COD_/i.test(n);
@@ -765,8 +772,6 @@ window.Janelas.relatorios = (function () {
     { col: "LOTE_MIN", label: "Lote Mínimo", comUnidade: !0 },
     { col: "LOTE_MULT", label: "Lote Múltiplo", comUnidade: !0 },
   ];
-  // Linhas DD da Linha do Tempo: tooltip (codigo + descricao do item dono da ordem)
-  // e duplo clique abrindo o Perfil do Item desse item.
   async function ligarOrigemDemandasPerfilItem(plano, chamada) {
     var linhas = Array.prototype.slice.call(document.querySelectorAll("#relatorios-modalDemandasBody tr.perfil-dd"));
     if (!linhas.length) return;
@@ -774,7 +779,9 @@ window.Janelas.relatorios = (function () {
       return tr.getAttribute("data-ref");
     });
     try {
-      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/perfil-item/origem-demandas?refs=" + encodeURIComponent(refs.join(",")) + "&plano=" + encodeURIComponent(plano) + "&empresa_id=" + EMPRESA_ID);
+      var res = await window.Mazi.fetchComTimeout(
+        API_BASE + "/api/perfil-item/origem-demandas?refs=" + encodeURIComponent(refs.join(",")) + "&plano=" + encodeURIComponent(plano) + "&empresa_id=" + EMPRESA_ID,
+      );
       var data = await res.json();
       if (!res.ok || chamada !== modalDemandasToken) return;
       linhas.forEach(function (tr) {
@@ -959,8 +966,6 @@ window.Janelas.relatorios = (function () {
       $(bodyId).innerHTML = "<p>Erro: " + esc(e.message) + "</p>";
     }
   }
-  var faltaModalId = null;
-  var faltaModalQtdOriginal = "";
   function fecharModalFalta() {
     $("relatorios-modalFalta").classList.remove("aberto");
     faltaModalId = null;
@@ -1658,10 +1663,6 @@ window.Janelas.relatorios = (function () {
     $("relatorios-hub").style.display = "block";
     $("relatorios-container").classList.remove("largo");
   }
-  var graficoMensal = null;
-  var graficosBarra = {};
-  var faturamentoToken = 0;
-  var senhaFaturamentoMensal = null;
   function corGrafico() {
     return getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#3b82f6";
   }

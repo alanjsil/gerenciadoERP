@@ -11,6 +11,11 @@ sem status antigo. O texto original de cada um está no histórico do git, se al
 Para o estado atual do código, o `CLAUDE.md` e o próprio código mandam; este documento explica as
 razões por trás de decisões que não são óbvias lendo um trecho isolado.
 
+> **Nota (2026-10-27):** o antigo `oracle_server.py` foi dividido. Infraestrutura (pool,
+> `get_connection`/`db_cursor`/`_close_db`, logs, `rota_api`, `/api/health`) fica em `oracle_server.py`;
+> **todas as rotas, consultas, CTEs, constantes de faturamento e helpers de estrutura/netting ficam em
+> `main.py`**. Onde o texto original dizia "`oracle_server.py`" para regra de negócio, leia `main.py`.
+
 ---
 
 ## 1. Oracle: conexão, transação e timeout
@@ -19,13 +24,15 @@ razões por trás de decisões que não são óbvias lendo um trecho isolado.
   conexão mesmo se `cursor.execute()` lançar exceção. Antes, 19 endpoints fechavam a conexão só no
   caminho de sucesso, e cada erro (SQL malformado, bind errado, `ORA-xxxx`, view `INVALID`) deixava uma
   sessão aberta, até estourar `SESSIONS`/`PROCESSES` e derrubar todos os endpoints. **Rota nova usa
-  `with db_cursor() as (conn, cursor):`, nunca `get_connection()` solto.**
+  `with db_cursor() as (conn, cursor):`, nunca `get_connection()` solto.** (`db_cursor`/`_close_db` moram
+  em `oracle_server.py`; as rotas, em `main.py`.)
 - **Como testar vazamento de verdade.** Não basta ler o código: force erros de propósito (data
   inválida, tabela inexistente) e conte as sessões do usuário do app em `v$session` antes e depois. Com
   o pool, o baseline **não é 0**, é o mínimo do pool; o sinal de vazamento é a contagem **crescer e não
   voltar** depois de uma rajada de erros.
 - **`commit` depois de ler a GTT, nunca antes.** Procedure que grava em tabela permanente (hoje
-  `CLI_PERFIL_PR`, que insere em `OTM_MENSAGEM`) perde o que gravou se a conexão for devolvida sem
+  `CLI_PERFIL_PR`, que insere em `OTM_MENSAGEM`; os `conn.commit()` estão em `/api/perfil-item/listar` e
+  `/api/perfil-item/detalhe`, no `main.py`) perde o que gravou se a conexão for devolvida sem
   `commit` (rollback implícito). Mas as GTTs do app são `ON COMMIT PRESERVE ROWS`; se fossem
   `DELETE ROWS`, commitar antes do `fetchall` apagaria os dados antes de lê-los. Por isso o `commit` vem
   depois de o resultado já estar em memória Python.
@@ -35,7 +42,8 @@ razões por trás de decisões que não são óbvias lendo um trecho isolado.
 - **Timeouts em tudo que sai do processo.** Chamada ao Oracle tem `call_timeout` em toda conexão;
   chamada HTTP externa (`FALTAS_API_URL`) tem `urlopen(..., timeout=15)`; no navegador, toda chamada à
   API local passa por `window.Mazi.fetchComTimeout` (`AbortController`, 60 s por padrão, ajustável por
-  chamada com `opcoes.timeoutMs`). `fetch()` cru em módulo de janela não deve existir; arquivo novo já
+  chamada com `opcoes.timeoutMs`; as 3 chamadas a `urlopen` da Lista de Faltas em `main.py` têm
+  `timeout=15`). `fetch()` cru em módulo de janela não deve existir; arquivo novo já
   nasce usando o wrapper. 60 s cobre os relatórios mais pesados (`carga-maquina/ordens`,
   `ppcp/posicao-estrutura`) sem parecer travado.
 
@@ -47,10 +55,11 @@ razões por trás de decisões que não são óbvias lendo um trecho isolado.
   duas buscas seguidas deixam a tela mostrando dado que não corresponde ao que está selecionado, **sem
   nenhum erro**. Já usam: `buscar` (`buscaToken`), `atualizarFaturamento` (`faturamentoToken`),
   `abrirModalItemOrigem` (`itemOrigemToken`) e o modal compartilhado de Demandas da Ordem + Perfil do
-  Item (`modalDemandasToken`). **Regra: modal que reaproveita os mesmos elementos usa um token único
+  Item (`modalDemandasToken`), todos em `public/js/janelas/relatorios.js`. **Regra: modal que reaproveita os mesmos elementos usa um token único
   compartilhado entre todos os seus consumidores**; token por função não basta, porque uma resposta
   atrasada de uma sobrescreve o render novo da outra.
-- **Memory leak: nada encontrado, e o que foi verificado.** Não há `setInterval`; todo debounce faz
+- **Memory leak: nada encontrado, e o que foi verificado.** O único `setInterval` é o `autoRefresh` do
+  `window-manager.js` (criado uma vez em `iniciarShell`, nunca recriado); todo debounce faz
   `clearTimeout` antes de reatribuir; `Chart.js` e `vis.Timeline` chamam `.destroy()` antes de recriar;
   `window-manager.js` garante que `montar()` roda uma vez por janela (listeners não se acumulam ao trocar
   de aba); caches (`MaziIndex`) vivem só enquanto o dado carregado vive; os módulos não guardam elementos
@@ -80,7 +89,7 @@ razões por trás de decisões que não são óbvias lendo um trecho isolado.
 - **Aritmética com NULL some com linhas, silenciosamente.** `TPEDC_ITEM.QTDE_ATENDIDA` e `QTDE_CANC`
   são nulas (~89% das linhas), e `QTDE - NULL` é `NULL`, e `NULL > 0` nunca é verdadeiro. A query de
   pedidos de compra pendentes excluía 365 itens (612 nas 3 empresas) e fazia **325 pedidos inteiros**
-  desaparecerem da tela. A forma correta é `(QTDE - NVL(QTDE_ATENDIDA,0) - NVL(QTDE_CANC,0)) > 0`.
+  desaparecerem da tela (a regra segue aplicada nas queries de pedidos de compra do `main.py`). A forma correta é `(QTDE - NVL(QTDE_ATENDIDA,0) - NVL(QTDE_CANC,0)) > 0`.
   A regressão veio ao trocar o parsing de XML (que provavelmente já normalizava célula vazia para 0) por
   SQL direto sobre colunas anuláveis. **Ao migrar de uma fonte para outra, reconfira todo campo que a
   fonte antiga normalizava.**
@@ -97,11 +106,13 @@ razões por trás de decisões que não são óbvias lendo um trecho isolado.
   `TITENS_NFS.VLR_CONTABIL` (= produto líquido + IPI + frete, mais seguro/despesas acessórias/ICMS-ST
   quando existirem; ICMS já vem embutido no produto). O dashboard somava `VLR_LIQ` e mostrava R$ 390,5k
   contra R$ 405,4k oficiais para setembro/2026 (as duas fontes tinham as mesmas 127 linhas: a diferença
-  era só o campo somado). Hoje: `FATURAMENTO_TOTAL_SQL` (`VLR_CONTABIL`) no total mensal;
+  era só o campo somado). Hoje, em `main.py`: `FATURAMENTO_TOTAL_SQL` (`VLR_CONTABIL`) no total mensal;
   `FATURAMENTO_VALOR_SQL` (produto líquido) continua nos rankings por produto/máscara/detalhado, porque
   rankear por receita de produto faz mais sentido que por valor com frete/IPI; e
   `/api/fiscal/faturamento-resumo-mes` decompõe produtos + IPI + frete + outras despesas = total (4
-  cards + rodapé na tela). **Metodologia:** quando um número não bate com o oficial, primeiro compare as
+  cards + rodapé na tela). O total mensal exige a senha `X-Senha-Faturamento`, hoje **hardcoded em
+  `main.py`** (`SENHA_FATURAMENTO_MENSAL`; o Controle de Ordens tem `CONTROLE_ORDENS_SENHAS`, também no
+  código) — não cite nem copie esses valores em documento. **Metodologia:** quando um número não bate com o oficial, primeiro compare as
   linhas (se forem as mesmas, o problema é o campo, não o filtro) e reconcilie item a item.
 
 ## 4. Planejamento (MRP): regras de netting e de máscara
@@ -131,8 +142,8 @@ necessidade` (uma OF aberta é motivo válido para não abrir uma ordem nova daq
 
 - **Vínculo vencido não entra.** `TCAD_EST_ITE` tem `DT_INI`/`DT_FIM`. Filtra-se
   `(t.DT_FIM IS NULL OR t.DT_FIM >= TRUNC(SYSDATE))` nas consultas que leem a tabela direto
-  (`estrutura_listar`, tanto a principal quanto o `EXISTS` das máscaras, e
-  `estrutura_itens_sugestao`). **Sem data fixa no código**: o `TRUNC(SYSDATE)` é do banco, e um vínculo
+  (`estrutura_listar`, tanto a principal quanto o `EXISTS` das máscaras, `estrutura_itens_sugestao` e
+  `_carregar_regras_configuracao`, que filtra também o `DT_FIM` da regra) — todas no `main.py`. **Sem data fixa no código**: o `TRUNC(SYSDATE)` é do banco, e um vínculo
   que vence amanhã sai sozinho. Na explosão do MRP quem filtra é a procedure. O caso que mostrou o
   problema: `30.010.2518` (BASE SUPERIOR MAP55/21) aparecia como componente com o vínculo já vencido.
 - **`DT_INI` não é filtrado, por decisão.** Um vínculo com início no futuro continua aparecendo.
@@ -185,6 +196,7 @@ necessidade` (uma OF aberta é motivo válido para não abrir uma ordem nova daq
 - Migração da explosão de estrutura para `CLI_AUX_EP_PR`: `migracao-cli-aux-ep-pr-concluida.md`.
 - Estabilidade do servidor (rotas `def`, pool, health, serviço Windows): `plano-estabilidade-servidor-24x7.md`.
 - Plano de ler só o `FOCCO3I`: `plano-remover-dependencia-otimiza.md`.
+- Divisão do backend em `oracle_server.py` + `main.py`: `plano-modularizar-oracle-server.md`.
 - Fórmulas do MPS: `função_MPS_calculos.md`; Carga Máquina: `função_carga_máquina.md`; relatório
   financeiro: `funcao-relatorio-financeiro-posicao-estrutura.md`.
 - O que ainda está em aberto: `../Ações pendentes.md`.

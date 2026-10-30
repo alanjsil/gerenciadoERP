@@ -1,10 +1,18 @@
 window.Janelas = window.Janelas || {};
+
 window.Janelas.ordens = (function () {
   var M = null;
   var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
   var EMPRESA_ID = window.Mazi.empresaId();
   var carregando = !1;
+  var tsDados = null;
+  var dadosDoBanco = !1;
+  var controleMapa = {};
   var PRIORIDADE_RISCO = { atrasada: 0, atencao: 1, emdia: 2 };
+  var CONTROLE_PAPEIS = {
+    pcp: { rotulo: "PCP", chave: "controle-pcp", icone: "fa-paper-plane", dica: "enviada pelo PCP" },
+    almox: { rotulo: "Almoxarife", chave: "controle-almox", icone: "fa-boxes-packing", dica: "enviada para separação" },
+  };
   var state = {
     ordens: [],
     ordensFiltradas: [],
@@ -58,12 +66,6 @@ window.Janelas.ordens = (function () {
     $("ordens-progressWrap").style.display = erro ? "none" : "flex";
     $("ordens-btnTentarNovamente").style.display = erro ? "inline-block" : "none";
   }
-  // Controle PCP / Almoxarife: marcas compartilhadas, gravadas no servidor (data/controle-ordens).
-  var CONTROLE_PAPEIS = {
-    pcp: { rotulo: "PCP", chave: "controle-pcp", icone: "fa-paper-plane", dica: "enviada pelo PCP" },
-    almox: { rotulo: "Almoxarife", chave: "controle-almox", icone: "fa-boxes-packing", dica: "enviada para separação" },
-  };
-  var controleMapa = {};
   function dataCurtaIso(iso) {
     var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/.exec(iso || "");
     return m ? { curta: m[3] + "/" + m[2], completa: m[3] + "/" + m[2] + "/" + m[1] + " " + m[4] } : { curta: "", completa: "" };
@@ -120,8 +122,6 @@ window.Janelas.ordens = (function () {
       state.filtroCentro = "todos";
     }
   }
-  var tsDados = null;
-  var dadosDoBanco = !1;
   async function exibirOrdens(registros, ts, doCache) {
     if (doCache && dadosDoBanco) return;
     registros.forEach(function (o) {});
@@ -643,8 +643,6 @@ window.Janelas.ordens = (function () {
     }
     return detalhe;
   }
-  // Industrializacao: ordem(ns) de terceiro da OF e pedido(s) de compra gerado(s) por elas
-  // (ordem.terceiros vem de /api/ordens-producao/detalhe; vazio/ausente = OF sem terceiro).
   function htmlTerceiros(ordem) {
     var h = "";
     (ordem.terceiros || []).forEach(function (t) {

@@ -27,7 +27,7 @@ Lista de Faltas (`FALTAS_API_URL`/`FALTAS_API_COMPANY`) do `.env` (ver `load_env
 **Em produção roda como serviço do Windows** (`GerenciadorMazi`, via NSSM), com início no boot,
 reinício automático se o processo morrer e um watchdog que reinicia o serviço se
 `GET /api/health` falhar 3 minutos seguidos. Scripts em `servico/` (`instalar_servico.bat`,
-`registrar_watchdog.bat`, `watchdog.ps1`); histórico e motivo em
+`registrar_watchdog.bat`, `reparar_caminhos.bat` — reaponta serviço e watchdog se a pasta mudar de lugar —, `watchdog.ps1`); histórico e motivo em
 `Claude outputs/plano-estabilidade-servidor-24x7.md`. Com o serviço instalado, "reiniciar o
 processo" passa a ser `nssm restart GerenciadorMazi` (ou `Restart-Service GerenciadorMazi`), não
 fechar/abrir uma janela de console — e **não** rode `python oracle_server.py` em paralelo (a porta
@@ -36,24 +36,21 @@ já está ocupada pelo serviço). Saída de console do serviço vai para `logs/s
 
 Frontend: arquivos estáticos simples em `public/`, servidos pelo backend em `/` — sem dev server
 separado, sem bundler, sem `npm run build`. Edite e recarregue o navegador. O `package.json` da raiz
-existe **só pro lint** (`npm install` e depois `npm run lint:js`, que roda o ESLint sobre
-`public/js`); ver `eslint.config.js`. A versão de celular é outra aplicação, autocontida — ver
+existe **principalmente pro lint** (`npm install` e depois `npm run lint:js`, que roda o ESLint sobre
+`public/js`; também tem os atalhos `npm run backup` e `npm run clear`, que chamam `servico/backup.bat` e `servico/limpar.bat`); ver `eslint.config.js`. A versão de celular é outra aplicação, autocontida — ver
 "Frontend mobile" na Arquitetura.
 
-`oracle-mcp-server/` é um projeto Node/TypeScript separado (com `package.json` próprio) — um
-servidor MCP somente-leitura que expõe ferramentas de inspeção do schema Oracle (`ping`,
-`list_tables`, `describe_table`, `list_indexes`, `run_query` — só SELECT/WITH, escrita é rejeitada):
+O servidor MCP do Oracle **não está neste repositório**: vive em `C:\oracle-mcp-server` (projeto Node/TypeScript
+próprio; a pasta `oracle-mcp-server/` aparece no `.gitignore` só por precaução) e é registrado no `.mcp.json` (também
+no `.gitignore`, config local da máquina) com o nome **`oracle`**, ao lado do `playwright`; o `opencode.json` aponta
+para o mesmo caminho. Ferramentas: `ping`, `list_schemas`, `list_tables`, `describe_table`, `list_indexes`,
+`run_query` (só `SELECT`/`WITH`) e **`execute_sql`, que executa qualquer SQL/PL-SQL (DML, DDL, GRANT...) com commit
+automático** — portanto o servidor **não é mais somente-leitura**. Neste projeto use só as de leitura; `execute_sql`
+contra o banco de produção exige pedido explícito do usuário.
 
-```bash
-cd oracle-mcp-server
-npm install
-npm run build
-node dist/index.js   # ou registrado como servidor MCP "oracle-local", ver .mcp.json
-```
-
-Quando estiver registrado como ferramenta MCP na sessão, prefira usá-lo direto (`ping`,
-`describe_table`, `run_query`) para checar nome real de tabela/coluna ou testar uma consulta contra
-dado de produção, em vez de adivinhar a partir de outras queries em `oracle_server.py`.
+Quando estiver registrado como ferramenta MCP na sessão (`mcp__oracle__*`), prefira usá-lo direto (`ping`,
+`describe_table`, `run_query`) para checar nome real de tabela/coluna ou testar uma consulta contra dado de produção,
+em vez de adivinhar a partir de outras queries em `main.py`.
 
 ### Testes
 
@@ -76,7 +73,7 @@ pytest tests -q
   (confere o "contrato" comum `{"columns", "rows", "count"}` descrito na seção de Arquitetura
   abaixo) e `salvar_snapshot`, que grava a resposta de cada teste em `tests/__snapshots__/<fase>/`.
 - **Uso pretendido (`SNAPSHOT_PHASE`)**: rodar a suíte com `SNAPSHOT_PHASE=before` **antes** de
-  fazer uma mudança/refactor em `oracle_server.py`, e de novo com `SNAPSHOT_PHASE=after`
+  fazer uma mudança/refactor em `main.py` (ou `oracle_server.py`), e de novo com `SNAPSHOT_PHASE=after`
   **depois** — daí dá pra comparar as duas pastas de snapshot e ver se o _formato_ de alguma
   resposta mudou (colunas, chaves do dict). Não é comparação de dado, é comparação de forma.
 - **`tests/test_endpoints.py`**: um `test_*` por endpoint GET relevante. `POST
@@ -98,7 +95,7 @@ nem da janela padrão de 365 d da Análise de Estoque (pendência 9.3).
 
 Fora dessa suíte, continue validando mudanças pontuais batendo no endpoint com curl/navegador e,
 quando possível, conferindo suposições sobre a forma de uma tabela contra o banco real via o MCP
-`oracle-local` antes de escrever uma query nova. Para mudança em `public/js/`, `node --check
+`oracle` antes de escrever uma query nova. Para mudança em `public/js/`, `node --check
 <arquivo>.js` pega erro de sintaxe antes de recarregar o navegador. Para investigar vazamento de
 conexão/sessão Oracle, o teste real (não só leitura de código) é contar sessões abertas direto no
 banco antes e depois de forçar erros de propósito:
@@ -117,10 +114,15 @@ Desde 2026-10-27 o backend é dividido em dois arquivos (plano e motivos em
 - **`oracle_server.py` — infraestrutura, estável e reutilizável**: `load_env`, variáveis `DB_*`/pool, logs
   (`log_evento`, `log_excecao`), pool/`get_connection`/`db_cursor`/`_close_db`, `lifespan`, o `app` FastAPI e
   seus middlewares, `rota_api` + helpers de data (`_linhas_com_datas_str`, `_fmt_data_br`, `_ts_ms`), `/api/health`
-  e `iniciar()` (sobe o uvicorn). **Sem regra de negócio.** Funções externas (ex.: `painel_metas_rotas.py`) recebem
-  `db_cursor`/`log_evento` por parâmetro; nenhum arquivo de rotas deve fazer `import oracle_server` além do `main.py`.
+  e `iniciar()` (sobe o uvicorn). **Sem regra de negócio do Gerenciador**, com duas exceções que moram aqui por
+  decisão/histórico: o **carregamento do Painel de Metas `/metas`** (projeto separado, `painel_metas_rotas.py`,
+  achado por `METAS_PASTA` no `.env` ou subindo as pastas; se não for achado só o `/metas` fica desativado, com
+  aviso em `logs/erros.log`) e as rotas **`GET /api/etiqueta-pcp/item`** e **`/api/etiqueta-comercial/item`**
+  (consultam o ERP e uma planilha `CODIGOS.xlsx`, usadas pelo portal de etiquetas; `ETIQUETA_EMPR_ID`/
+  `ETIQUETA_COM_EMPR_ID` no `.env`). Funções externas (ex.: `painel_metas_rotas.py`) recebem `db_cursor`/`log_evento`
+  por parâmetro; nenhum arquivo de rotas deve fazer `import oracle_server` além do `main.py`.
 - **`main.py` — o projeto Gerenciador**: todas as rotas, consultas, `montar_ctes`/`_CTES_VIEWS`, helpers de BOM,
-  config e dados em disco da Carga Máquina, arquivos estáticos/PWA, 404 e o carregamento do `/metas`. É onde se
+  config e dados em disco da Carga Máquina, arquivos estáticos/PWA e 404. É onde se
   edita no dia a dia; importa o `app` e os helpers de `oracle_server.py`. **Rota nova vai no `main.py`**
   (`@app.get(...)` + `@rota_api` + `with db_cursor() as ...`, como antes).
 - **Pontos de entrada**: `python oracle_server.py` (NSSM e `iniciar.bat` não mudam) ou `python main.py`. No primeiro,
@@ -191,7 +193,7 @@ vai também para `stderr` e para `logs/erros.log`. `_ip_atual`/`_req_id` são `c
 `_req_id` (6 hex por requisição) que permite casar "Conexao Oracle aberta"/"ERRO" com a rota certa
 quando várias abas disparam ao mesmo tempo. `logs/` não é versionado.
 
-**Escrita**: o app é quase todo somente-leitura, com cinco exceções conhecidas — o Calendário de
+**Escrita**: o app é quase todo somente-leitura, com seis exceções conhecidas — o Controle de Ordens (PCP/Almoxarife: `PUT /api/controle-ordens/{num_ordem}` e `POST /api/controle-ordens/limpar`, protegidos por `X-Senha-Controle`, gravam em `data/controle-ordens/<empresa_id>/ordens.json`; a limpeza semanal das ordens já encerradas roda por `ao_iniciar`), o Calendário de
 Máquinas (`POST /api/calendario-maquinas/gerar` e `PUT /api/calendario-maquinas/itens`, ambos com senha,
 gravam só em `data/calendario-maquinas/<empresa_id>/`; ver o parágrafo do Calendário de Máquinas abaixo), `PUT
 /api/carga-maquina/config` (grava `data/carga-maquina/config.json` em disco; até 2026-10-08 ficava no `config.json` da raiz — a migração automática já rodou e foi removida em 2026-10-09; escrita atômica via arquivo temporário +
@@ -358,7 +360,7 @@ atribuída a `window.Janelas.<nome>`, expondo `{ montar, ativar, desativar }`:
 `window-manager.js` controla a troca de aba (`WindowManager.ativarJanela(nome)`), alterna a
 visibilidade de `.janela`, e persiste a última aba aberta em `localStorage`. Janelas (o array
 `JANELAS_VALIDAS` é a lista canônica): `estoque`, `ordens`, `estrutura`, `cargamaquina`,
-`pdvenda`, `pdcompra`, `relatorios`, `config`.
+`pdvenda`, `pdcompra`, `relatorios`, `config`. Os relatórios com painel próprio têm módulos à parte, carregados pela janela `relatorios`: `relatorios-estoque.js` (`window.RelatorioEstoque`, Análise de Estoque) e `relatorios-maquinas.js` (`window.RelatorioMaquinas`, Calendário de Máquinas).
 
 A janela **`cargamaquina`** agenda _forward_ (fill-forward) as ordens abertas reais do ERP. (Existiu uma
 janela `planoalvo`, agendamento _backward_ por data-alvo, removida em 2026-10-09 por ser tentativa não
@@ -377,9 +379,8 @@ cacheado numa promise).
   normalmente cacheado uma vez por carregamento de módulo numa variável local `EMPRESA_ID`) em vez
   de assumir um default — toda chamada de fetch precisa passar isso como `empresa_id`. Trocar de
   empresa esvazia as stores listadas no array `STORES` (as 8 que guardam dado de uma empresa
-  específica) e recarrega a página — `ordensVistas` fica **de fora de propósito** (preferência do
-  usuário, não dado de empresa). Ao criar uma store
-  nova, decida em qual dos dois grupos ela entra.
+  específica) e recarrega a página. (O antigo `ordensVistas`, preferência do usuário, deixou de
+  existir; `abrirDB()` também não migra mais o store legado `configuracoes`.)
 - `fetchComTimeout(url, opcoes)` — wrapper central sobre o `fetch()` nativo, usado por toda chamada
   às APIs locais nos módulos de janela. Cancela a requisição via `AbortController` depois de
   `opcoes.timeoutMs` (default `FETCH_TIMEOUT_MS = 60000`, 60s) e lança um erro claro
@@ -387,7 +388,7 @@ cacheado numa promise).
   travar numa query Oracle longa. Aceita as mesmas opções do `fetch()` nativo.
 - Um wrapper de IndexedDB (`dbGet`/`dbPut`/`dbGetAll`/`dbSubstituirStore`/`dbCount`) sobre um banco
   chamado `MaziMRP` (versão 6 hoje), com uma object store por domínio de dado (`estoque`,
-  `estrutura`, `ordens`, `pedidosCompra`, `pedidosVenda`, `roteiros`, `ordensVistas`, mais
+  `estrutura`, `ordens`, `pedidosCompra`, `pedidosVenda`, `roteiros`, mais
   `cargaMaquinaSnapshot` (agora só cache do snapshot do servidor; `cargaMaquinaCenarios` não é mais usada — cenários vivem no servidor) (as antigas `planoAlvoLinhas`/`planoAlvoResultado` deixaram de ser criadas em 2026-10-09 com a remoção do Plano-Alvo; bancos existentes as mantêm vazias); a antiga
   `cargaMaquinaConfig` deixou de ser criada em 2026-10-02, e bancos existentes a mantêm vazia, porque
   apagá-la exigiria subir a versão) — é um cache local do que a janela correspondente carregou
@@ -410,6 +411,8 @@ para todos eles. Adicionar um relatório simples novo normalmente é só acresce
 
 **Carregamento rápido (desde 2026-10-16)** — ver `Claude outputs/performance-carregamento-pagina.md`:
 
+- **Auto-atualização** das 5 janelas de carga em massa a cada 30 min (`AUTO_REFRESH_MS` em `window-manager.js`, uma janela por vez, chamando `recarregar()` das já montadas; com a aba do navegador escondida adia até voltar).
+
 - **Cache primeiro** nas 5 janelas de carga em massa (Estoque, Ordens, Estrutura, PdVenda, PdCompra):
   `montar()` chama `carregarDoBanco()` e, em paralelo, `carregarDoCache()`, que desenha o que está no
   IndexedDB (`Mazi.cacheLer`). Quando o banco responde, a tela é redesenhada; o flag `dadosDoBanco`
@@ -430,7 +433,7 @@ para todos eles. Adicionar um relatório simples novo normalmente é só acresce
 ### Frontend mobile: `public/mobile.html`, autocontido
 
 Celular recebe uma aplicação **separada** da desktop, servida em `/` quando o User-Agent é de
-celular (`_eh_celular` em `oracle_server.py`; o cookie `mazi_forcar_desktop=1`, setado por
+celular (`_eh_celular` em `main.py`; o cookie `mazi_forcar_desktop=1`, setado por
 `/?desktop=1`, escapa disso) e sempre em `/m`. São três arquivos e só eles: `public/mobile.html`,
 `public/css/mobile.css`, `public/js/mobile.js` — **não** carrega `main-logic.js`,
 `window-manager.js`, `janelas/*.js` nem `gerenciador.css`. Consequência prática nos dois sentidos:
@@ -440,9 +443,10 @@ compartilha com a desktop só o que passa pelo servidor ou pelo navegador: as **
 `/api/...`, a mesma chave de empresa (`mazi_empresa_id`) e de tema (`mazi_tema`) no `localStorage`.
 Não usa IndexedDB nem `MaziIndex` — cada aba guarda o que carregou numa variável do módulo e ponto.
 
-Quatro abas na barra de baixo, cada uma seguindo a mesma forma (um objeto de estado com os dados
+Cinco abas na barra de baixo, cada uma seguindo a mesma forma (um objeto de estado com os dados
 crus, `<x>DeApi()` pra normalizar, `filtrar<X>()` pros filtros do topo, `carregar<X>()` pro fetch):
 
+- **OF** (aba inicial do menu, `data-view="ordens"`) — `/api/ordens-producao/listar` + `/api/ordens-producao/detalhe` (roteiro com apontamentos e componentes da ordem); filtro por centro de trabalho. Só leitura.
 - **Faltas** — `/api/suprimentos/faltas-listar` + `POST /api/suprimentos/faltas-atualizar`. É a
   única tela de **escrita** do mobile (previsão de chegada, observação, "chegou").
 - **Estoque** — `/api/estoque/saldo`, agrupado por código quando nenhum almoxarifado está
@@ -482,7 +486,7 @@ Outras coisas que não se deduzem lendo um trecho isolado:
 
 ### Fluxo de dado
 
-Oracle (schema `FOCCO3I`) → endpoint REST de `oracle_server.py` → `fetch()` do frontend (via
+Oracle (schema `FOCCO3I`) → endpoint REST de `main.py` → `fetch()` do frontend (via
 `fetchComTimeout`) → nas janelas de "carga em massa" (Estoque/Ordens/Estrutura/Pedidos), o
 resultado também é gravado no IndexedDB e indexado em `window.MaziIndex` pra consulta entre
 janelas; nos relatórios sob demanda (a maioria de `relatorios.js`) é renderizado direto, sem cache.
@@ -493,7 +497,7 @@ módulo da aba, sem IndexedDB e sem `MaziIndex`.
 
 **Todos os `.md` de documentação deste projeto ficam em `Claude outputs/`** (a raiz só tem o
 `CLAUDE.md`). Ao seguir um link relativo de dentro de um desses documentos para código, o caminho
-sobe um nível (`../oracle_server.py`).
+sobe um nível (`../main.py`).
 
 - `Claude outputs/função_MPS_calculos.md` documenta as fórmulas de `/api/ppcp/mps` e a semântica de
   coluna de `MAZ_PLANEJAMENTO_PRODUCAO_VW` em detalhe — leia antes de tocar em lógica de
@@ -540,8 +544,10 @@ sobe um nível (`../oracle_server.py`).
   confira o cabeçalho de status antes de assumir que algo ali existe no código.
 - `Ações pendentes.md` (raiz) é o inventário consolidado do que está em aberto em todos esses
   documentos, com severidade e esforço — é o melhor ponto de partida para "o que falta fazer".
-- `Claude outputs/Outros Docs/` guarda o que não é documentação narrativa: `requirements.txt` e
-  `criar_user_gerenciador_mazi.sql` (script de criação/grants do usuário de aplicação no Oracle).
-- `.mcp.json` registra os servidores MCP locais deste projeto (`oracle-local`, `playwright`).
+- `Claude outputs/Outros Docs/` guarda o que não é documentação narrativa: `requirements.txt`,
+  `criar_user_gerenciador_mazi.sql` (script de criação/grants do usuário de aplicação no Oracle) e
+  `criar_indice_tcusto_estq_teste.sql` (índice de teste em `TCUSTO_ESTQ`).
+- `Claude outputs/plano-modularizar-oracle-server.md` documenta a divisão de 2026-10-27 em `oracle_server.py` (infra) e `main.py` (Gerenciador), o estado real dos dois arquivos e as pendências pós-divisão.
+- `.mcp.json` (local, não versionado) registra os servidores MCP deste projeto (`oracle`, `playwright`); o servidor do Oracle fica em `C:\oracle-mcp-server`, fora do repositório (ver Comandos).
 - `.claude/skills/novo-endpoint/` é a skill com o checklist de como adicionar uma rota GET nova e,
   opcionalmente, expô-la como relatório no frontend.

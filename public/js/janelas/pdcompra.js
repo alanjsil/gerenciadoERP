@@ -1,9 +1,12 @@
 window.Janelas = window.Janelas || {};
+
 window.Janelas.pdcompra = (function () {
   var M = null;
   var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
   var EMPRESA_ID = window.Mazi.empresaId();
   var carregando = !1;
+  var tsDados = null;
+  var dadosDoBanco = !1;
   var state = {
     pedidos: [],
     itens: [],
@@ -84,8 +87,6 @@ window.Janelas.pdcompra = (function () {
     $("pdcompra-progressWrap").style.display = erro ? "none" : "flex";
     $("pdcompra-btnTentarNovamente").style.display = erro ? "inline-block" : "none";
   }
-  var tsDados = null;
-  var dadosDoBanco = !1;
   function exibirPedidos(registros, ts) {
     aplicarPedidosCarregados(registros, [
       "Empresa: " + window.Mazi.empresaNome(),

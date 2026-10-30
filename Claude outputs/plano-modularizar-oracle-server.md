@@ -8,7 +8,9 @@ definições de nível superior), `tests/`, `iniciar.bat`, `servico/instalar_ser
 um que gerencia conexões, logs e o app (estável, reutilizável por funções externas) e outro com o projeto
 Gerenciador (rotas e regras de negócio, o que se edita no dia a dia).<br/>
 **Status (2026-10-27):** **implementado e verificado offline** (seção 9); falta a validação na máquina do servidor
-(`pytest` ao vivo + reinício do serviço, seção 7.3).
+(`pytest` ao vivo + reinício do serviço, seção 7.3).<br/>
+**Reconciliação com o código (2026-10-29):** ver a seção 10 ("Estado em 2026-10-29"), com os números reais e as
+divergências em relação a este plano. Os números e tabelas das seções 1 a 8 são os **do momento da divisão** (histórico).
 
 > **Histórico das decisões.** A revisão 1 deste plano propunha um pacote `rotas/` com 17 módulos e um objeto de
 > injeção `N`. Um piloto (Roteiros + Empresas) foi feito e **revertido a pedido** (regras de negócio a amadurecer).
@@ -23,15 +25,15 @@ Gerenciador (rotas e regras de negócio, o que se edita no dia a dia).<br/>
 
 ## 1. Resumo executivo
 
-| #   | Decisão / achado                                                                                                                                                                              | Impacto                                                 | Esforço |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | ------- |
-| 1   | `oracle_server.py` = infraestrutura (env, pool, `db_cursor`, logs, `app`, middlewares, `rota_api`, `/api/health`, `iniciar()`) **+ carregamento do `/metas`** (projeto separado), ~460 linhas | Estável; sem regra de negócio; reutilizável             | Baixo   |
-| 2   | `main.py` = Gerenciador (todas as rotas, CTEs, BOM, Carga Máquina, estáticos/PWA, 404; **sem** o `/metas`), ~4400 linhas                                                                      | É o arquivo que se edita; rota nova vai aqui            | Médio   |
-| 3   | `python oracle_server.py` continua válido (alias em `sys.modules`); `python main.py` também                                                                                                   | NSSM, `iniciar.bat`, watchdog e `.vscode` **não mudam** | —       |
-| 4   | Funções externas seguem recebendo `db_cursor`/`log_evento` por parâmetro (padrão do `/metas`)                                                                                                 | Contrato com o que já existe fica intacto               | —       |
-| 5   | Só `main.py` importa o `oracle_server` (`from oracle_server import app, db_cursor, ...`)                                                                                                      | Dependência em um sentido só; sem import circular       | —       |
-| 6   | Rotinas de startup do Gerenciador entram em `ao_iniciar` (lista no núcleo), executada pelo `lifespan` depois do pool                                                                          | O núcleo não conhece rotas                              | Baixo   |
-| 7   | Testes: `conftest.py` faz `import main`; os que fazem `monkeypatch` em regras de negócio apontam para `main`                                                                                  | 4 arquivos de teste ajustados                           | Baixo   |
+| #   | Decisão / achado                                                                                                                                                                                                                             | Impacto                                                 | Esforço |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | ------- |
+| 1   | `oracle_server.py` = infraestrutura (env, pool, `db_cursor`, logs, `app`, middlewares, `rota_api`, `/api/health`, `iniciar()`) **+ carregamento do `/metas`** (projeto separado), ~460 linhas (hoje 632, com as rotas de Etiqueta; seção 10) | Estável; sem regra de negócio; reutilizável             | Baixo   |
+| 2   | `main.py` = Gerenciador (todas as rotas, CTEs, BOM, Carga Máquina, estáticos/PWA, 404; **sem** o `/metas`), ~4400 linhas (hoje 4462)                                                                                                         | É o arquivo que se edita; rota nova vai aqui            | Médio   |
+| 3   | `python oracle_server.py` continua válido (alias em `sys.modules`); `python main.py` também                                                                                                                                                  | NSSM, `iniciar.bat`, watchdog e `.vscode` **não mudam** | —       |
+| 4   | Funções externas seguem recebendo `db_cursor`/`log_evento` por parâmetro (padrão do `/metas`)                                                                                                                                                | Contrato com o que já existe fica intacto               | —       |
+| 5   | Só `main.py` importa o `oracle_server` (`from oracle_server import app, db_cursor, ...`)                                                                                                                                                     | Dependência em um sentido só; sem import circular       | —       |
+| 6   | Rotinas de startup do Gerenciador entram em `ao_iniciar` (lista no núcleo), executada pelo `lifespan` depois do pool                                                                                                                         | O núcleo não conhece rotas                              | Baixo   |
+| 7   | Testes: `conftest.py` faz `import main`; os que fazem `monkeypatch` em regras de negócio apontam para `main`                                                                                                                                 | 4 arquivos de teste ajustados                           | Baixo   |
 
 ---
 
@@ -101,6 +103,9 @@ diretório de trabalho, como antes.
 | Painel de Metas (`/metas`)                                                                                    | 4730–4762        | **`oracle_server.py`** (projeto separado; só reaproveita `db_cursor`/`log_evento`) |
 | Bloco `__main__`                                                                                              | 4764–4772        | `oracle_server.py` (`iniciar()` + alias) e `main.py` (`if __name__ == "__main__"`) |
 
+> **Atualização 2026-10-29:** a tabela acima é a de destino **na divisão**; as linhas originais já não existem. As regiões
+> que surgiram depois estão na seção 10.3, e as rotas de Etiqueta ficaram no `oracle_server.py` (10.4).
+
 Único acoplamento do núcleo com uma rota: `lifespan` chamava `iniciar_rotina_limpeza_controle_ordens()` (Controle de
 Ordens). Passou a executar `for f in ao_iniciar: f()`, e o `main.py` faz `ao_iniciar.append(iniciar_rotina_limpeza_controle_ordens)`
 logo após definir a função.
@@ -125,7 +130,7 @@ Nomes que o `main.py` importa do núcleo (resultado do `pyflakes`, sem nome inde
 
 | Risco                                                                                                       | Mitigação                                                                                                                                                                                               |
 | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Rota some ou muda de método/caminho                                                                         | `tests/inventario_rotas.py` antes/depois (75 = 75, idêntico)                                                                                                                                            |
+| Rota some ou muda de método/caminho                                                                         | `tests/inventario_rotas.py` antes/depois (75 = 75, idêntico; hoje o total é 77, seção 10)                                                                                                               |
 | Nome global esquecido (`NameError` só em runtime)                                                           | `pyflakes` nos dois arquivos: zero nome indefinido; original também era limpo                                                                                                                           |
 | Dois `app`/dois pools por carregar o arquivo duas vezes                                                     | Alias em `sys.modules` (2.2); verificado com `runpy` (um módulo `oracle_server`, mesmo `app`)                                                                                                           |
 | Nome `main` genérico: outro `main.py` antes no `sys.path` (ex.: pasta do `/metas`) seria importado no lugar | O `import main` acontece antes de qualquer `sys.path.insert` (o do `/metas` é feito dentro do próprio `main`); se aparecer colisão, renomear para `gerenciador.py` (uma linha em cada arquivo + testes) |
@@ -147,8 +152,8 @@ Dois arquivos novos/alterados: restaurar o `oracle_server.py` anterior (`git che
 ### 7.1 Inventário de rotas (sem Oracle)
 
 `python tests/inventario_rotas.py > depois.txt` e comparar com o inventário do código anterior. Detalhe: o FastAPI
-recente guarda `include_router` como nó e não achata `app.routes`; o script desce nesses nós. Esperado: 75 entradas,
-diferença zero.
+recente guarda `include_router` como nó e não achata `app.routes`; o script desce nesses nós. Esperado na divisão: 75 entradas,
+diferença zero. (Hoje o script imprime `# total=77`; ver 10.2.)
 
 ### 7.2 Estática
 
@@ -157,7 +162,7 @@ diferença zero.
 ### 7.3 Suíte ao vivo e serviço (**só na máquina do servidor**)
 
 ```bash
-python tests/inventario_rotas.py          # 75
+python tests/inventario_rotas.py          # 77 hoje (75 na divisão)
 SNAPSHOT_PHASE=after pytest tests -q      # comparar com o snapshot "before" do código anterior
 nssm restart GerenciadorMazi              # ou Restart-Service GerenciadorMazi
 ```
@@ -214,4 +219,91 @@ Estoque); comportamento sob NSSM; funções externas além do `/metas`. Checklis
 
 ### 9.4 Pendências
 
-Apagar a pasta `rotas/`, herdada do piloto descartado (nada a importa), validar na máquina do servidor, e informar as funções externas (D5).
+Redação original: apagar a pasta `rotas/` (herdada do piloto descartado), validar na máquina do servidor e informar as
+funções externas (D5). Situação em 2026-10-29:
+
+| Pendência                                                                  | Situação                                                                                                     |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Apagar a pasta `rotas/`                                                    | **Feito**: a pasta não existe mais na raiz.                                                                  |
+| Validar na máquina do servidor (`pytest` ao vivo + reinício NSSM, 7.3)     | **Em aberto, não verificável daqui** (exige Oracle e o serviço). Rodar depois das mudanças de 10-27 a 10-29. |
+| Informar as funções externas (D5)                                          | **Em aberto**: nenhum outro módulo externo foi identificado no repositório além do `/metas`.                 |
+| Decidir o lugar das rotas de Etiqueta (núcleo "sem regra de negócio")      | **Em aberto, decisão do usuário**: ver 10.4.                                                                 |
+| Referências que ainda citam `oracle_server.py` (skill `testes`, CLAUDE.md) | **Em aberto**: ver 10.6 (só levantamento; nada foi editado).                                                 |
+
+---
+
+## 10. Estado em 2026-10-29
+
+Levantamento sobre o código atual (`wc -l`, `#region`, `tests/inventario_rotas.py`, cabeçalhos dos arquivos). Nada que
+exija Oracle ou serviço foi executado.
+
+### 10.1 Tamanhos
+
+| Arquivo            | Na divisão (10-27/28) | Hoje (10-29) |
+| ------------------ | --------------------- | ------------ |
+| `oracle_server.py` | ~430 (revisão: ~460)  | **632**      |
+| `main.py`          | ~4400                 | **4462**     |
+
+O aumento do `oracle_server.py` vem das duas regiões de Etiqueta (10.4); o do `main.py`, das rotas novas (10.3). Segundo o
+`git log`, o `main.py` entra no histórico no commit `d059b36` (2026-10-29), o mesmo em que aparecem as rotas de Etiqueta
+no `oracle_server.py`; os dois arquivos estão sem alteração pendente no `git status`.
+
+### 10.2 Rotas
+
+`python tests/inventario_rotas.py` imprime `# total=77`: **73 rotas HTTP + 4 `Mount`** (`/css`, `/icons`, `/js`,
+`/vendor`). Não há inventário antigo salvo, então a diferença para os 75 da divisão não foi reconciliada rota a rota; é
+compatível com o que entrou depois (Calendário de Máquinas, Controle de Ordens, Etiqueta). Nesta máquina o script avisou
+`painel_metas_rotas.py nao encontrado ... /metas desativado`, então as rotas do `/metas` **não** estão nos 77.
+
+### 10.3 Regiões atuais
+
+`oracle_server.py` (10): IMPORTS, Variáveis globais, Logs, Oracle (pool e conexões), App e middlewares, Helpers, Health
+check, Painel de Metas (`/metas`), **Etiqueta PCP**, **Etiqueta Loja do Mecânico**, Execucao.
+
+`main.py` (22): IMPORTS, Variáveis do Gerenciador, Config operacional, Arquivos estáticos e PWA, Rotas: raiz/mobile/pg404,
+CTEs de views, Helpers de BOM, Rotas: PPCP, Estrutura (BOM), Roteiros, Fiscal, Perfil do Item, Extrato de Item, Estoque,
+Análise de Estoque, Pedidos de Venda, Pedidos de Compra, Suprimentos (Lista de Faltas), Ordens de Produção, **Controle de
+Ordens (PCP / Almoxarife)**, Carga Máquina, **Calendário de Máquinas (PPCP)**, Nome empresas.
+
+A tabela de destino da seção 3 segue correta no essencial (infra no núcleo, todo o resto no `main.py`). Diferenças: Calendário
+de Máquinas e Controle de Ordens são regiões novas do `main.py` (a região "Variáveis do Gerenciador" também agrega as
+constantes `ESTOQUE_ANALISE_*`), e a **Etiqueta** foi para o `oracle_server.py`.
+
+### 10.4 Divergência: Etiqueta no núcleo
+
+O documento (seção 1, linha 1) e o `CLAUDE.md` descrevem o `oracle_server.py` como "sem regra de negócio". Hoje ele contém,
+além do `/metas`, duas rotas de aplicação: `GET /api/etiqueta-pcp/item` (consulta `FOCCO3I.TITENS`/`TITENS_EMPR` com
+`ETIQUETA_EMPR_ID`, default 3, e lê o EAN de uma planilha `CODIGOS.xlsx` com cache por mtime, via `zipfile`/`xml.etree`) e
+`GET /api/etiqueta-comercial/item` (Loja do Mecânico). Ambas usam `db_cursor()` e `rota_api` e atendem páginas externas em
+`C:\sites\portal\...`. São SQL contra tabelas do ERP, o que a regra 5 da seção 4 manda pôr no `main.py`. Têm a mesma
+motivação do `/metas` (serviço de outro projeto que só reaproveita conexão e logs), mas diferem dele por estarem dentro do
+próprio arquivo, e não num módulo externo que recebe `db_cursor` por parâmetro. Apenas registrado: manter, mover para o
+`main.py` ou extrair para um módulo como o do `/metas` é decisão do usuário. Os imports `zipfile`/`xml.etree` do núcleo
+existem só por causa delas.
+
+### 10.5 Pontos conferidos e corretos
+
+- `main.py` importa do núcleo exatamente: `app, ao_iniciar, db_cursor, log_evento, log_excecao, rota_api, _fmt_data_br,
+_linhas_com_datas_str, _ts_ms`.
+- `ao_iniciar` é uma lista em `oracle_server.py`, percorrida pelo `lifespan`; o `main.py` faz
+  `ao_iniciar.append(iniciar_rotina_limpeza_controle_ordens)`.
+- Bloco `__main__` do `oracle_server.py`: `sys.modules.setdefault("oracle_server", sys.modules["__main__"])`, depois
+  `import main` e `iniciar()`. O `main.py` fecha com `if __name__ == "__main__": import oracle_server; oracle_server.iniciar()`.
+- O carregamento do `/metas` está no `oracle_server.py` (`include_router(criar_router_metas(db_cursor, log_evento))`), como
+  na revisão 2.
+- `tests/inventario_rotas.py` existe; a pasta `rotas/` não existe mais.
+- Testes: `conftest.py` faz `import main` e `from oracle_server import app`; `test_estoque_analise.py` usa `import main as
+srv`; `test_carga_maquina_json.py` usa `import main as oracle_server`; `test_endpoints.py` usa `from main import ...`;
+  `test_extrato_item.py` usa `from oracle_server import db_cursor` (correto, é infra).
+- `iniciar.bat`, `servico/instalar_servico.bat` (`AppParameters oracle_server.py`) e `.vscode/launch.json` (`program`
+  `oracle_server.py`) continuam apontando para `oracle_server.py`, como o plano previa.
+
+### 10.6 Fora do escopo deste documento (só levantamento, nada editado)
+
+- `CLAUDE.md`: a descrição de `oracle_server.py` como "sem regra de negócio" diverge de 10.4; e `_eh_celular` está em
+  `main.py` (linha 148), mas o CLAUDE.md a atribui ao `oracle_server.py` (~linha 433). Outras menções (linhas ~56, 79, 485, 496) falam de `oracle_server.py` onde hoje é `main.py`; a linha 134 cobre isso de forma geral.
+- `.claude/skills/testes/SKILL.md` (linhas 4, 24, 26, 34): ainda fala em mexer em `oracle_server.py` e em o `TestClient`
+  importar `oracle_server.app`, sem citar o `main`. `novo-endpoint/SKILL.md` já cita `main.py`, mas
+  `novo-endpoint/evals/evals.json` ainda pede o endpoint "em `oracle_server.py`" nos prompts.
+- `Ações pendentes.md`: itens 5.2 a 5.4, 6.1 e 6.2 apontam `oracle_server.py` como local do código, que hoje é o `main.py`.
+- D5, D6 e a validação ao vivo (7.3): **não verificáveis aqui**.

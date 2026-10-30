@@ -1,4 +1,5 @@
 window.Janelas = window.Janelas || {};
+
 window.Janelas.cargamaquina = (function () {
   var M = window.Mazi;
   var CC = window.CargaComum;
@@ -17,6 +18,7 @@ window.Janelas.cargamaquina = (function () {
   var zoomPercent = 100;
   var _corItemCache = new Map();
   var turnosConfigCacheRef = { value: null };
+  var acaoSenha = "calcular";
   var FERIADOS_PADRAO = [
     { data: "2026-11-02", nome: "Finados" },
     { data: "2026-11-15", nome: "Proclamação da República" },
@@ -156,26 +158,6 @@ window.Janelas.cargamaquina = (function () {
   }
   function capacidadeCentroHoraria(codCentro) {
     return CC.capacidadeCentroHoraria(codCentro, obterTurnosConfig(), estado.recursosCentros);
-  }
-  async function configGet(chave, padrao) {
-    return CC.configGet(M, chave, padrao);
-  }
-  async function configSet(chave, valor, senha) {
-    await CC.configSet(M, chave, valor, senha);
-  }
-  // Turnos/feriados/recursos alteram o cálculo de todos: salvar exige a senha (modal
-  // compartilhado Mazi.comSenha). Devolve true se salvou, false se cancelou ou deu erro.
-  async function configSetComSenha(chave, valor, titulo, idFeedback) {
-    try {
-      var ok = await M.comSenha(titulo, "Alterar a configuração da Carga Máquina exige senha.", async function (senha) {
-        await configSet(chave, valor, senha);
-        return !0;
-      });
-      return !!ok;
-    } catch (e) {
-      feedbackConfig(idFeedback, e.message || "Erro ao salvar.");
-      return !1;
-    }
   }
   function garantirConfigCarregada() {
     if (estado._configPromise) return estado._configPromise;
@@ -543,10 +525,6 @@ window.Janelas.cargamaquina = (function () {
       if (!maior || c.pctOcupacao > maior.pctOcupacao) maior = c;
     });
     return maior && maior.pctOcupacao > 90 ? maior : null;
-  }
-  async function recalcularAgendamento() {
-    estado.operacoesAgendadasCompleto = calcularAgendamento(estado.operacoes);
-    aplicarFiltros();
   }
   function aplicarFiltros() {
     var buscaEl = $("cargamaquina-busca");
@@ -1334,34 +1312,6 @@ window.Janelas.cargamaquina = (function () {
     });
     el.innerHTML = html || '<div class="vazio-aviso">Nenhuma ordem.</div>';
   }
-  async function prepararConfigTurnos() {
-    await garantirConfigCarregada();
-    var t = estado.turnos;
-    if ($("cargamaquina-turno1Inicio")) $("cargamaquina-turno1Inicio").value = t.turno1Inicio;
-    if ($("cargamaquina-turno1Fim")) $("cargamaquina-turno1Fim").value = t.turno1Fim;
-    if ($("cargamaquina-turno2Inicio")) $("cargamaquina-turno2Inicio").value = t.turno2Inicio;
-    if ($("cargamaquina-turno2Fim")) $("cargamaquina-turno2Fim").value = t.turno2Fim;
-    if ($("cargamaquina-schedToggleInput")) $("cargamaquina-schedToggleInput").checked = !!t.agendamento;
-    if ($("cargamaquina-pisoDtInicialInput")) $("cargamaquina-pisoDtInicialInput").checked = !!t.pisoDtInicial;
-    if ($("cargamaquina-verificarMaterialInput")) $("cargamaquina-verificarMaterialInput").checked = !!t.verificarMaterial;
-    if (estado._turnosWired) return;
-    estado._turnosWired = !0;
-    $("cargamaquina-btnSalvarTurnos").addEventListener("click", async function () {
-      var novo = {
-        turno1Inicio: $("cargamaquina-turno1Inicio").value || "07:30",
-        turno1Fim: $("cargamaquina-turno1Fim").value || "11:40",
-        turno2Inicio: $("cargamaquina-turno2Inicio").value || "12:40",
-        turno2Fim: $("cargamaquina-turno2Fim").value || "17:30",
-        agendamento: $("cargamaquina-schedToggleInput").checked,
-        pisoDtInicial: $("cargamaquina-pisoDtInicialInput").checked,
-        verificarMaterial: $("cargamaquina-verificarMaterialInput").checked,
-      };
-      if (!(await configSetComSenha(CHAVE_TURNOS, novo, "Salvar turnos", "cargamaquina-feedbackTurnos"))) return;
-      estado.turnos = novo;
-      invalidarTurnosConfigCache();
-      feedbackConfig("cargamaquina-feedbackTurnos", 'Configurações salvas — clique em "Calcular Carga Máquina" para aplicar.');
-    });
-  }
   function renderFeriadosUI() {
     var el = $("cargamaquina-feriadosLista");
     if (!el) return;
@@ -1377,49 +1327,6 @@ window.Janelas.cargamaquina = (function () {
         '"><i class="fa-solid fa-xmark"></i></button></div>';
     });
     el.innerHTML = html || '<div class="config-vazio">Nenhum feriado cadastrado.</div>';
-  }
-  async function prepararConfigFeriados() {
-    await garantirConfigCarregada();
-    renderFeriadosUI();
-    if (estado._feriadosWired) return;
-    estado._feriadosWired = !0;
-    $("cargamaquina-btnAddFeriado").addEventListener("click", function () {
-      var data = $("cargamaquina-novoFeriadoData").value;
-      var nome = $("cargamaquina-novoFeriadoNome").value.trim();
-      if (!data) return;
-      estado.feriados = estado.feriados || [];
-      if (
-        estado.feriados.some(function (f) {
-          return f.data === data;
-        })
-      ) {
-        $("cargamaquina-novoFeriadoData").value = "";
-        $("cargamaquina-novoFeriadoNome").value = "";
-        return;
-      }
-      estado.feriados.push({ data: data, nome: nome });
-      estado.feriados.sort(function (a, b) {
-        return a.data.localeCompare(b.data);
-      });
-      $("cargamaquina-novoFeriadoData").value = "";
-      $("cargamaquina-novoFeriadoNome").value = "";
-      renderFeriadosUI();
-    });
-    $("cargamaquina-feriadosLista").addEventListener("click", function (e) {
-      var btn = e.target.closest(".cm-btn-remover");
-      if (!btn) return;
-      estado.feriados.splice(Number(btn.dataset.idx), 1);
-      renderFeriadosUI();
-    });
-    $("cargamaquina-btnRestaurarFeriados").addEventListener("click", function () {
-      estado.feriados = FERIADOS_PADRAO.slice();
-      renderFeriadosUI();
-    });
-    $("cargamaquina-btnSalvarFeriados").addEventListener("click", async function () {
-      if (!(await configSetComSenha(CHAVE_FERIADOS, estado.feriados, "Salvar feriados", "cargamaquina-feedbackFeriados"))) return;
-      invalidarTurnosConfigCache();
-      feedbackConfig("cargamaquina-feedbackFeriados", 'Feriados salvos — clique em "Calcular Carga Máquina" para aplicar.');
-    });
   }
   function centrosPadraoUniao() {
     var mapa = new Map();
@@ -1521,68 +1428,6 @@ window.Janelas.cargamaquina = (function () {
     });
     el.innerHTML = html;
   }
-  async function prepararConfigRecursosCentros() {
-    await garantirConfigCarregada();
-    renderRecursosCentros();
-    if (estado._recursosWired) return;
-    estado._recursosWired = !0;
-    $("cargamaquina-btnAddCentro").addEventListener("click", function () {
-      var cod = $("cargamaquina-novoCentroCod").value.trim();
-      var nome = $("cargamaquina-novoCentroNome").value.trim();
-      if (!cod) return;
-      estado.recursosCentros = estado.recursosCentros || {};
-      var atual = estado.recursosCentros[cod] || {};
-      estado.recursosCentros[cod] = Object.assign({}, atual, { nome: nome, excluido: !1, quantidade: atual.quantidade || 1, eficiencia: atual.eficiencia != null ? atual.eficiencia : 100 });
-      $("cargamaquina-novoCentroCod").value = "";
-      $("cargamaquina-novoCentroNome").value = "";
-      renderRecursosCentros();
-    });
-    $("cargamaquina-recursosCentrosLista").addEventListener("click", function (e) {
-      var btnMover = e.target.closest("[data-mover]");
-      if (btnMover) {
-        moverCentro(btnMover.dataset.mover, Number(btnMover.dataset.dir));
-        return;
-      }
-      var btn = e.target.closest("[data-remover]");
-      if (!btn) return;
-      var cod = btn.dataset.remover;
-      estado.recursosCentros = estado.recursosCentros || {};
-      var atual = estado.recursosCentros[cod] || {};
-      estado.recursosCentros[cod] = Object.assign({}, atual, { excluido: !0 });
-      renderRecursosCentros();
-    });
-    $("cargamaquina-btnRestaurarCentros").addEventListener("click", function () {
-      estado.recursosCentros = {};
-      renderRecursosCentros();
-    });
-    $("cargamaquina-btnSalvarRecursos").addEventListener("click", async function () {
-      var inputs = document.querySelectorAll("#cargamaquina-recursosCentrosLista input[data-cod]");
-      var novo = Object.assign({}, estado.recursosCentros);
-      inputs.forEach(function (input) {
-        var cod = input.dataset.cod,
-          campo = input.dataset.campo;
-        var atual = novo[cod] || {};
-        atual[campo] = Number(input.value) || (campo === "eficiencia" ? 100 : 1);
-        novo[cod] = atual;
-      });
-      if (!(await configSetComSenha(CHAVE_RECURSOS_CENTROS, novo, "Salvar capacidade dos centros", "cargamaquina-feedbackRecursos"))) return;
-      estado.recursosCentros = novo;
-      feedbackConfig("cargamaquina-feedbackRecursos", 'Capacidade dos centros salva — clique em "Calcular Carga Máquina" para aplicar.');
-    });
-  }
-  async function salvarTemposPadrao(senha) {
-    var inputs = document.querySelectorAll("#cargamaquina-temposPadrao input[data-chave]");
-    var novo = Object.assign({}, estado.temposPadrao);
-    inputs.forEach(function (input) {
-      var chave = input.dataset.chave;
-      var valor = Number(input.value);
-      if (valor > 0) novo[chave] = valor;
-      else delete novo[chave];
-    });
-    await configSet(CHAVE_TEMPOS_PADRAO, novo, senha);
-    estado.temposPadrao = novo;
-    feedbackConfig("cargamaquina-feedbackTempos", 'Tempos padrão salvos — clique em "Calcular Carga Máquina" para aplicar.');
-  }
   function serializarOperacoes(ops) {
     return ops.map(function (op) {
       var clone = Object.assign({}, op);
@@ -1611,156 +1456,14 @@ window.Janelas.cargamaquina = (function () {
       return clone;
     });
   }
-  async function apiCarga(caminho, opcoes) {
-    var sep = caminho.indexOf("?") >= 0 ? "&" : "?";
-    var res = await M.fetchComTimeout(API_BASE + "/api/carga-maquina/" + caminho + sep + "empresa_id=" + EMPRESA_ID, Object.assign({ timeoutMs: 120000 }, opcoes || {}));
-    var data;
-    try {
-      data = await res.json();
-    } catch (e) {
-      data = null;
-    }
-    if (!res.ok) throw new Error((data && data.detail) || "Erro " + res.status + " no servidor.");
-    return data;
-  }
   function enviarJson(metodo, corpo) {
     return { method: metodo, headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) };
-  }
-  async function salvarEstadoAtivo() {
-    estado.salvoEm = new Date();
-    var registro = {
-      id: "atual",
-      operacoes: serializarOperacoes(estado.operacoesAgendadasCompleto),
-      meta: {
-        agendamentoAgora: estado.agendamentoAgora ? estado.agendamentoAgora.getTime() : null,
-        calculadoEm: estado.calculadoEm ? estado.calculadoEm.getTime() : null,
-        salvoEm: estado.salvoEm.getTime(),
-      },
-    };
-    try {
-      await M.dbPut(STORE_SNAPSHOT, registro);
-    } catch (e) {
-      console.warn("Cache local do snapshot indisponível:", e);
-    }
-    try {
-      await apiCarga("snapshot", enviarJson("PUT", registro));
-    } catch (e) {
-      console.error(e);
-      estado.salvoEm = null;
-      toast("Não foi possível salvar no servidor: " + (e && e.message ? e.message : e) + " (ficou só neste navegador).", "erro", 8000);
-    }
-    window.atualizarBadgesSidebar && window.atualizarBadgesSidebar();
-    atualizarStatusSnapshot();
-  }
-  async function carregarEstadoAtivo() {
-    var registro;
-    try {
-      registro = await apiCarga("snapshot");
-      if (registro && registro.operacoes && registro.operacoes.length) {
-        try {
-          await M.dbPut(STORE_SNAPSHOT, registro);
-        } catch (e) {
-          console.warn("Cache local do snapshot indisponível:", e);
-        }
-      }
-    } catch (e) {
-      console.error(e);
-      toast("Servidor indisponível; mostrando a cópia salva neste navegador (pode estar desatualizada).", "erro", 8000);
-      registro = await M.dbGet(STORE_SNAPSHOT, "atual");
-    }
-    if (!registro || !registro.operacoes || !registro.operacoes.length) return !1;
-    estado.operacoesAgendadasCompleto = desserializarOperacoes(registro.operacoes);
-    estado.operacoes = estado.operacoesAgendadasCompleto;
-    estado.agendamentoAgora = registro.meta && registro.meta.agendamentoAgora ? new Date(registro.meta.agendamentoAgora) : null;
-    estado.calculadoEm = registro.meta && registro.meta.calculadoEm ? new Date(registro.meta.calculadoEm) : null;
-    estado.salvoEm = registro.meta && registro.meta.salvoEm ? new Date(registro.meta.salvoEm) : null;
-    aplicarFiltros();
-    return !0;
-  }
-  function atualizarStatusSnapshot() {
-    var el = $("cargamaquina-statusSnapshot");
-    if (!el) return;
-    if (!estado.calculadoEm) {
-      el.textContent = "Nenhum cálculo salvo ainda.";
-      return;
-    }
-    if (estado.salvoEm) {
-      el.textContent = "Snapshot salvo em " + fmtDataHora(estado.salvoEm) + " (calculado em " + fmtDataHora(estado.calculadoEm) + ").";
-    } else {
-      el.textContent = "Calculado em " + fmtDataHora(estado.calculadoEm) + " — ainda não salvo.";
-    }
-  }
-  async function salvarCenario(nome) {
-    var registro = {
-      id: "cm_" + Date.now(),
-      nome: nome,
-      criadoEm: Date.now(),
-      totalOperacoes: estado.operacoesAgendadasCompleto.length,
-      operacoes: serializarOperacoes(estado.operacoesAgendadasCompleto),
-      meta: { agendamentoAgora: estado.agendamentoAgora ? estado.agendamentoAgora.getTime() : null, calculadoEm: estado.calculadoEm ? estado.calculadoEm.getTime() : null },
-    };
-    await apiCarga("cenarios/" + encodeURIComponent(registro.id), enviarJson("PUT", registro));
-    await salvarEstadoAtivo();
-    return registro;
-  }
-  async function listarCenarios() {
-    var lista = await apiCarga("cenarios");
-    return (lista || []).sort(function (a, b) {
-      return (b.criadoEm || 0) - (a.criadoEm || 0);
-    });
-  }
-  async function carregarCenario(id) {
-    var cenario = await apiCarga("cenarios/" + encodeURIComponent(id));
-    if (!cenario) return;
-    estado.operacoesAgendadasCompleto = desserializarOperacoes(cenario.operacoes);
-    estado.operacoes = estado.operacoesAgendadasCompleto;
-    estado.agendamentoAgora = cenario.meta && cenario.meta.agendamentoAgora ? new Date(cenario.meta.agendamentoAgora) : null;
-    estado.calculadoEm = cenario.meta && cenario.meta.calculadoEm ? new Date(cenario.meta.calculadoEm) : null;
-    await salvarEstadoAtivo();
-    aplicarFiltros();
-    mostrarConteudoPrincipal();
-    toast('Cenário "' + cenario.nome + '" carregado.', "sucesso");
-  }
-  async function excluirCenario(id) {
-    await apiCarga("cenarios/" + encodeURIComponent(id), { method: "DELETE" });
-  }
-  async function renderCenarios() {
-    var el = $("cargamaquina-listaCenarios");
-    var lista;
-    try {
-      lista = await listarCenarios();
-    } catch (e) {
-      el.innerHTML = '<div class="vazio-aviso">Não foi possível listar os cenários: ' + M.esc(e && e.message ? e.message : String(e)) + "</div>";
-      return;
-    }
-    if (!lista.length) {
-      el.innerHTML = '<div class="vazio-aviso">Nenhum cenário salvo.</div>';
-      return;
-    }
-    var html = '<div class="tabela-grupos-wrap" style="margin:0;border:none"><table class="comp-tabela"><thead><tr><th>Nome</th><th>Operações</th><th>Criado em</th><th></th></tr></thead><tbody>';
-    lista.forEach(function (c) {
-      html +=
-        '<tr><td class="linha-clicavel" data-carregar="' +
-        M.esc(c.id) +
-        '">' +
-        M.esc(c.nome) +
-        "</td><td>" +
-        (c.totalOperacoes || 0) +
-        "</td><td>" +
-        fmtDataHora(new Date(c.criadoEm)) +
-        '</td><td><button type="button" class="cm-btn-remover" data-excluir="' +
-        M.esc(c.id) +
-        '"><i class="fa-solid fa-trash"></i></button></td></tr>';
-    });
-    html += "</tbody></table></div>";
-    el.innerHTML = html;
   }
   function mostrarConteudoPrincipal() {
     $("cargamaquina-estadoVazio").style.display = "none";
     $("cargamaquina-estadoSemCalculo").style.display = "none";
     $("cargamaquina-conteudo").style.display = "flex";
   }
-  var acaoSenha = "calcular";
   function abrirModalSenhaCalculo(mensagemErro, acao) {
     acaoSenha = acao || (mensagemErro ? acaoSenha : "calcular");
     var ehTempos = acaoSenha === "tempos";
@@ -1804,40 +1507,6 @@ window.Janelas.cargamaquina = (function () {
       var resultado = await calcularCargaMaquina(senha);
       if (resultado === "senhaInvalida") abrirModalSenhaCalculo("Senha incorreta.");
     });
-  }
-  async function calcularCargaMaquina(senha) {
-    M.showLoading("Consultando ordens de produção...");
-    try {
-      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/carga-maquina/ordens?empresa_id=" + EMPRESA_ID, { headers: { "X-Senha-Faturamento": senha || "" } });
-      if (res.status === 401) return "senhaInvalida";
-      var data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
-      if (!data.ordens || !data.ordens.length) {
-        $("cargamaquina-estadoSemCalculo").style.display = "none";
-        $("cargamaquina-conteudo").style.display = "none";
-        $("cargamaquina-estadoVazio").style.display = "block";
-        toast("Nenhuma ordem de produção em aberto encontrada.", "erro");
-        return;
-      }
-      await garantirConfigCarregada();
-      estado.operacoes = construirOperacoesDeOrdens(data.ordens);
-      estado.calculadoEm = new Date();
-      estado.salvoEm = null;
-      await recalcularAgendamento();
-      await salvarEstadoAtivo();
-      mostrarConteudoPrincipal();
-      var totalOrdens = new Set(
-        estado.operacoes.map(function (o) {
-          return o.numOrdem;
-        }),
-      ).size;
-      toast("Carga Máquina calculada: " + estado.operacoes.length + " operações em " + totalOrdens + " ordens.", "sucesso");
-    } catch (e) {
-      console.error(e);
-      toast("Erro ao calcular: " + (e && e.message ? e.message : e), "erro");
-    } finally {
-      M.hideLoading();
-    }
   }
   function wireFiltros() {
     $("cargamaquina-busca").addEventListener("input", debounce(aplicarFiltros, 250));
@@ -2019,6 +1688,336 @@ window.Janelas.cargamaquina = (function () {
       estado.ordemSelecionada = estado.ordemSelecionada === num ? null : num;
       renderSidebarOrdens();
       destacarOrdemNoGantt(estado.ordemSelecionada);
+    });
+  }
+  function atualizarStatusSnapshot() {
+    var el = $("cargamaquina-statusSnapshot");
+    if (!el) return;
+    if (!estado.calculadoEm) {
+      el.textContent = "Nenhum cálculo salvo ainda.";
+      return;
+    }
+    if (estado.salvoEm) {
+      el.textContent = "Snapshot salvo em " + fmtDataHora(estado.salvoEm) + " (calculado em " + fmtDataHora(estado.calculadoEm) + ").";
+    } else {
+      el.textContent = "Calculado em " + fmtDataHora(estado.calculadoEm) + " — ainda não salvo.";
+    }
+  }
+  async function prepararConfigRecursosCentros() {
+    await garantirConfigCarregada();
+    renderRecursosCentros();
+    if (estado._recursosWired) return;
+    estado._recursosWired = !0;
+    $("cargamaquina-btnAddCentro").addEventListener("click", function () {
+      var cod = $("cargamaquina-novoCentroCod").value.trim();
+      var nome = $("cargamaquina-novoCentroNome").value.trim();
+      if (!cod) return;
+      estado.recursosCentros = estado.recursosCentros || {};
+      var atual = estado.recursosCentros[cod] || {};
+      estado.recursosCentros[cod] = Object.assign({}, atual, { nome: nome, excluido: !1, quantidade: atual.quantidade || 1, eficiencia: atual.eficiencia != null ? atual.eficiencia : 100 });
+      $("cargamaquina-novoCentroCod").value = "";
+      $("cargamaquina-novoCentroNome").value = "";
+      renderRecursosCentros();
+    });
+    $("cargamaquina-recursosCentrosLista").addEventListener("click", function (e) {
+      var btnMover = e.target.closest("[data-mover]");
+      if (btnMover) {
+        moverCentro(btnMover.dataset.mover, Number(btnMover.dataset.dir));
+        return;
+      }
+      var btn = e.target.closest("[data-remover]");
+      if (!btn) return;
+      var cod = btn.dataset.remover;
+      estado.recursosCentros = estado.recursosCentros || {};
+      var atual = estado.recursosCentros[cod] || {};
+      estado.recursosCentros[cod] = Object.assign({}, atual, { excluido: !0 });
+      renderRecursosCentros();
+    });
+    $("cargamaquina-btnRestaurarCentros").addEventListener("click", function () {
+      estado.recursosCentros = {};
+      renderRecursosCentros();
+    });
+    $("cargamaquina-btnSalvarRecursos").addEventListener("click", async function () {
+      var inputs = document.querySelectorAll("#cargamaquina-recursosCentrosLista input[data-cod]");
+      var novo = Object.assign({}, estado.recursosCentros);
+      inputs.forEach(function (input) {
+        var cod = input.dataset.cod,
+          campo = input.dataset.campo;
+        var atual = novo[cod] || {};
+        atual[campo] = Number(input.value) || (campo === "eficiencia" ? 100 : 1);
+        novo[cod] = atual;
+      });
+      if (!(await configSetComSenha(CHAVE_RECURSOS_CENTROS, novo, "Salvar capacidade dos centros", "cargamaquina-feedbackRecursos"))) return;
+      estado.recursosCentros = novo;
+      feedbackConfig("cargamaquina-feedbackRecursos", 'Capacidade dos centros salva — clique em "Calcular Carga Máquina" para aplicar.');
+    });
+  }
+  async function salvarTemposPadrao(senha) {
+    var inputs = document.querySelectorAll("#cargamaquina-temposPadrao input[data-chave]");
+    var novo = Object.assign({}, estado.temposPadrao);
+    inputs.forEach(function (input) {
+      var chave = input.dataset.chave;
+      var valor = Number(input.value);
+      if (valor > 0) novo[chave] = valor;
+      else delete novo[chave];
+    });
+    await configSet(CHAVE_TEMPOS_PADRAO, novo, senha);
+    estado.temposPadrao = novo;
+    feedbackConfig("cargamaquina-feedbackTempos", 'Tempos padrão salvos — clique em "Calcular Carga Máquina" para aplicar.');
+  }
+  async function prepararConfigTurnos() {
+    await garantirConfigCarregada();
+    var t = estado.turnos;
+    if ($("cargamaquina-turno1Inicio")) $("cargamaquina-turno1Inicio").value = t.turno1Inicio;
+    if ($("cargamaquina-turno1Fim")) $("cargamaquina-turno1Fim").value = t.turno1Fim;
+    if ($("cargamaquina-turno2Inicio")) $("cargamaquina-turno2Inicio").value = t.turno2Inicio;
+    if ($("cargamaquina-turno2Fim")) $("cargamaquina-turno2Fim").value = t.turno2Fim;
+    if ($("cargamaquina-schedToggleInput")) $("cargamaquina-schedToggleInput").checked = !!t.agendamento;
+    if ($("cargamaquina-pisoDtInicialInput")) $("cargamaquina-pisoDtInicialInput").checked = !!t.pisoDtInicial;
+    if ($("cargamaquina-verificarMaterialInput")) $("cargamaquina-verificarMaterialInput").checked = !!t.verificarMaterial;
+    if (estado._turnosWired) return;
+    estado._turnosWired = !0;
+    $("cargamaquina-btnSalvarTurnos").addEventListener("click", async function () {
+      var novo = {
+        turno1Inicio: $("cargamaquina-turno1Inicio").value || "07:30",
+        turno1Fim: $("cargamaquina-turno1Fim").value || "11:40",
+        turno2Inicio: $("cargamaquina-turno2Inicio").value || "12:40",
+        turno2Fim: $("cargamaquina-turno2Fim").value || "17:30",
+        agendamento: $("cargamaquina-schedToggleInput").checked,
+        pisoDtInicial: $("cargamaquina-pisoDtInicialInput").checked,
+        verificarMaterial: $("cargamaquina-verificarMaterialInput").checked,
+      };
+      if (!(await configSetComSenha(CHAVE_TURNOS, novo, "Salvar turnos", "cargamaquina-feedbackTurnos"))) return;
+      estado.turnos = novo;
+      invalidarTurnosConfigCache();
+      feedbackConfig("cargamaquina-feedbackTurnos", 'Configurações salvas — clique em "Calcular Carga Máquina" para aplicar.');
+    });
+  }
+  async function recalcularAgendamento() {
+    estado.operacoesAgendadasCompleto = calcularAgendamento(estado.operacoes);
+    aplicarFiltros();
+  }
+  async function configGet(chave, padrao) {
+    return CC.configGet(M, chave, padrao);
+  }
+  async function configSet(chave, valor, senha) {
+    await CC.configSet(M, chave, valor, senha);
+  }
+  async function configSetComSenha(chave, valor, titulo, idFeedback) {
+    try {
+      var ok = await M.comSenha(titulo, "Alterar a configuração da Carga Máquina exige senha.", async function (senha) {
+        await configSet(chave, valor, senha);
+        return !0;
+      });
+      return !!ok;
+    } catch (e) {
+      feedbackConfig(idFeedback, e.message || "Erro ao salvar.");
+      return !1;
+    }
+  }
+  async function apiCarga(caminho, opcoes) {
+    var sep = caminho.indexOf("?") >= 0 ? "&" : "?";
+    var res = await M.fetchComTimeout(API_BASE + "/api/carga-maquina/" + caminho + sep + "empresa_id=" + EMPRESA_ID, Object.assign({ timeoutMs: 120000 }, opcoes || {}));
+    var data;
+    try {
+      data = await res.json();
+    } catch (e) {
+      data = null;
+    }
+    if (!res.ok) throw new Error((data && data.detail) || "Erro " + res.status + " no servidor.");
+    return data;
+  }
+  async function salvarEstadoAtivo() {
+    estado.salvoEm = new Date();
+    var registro = {
+      id: "atual",
+      operacoes: serializarOperacoes(estado.operacoesAgendadasCompleto),
+      meta: {
+        agendamentoAgora: estado.agendamentoAgora ? estado.agendamentoAgora.getTime() : null,
+        calculadoEm: estado.calculadoEm ? estado.calculadoEm.getTime() : null,
+        salvoEm: estado.salvoEm.getTime(),
+      },
+    };
+    try {
+      await M.dbPut(STORE_SNAPSHOT, registro);
+    } catch (e) {
+      console.warn("Cache local do snapshot indisponível:", e);
+    }
+    try {
+      await apiCarga("snapshot", enviarJson("PUT", registro));
+    } catch (e) {
+      console.error(e);
+      estado.salvoEm = null;
+      toast("Não foi possível salvar no servidor: " + (e && e.message ? e.message : e) + " (ficou só neste navegador).", "erro", 8000);
+    }
+    window.atualizarBadgesSidebar && window.atualizarBadgesSidebar();
+    atualizarStatusSnapshot();
+  }
+  async function carregarEstadoAtivo() {
+    var registro;
+    try {
+      registro = await apiCarga("snapshot");
+      if (registro && registro.operacoes && registro.operacoes.length) {
+        try {
+          await M.dbPut(STORE_SNAPSHOT, registro);
+        } catch (e) {
+          console.warn("Cache local do snapshot indisponível:", e);
+        }
+      }
+    } catch (e) {
+      console.error(e);
+      toast("Servidor indisponível; mostrando a cópia salva neste navegador (pode estar desatualizada).", "erro", 8000);
+      registro = await M.dbGet(STORE_SNAPSHOT, "atual");
+    }
+    if (!registro || !registro.operacoes || !registro.operacoes.length) return !1;
+    estado.operacoesAgendadasCompleto = desserializarOperacoes(registro.operacoes);
+    estado.operacoes = estado.operacoesAgendadasCompleto;
+    estado.agendamentoAgora = registro.meta && registro.meta.agendamentoAgora ? new Date(registro.meta.agendamentoAgora) : null;
+    estado.calculadoEm = registro.meta && registro.meta.calculadoEm ? new Date(registro.meta.calculadoEm) : null;
+    estado.salvoEm = registro.meta && registro.meta.salvoEm ? new Date(registro.meta.salvoEm) : null;
+    aplicarFiltros();
+    return !0;
+  }
+  async function salvarCenario(nome) {
+    var registro = {
+      id: "cm_" + Date.now(),
+      nome: nome,
+      criadoEm: Date.now(),
+      totalOperacoes: estado.operacoesAgendadasCompleto.length,
+      operacoes: serializarOperacoes(estado.operacoesAgendadasCompleto),
+      meta: { agendamentoAgora: estado.agendamentoAgora ? estado.agendamentoAgora.getTime() : null, calculadoEm: estado.calculadoEm ? estado.calculadoEm.getTime() : null },
+    };
+    await apiCarga("cenarios/" + encodeURIComponent(registro.id), enviarJson("PUT", registro));
+    await salvarEstadoAtivo();
+    return registro;
+  }
+  async function listarCenarios() {
+    var lista = await apiCarga("cenarios");
+    return (lista || []).sort(function (a, b) {
+      return (b.criadoEm || 0) - (a.criadoEm || 0);
+    });
+  }
+  async function carregarCenario(id) {
+    var cenario = await apiCarga("cenarios/" + encodeURIComponent(id));
+    if (!cenario) return;
+    estado.operacoesAgendadasCompleto = desserializarOperacoes(cenario.operacoes);
+    estado.operacoes = estado.operacoesAgendadasCompleto;
+    estado.agendamentoAgora = cenario.meta && cenario.meta.agendamentoAgora ? new Date(cenario.meta.agendamentoAgora) : null;
+    estado.calculadoEm = cenario.meta && cenario.meta.calculadoEm ? new Date(cenario.meta.calculadoEm) : null;
+    await salvarEstadoAtivo();
+    aplicarFiltros();
+    mostrarConteudoPrincipal();
+    toast('Cenário "' + cenario.nome + '" carregado.', "sucesso");
+  }
+  async function excluirCenario(id) {
+    await apiCarga("cenarios/" + encodeURIComponent(id), { method: "DELETE" });
+  }
+  async function renderCenarios() {
+    var el = $("cargamaquina-listaCenarios");
+    var lista;
+    try {
+      lista = await listarCenarios();
+    } catch (e) {
+      el.innerHTML = '<div class="vazio-aviso">Não foi possível listar os cenários: ' + M.esc(e && e.message ? e.message : String(e)) + "</div>";
+      return;
+    }
+    if (!lista.length) {
+      el.innerHTML = '<div class="vazio-aviso">Nenhum cenário salvo.</div>';
+      return;
+    }
+    var html = '<div class="tabela-grupos-wrap" style="margin:0;border:none"><table class="comp-tabela"><thead><tr><th>Nome</th><th>Operações</th><th>Criado em</th><th></th></tr></thead><tbody>';
+    lista.forEach(function (c) {
+      html +=
+        '<tr><td class="linha-clicavel" data-carregar="' +
+        M.esc(c.id) +
+        '">' +
+        M.esc(c.nome) +
+        "</td><td>" +
+        (c.totalOperacoes || 0) +
+        "</td><td>" +
+        fmtDataHora(new Date(c.criadoEm)) +
+        '</td><td><button type="button" class="cm-btn-remover" data-excluir="' +
+        M.esc(c.id) +
+        '"><i class="fa-solid fa-trash"></i></button></td></tr>';
+    });
+    html += "</tbody></table></div>";
+    el.innerHTML = html;
+  }
+  async function calcularCargaMaquina(senha) {
+    M.showLoading("Consultando ordens de produção...");
+    try {
+      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/carga-maquina/ordens?empresa_id=" + EMPRESA_ID, { headers: { "X-Senha-Faturamento": senha || "" } });
+      if (res.status === 401) return "senhaInvalida";
+      var data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Erro ao consultar o banco.");
+      if (!data.ordens || !data.ordens.length) {
+        $("cargamaquina-estadoSemCalculo").style.display = "none";
+        $("cargamaquina-conteudo").style.display = "none";
+        $("cargamaquina-estadoVazio").style.display = "block";
+        toast("Nenhuma ordem de produção em aberto encontrada.", "erro");
+        return;
+      }
+      await garantirConfigCarregada();
+      estado.operacoes = construirOperacoesDeOrdens(data.ordens);
+      estado.calculadoEm = new Date();
+      estado.salvoEm = null;
+      await recalcularAgendamento();
+      await salvarEstadoAtivo();
+      mostrarConteudoPrincipal();
+      var totalOrdens = new Set(
+        estado.operacoes.map(function (o) {
+          return o.numOrdem;
+        }),
+      ).size;
+      toast("Carga Máquina calculada: " + estado.operacoes.length + " operações em " + totalOrdens + " ordens.", "sucesso");
+    } catch (e) {
+      console.error(e);
+      toast("Erro ao calcular: " + (e && e.message ? e.message : e), "erro");
+    } finally {
+      M.hideLoading();
+    }
+  }
+  async function prepararConfigFeriados() {
+    await garantirConfigCarregada();
+    renderFeriadosUI();
+    if (estado._feriadosWired) return;
+    estado._feriadosWired = !0;
+    $("cargamaquina-btnAddFeriado").addEventListener("click", function () {
+      var data = $("cargamaquina-novoFeriadoData").value;
+      var nome = $("cargamaquina-novoFeriadoNome").value.trim();
+      if (!data) return;
+      estado.feriados = estado.feriados || [];
+      if (
+        estado.feriados.some(function (f) {
+          return f.data === data;
+        })
+      ) {
+        $("cargamaquina-novoFeriadoData").value = "";
+        $("cargamaquina-novoFeriadoNome").value = "";
+        return;
+      }
+      estado.feriados.push({ data: data, nome: nome });
+      estado.feriados.sort(function (a, b) {
+        return a.data.localeCompare(b.data);
+      });
+      $("cargamaquina-novoFeriadoData").value = "";
+      $("cargamaquina-novoFeriadoNome").value = "";
+      renderFeriadosUI();
+    });
+    $("cargamaquina-feriadosLista").addEventListener("click", function (e) {
+      var btn = e.target.closest(".cm-btn-remover");
+      if (!btn) return;
+      estado.feriados.splice(Number(btn.dataset.idx), 1);
+      renderFeriadosUI();
+    });
+    $("cargamaquina-btnRestaurarFeriados").addEventListener("click", function () {
+      estado.feriados = FERIADOS_PADRAO.slice();
+      renderFeriadosUI();
+    });
+    $("cargamaquina-btnSalvarFeriados").addEventListener("click", async function () {
+      if (!(await configSetComSenha(CHAVE_FERIADOS, estado.feriados, "Salvar feriados", "cargamaquina-feedbackFeriados"))) return;
+      invalidarTurnosConfigCache();
+      feedbackConfig("cargamaquina-feedbackFeriados", 'Feriados salvos — clique em "Calcular Carga Máquina" para aplicar.');
     });
   }
   function montar() {

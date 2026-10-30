@@ -1,4 +1,5 @@
 window.CargaComum = (function () {
+  var _configApiPromise = null;
   function fmtDataIso(date) {
     return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
   }
@@ -175,7 +176,6 @@ window.CargaComum = (function () {
     }
     return { inicio: recuarHorasUteis(candidato, horas, cfgTurnos, feriados), fim: candidato };
   }
-  var _configApiPromise = null;
   function _configApiCarregar(M) {
     var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
     if (!_configApiPromise) {

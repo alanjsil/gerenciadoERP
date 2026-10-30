@@ -5,7 +5,8 @@ mais recente para o mais antigo, com o saldo corrente de cada movimento. Versão
 
 ## Onde está
 
-- Backend: `oracle_server.py`, região `Rotas: Extrato de Item` (antes de `Rotas: Estoque`).
+- Backend: `main.py`, região `Rotas: Extrato de Item` (antes de `Rotas: Estoque`). Desde 2026-10-27 as rotas
+  moram no `main.py`; o `oracle_server.py` ficou só com a infraestrutura (`db_cursor`, `rota_api`, etc.).
 - Frontend: entrada `suprimentosExtratoItem` no array `RELATORIOS` de `public/js/janelas/relatorios.js`
   (grupo Suprimentos, logo após "Análise de Estoque"), mais a função `carregarOpcoesAlmoxarifados`
   perto do topo do arquivo.
@@ -82,8 +83,10 @@ O que o framework genérico de `relatorios.js` ganhou com este relatório; qualq
   `TIPO_MOV`, `cod_item` vazio (400), item inexistente, filtros de data/máscara/depósito, params vazios e o
   saldo do último movimento contra `TESTQ`; inclui a lista de depósitos filtrada por item (subconjunto da
   lista completa; item inexistente = vazia). Não há teste de front (só `node --check`).
-- **Bug conhecido (teste `xfail`)**: `dt_ini`/`dt_fim` inválidos (ex.: `19/10/2026`) chegam ao Oracle e voltam
-  500 (ORA-01830/01843) em vez de 400. Note também que a coluna `DT` volta como `AAAA-MM-DD HH:MM:SS`, mas o
+- **Bug conhecido (teste `xfail(strict)`, ainda aberto em 2026-10-29)**: `dt_ini`/`dt_fim` inválidos (ex.:
+  `19/10/2026`) chegam ao Oracle e voltam 500 (ORA-01830/01843) em vez de 400 — a rota não valida a data.
+  O `_est_parse_data` (que devolve 400) existe em `main.py`, mas só é usado pela Análise de Estoque; seria o
+  conserto natural aqui (e ao corrigir, o `strict` faz o teste acusar e o `xfail` deve ser removido). Note também que a coluna `DT` volta como `AAAA-MM-DD HH:MM:SS`, mas o
   filtro só aceita `AAAA-MM-DD`.
 - Fora do escopo da versão simples: cabeçalho da tela original (descrição, UM, Sld. Ant., Sld. Atual,
   C. Médio Atual), filtros de Lotes, Espécies, Classificação, Lançamentos, Doc. e Agrupamento, e as

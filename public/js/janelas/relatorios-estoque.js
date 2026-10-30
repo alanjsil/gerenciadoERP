@@ -5,6 +5,8 @@ window.RelatorioEstoque = (function () {
   var TIMEOUT_PESADO = 660000;
   var CLASSES = ["MP", "MD", "EMB", "CONS", "PA", "PE", "OUT"];
   var COMPRAVEIS = ["MP", "MD", "EMB", "CONS"];
+  var MOEDA = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  var CAMPOS_SOMA = ["N_ITENS", "EST_INI", "EST_ATUAL", "EF_QTDE", "EF_PRECO", "COMPRAS", "SAIDAS", "PARADO", "PARADO_INI", "EXCESSO", "EVIT_90", "EVIT_180", "AVAL_90", "DEP_900"];
   var FAIXAS = [
     { k: "A_0-90", s: "A", nome: "0-90 dias", cor: "--est-i-a" },
     { k: "B_91-180", s: "B", nome: "91-180 dias", cor: "--est-i-b" },
@@ -19,7 +21,6 @@ window.RelatorioEstoque = (function () {
     { k: "evit90", nome: "Compra evitável 90d", campo: "EVIT_90" },
     { k: "compras", nome: "Compras no período", campo: "COMPRAS" },
   ];
-  var CAMPOS_SOMA = ["N_ITENS", "EST_INI", "EST_ATUAL", "EF_QTDE", "EF_PRECO", "COMPRAS", "SAIDAS", "PARADO", "PARADO_INI", "EXCESSO", "EVIT_90", "EVIT_180", "AVAL_90", "DEP_900"];
   FAIXAS.forEach(function (f) {
     CAMPOS_SOMA.push("IDADE_INI_" + f.s, "IDADE_FIM_" + f.s);
   });
@@ -64,7 +65,6 @@ window.RelatorioEstoque = (function () {
   function fmtq(v) {
     return v == null ? "" : Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
   }
-  var MOEDA = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: 2, maximumFractionDigits: 2 });
   function brl(v) {
     return v == null ? "" : MOEDA.format(Number(v));
   }

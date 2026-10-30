@@ -3151,8 +3151,6 @@ tbody tr:last-child td {
 #relatorios-tbody tr.linha-mov-transf td {
   background: rgb(234 179 8 / 0.2);
 }
-
-/* Calendário de Máquinas (Relatórios > PPCP) - public/js/janelas/relatorios-maquinas.js */
 .maq-barra {
   display: flex;
   align-items: center;
@@ -3386,8 +3384,6 @@ tbody tr:last-child td {
     font-size: 0.62rem;
   }
 }
-/* Calendário de Máquinas - fontes (Google Fonts locais em /vendor/google-fonts-20261020,
-   carregadas sob demanda), indicadores e Configurações > Calendário de Máquinas */
 .maq-mono,
 .maq-chip-cod,
 .maq-chip-qtd,

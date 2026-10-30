@@ -1,9 +1,12 @@
 window.Janelas = window.Janelas || {};
+
 window.Janelas.estrutura = (function () {
   var M = null;
   var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
   var EMPRESA_ID = window.Mazi.empresaId();
   var carregando = !1;
+  var tsDados = null;
+  var dadosDoBanco = !1;
   var state = {
     produtos: [],
     componentes: [],
@@ -71,8 +74,6 @@ window.Janelas.estrutura = (function () {
       console.error("Falha ao carregar roteiros:", e);
     }
   }
-  var tsDados = null;
-  var dadosDoBanco = !1;
   function exibirProdutos(produtos, ts) {
     aplicarDadosCarregados(produtos, ["Empresa: " + window.Mazi.empresaNome(), "Produtos carregados: " + produtos.length]);
     tsDados = ts;

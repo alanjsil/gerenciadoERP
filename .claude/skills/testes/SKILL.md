@@ -1,7 +1,7 @@
 ---
 name: testes
 description: >
-  Roda, interpreta e escreve testes pytest do Gerenciador MAZI (pasta tests/). Use sempre que o pedido for rodar os testes, validar uma mudança em oracle_server.py, comparar o formato das respostas antes/depois de um refactor (SNAPSHOT_PHASE), investigar um teste falhando/xfail/skip, ou criar/ajustar um teste (test_endpoints.py, test_extrato_item.py, test_estoque_analise.py, test_carga_maquina_json.py, conftest.py, _helpers.py) — mesmo que o usuário diga só "testa isso", "roda a suíte" ou "confere se não quebrou nada".
+  Roda, interpreta e escreve testes pytest do Gerenciador MAZI (pasta tests/). Use sempre que o pedido for rodar os testes, validar uma mudança em main.py ou oracle_server.py, comparar o formato das respostas antes/depois de um refactor (SNAPSHOT_PHASE), investigar um teste falhando/xfail/skip, ou criar/ajustar um teste (test_endpoints.py, test_extrato_item.py, test_estoque_analise.py, test_carga_maquina_json.py, conftest.py, _helpers.py) — mesmo que o usuário diga só "testa isso", "roda a suíte" ou "confere se não quebrou nada".
   Cobre: pytest ao vivo contra o Oracle, fixtures client/amostra, helpers assert_ok/assert_columns_rows_count/salvar_snapshot, fluxo before/after e armadilhas (objetos INVALID, serviço NSSM, escrita).
 ---
 
@@ -21,9 +21,9 @@ pytest tests -q -k extrato           # por nome
 pytest tests -q -x --tb=short        # para no primeiro erro
 ```
 
-- Não precisa do servidor rodando: o `TestClient` importa `oracle_server.app` direto e usa o `.env`
+- Não precisa do servidor rodando: o `TestClient` usa o `app` de `oracle_server` (o `conftest.py` faz `import main` antes, que registra as rotas nele) e o `.env`
   (precisa de acesso ao Oracle). **Não** é preciso reiniciar o serviço `GerenciadorMazi` para testar,
-  mas o serviço só enxerga mudanças em `oracle_server.py` depois de `nssm restart GerenciadorMazi`.
+  mas o serviço só enxerga mudanças em `main.py` ou `oracle_server.py` depois de `nssm restart GerenciadorMazi`.
 - Dependências: `pytest`, `httpx`, `fastapi`, `uvicorn`, `oracledb` (lista em
   `Claude outputs/Outros Docs/requirements.txt`).
 - Carga Máquina/Análise de Estoque podem ser lentas: nos testes use janelas curtas (7 dias), nunca a
@@ -31,7 +31,7 @@ pytest tests -q -x --tb=short        # para no primeiro erro
 
 ## Antes/depois de um refactor (`SNAPSHOT_PHASE`)
 
-1. **Antes** de mexer em `oracle_server.py`: `SNAPSHOT_PHASE=before pytest tests -q`
+1. **Antes** de mexer em `main.py` (ou `oracle_server.py`): `SNAPSHOT_PHASE=before pytest tests -q`
 2. Faça a mudança (e reinicie o processo/serviço se for testar via HTTP real).
 3. **Depois**: `SNAPSHOT_PHASE=after pytest tests -q`
 4. Compare `tests/__snapshots__/before/` com `tests/__snapshots__/after/` — só **formato** importa
@@ -47,8 +47,11 @@ pytest tests -q -x --tb=short        # para no primeiro erro
 | `test_endpoints.py`                               | um `test_*` por endpoint GET                                                                |
 | `test_extrato_item.py`, `test_estoque_analise.py` | relatórios de estoque (parte offline com `monkeypatch` + rotas ao vivo)                     |
 | `test_carga_maquina_json.py`                      | snapshot/cenários/senha da Carga Máquina (grava em `data/`)                                 |
+| `inventario_rotas.py`                             | não é teste: lista as rotas registradas (`python tests/inventario_rotas.py`); comparar antes/depois de refactor |
 
 ## Escrever um teste novo
+
+Testes que fazem `monkeypatch` em regras de negócio apontam para `main` (`import main as srv`); `db_cursor` e outros itens de infraestrutura vêm de `oracle_server`.
 
 Padrão de um endpoint de leitura:
 

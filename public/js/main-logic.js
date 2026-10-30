@@ -184,7 +184,6 @@
         var req = indexedDB.open("MaziMRP", 6);
         req.onupgradeneeded = function (e) {
           var dbc = e.target.result;
-          var tx = req.transaction;
           if (!dbc.objectStoreNames.contains("estoque")) dbc.createObjectStore("estoque", { keyPath: "chave" });
           if (!dbc.objectStoreNames.contains("estrutura"))
             dbc
@@ -199,20 +198,6 @@
           if (!dbc.objectStoreNames.contains("roteiros")) dbc.createObjectStore("roteiros", { keyPath: "codigo" });
           if (!dbc.objectStoreNames.contains("cargaMaquinaSnapshot")) dbc.createObjectStore("cargaMaquinaSnapshot", { keyPath: "id" });
           if (!dbc.objectStoreNames.contains("cargaMaquinaCenarios")) dbc.createObjectStore("cargaMaquinaCenarios", { keyPath: "id" });
-          if (dbc.objectStoreNames.contains("configuracoes")) {
-            var storeConfig = tx.objectStore("configuracoes");
-            getReq.onsuccess = function () {
-              var registro = getReq.result;
-              var mapa = (registro && registro.valor) || {};
-              Object.keys(mapa).forEach(function (numOrdem) {
-                storeVistas.put({
-                  numOrdem: numOrdem,
-                  vistoEm: mapa[numOrdem],
-                });
-              });
-              dbc.deleteObjectStore("configuracoes");
-            };
-          }
         };
         req.onsuccess = function (e) {
           resolve(e.target.result);

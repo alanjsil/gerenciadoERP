@@ -1,7 +1,7 @@
 # MPS - Plano Mestre de Produção — Cálculos e Origens
 
-> **Verificado em 2026-10-20** contra `ppcp_mps` em [`../oracle_server.py`](../oracle_server.py)
-> (rota `GET /api/ppcp/mps`) e contra o relatório `ppcpMps` em
+> **Verificado em 2026-10-29** contra `ppcp_mps` em [`../main.py`](../main.py)
+> (rota `GET /api/ppcp/mps`; desde a divisão de 2026-10-27 as rotas e CTEs moram no `main.py`) e contra o relatório `ppcpMps` em
 > [`../public/js/janelas/relatorios.js`](../public/js/janelas/relatorios.js).
 
 Relatório criado para replicar, com os dados do FOCCO3I, uma tela equivalente de outro sistema
@@ -13,8 +13,8 @@ PCP (ver o resumo no fim).
 
 A query é embrulhada por **`montar_ctes()`**: nenhuma view do OTIMIZA é lida pelo nome real.
 `montar_ctes` detecta os nomes por regex e prefixa um único `WITH ... AS (...)` com a cópia da
-definição de cada uma, mantida em `_CTES_VIEWS` no topo do `oracle_server.py`. Consequência prática:
-mexer na semântica de qualquer coluna dessas views é mexer na CTE daquele arquivo, não no objeto do
+definição de cada uma, mantida em `_CTES_VIEWS` (região "CTEs de views" do `main.py`, logo acima de `montar_ctes`). Consequência prática:
+mexer na semântica de qualquer coluna dessas views é mexer na CTE do `main.py`, não no objeto do
 banco. Vale para `MAZ_PLANEJAMENTO_PRODUCAO_VW`, `CLI_ITENS_VW`, `CLI_CONF_ITENS_VW` e as
 dependências `CLI_IPDV_VW`, `CLI_IPDC_VW`, `CLI_INFS_VW`; e as CTEs de saldo `SLD_ESTQ`,
 `SLD_ESTQ_TOT`, `SLD_ESTQ_MASC` (a query exige o bind `:empresa_id`).
@@ -35,8 +35,9 @@ Fontes:
   | `NFS_MED3M` | faturado nos últimos 3 meses ÷ 3 (`QTDE_CORRIGIDA` de `CLI_INFS_VW`, `RECEITA = 1`, `SIT_NF != 'C'`, `DT_EMIS >= ADD_MONTHS(hoje, -3)`) |
   | `NFS_MES`   | faturado no mês corrente (existe na view, **não** é usado pelo MPS)                                                                     |
 
-  A cópia em CTE **não tem** a união `TIPO='ORD_ENT'` da view real (ela depende de `TMOV_ESTQ`, que
-  não existe mais; nenhum endpoint usa esse tipo).
+  A cópia em CTE **não tem** a união `TIPO='ORD_ENT'` da view real; nenhum endpoint usa esse tipo.
+  (O comentário no código diz que `TMOV_ESTQ` "não existe mais" — isso é falso: a tabela existe e o
+  Extrato de Item a usa hoje; a omissão é uma escolha, ver `Ações pendentes.md` item 5.3.)
 
 - **`CLI_ITENS_VW`** — dados cadastrais e de planejamento do item, vindos de
   `FOCCO3I.TITENS_PLANEJAMENTO`. O endpoint lê `ITPL_CONS_MEDIO`, `ITPL_TEMPO_REP`, `ITPL_COB_SEG`,
