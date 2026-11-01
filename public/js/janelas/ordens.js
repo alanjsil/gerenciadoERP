@@ -248,7 +248,11 @@ window.Janelas.ordens = (function () {
     var enviadas = filtradasBase.filter(function (o) {
       return o.pcp;
     }).length;
-    $("ordens-contadorOrdens").textContent = pad3(total) + "/" + pad3(enviadas);
+    var almox = filtradasBase.filter(function (o) {
+      return o.almox;
+    }).length;
+    $("ordens-contadorPcp").textContent = pad3(total) + "/" + pad3(enviadas);
+    $("ordens-contadorAlmox").textContent = "Almox. " + pad3(almox);
   }
   function filtrar() {
     if (!state.ordens.length) {

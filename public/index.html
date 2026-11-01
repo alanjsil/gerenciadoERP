@@ -266,7 +266,10 @@
                       </button>
                       <button class="btn-limpar" id="ordens-btnLimpar" type="button"><i class="fa-solid fa-xmark"></i> Limpar</button>
                     </div>
-                    <div class="contador-ordens" id="ordens-contadorOrdens" title="Total de ordens / Enviadas pelo PCP">000/000</div>
+                    <div class="contador-ordens" id="ordens-contadorOrdens" title="Total de ordens / Enviadas pelo PCP">
+                      <span id="ordens-contadorPcp">000/000</span>
+                      <small id="ordens-contadorAlmox" title="Marcadas pelo Almoxarife">Almox. 000</small>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -866,6 +869,7 @@
                   <tbody id="relatorios-tbody"></tbody>
                 </table>
               </div>
+              <div class="barra-h-fixa" id="relatorios-barraH" style="display: none"><div></div></div>
               <span class="config-feedback" id="relatorios-feedback"></span>
             </div>
             <div id="relatorios-faturamento" style="display: none">

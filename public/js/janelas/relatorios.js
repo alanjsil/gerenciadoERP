@@ -560,6 +560,35 @@ window.Janelas.relatorios = (function () {
       i += span;
     }
   }
+  var barraHLigada = false;
+  function sincronizarBarraH() {
+    var wrap = $("relatorios-resultadoWrap");
+    var barra = $("relatorios-barraH");
+    if (!wrap || !barra) return;
+    if (!barraHLigada) {
+      barraHLigada = true;
+      var travado = false;
+      wrap.addEventListener("scroll", function () {
+        if (travado) return (travado = false);
+        if (barra.scrollLeft !== wrap.scrollLeft) {
+          travado = true;
+          barra.scrollLeft = wrap.scrollLeft;
+        }
+      });
+      barra.addEventListener("scroll", function () {
+        if (travado) return (travado = false);
+        if (wrap.scrollLeft !== barra.scrollLeft) {
+          travado = true;
+          wrap.scrollLeft = barra.scrollLeft;
+        }
+      });
+      window.addEventListener("resize", sincronizarBarraH);
+    }
+    var transborda = wrap.scrollWidth > wrap.clientWidth + 1;
+    barra.style.display = transborda ? "" : "none";
+    barra.firstElementChild.style.width = wrap.scrollWidth + "px";
+    barra.scrollLeft = wrap.scrollLeft;
+  }
   function renderTabela(colunasOriginais, linhas) {
     var theadRow = $("relatorios-theadRow");
     var tbody = $("relatorios-tbody");
@@ -674,6 +703,7 @@ window.Janelas.relatorios = (function () {
       }
       tbody.appendChild(tr);
     });
+    sincronizarBarraH();
   }
   function tipoItemLabel(tp) {
     return tp === "C" ? "Comprado" : tp === "T" ? "Terceirizado" : tp === "F" ? "Fabricado" : tp || "—";
