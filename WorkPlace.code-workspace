@@ -11,27 +11,27 @@
     // =========================================================
     "files.exclude": {
       // Arquivos
-      // ".env": true,
+      ".env": true,
       "data": true,
       "logs": true,
-       "*.git*": true,
+      "*.git*": true,
       "*cache*": true,
       ".claude": true,
       ".vscode": true,
-      // "backups": true,
-      // "servico": true,
-       ".mcp.json": true,
-      // "CLAUDE.md": true,
+      "backups": true,
+      "servico": true,
+      ".mcp.json": true,
+      "CLAUDE.md": true,
       // "META-INF/": true,
       // "sqlnet.log": true,
       // "config.json": true,
       "node_modules": true,
-       "opencode.json": true,
-      // "oracle_config": true,
+      "opencode.json": true,
+      "oracle_config": true,
       // ".playwright-mcp/": true,
-       "eslint.config.js": true,
-       "package-lock.json": true,
-      // "instantclient-oracle": true,
+      "eslint.config.js": true,
+      "package-lock.json": true,
+      "instantclient-oracle": true,
     },
 
     // =========================================================
@@ -176,7 +176,7 @@
     // =========================================================
     "[html]": {
       "editor.defaultFormatter": "esbenp.prettier-vscode",
-      //"editor.formatOnSave": true,
+      "editor.formatOnSave": true,
     },
 
     // =========================================================
@@ -184,7 +184,7 @@
     // =========================================================
     "[css]": {
       "editor.defaultFormatter": "esbenp.prettier-vscode",
-      //"editor.formatOnSave": true,
+      "editor.formatOnSave": true,
     },
 
     // =========================================================
@@ -192,11 +192,11 @@
     // =========================================================
     "[json]": {
       "editor.defaultFormatter": "esbenp.prettier-vscode",
-      //"editor.formatOnSave": true,
+      "editor.formatOnSave": true,
     },
     "[jsonc]": {
       "editor.defaultFormatter": "esbenp.prettier-vscode",
-      //"editor.formatOnSave": true,
+      "editor.formatOnSave": true,
     },
 
     // =========================================================
@@ -204,7 +204,7 @@
     // =========================================================
     "[markdown]": {
       "editor.defaultFormatter": "esbenp.prettier-vscode",
-      //"editor.formatOnSave": true,
+      "editor.formatOnSave": true,
       "diffEditor.ignoreTrimWhitespace": false,
     },
 

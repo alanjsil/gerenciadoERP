@@ -171,6 +171,12 @@ def root_mobile():
     resp.delete_cookie("mazi_forcar_desktop")
     return resp
 
+@app.get("/ordens", response_class=HTMLResponse)
+def pagina_ordens_abertas():
+    # Pagina extra (HTML unico, CSS/JS inline): lista de OFA/OFM em aberto com
+    # data e hora de emissao. Consome /api/ordens-producao/abertas-emissao.
+    return _pagina("public/ordens.html")
+
 @app.get("/.well-known/appspecific/com.chrome.devtools.json", include_in_schema=False)
 def chrome_devtools():
     # O Chrome DevTools pede este arquivo (Workspaces automatico) em localhost;
@@ -3644,6 +3650,39 @@ def ordens_producao_listar(empresa_id: int = 1):
             })
         return {"ordens": ordens, "count": len(ordens)}
 
+@app.get("/api/ordens-producao/abertas-emissao")
+@rota_api
+def ordens_producao_abertas_emissao(empresa_id: int = 1):
+    # Pagina /ordens: OFA/OFM abertas (FINAL=0) com data e hora de emissao.
+    # TORDENS.DT_EMISSAO e' DATE mas sempre vem 00:00:00 (so guarda o dia); a hora
+    # real esta em CREATED_ON (momento em que o ERP gravou a ordem). Conferido em
+    # 2026-11-04: nas 469 ordens abertas OFA/OFM TRUNC(CREATED_ON) = DT_EMISSAO.
+    # Datas/horas saem como texto do proprio Oracle (TO_CHAR) para nao depender de
+    # fuso do cliente. Sem filtro por funcao em coluna do WHERE.
+    with db_cursor() as (conn, cursor):
+        cursor.execute(montar_ctes("""
+            SELECT o.NUM_ORDEM, o.TIPO_ORDEM, z.COD_ITEM, z.ITEM_DESC_TECNICA,
+                   TO_CHAR(o.DT_EMISSAO, 'DD/MM/YYYY') DT_EMIS,
+                   TO_CHAR(o.CREATED_ON, 'HH24:MI:SS') HR_EMIS,
+                   TO_CHAR(o.CREATED_ON, 'YYYY-MM-DD"T"HH24:MI:SS') EMIS_ISO,
+                   o.CREATED_BY
+              FROM FOCCO3I.TORDENS o
+              JOIN CLI_ITENS_VW z ON z.ITPL_ID = o.ITPL_ID
+             WHERE o.EMPR_ID = :empresa_id
+               AND o.FINAL = 0
+               AND o.TIPO_ORDEM IN ('OFA', 'OFM')
+             ORDER BY o.CREATED_ON DESC, o.NUM_ORDEM DESC
+        """), {"empresa_id": empresa_id})
+        rows = cursor.fetchall()
+    ordens = [{
+        "numOrdem": num, "tipoOrdem": tipo, "codItem": cod, "descricao": desc or "",
+        "dtEmissao": dt_emis or "", "hrEmissao": hr_emis or "", "emissaoIso": iso or "",
+        # CREATED_BY vem como "ALAN (MAZI27) / pcp2 / MAZI\\MAZI27": o nome e' o que
+        # vem antes do primeiro " (" ; o texto inteiro vai junto para o tooltip.
+        "usuario": (criado_por or "").split(" (")[0].strip(), "usuarioCompleto": criado_por or "",
+    } for (num, tipo, cod, desc, dt_emis, hr_emis, iso, criado_por) in rows]
+    return {"ordens": ordens, "count": len(ordens)}
+
 @app.get("/api/ordens-producao/detalhe")
 @rota_api
 def ordens_producao_detalhe(num_ordem: str, empresa_id: int = 1):
@@ -3656,7 +3695,8 @@ def ordens_producao_detalhe(num_ordem: str, empresa_id: int = 1):
                    z.COD_ITEM, z.ITEM_DESC_TECNICA, z.COD_UNID_MED,
                    o.TMASC_ITEM_ID,
                    o.QTDE, o.QTDE_ENTREGUE, o.QTDE_PENDENTE, o.QTDE_REFUGO,
-                   o.DT_INICIAL, o.DT_FINAL, o.DT_EMISSAO, o.DT_LIBERACAO
+                   o.DT_INICIAL, o.DT_FINAL, o.DT_EMISSAO, o.DT_LIBERACAO,
+                   o.CREATED_BY, TO_CHAR(o.CREATED_ON, 'HH24:MI:SS')
               FROM FOCCO3I.TORDENS o
               JOIN CLI_ITENS_VW z ON z.ITPL_ID = o.ITPL_ID
              WHERE o.NUM_ORDEM = :num_ordem
@@ -3668,7 +3708,8 @@ def ordens_producao_detalhe(num_ordem: str, empresa_id: int = 1):
             raise HTTPException(status_code=404, detail="Ordem aberta não encontrada para essa empresa/número.")
         (oid, num_ordem_v, tipo_ordem, situacao, cod_item, desc_tecnica, cod_unid_med,
          tmasc_item_id, qtde, qtde_entregue, qtde_pendente, qtde_refugo,
-         dt_inicial, dt_final, dt_emissao, dt_liberacao) = cab
+         dt_inicial, dt_final, dt_emissao, dt_liberacao,
+         criado_por, criado_em) = cab
         ordem_id = oid
 
         cursor.execute("""
@@ -3849,6 +3890,8 @@ def ordens_producao_detalhe(num_ordem: str, empresa_id: int = 1):
             "dtFinalTs": _ts_ms(dt_final),
             "dtEmissao": _fmt_data_br(dt_emissao),
             "dtLiberacao": _fmt_data_br(dt_liberacao),
+            "criadoPor": (criado_por or "").split(" / ")[0].strip(),
+            "criadoEm": criado_em or "",
             "percentualConcluido": round(qtde_entregue_f / qtde_f * 100) if qtde_f > 0 else 0,
             "totalComponentes": len(componentes),
             "totalApontamentos": total_apontamentos,
@@ -4455,6 +4498,217 @@ def listar_empresas():
         """)
         rows = [{"id": int(r[0]), "nome": r[1]} for r in cursor.fetchall()]
     return rows
+#endregion
+
+#region Rotas: Origem das demandas do MRP (drill down OCP -> OF -> ... -> produto final)
+# O que faz: para cada OCP (ordem de compra planejada) do ultimo calculo gravado de um plano
+# (FOCCO3I.TPERFIL_ITENS), descobre QUEM gerou a necessidade:
+#   1o nivel = a demanda (DD) do mesmo item, com a mesma data de entrega do OCP, imediatamente
+#              antes dele - a REFERENCIA dela ("OFA.27677621") e' a OF que consome o material.
+#   ultimo nivel = sobe de OF em OF: no perfil do item da OF procura as demandas com a mesma data
+#              de fim da OF; se a referencia for outra OF continua subindo; termina numa OFM
+#              (maquina/produto final), num pedido (DC) ou numa demanda sem OF (DE/DP/DI).
+# Tambem funciona com a OFP (ordem de fabricacao planejada) como assunto (?tipo=OFP): a OFP ja e' um "no" da
+# cadeia acima, entao basta listar seus pais (demandas do item dela na mesma data de fim); e' o caso mais
+# confiavel (a OFP e' posicionada pelo proprio MRP, a data casa quase sempre).
+# Limitacao: a TPERFIL_ITENS nao grava a ligacao OF filha -> OF pai; ela e' inferida por item + data.
+# OFs antigas ou com data ajustada podem nao achar o pai (campo "topo_inferido": false/true no front).
+
+_OMRP_TIPOS_OF = ("OFA", "OFM", "OFP")
+_OMRP_TIPOS_DEM = ("DD", "DP", "DC", "DE", "DI")
+_OMRP_TIPOS_ASSUNTO = ("OCP", "OFP")   # o que o relatorio explica: compras planejadas ou fabricacao planejada
+_OMRP_MAX_NIVEIS = 15
+_OMRP_TTL_S = int(os.environ.get("ORIGEM_MRP_TTL_S", "300"))
+_omrp_cache = {}
+_omrp_lock = threading.Lock()
+
+def _omrp_data(v):
+    return v.strftime("%Y-%m-%d") if v else None
+
+def _omrp_parse_of(ref):
+    # "OFA.27677621" -> ("OFA", "27677621"); qualquer outra coisa (pedido "13779.58720.4") -> None
+    if ref and len(ref) > 4 and ref[:2] == "OF" and ref[3] == "." and ref[4:].isascii() and ref[4:].isdigit():
+        return ref[:3], ref[4:]
+    return None
+
+def _omrp_montar(linhas, extras=None, tipo="OCP"):
+    """
+    Funcao pura (sem banco) - recebe as linhas do plano e devolve (itens, ofs, pendentes).
+    tipo: "OCP" (assunto = compra planejada) ou "OFP" (assunto = ordem de fabricacao planejada).
+    linhas: tuplas (ID, TIPO_ORD_DEM, REFERENCIA, DT_INICIO, DT_FIM, QTDE, ESTQ_PROJETADO, ITPL_ID, COD_ITEM, DESCR)
+    extras: {num_ordem: {"tipo","cod","desc","qtde","dt_fim"}} para OFs que nao tem linha no plano (vem de TORDENS)
+    pendentes: numeros de OF citados como demanda mas sem dados (a rota consulta TORDENS e chama de novo).
+    """
+    extras = extras or {}
+    dem_por_item, of_por_num, brutos = {}, {}, []
+    for r in linhas:
+        tp = r[1]
+        if tp in _OMRP_TIPOS_DEM:
+            dem_por_item.setdefault(r[7], []).append(r)
+        elif tp in _OMRP_TIPOS_OF:
+            of_por_num.setdefault(str(r[2]).strip(), r)
+        if tp == tipo:
+            brutos.append(r)
+
+    ofs, pendentes = {}, set()
+
+    def no_of(tipo_ref, num, pilha):
+        sup = of_por_num.get(num)
+        ext = extras.get(num)
+        tipo = sup[1] if sup else (ext["tipo"] if ext else tipo_ref)
+        chave = f"{tipo}.{num}"
+        if chave in ofs:
+            return chave
+        info = {"tipo": tipo, "num": num, "cod": None, "desc": None, "qtde": None, "dt_fim": None,
+                "pais": [], "topos": [], "topo_inferido": False}
+        ofs[chave] = info
+        if sup:
+            info.update(cod=sup[8], desc=sup[9], qtde=sup[5], dt_fim=_omrp_data(sup[4]))
+        elif ext:
+            info.update(cod=ext["cod"], desc=ext["desc"], qtde=ext["qtde"], dt_fim=_omrp_data(ext["dt_fim"]))
+        else:
+            pendentes.add(num)
+        topos = []
+        if sup and len(pilha) < _OMRP_MAX_NIVEIS:
+            vistos = set()
+            for d in dem_por_item.get(sup[7], []):
+                if d[4] != sup[4] or (d[1], d[2]) in vistos:   # so demandas na mesma data de fim da OF
+                    continue
+                vistos.add((d[1], d[2]))
+                p = _omrp_parse_of(d[2])
+                if p:
+                    pk = no_of(p[0], p[1], pilha | {chave})
+                    if pk == chave or pk in pilha:
+                        continue
+                    info["pais"].append({"of": pk, "qtde": d[5]})
+                    topos.extend(ofs[pk]["topos"])
+                else:
+                    t = f"{d[1]}:{d[2] or ''}"
+                    info["pais"].append({"dem": d[1], "ref": d[2], "qtde": d[5]})
+                    topos.append(t)
+        if not topos:
+            topos = [chave]
+            # OF sem pai: se for OFM, e' o topo (maquina). Se for OFA/OFP de um subconjunto (codigo 30.*),
+            # o pai provavelmente existe e so nao foi achado (data ajustada) -> marca "pai nao identificado".
+            # OFA/OFP de produto final (codigo sem 30., ex.: SHM20T, CTC) e' topo legitimo.
+            info["topo_inferido"] = tipo != "OFM" and str(info["cod"] or "30.").startswith("30.")
+        info["topos"] = list(dict.fromkeys(topos))
+        return chave
+
+    def item_base(o):
+        return {"id": o[0], "ref": str(o[2]), "chave": None, "cod_item": o[8], "descricao": o[9], "qtde": o[5],
+                "dt_inicio": _omrp_data(o[3]), "dt_fim": _omrp_data(o[4]), "estq_projetado": o[6],
+                "origem": "ESTOQUE", "gerador": None, "dem": None, "topos": [], "_itpl": o[7]}
+
+    itens = []
+    for o in brutos:
+        item = item_base(o)
+        if tipo == "OFP":
+            # o assunto e' a propria OFP: seus pais sao as demandas do item dela na data de fim (no_of ja os acha)
+            k = no_of("OFP", str(o[2]).strip(), frozenset())
+            item["chave"] = k
+            pais = ofs[k]["pais"]
+            pai_of = next((p for p in pais if "of" in p), None)
+            pai_dem = next((p for p in pais if "dem" in p), None)
+            if pai_of:
+                item.update(origem="OF", gerador=pai_of["of"], topos=ofs[k]["topos"], qtde_dem=pai_of["qtde"])
+            elif pai_dem:
+                item.update(origem="PEDIDO" if pai_dem["dem"] == "DC" else "DEMANDA",
+                            dem={"tipo": pai_dem["dem"], "ref": pai_dem["ref"], "qtde": pai_dem["qtde"]},
+                            topos=ofs[k]["topos"], qtde_dem=pai_dem["qtde"])
+            # sem nenhuma demanda na data: o MRP planejou a OFP para reposicao de estoque (origem ESTOQUE)
+        else:
+            cands = [d for d in dem_por_item.get(o[7], []) if d[4] == o[4] and d[0] < o[0]]
+            cands.sort(key=lambda d: d[0], reverse=True)
+            ger = next((d for d in cands if d[1] == "DD"), cands[0] if cands else None)
+            if ger:
+                p = _omrp_parse_of(ger[2])
+                if p:
+                    k = no_of(p[0], p[1], frozenset())
+                    item.update(origem="OF", gerador=k, topos=ofs[k]["topos"], qtde_dem=ger[5])
+                else:
+                    item.update(origem="PEDIDO" if ger[1] == "DC" else "DEMANDA",
+                                dem={"tipo": ger[1], "ref": ger[2], "qtde": ger[5]},
+                                topos=[f"{ger[1]}:{ger[2] or ''}"], qtde_dem=ger[5])
+        itens.append(item)
+    return itens, ofs, pendentes
+
+def _omrp_consultar(plano, empresa_id, tipo="OCP"):
+    with db_cursor() as (conn, cursor):
+        cursor.arraysize = 5000
+        cursor.execute("""
+            SELECT p.ID, p.TIPO_ORD_DEM, p.REFERENCIA, p.DT_INICIO, p.DT_FIM, p.QTDE, p.ESTQ_PROJETADO,
+                   p.ITPL_ID, t.COD_ITEM, NVL(ti.DESC_TECNICA, ti.DESC_RESUM)
+              FROM FOCCO3I.TPERFIL_ITENS p
+              JOIN FOCCO3I.TITENS_PLANEJAMENTO t ON t.ID = p.ITPL_ID
+              LEFT JOIN FOCCO3I.TITENS_EMPR te ON te.ID = t.ITEMPR_ID
+              LEFT JOIN FOCCO3I.TITENS ti ON ti.ID = te.ITEM_ID
+             WHERE p.PLANO_ID = :plano AND p.EMPR_ID = :empresa_id
+               AND p.TIPO_ORD_DEM IN ('OCP','DD','DP','DC','DE','DI','OFA','OFM','OFP')
+             ORDER BY p.ID
+        """, {"plano": plano, "empresa_id": empresa_id})
+        linhas = cursor.fetchall()
+        itens, ofs, pend = _omrp_montar(linhas, None, tipo)
+
+        extras = {}
+        pend = sorted(pend)
+        for i in range(0, len(pend), 500):          # OFs citadas mas fora do plano: busca em TORDENS
+            lote = pend[i:i + 500]
+            binds = {"empresa_id": empresa_id}
+            for j, n in enumerate(lote):
+                binds[f"n{j}"] = int(n)   # NUM_ORDEM e' NUMBER: comparar como numero, nunca TO_CHAR(coluna) (ver abaixo)
+            # Desempenho: TORDENS tem indice unico (EMPR_ID, NUM_ORDEM). Com TO_CHAR(o.NUM_ORDEM) no WHERE o
+            # indice nao era usado e cada lote de 500 varria a tabela inteira; so' o SELECT pode converter.
+            cursor.execute(f"""
+                SELECT o.TIPO_ORDEM, o.NUM_ORDEM, t.COD_ITEM, NVL(ti.DESC_TECNICA, ti.DESC_RESUM), o.QTDE, o.DT_FINAL
+                  FROM FOCCO3I.TORDENS o
+                  JOIN FOCCO3I.TITENS_PLANEJAMENTO t ON t.ID = o.ITPL_ID
+                  LEFT JOIN FOCCO3I.TITENS_EMPR te ON te.ID = t.ITEMPR_ID
+                  LEFT JOIN FOCCO3I.TITENS ti ON ti.ID = te.ITEM_ID
+                 WHERE o.EMPR_ID = :empresa_id AND o.NUM_ORDEM IN ({",".join(':n%d' % j for j in range(len(lote)))})
+            """, binds)
+            for tp, num, cod, desc, qtde, dt in cursor.fetchall():
+                extras[str(int(num))] = {"tipo": tp, "cod": cod, "desc": desc, "qtde": qtde, "dt_fim": dt}
+        if extras:
+            itens, ofs, _ = _omrp_montar(linhas, extras, tipo)
+
+        # classe (grupo de item) e unidade de medida dos itens do assunto (OCP ou OFP)
+        cursor.execute("""
+            SELECT P.ID, TCI.COD_GRP_ITE, TM.COD_UNID_MED
+              FROM FOCCO3I.TITENS_PLANEJAMENTO P
+              LEFT JOIN FOCCO3I.TITENS_SUPRIMENTOS S ON S.ITEMPR_ID = P.ITEMPR_ID
+              LEFT JOIN FOCCO3I.TGRP_CLAS_ITE TCI ON TCI.ID = S.GRP_CLAS_ID
+              LEFT JOIN FOCCO3I.TITENS_ESTOQUE TE ON TE.ITEMPR_ID = P.ITEMPR_ID
+              LEFT JOIN FOCCO3I.TUNID_MED TM ON TM.ID = TE.UNID_MED_ID
+             WHERE P.ID IN (SELECT DISTINCT ITPL_ID FROM FOCCO3I.TPERFIL_ITENS
+                             WHERE PLANO_ID = :plano AND EMPR_ID = :empresa_id AND TIPO_ORD_DEM = :tipo)
+        """, {"plano": plano, "empresa_id": empresa_id, "tipo": tipo})
+        cls = {}
+        for itpl, classe, um in cursor.fetchall():
+            cls.setdefault(itpl, (classe, um))
+        for o in itens:
+            classe, um = cls.get(o.pop("_itpl"), (None, None))
+            o["classe"], o["um"] = classe, um
+        return itens, ofs, len(linhas)
+
+@app.get("/api/perfil-item/origem-mrp")
+@rota_api
+def perfil_item_origem_mrp(plano: int, empresa_id: int = 1, forcar: int = 0, tipo: str = "OCP"):
+    tipo = tipo.upper()
+    if tipo not in _OMRP_TIPOS_ASSUNTO:
+        raise HTTPException(status_code=400, detail="tipo deve ser OCP ou OFP")
+    chave = (plano, empresa_id, tipo)
+    agora = time.time()
+    with _omrp_lock:
+        hit = _omrp_cache.get(chave)
+    if hit and not forcar and agora - hit["ts"] < _OMRP_TTL_S:
+        return hit["dados"]
+    itens, ofs, n_linhas = _omrp_consultar(plano, empresa_id, tipo)
+    dados = {"plano": plano, "tipo": tipo, "gerado_em": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+             "linhas_plano": n_linhas, "count": len(itens), "itens": itens, "ofs": ofs}
+    with _omrp_lock:
+        _omrp_cache[chave] = {"ts": agora, "dados": dados}
+    return dados
 #endregion
 
 if __name__ == "__main__":

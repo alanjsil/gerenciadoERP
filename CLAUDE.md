@@ -93,6 +93,12 @@ sempre com janela de 7 dias, para não varrer o razão inteiro). A fixture `amos
 Extrato está `xfail(strict)` por bug real: data inválida volta 500 em vez de 400. Não há teste de front
 nem da janela padrão de 365 d da Análise de Estoque (pendência 9.3).
 
+**Testes da Origem das Demandas do MRP (2026-11-04):** `tests/test_origem_mrp.py`. Offline: `_omrp_parse_of`,
+`_omrp_montar` (a regra de inferência, com linhas sintéticas), `_omrp_consultar` com cursor falso (forma
+da consulta e lotes de 500 — falha se `TO_CHAR` voltar ao `WHERE` de `TORDENS`) e o cache da rota. Ao vivo:
+contrato e invariantes (OCP e OFP) com o **plano oficial, o 10** (plano grande pode levar dezenas de
+segundos). Para rodar só a parte offline: `pytest tests/test_origem_mrp.py -q -k "parse or montar or consultar or rota_"`.
+
 Fora dessa suíte, continue validando mudanças pontuais batendo no endpoint com curl/navegador e,
 quando possível, conferindo suposições sobre a forma de uma tabela contra o banco real via o MCP
 `oracle` antes de escrever uma query nova. Para mudança em `public/js/`, `node --check
@@ -243,6 +249,20 @@ atendimento por máquina, lista de ordens sem produção); feriados vêm da conf
 Máquina (`CargaComum.configGet("feriados")`). As fontes (IBM Plex Mono, Big Shoulders Display) são
 Google Fonts **baixadas** para `public/vendor/google-fonts-20261020/` (`Mazi.LIBS.fontes`), não CDN.
 
+**Origem das Demandas do MRP (Relatórios > Perfil do Item, desde 2026-11-04)**: para cada compra planejada
+(OCP) do último cálculo de um plano, mostra a cadeia OCP → OF que consome → ... → produto final/pedido.
+Um seletor no topo troca o assunto para **ordens de fabricação planejadas (OFP)** (`?tipo=OFP`): a própria OFP
+é a raiz e seus pais são as demandas do item dela na data de fim. Plano padrão da tela: **10** (o oficial).
+Rota `GET /api/perfil-item/origem-mrp?tipo=OCP|OFP` (`def`, só leitura, sem senha, cache em memória por
+`(plano, empresa_id, tipo)` de 300 s, `forcar=1` ignora), na região `Rotas: Origem das demandas do MRP` do
+`main.py`; devolve um JSON próprio (`itens` + `ofs`), **não** `{columns, rows, count}`. Lê `FOCCO3I.TPERFIL_ITENS` (linhas `OCP`, `DD`,
+`DC/DE/DP/DI`, `OFA/OFM/OFP`) e só a ligação OF filha → OF pai é **inferida** (item + mesma data de fim da OF):
+a tabela não a grava. Funciona para OFs planejadas (`OFP`, ~99%) mas falha com frequência nas firmes (`OFA`,
+38–65% casam), que aparecem como "pai não identificado". Regra geral aprendida aqui: **nunca aplique função
+na coluna do `WHERE`** (`TO_CHAR(NUM_ORDEM)` impedia o índice único `EMPR_ID+NUM_ORDEM` de `TORDENS` e cada lote
+varria a tabela); converta o bind. Detalhes, números medidos e ideias em
+`Claude outputs/funcao-relatorio-origem-mrp.md`.
+
 Coisas importantes que não ficam óbvias lendo um endpoint isolado:
 
 - **`CLI_ITENS_VW`** é uma view Oracle grande, pré-existente, com dado cadastral/de planejamento do
@@ -360,7 +380,7 @@ atribuída a `window.Janelas.<nome>`, expondo `{ montar, ativar, desativar }`:
 `window-manager.js` controla a troca de aba (`WindowManager.ativarJanela(nome)`), alterna a
 visibilidade de `.janela`, e persiste a última aba aberta em `localStorage`. Janelas (o array
 `JANELAS_VALIDAS` é a lista canônica): `estoque`, `ordens`, `estrutura`, `cargamaquina`,
-`pdvenda`, `pdcompra`, `relatorios`, `config`. Os relatórios com painel próprio têm módulos à parte, carregados pela janela `relatorios`: `relatorios-estoque.js` (`window.RelatorioEstoque`, Análise de Estoque) e `relatorios-maquinas.js` (`window.RelatorioMaquinas`, Calendário de Máquinas).
+`pdvenda`, `pdcompra`, `relatorios`, `config`. Os relatórios com painel próprio têm módulos à parte, carregados pela janela `relatorios`: `relatorios-estoque.js` (`window.RelatorioEstoque`, Análise de Estoque) `relatorios-maquinas.js` (`window.RelatorioMaquinas`, Calendário de Máquinas) e `relatorios-origem-mrp.js` (`window.RelatorioOrigemMrp`, Origem das Demandas do MRP). `xlsx-simples.js` (`window.XlsxSimples.montar(abas)`) é um gerador de .xlsx sem biblioteca, carregado antes do módulo da Origem e reutilizável por outros relatórios. **Relatório "dashboard" do hub** (esses três): entrada em `RELATORIOS` com `dashboard: "<nome>"`, seção própria `#relatorios-<nome>` no `index.html` e módulo com `abrir()`/`voltar()`; o clique é ligado em `montarHub()` de `relatorios.js`.
 
 A janela **`cargamaquina`** agenda _forward_ (fill-forward) as ordens abertas reais do ERP. (Existiu uma
 janela `planoalvo`, agendamento _backward_ por data-alvo, removida em 2026-10-09 por ser tentativa não
@@ -534,6 +554,10 @@ sobe um nível (`../main.py`).
   `TCUSTO_ESTQ`/`TMOV_ESTQ`/`TTP_MOV_ESTQ` (o item liga por `ITESTQ_ID` → `TITENS_ESTOQUE.ID`, não
   `TITENS`/`TITENS_EMPR`), com filtro de depósito, máscara, cor por tipo de movimento e os ganchos novos
   do framework (`endpointSugestoes`, `linhaClasseFn`, `colunasTexto`, `colunasMoeda`).
+- `Claude outputs/funcao-relatorio-origem-mrp.md` documenta o relatório **Origem das Demandas do MRP**
+  (Relatórios > Perfil do Item): a regra de inferência da cadeia de OFs, o que a `TPERFIL_ITENS` grava e não
+  grava (`NUM_ORD_PAI`, `ID_ORD_GERACAO`), a confiabilidade medida nos planos 10 e 25, o contrato da rota, a
+  lição de desempenho em `TORDENS` e o que falta (seção 10 de `Ações pendentes.md`).
 - `Claude outputs/plano-estabilidade-servidor-24x7.md` documenta o diagnóstico de "o servidor para
   de responder depois de ficar ocioso" e as mudanças feitas em 2026-09-30 (rotas `def`, pool com
   ping/timeouts, `/api/health`, serviço NSSM + watchdog em `servico/`), com o roteiro para confirmar

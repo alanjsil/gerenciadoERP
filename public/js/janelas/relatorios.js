@@ -19,7 +19,13 @@ window.Janelas.relatorios = (function () {
   var faturamentoToken = 0;
   var senhaFaturamentoMensal = null;
   var EMPRESA_ID = window.Mazi.empresaId();
-  var GRUPOS_ICONE = { PPCP: "fa-industry", Fiscal: "fa-file-invoice-dollar", Financeiro: "fa-sack-dollar", Suprimentos: "fa-truck-field", "Perfil do Item": "fa-id-card" };
+  var GRUPOS_ICONE = {
+    PPCP: "fa-industry",
+    Fiscal: "fa-file-invoice-dollar",
+    Financeiro: "fa-sack-dollar",
+    Suprimentos: "fa-truck-field",
+    "Perfil do Item": "fa-id-card",
+  };
   function hojeISO() {
     var d = new Date();
     return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
@@ -94,7 +100,12 @@ window.Janelas.relatorios = (function () {
       colunasOcultas: ["PROCEDENCIA", "MASCARA"],
       badgeInlineDescricao: ["MASCARA"],
       statusFn: statusMps,
-      statusColunas: { critico: ["PROJ_QTDE", "COBERTURA_MES"], atencao: ["ORDENS", "NEC_PROD_POLITICA"], excedente: ["ORDENS", "COBERTURA_MES"], "sem-parametro": ["MED_VENDA", "COBERTURA_MES"] },
+      statusColunas: {
+        critico: ["PROJ_QTDE", "COBERTURA_MES"],
+        atencao: ["ORDENS", "NEC_PROD_POLITICA"],
+        excedente: ["ORDENS", "COBERTURA_MES"],
+        "sem-parametro": ["MED_VENDA", "COBERTURA_MES"],
+      },
       filtrosCliente: [
         {
           nome: "status",
@@ -150,7 +161,12 @@ window.Janelas.relatorios = (function () {
           },
         },
       ],
-      colunasLabels: { COD_ITEM: "Código", ITEM_DESC_TECNICA: "Descrição", NUM_ORDEM: "Ordem", ITPL_COD_FUNC: "Planejador" },
+      colunasLabels: {
+        COD_ITEM: "Código",
+        ITEM_DESC_TECNICA: "Descrição",
+        NUM_ORDEM: "Ordem",
+        ITPL_COD_FUNC: "Planejador",
+      },
       colunasOcultas: ["MASCARA"],
       badgeInlineDescricao: ["MASCARA"],
       filtroSoCodigo: !0,
@@ -162,8 +178,20 @@ window.Janelas.relatorios = (function () {
       label: "Posição de Planejamento por Estrutura",
       endpoint: "/api/ppcp/posicao-estrutura",
       params: [
-        { nome: "cod_item", label: "Buscar item para explodir a estrutura.", tipo: "itemMascara", obrigatorio: !0 },
-        { nome: "quantidade", label: "Quantidade desejada", tipo: "number", obrigatorio: !0, padrao: 1, inteiro: !0 },
+        {
+          nome: "cod_item",
+          label: "Buscar item para explodir a estrutura.",
+          tipo: "itemMascara",
+          obrigatorio: !0,
+        },
+        {
+          nome: "quantidade",
+          label: "Quantidade desejada",
+          tipo: "number",
+          obrigatorio: !0,
+          padrao: 1,
+          inteiro: !0,
+        },
       ],
       buscarAoAbrir: !1,
       ocultarBuscaGeral: !0,
@@ -173,7 +201,17 @@ window.Janelas.relatorios = (function () {
       colunaIndentacao: "NUM_LLC",
       permiteMultiplosItens: !0,
       endpointMultiplosItens: "/api/ppcp/posicao-itens",
-      colunasLabels: { NUM_LLC: "LLC", COD_ITEM: "Código", DESCRICAO: "Descrição", MASCARA: "Máscara", NECESSIDADE: "Necessidade", ESTOQUE: "Estoque", OF: "OF", OC: "OC", SALDO: "Saldo" },
+      colunasLabels: {
+        NUM_LLC: "LLC",
+        COD_ITEM: "Código",
+        DESCRICAO: "Descrição",
+        MASCARA: "Máscara",
+        NECESSIDADE: "Necessidade",
+        ESTOQUE: "Estoque",
+        OF: "OF",
+        OC: "OC",
+        SALDO: "Saldo",
+      },
       colunasOcultas: ["TIPO_ITEM"],
       statusFn: statusPosicaoEstrutura,
       statusColunas: { critico: ["SALDO"], atencao: ["ESTOQUE", "OF", "OC"] },
@@ -186,7 +224,10 @@ window.Janelas.relatorios = (function () {
             { value: "", label: "Todos" },
             { value: "critico", label: "Com faltas" },
             { value: "atencao", label: "Em atenção (cobre só com OF/OC)" },
-            { value: "critico,atencao", label: "Faltas + Atenção (precisa de ação)" },
+            {
+              value: "critico,atencao",
+              label: "Faltas + Atenção (precisa de ação)",
+            },
           ],
           aplicar: function (linha, colunas, valor) {
             if (!valor) return !0;
@@ -231,25 +272,49 @@ window.Janelas.relatorios = (function () {
       label: "Dados de Planejamento",
       nota: "Mantido pois contém colunas exclusivas não presentes no MPS: Unidade de Medida, Tipo (Comprado/Fabricado/Terceirizado), Configurável, Situação, Grupo de Classificação, Lote Máximo e Agrupamento. Use este relatório para consultar o cadastro completo de todos os itens, incluindo aqueles sem movimentação no período.",
       endpoint: "/api/ppcp/dados-planejamento",
-      colunasLabels: { COD_ITEM: "Código", DESC_TECNICA: "Descrição", COD_UNID_MED: "UM.", COD_GRP_ITE: "Cód. Grupo", DESCRICAO: "Desc. do Grupo" },
+      colunasLabels: {
+        COD_ITEM: "Código",
+        DESC_TECNICA: "Descrição",
+        COD_UNID_MED: "UM.",
+        COD_GRP_ITE: "Cód. Grupo",
+        DESCRICAO: "Desc. do Grupo",
+      },
       filtroSoCodigo: !0,
     },
-    { id: "ppcpCalendarioMaquinas", grupo: "PPCP", label: "Calendário de Máquinas", dashboard: "calendarioMaquinas" },
+    {
+      id: "ppcpCalendarioMaquinas",
+      grupo: "PPCP",
+      label: "Calendário de Máquinas",
+      dashboard: "calendarioMaquinas",
+    },
     {
       id: "fiscalNotasEntrada",
       grupo: "Fiscal",
       label: "Notas Fiscais de Entrada",
       endpoint: "/api/fiscal/notas-entrada",
       params: [
-        { nome: "cod_item", label: "Buscar por código do item...", tipo: "busca" },
-        { nome: "fornecedor", label: "Buscar por nome do fornecedor...", tipo: "busca" },
+        {
+          nome: "cod_item",
+          label: "Buscar por código do item...",
+          tipo: "busca",
+        },
+        {
+          nome: "fornecedor",
+          label: "Buscar por nome do fornecedor...",
+          tipo: "busca",
+        },
         { nome: "num_nf", label: "Buscar por número da NF...", tipo: "busca" },
         { nome: "dt_ini", label: "De", tipo: "date", padrao: "1900-01-01" },
         { nome: "dt_fim", label: "Até", tipo: "date" },
       ],
       buscarAoAbrir: !1,
       ocultarBuscaGeral: !0,
-      colunasLabels: { COD_ITEM: "Código", ITEM_DESC: "Descrição", NUM_NF: "Nº NF", FORNECEDOR: "Fornecedor" },
+      colunasLabels: {
+        COD_ITEM: "Código",
+        ITEM_DESC: "Descrição",
+        NUM_NF: "Nº NF",
+        FORNECEDOR: "Fornecedor",
+      },
     },
     {
       id: "fiscalNotasSaida",
@@ -257,17 +322,37 @@ window.Janelas.relatorios = (function () {
       label: "Notas Fiscais de Saída",
       endpoint: "/api/fiscal/notas-saida",
       params: [
-        { nome: "cod_item", label: "Buscar por código do item...", tipo: "busca" },
-        { nome: "cliente", label: "Buscar por nome do cliente...", tipo: "busca" },
+        {
+          nome: "cod_item",
+          label: "Buscar por código do item...",
+          tipo: "busca",
+        },
+        {
+          nome: "cliente",
+          label: "Buscar por nome do cliente...",
+          tipo: "busca",
+        },
         { nome: "num_nf", label: "Buscar por número da NF...", tipo: "busca" },
         { nome: "dt_ini", label: "De", tipo: "date", padrao: "1900-01-01" },
         { nome: "dt_fim", label: "Até", tipo: "date" },
       ],
       buscarAoAbrir: !1,
       ocultarBuscaGeral: !0,
-      colunasLabels: { COD_ITEM: "Código", ITEM_DESC: "Descrição", MASCARA: "Máscara", NUM_NF: "Nº NF", CLIENTE: "Cliente", QTDE: "Qtde" },
+      colunasLabels: {
+        COD_ITEM: "Código",
+        ITEM_DESC: "Descrição",
+        MASCARA: "Máscara",
+        NUM_NF: "Nº NF",
+        CLIENTE: "Cliente",
+        QTDE: "Qtde",
+      },
     },
-    { id: "fiscalFaturamento", grupo: "Fiscal", label: "Faturamento", dashboard: !0 },
+    {
+      id: "fiscalFaturamento",
+      grupo: "Fiscal",
+      label: "Faturamento",
+      dashboard: !0,
+    },
     {
       id: "perfilItemListar",
       grupo: "Perfil do Item",
@@ -288,9 +373,20 @@ window.Janelas.relatorios = (function () {
           },
         },
       ],
-      colunasLabels: { COD_ITEM: "Código", DESC_ITEM: "Descrição", MASCARA: "Conf", CLASSE: "Class" },
+      colunasLabels: {
+        COD_ITEM: "Código",
+        DESC_ITEM: "Descrição",
+        MASCARA: "Conf",
+        CLASSE: "Class",
+      },
       colunasOcultas: ["ITEMPR_ID", "TMASC_ITEM_ID"],
       linhaClicavelPerfilItem: !0,
+    },
+    {
+      id: "perfilItemOrigemMrp",
+      grupo: "Perfil do Item",
+      label: "Origem das Demandas do MRP",
+      dashboard: "origemMrp",
     },
     {
       id: "suprimentosFaltas",
@@ -359,17 +455,34 @@ window.Janelas.relatorios = (function () {
         },
       ],
     },
-    { id: "suprimentosEstoqueAnalise", grupo: "Suprimentos", label: "Análise de Estoque", dashboard: "estoqueAnalise" },
+    {
+      id: "suprimentosEstoqueAnalise",
+      grupo: "Suprimentos",
+      label: "Análise de Estoque",
+      dashboard: "estoqueAnalise",
+    },
     {
       id: "suprimentosExtratoItem",
       grupo: "Suprimentos",
       label: "Extrato de Item",
       endpoint: "/api/estoque/extrato-item",
       params: [
-        { nome: "cod_item", label: "Buscar item para ver o extrato.", tipo: "itemMascara", obrigatorio: !0, endpointSugestoes: "/api/estoque/itens-sugestao" },
+        {
+          nome: "cod_item",
+          label: "Buscar item para ver o extrato.",
+          tipo: "itemMascara",
+          obrigatorio: !0,
+          endpointSugestoes: "/api/estoque/itens-sugestao",
+        },
         { nome: "dt_ini", label: "De", tipo: "date" },
         { nome: "dt_fim", label: "Até", tipo: "date" },
-        { nome: "almox_id", label: "Depósito", tipo: "select", dependeDe: "cod_item", carregarOpcoes: carregarOpcoesAlmoxarifados },
+        {
+          nome: "almox_id",
+          label: "Depósito",
+          tipo: "select",
+          dependeDe: "cod_item",
+          carregarOpcoes: carregarOpcoesAlmoxarifados,
+        },
       ],
       buscarAoAbrir: !1,
       ocultarBuscaGeral: !0,
@@ -432,12 +545,18 @@ window.Janelas.relatorios = (function () {
         var btn = document.createElement("button");
         btn.className = "btn-secundario";
         btn.type = "button";
-        btn.innerHTML = '<i class="fa-solid ' + (rel.dashboard === "calendarioMaquinas" ? "fa-calendar-days" : rel.dashboard ? "fa-chart-column" : "fa-table") + '"></i> ' + rel.label;
+        btn.innerHTML =
+          '<i class="fa-solid ' +
+          (rel.dashboard === "calendarioMaquinas" ? "fa-calendar-days" : rel.dashboard === "origemMrp" ? "fa-sitemap" : rel.dashboard ? "fa-chart-column" : "fa-table") +
+          '"></i> ' +
+          rel.label;
         btn.addEventListener("click", function () {
           if (rel.dashboard === "calendarioMaquinas") {
             window.RelatorioMaquinas.abrir();
           } else if (rel.dashboard === "estoqueAnalise") {
             window.RelatorioEstoque.abrir();
+          } else if (rel.dashboard === "origemMrp") {
+            window.RelatorioOrigemMrp.abrir();
           } else if (rel.dashboard) {
             abrirFaturamento();
           } else {
@@ -475,7 +594,10 @@ window.Janelas.relatorios = (function () {
     if (!ehColunaIdentificadora(nomeCol)) {
       var n = valorNumericoBruto(val);
       if (n !== null) {
-        var formatado = n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        var formatado = n.toLocaleString("pt-BR", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        });
         return ehColunaMonetaria(nomeCol) || (relCfg.colunasMoeda || []).indexOf(nomeCol) !== -1 ? "R$ " + formatado : formatado;
       }
     }
@@ -884,7 +1006,11 @@ window.Janelas.relatorios = (function () {
         if (p.sufixo) {
           texto = Math.round(Number(val) || 0).toLocaleString("pt-BR") + p.sufixo;
         } else if (p.comUnidade) {
-          texto = (Number(val) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 4, maximumFractionDigits: 4 }) + (unidMed ? " " + unidMed : "");
+          texto =
+            (Number(val) || 0).toLocaleString("pt-BR", {
+              minimumFractionDigits: 4,
+              maximumFractionDigits: 4,
+            }) + (unidMed ? " " + unidMed : "");
         } else {
           texto = esc(val);
         }
@@ -1542,11 +1668,20 @@ window.Janelas.relatorios = (function () {
       tmascItemId = Number(selectMascaraEl.value);
       mascaraLabel = selectMascaraEl.options[selectMascaraEl.selectedIndex].textContent;
     }
-    itensAcumulados.push({ cod_item: codigo, quantidade: quantidade, tmasc_item_id: tmascItemId, mascaraLabel: mascaraLabel });
+    itensAcumulados.push({
+      cod_item: codigo,
+      quantidade: quantidade,
+      tmasc_item_id: tmascItemId,
+      mascaraLabel: mascaraLabel,
+    });
     feedback("");
     campoItem.value = "";
     campoQtde.value = paramQtde.padrao || 1;
-    mascaraEstado = { obrigatoria: !1, itemVerificado: null, token: mascaraEstado.token };
+    mascaraEstado = {
+      obrigatoria: !1,
+      itemVerificado: null,
+      token: mascaraEstado.token,
+    };
     var selectMascaraLimpar = $("relatorios-param-" + paramItem.nome + "_mascara");
     if (selectMascaraLimpar) {
       selectMascaraLimpar.style.display = "none";
@@ -1586,7 +1721,10 @@ window.Janelas.relatorios = (function () {
     M.showLoading("Calculando posição dos itens...");
     var minhaBusca = ++buscaToken;
     try {
-      var qs = new URLSearchParams({ empresa_id: String(EMPRESA_ID), itens: JSON.stringify(itensAcumulados) });
+      var qs = new URLSearchParams({
+        empresa_id: String(EMPRESA_ID),
+        itens: JSON.stringify(itensAcumulados),
+      });
       var res = await window.Mazi.fetchComTimeout(API_BASE + rel.endpointMultiplosItens + "?" + qs.toString());
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Falha ao consultar.");
@@ -1700,7 +1838,13 @@ window.Janelas.relatorios = (function () {
     $("faturamento-feedback").textContent = texto || "";
   }
   function formatarMoedaBR(valor) {
-    return "R$ " + (Number(valor) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return (
+      "R$ " +
+      (Number(valor) || 0).toLocaleString("pt-BR", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })
+    );
   }
   function formatarDataBR(iso) {
     if (!iso) return "";
@@ -1750,7 +1894,11 @@ window.Janelas.relatorios = (function () {
     return { labels: labels, valores: valores };
   }
   async function carregarFaturamentoAgrupado(endpoint, ordem, dtIni, dtFim) {
-    var qs = new URLSearchParams({ empresa_id: String(EMPRESA_ID), order_by: ordem, limit: "15" });
+    var qs = new URLSearchParams({
+      empresa_id: String(EMPRESA_ID),
+      order_by: ordem,
+      limit: "15",
+    });
     if (dtIni) qs.set("dt_ini", dtIni);
     if (dtFim) qs.set("dt_fim", dtFim);
     var res = await window.Mazi.fetchComTimeout(API_BASE + endpoint + "?" + qs.toString());
@@ -1774,8 +1922,25 @@ window.Janelas.relatorios = (function () {
     if (graficoMensal) graficoMensal.destroy();
     graficoMensal = new Chart($("faturamento-chartMensal").getContext("2d"), {
       type: "bar",
-      data: { labels: dados.labels, datasets: [{ label: "Faturamento", data: dados.valores, backgroundColor: corGrafico() }] },
-      options: { responsive: !0, maintainAspectRatio: !1, plugins: { legend: { display: !1 }, title: { display: !0, text: "Faturamento - últimos 12 meses" } }, scales: { y: { beginAtZero: !0 } } },
+      data: {
+        labels: dados.labels,
+        datasets: [
+          {
+            label: "Faturamento",
+            data: dados.valores,
+            backgroundColor: corGrafico(),
+          },
+        ],
+      },
+      options: {
+        responsive: !0,
+        maintainAspectRatio: !1,
+        plugins: {
+          legend: { display: !1 },
+          title: { display: !0, text: "Faturamento - últimos 12 meses" },
+        },
+        scales: { y: { beginAtZero: !0 } },
+      },
     });
   }
   function renderizarGraficoBarra(canvasId, rows, valorIdx, titulo) {
@@ -1802,7 +1967,16 @@ window.Janelas.relatorios = (function () {
           },
         ],
       },
-      options: { indexAxis: "y", responsive: !0, maintainAspectRatio: !1, plugins: { legend: { display: !1 }, title: { display: !0, text: titulo } }, scales: { x: { beginAtZero: !0 } } },
+      options: {
+        indexAxis: "y",
+        responsive: !0,
+        maintainAspectRatio: !1,
+        plugins: {
+          legend: { display: !1 },
+          title: { display: !0, text: titulo },
+        },
+        scales: { x: { beginAtZero: !0 } },
+      },
     });
   }
   async function atualizarFaturamento() {
@@ -1972,15 +2146,26 @@ window.Janelas.relatorios = (function () {
     };
   }
   function moedaBR(valor) {
-    return (Number(valor) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+    return (Number(valor) || 0).toLocaleString("pt-BR", {
+      style: "currency",
+      currency: "BRL",
+    });
   }
   function numeroBR(valor) {
-    return (Number(valor) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 4 });
+    return (Number(valor) || 0).toLocaleString("pt-BR", {
+      maximumFractionDigits: 4,
+    });
   }
   function moedaBRPrecisa(valor) {
     var n = Number(valor) || 0;
     if (n !== 0 && Math.abs(n) < 1) {
-      return "R$ " + n.toLocaleString("pt-BR", { minimumFractionDigits: 4, maximumFractionDigits: 4 });
+      return (
+        "R$ " +
+        n.toLocaleString("pt-BR", {
+          minimumFractionDigits: 4,
+          maximumFractionDigits: 4,
+        })
+      );
     }
     return moedaBR(n);
   }
@@ -2013,7 +2198,10 @@ window.Janelas.relatorios = (function () {
         return linha[idxTipo] === "C" && Number(linha[idxSaldo]) < 0;
       })
       .map(function (linha) {
-        return { cod_item: linha[idxCod], saldo_negativo: Math.abs(Number(linha[idxSaldo])) };
+        return {
+          cod_item: linha[idxCod],
+          saldo_negativo: Math.abs(Number(linha[idxSaldo])),
+        };
       });
   }
   function linhasMaquinas(itens) {
@@ -2186,7 +2374,11 @@ window.Janelas.relatorios = (function () {
     );
     M.showLoading("Gerando relatório financeiro...");
     try {
-      var qs = new URLSearchParams({ empresa_id: String(EMPRESA_ID), itens_raiz: JSON.stringify(raiz), itens_falta: JSON.stringify(itensFaltaFinanceiro()) });
+      var qs = new URLSearchParams({
+        empresa_id: String(EMPRESA_ID),
+        itens_raiz: JSON.stringify(raiz),
+        itens_falta: JSON.stringify(itensFaltaFinanceiro()),
+      });
       var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/ppcp/relatorio-financeiro?" + qs.toString());
       var data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Falha ao gerar o relatório financeiro.");

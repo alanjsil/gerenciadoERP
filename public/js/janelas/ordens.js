@@ -708,8 +708,8 @@ window.Janelas.ordens = (function () {
       "</div>" +
       '<div class="linha"><b>Emissão:</b> ' +
       esc(ordem.dtEmissao || "—") +
-      " &middot; <b>Liberação:</b> " +
-      (ordem.dtLiberacao ? esc(ordem.dtLiberacao) : "Não liberada") +
+      " &middot; <b>Criada por:</b> " +
+      (ordem.criadoPor ? esc(ordem.criadoPor) + (ordem.criadoEm ? " em " + esc(ordem.criadoEm) : "") : "—") +
       "</div>" +
       htmlTerceiros(ordem) +
       '<div class="progresso-wrap"><div class="progresso-bar"><div class="progresso-fill" style="width:' +

@@ -1444,7 +1444,9 @@ tbody tr:last-child td {
 }
 #janela-ordens .drill-lista {
   display: grid;
-  grid-template-columns: 140px minmax(110px, 1fr) minmax(70px, auto) minmax(44px, auto) minmax(44px, auto) minmax(160px, auto) 82px 92px minmax(96px, auto);
+  grid-template-columns:
+    140px minmax(110px, 1fr) minmax(70px, auto) minmax(44px, auto)
+    minmax(44px, auto) minmax(160px, auto) 82px 92px minmax(96px, auto);
   column-gap: 14px;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -1807,7 +1809,9 @@ tbody tr:last-child td {
 }
 #janela-pdcompra .drill-lista {
   display: grid;
-  grid-template-columns: minmax(120px, 12fr) minmax(200px, 36fr) minmax(80px, 9fr) minmax(70px, 7fr) minmax(70px, 7fr) minmax(80px, 9fr) minmax(90px, 10fr);
+  grid-template-columns:
+    minmax(120px, 12fr) minmax(200px, 36fr) minmax(80px, 9fr)
+    minmax(70px, 7fr) minmax(70px, 7fr) minmax(80px, 9fr) minmax(90px, 10fr);
   column-gap: 14px;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -3624,5 +3628,178 @@ tbody tr:last-child td {
 @media (max-width: 640px) {
   .maq-graficos {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ===== Relatórios > Perfil do Item > Origem das Demandas do MRP (relatorios-origem-mrp.js) ===== */
+#relatorios-origem-mrp .filtros {
+  margin-bottom: 16px;
+}
+#relatorios-origem-mrp .filtros-busca {
+  min-width: 260px;
+}
+#relatorios-origem-mrp .btn-header:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+#omrp-conteudo td {
+  padding: 9px 14px;
+  vertical-align: top;
+}
+#omrp-conteudo .tabela-grupos thead th .omrp-seta {
+  color: var(--accent);
+}
+.omrp-nw {
+  white-space: nowrap;
+}
+.omrp-mut {
+  color: var(--text2);
+  font-size: 0.82rem;
+}
+.omrp-vazio {
+  padding: 30px 16px;
+  text-align: center;
+  color: var(--text2);
+}
+.omrp-badge {
+  display: inline-block;
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 10px;
+  white-space: nowrap;
+}
+.omrp-b-OF {
+  background: rgb(59 130 246 / 0.15);
+  color: var(--accent);
+}
+.omrp-b-PEDIDO {
+  background: rgb(168 85 247 / 0.15);
+  color: var(--purple);
+}
+.omrp-b-DEMANDA {
+  background: rgb(20 184 166 / 0.15);
+  color: var(--teal);
+}
+.omrp-b-ESTOQUE {
+  background: rgb(156 163 175 / 0.14);
+  color: var(--text2);
+}
+.omrp-b-warn {
+  background: rgb(234 179 8 / 0.16);
+  color: var(--yellow-soft-text);
+}
+.omrp-b-top {
+  background: rgb(34 197 94 / 0.15);
+  color: var(--green);
+}
+.omrp-topo {
+  display: inline-block;
+  max-width: 300px;
+  margin: 1px 4px 1px 0;
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: rgb(34 197 94 / 0.15);
+  color: var(--green);
+  font-size: 0.78rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+#omrp-conteudo tr.omrp-det > td {
+  background: var(--overlay-soft);
+  padding: 12px 16px 16px 44px;
+  border-bottom: 1px solid var(--border);
+}
+.omrp-minihead {
+  font-size: 0.8rem;
+  color: var(--text2);
+  margin-bottom: 8px;
+}
+.omrp-tree,
+.omrp-tree ul {
+  list-style: none;
+  margin: 0;
+  padding-left: 20px;
+}
+.omrp-tree {
+  padding-left: 0;
+}
+.omrp-tree ul {
+  margin-left: 8px;
+  border-left: 1px dashed var(--border);
+}
+.omrp-tree li {
+  margin: 3px 0;
+}
+.omrp-no {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 3px 6px;
+  border-radius: 6px;
+}
+.omrp-no:hover {
+  background: var(--overlay);
+}
+.omrp-tgl {
+  width: 16px;
+  color: var(--text2);
+  cursor: pointer;
+  user-select: none;
+}
+.omrp-nivel {
+  min-width: 54px;
+  font-size: 0.72rem;
+  color: var(--text2);
+}
+.omrp-sub {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+.omrp-sub th {
+  text-align: left;
+  padding: 6px 10px;
+  background: var(--surface-1);
+  color: var(--text2);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.omrp-sub th.text-right,
+.omrp-sub td.text-right {
+  text-align: right;
+}
+.omrp-sub td {
+  padding: 6px 10px;
+  border-top: 1px solid var(--border);
+}
+.omrp-pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin: -8px 0 12px;
+  color: var(--text2);
+  font-size: 0.82rem;
+}
+.omrp-pager:empty {
+  display: none;
+}
+.omrp-nota {
+  font-size: 0.8rem;
+  color: var(--text2);
+  margin-bottom: 16px;
+}
+@media (max-width: 760px) {
+  #omrp-conteudo td {
+    padding: 7px 8px;
+  }
+  #omrp-conteudo tr.omrp-det > td {
+    padding-left: 12px;
   }
 }

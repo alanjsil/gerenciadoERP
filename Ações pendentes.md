@@ -74,3 +74,18 @@ drag-and-drop).
 | 7.3 | **Mais de 2 turnos / turno por centro de trabalho** — o calendário é global e fixo em 2 turnos.                                                                                                                                      | Média                          | Médio-Alto |
 | 7.4 | **Sequenciamento alternativo ao EDD** (FIFO, critical ratio, prioridade manual).                                                                                                                                                     | Baixa                          | Médio      |
 | 7.5 | **Entrega parcial de produção** na checagem de material: hoje a ordem "entrega" toda a quantidade pendente num evento atômico no fim da última operação.                                                                             | Baixa                          | Médio      |
+
+---
+
+## 10. Origem das Demandas do MRP
+
+Origem: [funcao-relatorio-origem-mrp.md](Claude%20outputs/funcao-relatorio-origem-mrp.md). Criado e com a
+consulta em `TORDENS` corrigida e seletor OCP/OFP adicionado em 2026-11-04; plano oficial = **10**. Testes
+offline em `tests/test_origem_mrp.py` (a parte ao vivo, no plano 10, ainda não foi rodada contra o Oracle).
+
+| #    | Ação                                                                                                                                                                                                                                                         | Severidade                     | Esforço |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------ | ------- |
+| 10.1 | **Reduzir os "pai não identificado".** No plano 25, 295 subconjuntos `30.*` não têm demanda na mesma data de fim: 18 a até 1 dia, 53 a até 7, 67 a até 30, 145 a mais de 30. Avaliar um fallback pela demanda mais próxima (tolerância de N dias), marcado como **aproximado** no front e no Excel. | Média (cadeia cortada no meio) | Médio   |
+| 10.2 | **Ligação direta OFM → pedido** por `FOCCO3I.TORDENS.ITPDV_ID`, em vez de depender de uma linha `DC` na mesma data. Validar antes quantas OFMs do plano têm `ITPDV_ID` e se bate com a inferência.                                                          | Baixa                          | Baixo   |
+| 10.3 | **Comparar a inferência com o pegging oficial** (`CLI_PERFIL_PR`, ~1,1 s por item) numa amostra, para dar um percentual de acerto real à regra. Hoje só se sabe quantas OFs casam, não se casam com o pai certo.                                          | Baixa                          | Médio   |
+| 10.4 | **Rodar a parte ao vivo de `tests/test_origem_mrp.py`** (`pytest tests/test_origem_mrp.py -q`; usa o plano 10, com OCP e OFP) e medir o tempo da rota no plano 25 (166 mil linhas) antes e depois da correção de `TORDENS`.                                                                 | Baixa                          | Baixo   |

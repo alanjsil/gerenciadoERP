@@ -869,7 +869,9 @@
                   <tbody id="relatorios-tbody"></tbody>
                 </table>
               </div>
-              <div class="barra-h-fixa" id="relatorios-barraH" style="display: none"><div></div></div>
+              <div class="barra-h-fixa" id="relatorios-barraH" style="display: none">
+                <div></div>
+              </div>
               <span class="config-feedback" id="relatorios-feedback"></span>
             </div>
             <div id="relatorios-faturamento" style="display: none">
@@ -951,9 +953,13 @@
                 <h2>Calendário de Máquinas</h2>
               </div>
               <div class="maq-barra">
-                <button class="btn-secundario" id="maq-prev" type="button" title="Mês anterior"><i class="fa-solid fa-chevron-left"></i></button>
+                <button class="btn-secundario" id="maq-prev" type="button" title="Mês anterior">
+                  <i class="fa-solid fa-chevron-left"></i>
+                </button>
                 <input type="month" id="maq-mes" />
-                <button class="btn-secundario" id="maq-next" type="button" title="Próximo mês"><i class="fa-solid fa-chevron-right"></i></button>
+                <button class="btn-secundario" id="maq-next" type="button" title="Próximo mês">
+                  <i class="fa-solid fa-chevron-right"></i>
+                </button>
                 <button class="btn-limpar" id="maq-btnGerar" type="button" title="Grava as ordens abertas das máquinas que ainda não estão na lista">
                   <i class="fa-solid fa-floppy-disk"></i> Gerar
                 </button>
@@ -978,12 +984,19 @@
               <div class="maq-kpis" id="maq-kpis"></div>
               <div class="maq-graficos">
                 <div class="maq-grafico">
-                  <div class="maq-grafico-titulo"><i class="fa-solid fa-chart-line"></i> Produção no mês <span id="maq-graficoMesNome"></span></div>
-                  <div class="maq-grafico-area"><canvas id="maq-chartMes"></canvas></div>
+                  <div class="maq-grafico-titulo">
+                    <i class="fa-solid fa-chart-line"></i> Produção no mês
+                    <span id="maq-graficoMesNome"></span>
+                  </div>
+                  <div class="maq-grafico-area">
+                    <canvas id="maq-chartMes"></canvas>
+                  </div>
                 </div>
                 <div class="maq-grafico">
                   <div class="maq-grafico-titulo"><i class="fa-solid fa-chart-bar"></i> Atendimento por máquina</div>
-                  <div class="maq-grafico-area" id="maq-chartMaquinasArea"><canvas id="maq-chartMaquinas"></canvas></div>
+                  <div class="maq-grafico-area" id="maq-chartMaquinasArea">
+                    <canvas id="maq-chartMaquinas"></canvas>
+                  </div>
                 </div>
               </div>
               <h3 class="maq-titulo-tabela"><i class="fa-solid fa-hourglass-half"></i> Ordens sem produção desde a gravação</h3>
@@ -1027,6 +1040,67 @@
               <div class="est-painel" id="estoque-painel-cf" style="display: none">
                 <div id="estoque-cfConteudo"></div>
               </div>
+            </div>
+            <div id="relatorios-origem-mrp" style="display: none">
+              <div class="relatorios-toolbar">
+                <button class="btn-secundario" id="omrp-btnVoltar" type="button"><i class="fa-solid fa-arrow-left"></i> Voltar</button>
+                <h2>Origem das Demandas do MRP</h2>
+                <button class="btn-header" id="omrp-btnAtualizar" type="button" title="Relê o plano no banco (ignora o cache de 5 minutos do servidor)">
+                  <i class="fa-solid fa-rotate"></i> Atualizar
+                </button>
+                <button class="btn-header" id="omrp-btnExcel" type="button" disabled title="Exporta o que está filtrado: materiais, cadeia completa e por produto final">
+                  <i class="fa-solid fa-file-excel"></i> Excel
+                </button>
+              </div>
+              <div class="modal-tabs est-abas" id="omrp-tipos">
+                <button class="modal-tab ativo" data-tipo="OCP" type="button" title="Compras planejadas pelo MRP"><i class="fa-solid fa-cart-shopping"></i> Compras planejadas (OCP)</button>
+                <button class="modal-tab" data-tipo="OFP" type="button" title="Ordens de fabricação planejadas pelo MRP"><i class="fa-solid fa-industry"></i> Fabricação planejada (OFP)</button>
+              </div>
+              <div class="filtros">
+                <div class="filtros-esq">
+                  <div class="filtros-titulo"><i class="fa-solid fa-filter"></i> Filtros</div>
+                  <div class="atalhos-grupo">
+                    <div class="filtros-busca">
+                      <i class="fa-solid fa-magnifying-glass"></i>
+                      <input id="omrp-busca" placeholder="Buscar código, material, OF ou produto final..." />
+                    </div>
+                    <div class="dataline">
+                      <label for="omrp-plano">Plano de MRP</label>
+                      <select id="omrp-plano"></select>
+                      <label for="omrp-familia">Família</label>
+                      <select id="omrp-familia">
+                        <option value="">Todas</option>
+                      </select>
+                      <label for="omrp-origem">Origem</label>
+                      <select id="omrp-origem">
+                        <option value="">Todas</option>
+                        <option value="OF">Gerada por OF</option>
+                        <option value="PEDIDO">Pedido de venda (DC)</option>
+                        <option value="DEMANDA">Demanda sem OF (DE/DP/DI)</option>
+                        <option value="ESTOQUE">Reposição de estoque</option>
+                        <option value="INFERIDO">Topo não identificado</option>
+                      </select>
+                      <label for="omrp-de" id="omrp-lblDe">Entrega de</label>
+                      <input type="date" id="omrp-de" />
+                      <label for="omrp-ate">até</label>
+                      <input type="date" id="omrp-ate" />
+                    </div>
+                    <button class="btn-limpar" id="omrp-btnLimpar" type="button"><i class="fa-solid fa-xmark"></i> Limpar</button>
+                  </div>
+                  <div class="est-info">
+                    <span id="omrp-info"></span>
+                    <span class="config-feedback" id="omrp-feedback"></span>
+                  </div>
+                </div>
+              </div>
+              <div class="est-kpis" id="omrp-kpis"></div>
+              <div class="modal-tabs est-abas" id="omrp-abas">
+                <button class="modal-tab ativo" data-aba="mat" id="omrp-abaMat" type="button"><i class="fa-solid fa-boxes-stacked"></i> Por material</button>
+                <button class="modal-tab" data-aba="prod" type="button"><i class="fa-solid fa-cubes"></i> Por produto final</button>
+              </div>
+              <div class="tabela-grupos-wrap" id="omrp-conteudo"></div>
+              <div class="omrp-pager" id="omrp-pager"></div>
+              <p class="omrp-nota" id="omrp-nota"></p>
             </div>
           </div>
         </div>
@@ -1269,6 +1343,8 @@
     <script src="js/janelas/relatorios.js"></script>
     <script src="js/janelas/relatorios-estoque.js"></script>
     <script src="js/janelas/relatorios-maquinas.js"></script>
+    <script src="js/xlsx-simples.js"></script>
+    <script src="js/janelas/relatorios-origem-mrp.js"></script>
     <script src="js/init.js"></script>
     <script src="js/pwa.js"></script>
   </body>
