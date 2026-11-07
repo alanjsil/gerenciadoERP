@@ -189,7 +189,10 @@ protegido por `_config_lock` (`threading.Lock`), então nada disso mudou.
 "erro"}` se não. Usado pelo watchdog do serviço a cada minuto — por isso **não** passa por
 `db_cursor()` nem `@rota_api` e o middleware só loga a chamada quando o status não é 200 (senão
 seriam 1440 linhas/dia em `logs/127.0.0.1.log`). É também o primeiro teste quando "o servidor
-travou": se `/api/health` responde, o processo está vivo.
+travou": se `/api/health` responde, o processo está vivo. Ele não diz se o dado é recente: para isso existe
+`GET /api/erp/ultimo-dado` (desde 2026-11-06; maior data de movimento, NF, pedido e ordem da empresa, com alerta
+acima de `ERP_DADOS_ALERTA_DIAS` = 4 dias), mostrado no menu e numa faixa de alerta da versão desktop
+(`atualizarDataDadosErp` em `window-manager.js`). O mobile e `/ordens` não mostram.
 
 **Tratamento de erro e log**: cada rota é decorada com `@rota_api`, que devolve ao cliente só a
 mensagem (`detail`) e manda o traceback completo para o log. O middleware `_log_requisicoes` grava
@@ -200,7 +203,7 @@ vai também para `stderr` e para `logs/erros.log`. `_ip_atual`/`_req_id` são `c
 quando várias abas disparam ao mesmo tempo. `logs/` não é versionado.
 
 **Escrita**: o app é quase todo somente-leitura, com seis exceções conhecidas — o Controle de Ordens (PCP/Almoxarife: `PUT /api/controle-ordens/{num_ordem}` e `POST /api/controle-ordens/limpar`, protegidos por `X-Senha-Controle`, gravam em `data/controle-ordens/<empresa_id>/ordens.json`; a limpeza semanal das ordens já encerradas roda por `ao_iniciar`), o Calendário de
-Máquinas (`POST /api/calendario-maquinas/gerar` e `PUT /api/calendario-maquinas/itens`, ambos com senha,
+Máquinas (`POST /api/calendario-maquinas/gerar`, `DELETE /api/calendario-maquinas/snaps/{id}`, `PUT /api/calendario-maquinas/itens` e `PUT /api/calendario-maquinas/precos`, todos com senha,
 gravam só em `data/calendario-maquinas/<empresa_id>/`; ver o parágrafo do Calendário de Máquinas abaixo), `PUT
 /api/carga-maquina/config` (grava `data/carga-maquina/config.json` em disco; até 2026-10-08 ficava no `config.json` da raiz — a migração automática já rodou e foi removida em 2026-10-09; escrita atômica via arquivo temporário +
 `replace`, protegida por `_config_lock`; cache em memória `_config_cache`; desde 2026-10-21 **toda chave**
@@ -225,29 +228,47 @@ controle de quem pode salvar** (qualquer um que abra a aba e salve sobrescreve o
 só o cálculo em si exige a senha) e sem histórico além dos cenários nomeados. Há testes `pytest`
 em `tests/test_carga_maquina_json.py` (snapshot, cenários e senha dos tempos padrão).
 
-**Calendário de Máquinas (Relatórios > PPCP, desde 2026-10-20)**: acompanha a produção de uma lista
+**Calendário de Máquinas (Relatórios > PPCP, desde 2026-10-20; snaps, fora do plano e preços desde 2026-11-06)**: acompanha a produção de uma lista
 de máquinas editada em Configurações > Calendário de Máquinas (autocomplete de `/api/estoque/itens-sugestao`;
 `GET`/`PUT /api/calendario-maquinas/itens`, que recusa código inexistente na empresa) e gravada em
 `data/calendario-maquinas/<empresa_id>/itens.json` — sem esse arquivo, a empresa 1 usa a semente
-`ITENS_PADRAO_MAQUINAS`. **Salvar a lista e Gerar exigem a senha `X-Senha-Faturamento`** (a mesma do
-faturamento/cálculo da Carga Máquina).
+`ITENS_PADRAO_MAQUINAS`. **Salvar a lista, Gerar, excluir snap e salvar preços exigem a senha `X-Senha-Faturamento`**
+(a mesma do faturamento/cálculo da Carga Máquina).
 
 **Senha no frontend**: `Mazi.comSenha(titulo, texto, acao)` (`main-logic.js`) abre o modal compartilhado
 `#mazi-modalSenha` (fora das janelas, para funcionar em Configurações e Relatórios), roda `acao(senha)` e,
 se ela lançar erro com `.senhaInvalida` (401), reabre com "Senha incorreta."; a senha aceita fica em
 memória até recarregar. Usado pelo Calendário de Máquinas e pelos botões de salvar turnos/recursos/feriados
 da Carga Máquina. O cálculo e os tempos padrão da Carga Máquina ainda usam o modal próprio da janela.
-`POST /api/calendario-maquinas/gerar` grava as ordens **abertas** (`FINAL=0`; na prática OFA/OFM — as
-OFE desses itens já ficam encerradas) e **acumula**: ordem já gravada mantém o `gravadoEm` original.
-`GET /api/calendario-maquinas/dados` lê o JSON e, pelos IDs gravados, busca o status atual da ordem e
-a produção por dia, que vem dos apontamentos da **última operação** do roteiro (`TORDENS_MOVTO`) —
-`TORDENS.DT_ENTREGA` só guarda a última entrega. Frontend em
-`public/js/janelas/relatorios-maquinas.js` (`window.RelatorioMaquinas`): apontamento anterior ao
-`gravadoEm` aparece esmaecido no calendário e não conta no "Fabricado". Abaixo do grid ficam os
-indicadores (KPIs de abertas/atrasadas/idade/ritmo/previsão, gráficos Chart.js de produção no mês e
-atendimento por máquina, lista de ordens sem produção); feriados vêm da config compartilhada da Carga
-Máquina (`CargaComum.configGet("feriados")`). As fontes (IBM Plex Mono, Big Shoulders Display) são
-Google Fonts **baixadas** para `public/vendor/google-fonts-20261020/` (`Mazi.LIBS.fontes`), não CDN.
+**Snap = plano congelado, versionado.** `POST /api/calendario-maquinas/gerar?nome=` cria um snap **novo** com as ordens
+**abertas** (`FINAL=0`; na prática OFA/OFM) dos itens configurados — id da ordem, qtd pendente e `dtFinal` do ERP no
+momento da gravação; com `?snap_id=` acumula no snap existente só as ordens ainda ausentes (a já gravada mantém
+`gravadoEm`). Arquivos em `data/calendario-maquinas/<empresa_id>/snaps/<id>.json` + `_indice.json`; `DELETE
+/api/calendario-maquinas/snaps/{id}` move para `snaps/_excluidos/`; `GET .../snaps` lista os metadados. O antigo
+`ordens.json` (um só por empresa) é migrado sozinho na primeira leitura para o snap `snap_legado` e fica intacto no
+disco. **O plano de cada ordem é o `dtFinal` gravado** (prazo vencido na gravação vira o dia da gravação; fim de semana/feriado
+vai para o próximo dia útil) — a Carga Máquina **não** entra aqui (suas datas ainda precisam de refinamento).
+`GET /api/calendario-maquinas/dados?snap_id=` (padrão: o snap mais recente) devolve o snap, o status atual de cada
+ordem (`final`, `tipoOrdemAtual` — uma OFA vira OFE ao encerrar), a produção por dia (apontamentos da **última operação**
+do roteiro em `TORDENS_MOVTO`; `TORDENS.DT_ENTREGA` só guarda a última entrega) e **`foraDoPlano`**: apontamentos, a partir
+do dia do snap, de ordens dos mesmos itens que **não** estão no snap — inclusive OFE abertas e encerradas entre dois
+snaps, que o Gerar (só `FINAL=0`) nunca enxerga. A soma por ordem/dia é feita numa subconsulta antes de juntar
+`CLI_ITENS_VW` (uma duplicidade da view não dobra a quantidade).
+**Preços (estimativa de faturamento)**: `GET`/`PUT /api/calendario-maquinas/precos` (PUT com senha) em
+`data/calendario-maquinas/<empresa_id>/precos.json` — `{vigencia, colunaReferencia (avista|p3|p6|p9|p12), itens:[{cod,
+codErp, descricao, ipi, ncm, padrao, precos:{avista,p3,p6,p9,p12}}]}`; sem arquivo, a empresa 1 usa a semente
+`PRECOS_PADRAO_MAQUINAS` (tabela Mazi de 13/08/2026, PJ contribuinte, sem frete nem IPI). Itens com o mesmo `codErp`
+(DEHM32T/DEHPM32T 400/500/600) usam a variante `padrao` (500); MP60 MAXX 360 e TITAN KLL não têm código no ERP.
+Editável em Configurações > Calendário de Máquinas > Tabela de preços (também baixa o JSON).
+Frontend em `public/js/janelas/relatorios-maquinas.js` (`window.RelatorioMaquinas`): seletor de snap, modos
+**Planejado / Realizado / Comparar** (a escolha fica em `localStorage`, `mazi_maq_modo`), chip por cor (no dia planejado,
+antes, depois, **fora do plano**, antes da gravação — esmaecido e fora do "Fabricado"), cartões de resumo e de
+**estimativa de faturamento** (qtd × preço; é produção valorizada, não faturamento emitido), indicadores, gráficos Chart.js
+(un ou R$), tabela de **aderência por máquina** (planejado / no plano / acima da ordem / fora do plano / falta, em un e R$)
+e lista de apontamentos fora do plano. Feriados vêm da config compartilhada da Carga Máquina
+(`CargaComum.configGet("feriados")`). As fontes (IBM Plex Mono, Big Shoulders Display) são Google Fonts **baixadas** para
+`public/vendor/google-fonts-20261020/` (`Mazi.LIBS.fontes`), não CDN. Testes: `tests/test_calendario_maquinas.py` (offline,
+cursor falso, sem pool Oracle).
 
 **Origem das Demandas do MRP (Relatórios > Perfil do Item, desde 2026-11-04)**: para cada compra planejada
 (OCP) do último cálculo de um plano, mostra a cadeia OCP → OF que consome → ... → produto final/pedido.
@@ -558,6 +579,8 @@ sobe um nível (`../main.py`).
   (Relatórios > Perfil do Item): a regra de inferência da cadeia de OFs, o que a `TPERFIL_ITENS` grava e não
   grava (`NUM_ORD_PAI`, `ID_ORD_GERACAO`), a confiabilidade medida nos planos 10 e 25, o contrato da rota, a
   lição de desempenho em `TORDENS` e o que falta (seção 10 de `Ações pendentes.md`).
+- `Claude outputs/avaliacao-ppcp-2026-11-06.md` é a avaliação do sistema pelo olhar de um PPCP: o que é bom, o
+  que é ruim e a ordem sugerida de melhorias, com números medidos no banco naquele dia (meça de novo antes de citar).
 - `Claude outputs/plano-estabilidade-servidor-24x7.md` documenta o diagnóstico de "o servidor para
   de responder depois de ficar ocioso" e as mudanças feitas em 2026-09-30 (rotas `def`, pool com
   ping/timeouts, `/api/health`, serviço NSSM + watchdog em `servico/`), com o roteiro para confirmar

@@ -92,8 +92,7 @@ window.Janelas.pdvenda = (function () {
     aplicarPedidosCarregados(registros, [
       "Empresa: " + window.Mazi.empresaNome(),
       "Pedidos carregados: " + registros.length,
-      "Escopo: somente pedidos com saldo em aberto (atendidos nao aparecem)",
-      "Atualizado em: " + (ts ? new Date(ts).toLocaleString("pt-BR") : "(cache local)"),
+      "Escopo: somente pedidos com saldo em aberto (atendidos não aparecem)"
     ]);
     tsDados = ts;
     $("pdvenda-uploadScreen").style.display = "none";
@@ -497,11 +496,11 @@ window.Janelas.pdvenda = (function () {
     $("pdvenda-btnInfo").addEventListener("click", function () {
       var linhas = state.linhas || [];
       if (!linhas.length) {
-        $("pdvenda-modalInfoBody").innerHTML = '<p style="color:var(--text2)">Nenhuma informacao disponivel.</p>';
+        $("pdvenda-modalInfoBody").innerHTML = "<p>Nenhuma informação disponível.</p>";
       } else {
         var html = "";
         linhas.forEach(function (t) {
-          html += '<div class="info-linha">' + esc(t) + "</div>";
+          html += "<p>" + esc(t) + "</p>";
         });
         $("pdvenda-modalInfoBody").innerHTML = html;
       }

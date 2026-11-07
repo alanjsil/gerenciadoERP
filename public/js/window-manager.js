@@ -208,6 +208,32 @@
   document.addEventListener("visibilitychange", function () {
     if (!document.hidden && autoRefreshPendente) autoRefresh();
   });
+  // Mostra ate quando vao os dados do ERP e avisa se a base parou de receber movimento.
+  // Falha na consulta nao vira alerta: a tela so deixa de mostrar a data.
+  async function atualizarDataDadosErp() {
+    var M = window.Mazi;
+    var dataEl = document.getElementById("erpDadosData");
+    var avisoEl = document.getElementById("erpDadosAviso");
+    if (!M || !dataEl || !avisoEl) return;
+    try {
+      var resp = await M.fetchComTimeout("/api/erp/ultimo-dado?empresa_id=" + encodeURIComponent(M.empresaId()));
+      if (!resp.ok) throw new Error("HTTP " + resp.status);
+      var d = await resp.json();
+      if (!d.ultimoDado) throw new Error("sem dados");
+      var dataBr = d.ultimoDado.split("-").reverse().join("/");
+      dataEl.textContent = "Dados do ERP até " + dataBr;
+      dataEl.classList.toggle("alerta", !!d.alerta);
+      dataEl.hidden = false;
+      avisoEl.textContent = d.alerta
+        ? "Atenção: o último movimento do ERP nesta base é de " + dataBr + " (há " + d.diasSemDado + " dias). Saldos, atrasos e cálculos podem estar desatualizados."
+        : "";
+      avisoEl.hidden = !d.alerta;
+    } catch (e) {
+      console.warn("[dados do ERP] " + e.message);
+      dataEl.hidden = true;
+      avisoEl.hidden = true;
+    }
+  }
   function iniciarShell() {
     var JANELAS_VALIDAS = [
       "estoque",
@@ -225,6 +251,8 @@
     WindowManager.ativarJanela(inicial);
     atualizarBadges();
     setInterval(autoRefresh, AUTO_REFRESH_MS);
+    atualizarDataDadosErp();
+    setInterval(atualizarDataDadosErp, AUTO_REFRESH_MS);
   }
   window.iniciarShell = iniciarShell;
 })();

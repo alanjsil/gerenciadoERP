@@ -419,7 +419,7 @@ def _achar_pasta_metas():
 
 _pasta_metas = _achar_pasta_metas()
 if _pasta_metas is None:
-    log_evento("[metas] painel_metas_rotas.py nao encontrado (ajuste METAS_PASTA no .env) - /metas desativado",
+    log_evento("[metas] painel_metas_rotas.py não encontrado (ajuste METAS_PASTA no .env) - /metas desativado",
                ip="servidor", erro=True)
 else:
     try:

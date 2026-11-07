@@ -217,19 +217,36 @@ window.CargaComum = (function () {
     }
     return mapa;
   }
-  function construirComprasPendentesPorCodigo(M) {
-    var mapa = new Map();
-    if (M.MaziIndex && M.MaziIndex.pedidosCompraPorId) {
-      M.MaziIndex.pedidosCompraPorId.forEach(function (pedido) {
-        (pedido.itens || []).forEach(function (it) {
-          if (!it.dtEntregaTs) return;
-          var pendente = Number(it.qtde || 0) - Number(it.qtdAtendida || 0) - Number(it.qtdCancelada || 0);
-          if (pendente <= 0) return;
-          if (!mapa.has(it.codigo)) mapa.set(it.codigo, []);
-          mapa.get(it.codigo).push({ data: new Date(it.dtEntregaTs), qtde: pendente });
-        });
+  // Separa as linhas de compra em aberto: entrega de hoje em diante = recebimento previsto;
+  // entrega antes de hoje = vencida. Vencida nao entra no saldo projetado: nao chegou e nao se
+  // sabe quando chega (uma data no passado somaria no saldo como se ja estivesse em estoque).
+  function percorrerComprasPendentes(M, agora, fn) {
+    if (!M.MaziIndex || !M.MaziIndex.pedidosCompraPorId) return;
+    var hojeTs = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate()).getTime();
+    M.MaziIndex.pedidosCompraPorId.forEach(function (pedido) {
+      (pedido.itens || []).forEach(function (it) {
+        if (!it.dtEntregaTs) return;
+        var pendente = Number(it.qtde || 0) - Number(it.qtdAtendida || 0) - Number(it.qtdCancelada || 0);
+        if (pendente <= 0) return;
+        fn(it, pendente, new Date(it.dtEntregaTs).getTime() < hojeTs);
       });
-    }
+    });
+  }
+  function construirComprasPendentesPorCodigo(M, agora) {
+    var mapa = new Map();
+    percorrerComprasPendentes(M, agora || new Date(), function (it, pendente, vencida) {
+      if (vencida) return;
+      if (!mapa.has(it.codigo)) mapa.set(it.codigo, []);
+      mapa.get(it.codigo).push({ data: new Date(it.dtEntregaTs), qtde: pendente });
+    });
+    return mapa;
+  }
+  // codigo -> quantidade total em linhas de compra vencidas (so para avisar na tela).
+  function construirComprasVencidasPorCodigo(M, agora) {
+    var mapa = new Map();
+    percorrerComprasPendentes(M, agora || new Date(), function (it, pendente, vencida) {
+      if (vencida) mapa.set(it.codigo, (mapa.get(it.codigo) || 0) + pendente);
+    });
     return mapa;
   }
   function resolverProducao(producaoPendente, codItem, mascaraId, avisosSet) {
@@ -299,6 +316,7 @@ window.CargaComum = (function () {
     configSet: configSet,
     construirSaldoEstoquePorItem: construirSaldoEstoquePorItem,
     construirComprasPendentesPorCodigo: construirComprasPendentesPorCodigo,
+    construirComprasVencidasPorCodigo: construirComprasVencidasPorCodigo,
     resolverProducao: resolverProducao,
     construirTimelineItem: construirTimelineItem,
     saldoNoInstante: saldoNoInstante,

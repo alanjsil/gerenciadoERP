@@ -345,6 +345,34 @@ footer {
   top: 6px;
   right: 6px;
 }
+.sidebar-erp-data {
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  font-size: 10px;
+  color: var(--text2);
+  text-align: center;
+  white-space: nowrap;
+}
+.sidebar-erp-data.alerta {
+  color: var(--yellow-soft-text);
+  font-weight: 600;
+}
+#appShell.retraido .sidebar-erp-data {
+  display: none;
+}
+.aviso-faixa {
+  padding: 10px 16px;
+  margin-bottom: 12px;
+  border-left: 3px solid var(--yellow);
+  background: rgb(234 179 8 / 0.12);
+  color: var(--yellow-soft-text);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.aviso-faixa[hidden],
+.sidebar-erp-data[hidden] {
+  display: none;
+}
 .sidebar-bottom {
   padding: 12px;
   border-top: 1px solid var(--border);
@@ -528,19 +556,6 @@ footer {
 .modal-senha-btn {
   width: 100%;
   justify-content: center;
-}
-.modal-row {
-  display: flex;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--border);
-  font-size: 0.88rem;
-}
-.modal-row:last-child {
-  border-bottom: none;
-}
-.modal-row .mr-value {
-  color: var(--heading);
-  font-weight: 500;
 }
 .info-icon {
   font-size: 0.85rem;
@@ -1667,13 +1682,6 @@ tbody tr:last-child td {
 }
 #janela-estrutura .modal-voltar-linha a:hover {
   text-decoration: underline;
-}
-#janela-estrutura .info-linha {
-  font-family: Consolas, "Courier New", monospace;
-  font-size: 12.5px;
-  color: var(--text);
-  padding: 3px 0;
-  white-space: pre-wrap;
 }
 #janela-estrutura .comp-hint {
   margin-top: 8px;
@@ -3360,7 +3368,7 @@ tbody tr:last-child td {
   border-top: 1px solid var(--border);
   white-space: nowrap;
 }
-.maq-tabela td:nth-child(3) {
+#maq-tbody td:nth-child(3) {
   white-space: normal;
   min-width: 220px;
 }
@@ -3802,4 +3810,122 @@ tbody tr:last-child td {
   #omrp-conteudo tr.omrp-det > td {
     padding-left: 12px;
   }
+}
+
+/* Calendário de Máquinas: snaps, modos, plano x realizado, estimativa de faturamento */
+.maq-select,
+.maq-snap-nome {
+  padding: 6px 8px;
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  max-width: 340px;
+}
+.maq-snap-nome {
+  min-width: 240px;
+}
+.maq-modo {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.maq-modo button {
+  padding: 6px 12px;
+  background: var(--card);
+  color: var(--text2);
+  border: none;
+  border-right: 1px solid var(--border);
+  cursor: pointer;
+}
+.maq-modo button:last-child {
+  border-right: none;
+}
+.maq-modo button.ativo {
+  background: var(--accent);
+  color: #fff;
+}
+.maq-stat-sub {
+  font-size: 0.75rem;
+  color: var(--text2);
+  margin-top: 2px;
+}
+.maq-stat-valor.alerta {
+  color: var(--red-soft-text);
+}
+.maq-chip.plano {
+  background: transparent;
+  border: 1px dashed var(--border);
+  border-left: 3px dashed var(--accent);
+}
+.maq-chip.ok {
+  border-left-color: var(--green);
+}
+.maq-chip.adi {
+  border-left-color: var(--blue-soft-text);
+}
+.maq-chip.atr {
+  border-left-color: var(--yellow);
+}
+.maq-chip.fora {
+  border-left-color: var(--red);
+  background: rgb(239 68 68 / 0.14);
+}
+.maq-chip-amostra.plano {
+  background: transparent;
+  border: 1px dashed var(--border);
+  border-left: 3px dashed var(--accent);
+}
+.maq-chip-amostra.ok {
+  border-left-color: var(--green);
+}
+.maq-chip-amostra.adi {
+  border-left-color: var(--blue-soft-text);
+}
+.maq-chip-amostra.atr {
+  border-left-color: var(--yellow);
+}
+.maq-chip-amostra.fora {
+  border-left-color: var(--red);
+  background: rgb(239 68 68 / 0.14);
+}
+.maq-nota {
+  margin: 0 0 8px;
+  font-size: 0.78rem;
+  color: var(--text2);
+}
+.maq-tabela tr.maq-total td {
+  font-weight: 700;
+  background: var(--surface-1);
+}
+.maq-prc th,
+.maq-prc td {
+  cursor: default;
+}
+.maq-prc td:nth-child(3) {
+  min-width: 220px;
+}
+.maq-prc input[type="text"],
+.maq-prc input[type="number"] {
+  width: 100%;
+  min-width: 70px;
+  padding: 4px 6px;
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-family: "IBM Plex Mono", Consolas, monospace;
+  font-size: 0.8rem;
+}
+.maq-prc input[type="number"] {
+  text-align: right;
+  min-width: 84px;
+}
+.maq-prc-centro {
+  text-align: center;
+}
+.maq-prc td:nth-child(1) input,
+.maq-prc td:nth-child(2) input {
+  min-width: 132px;
 }

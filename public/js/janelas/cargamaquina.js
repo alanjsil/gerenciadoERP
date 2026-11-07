@@ -287,6 +287,7 @@ window.Janelas.cargamaquina = (function () {
   function avaliarMaterialOperacoes(opsAgendadas) {
     var saldoInicial = construirSaldoEstoquePorItem();
     var compras = construirComprasPendentesPorCodigo();
+    var comprasVencidas = CC.construirComprasVencidasPorCodigo(M);
     var producaoPendente = construirProducaoPendentePorItem(opsAgendadas);
     var eventosConsumo = construirEventosConsumo(opsAgendadas);
     var timelineCache = new Map();
@@ -333,6 +334,7 @@ window.Janelas.cargamaquina = (function () {
           faltaQtd: qtdNecessaria,
           dataDisponivel: dataOk,
           ordemFornecedora: ordemFornecedora ? ordemFornecedora.numOrdem : null,
+          compraVencidaQtde: comprasVencidas.get(c.codItem) || 0,
         });
       });
       if (itensFaltantes.length) {
@@ -545,7 +547,26 @@ window.Janelas.cargamaquina = (function () {
     });
     renderTudo();
   }
+  // Texto do item em falta quando existe compra vencida dele: ela nao conta no saldo.
+  function avisoCompraVencida(i) {
+    return i.compraVencidaQtde > 0 ? "; compra vencida de " + fmtN(i.compraVencidaQtde) + ", confirmar com Compras" : "";
+  }
+  // Sem tempo a operacao quase nao ocupa o centro, entao a carga mostrada fica abaixo da real.
+  // Conta sobre o calculo completo, para o aviso nao mudar com os filtros da tela.
+  function renderAvisoTempos() {
+    var el = $("cargamaquina-avisoTempos");
+    if (!el) return;
+    var ops = estado.operacoesAgendadasCompleto || [];
+    var semTempo = ops.filter(function (op) {
+      return op.semTempo;
+    }).length;
+    el.hidden = !semTempo;
+    el.textContent = semTempo
+      ? semTempo + " de " + ops.length + " operações (" + Math.round((semTempo / ops.length) * 100) + "%) estão sem tempo no roteiro e sem tempo padrão. Elas entram só com o preparo ou cerca de 5 minutos, então a carga real é maior que a mostrada. Cadastre na aba Tempo Padrão e calcule de novo."
+      : "";
+  }
   function renderTudo() {
+    renderAvisoTempos();
     renderKpis();
     renderChart();
     renderOcupacao();
@@ -788,7 +809,7 @@ window.Janelas.cargamaquina = (function () {
     lista.forEach(function (op) {
       var itens = (op.agMaterialItensFaltantes || [])
         .map(function (i) {
-          return M.esc(i.codigo) + (i.dataDisponivel ? " (disp. " + fmtData(i.dataDisponivel) + ")" : " (sem previsão)");
+          return M.esc(i.codigo) + (i.dataDisponivel ? " (disp. " + fmtData(i.dataDisponivel) : " (sem previsão") + avisoCompraVencida(i) + ")";
         })
         .join(", ");
       html += "<tr><td>" + M.esc(op.numOrdem) + "</td><td>" + M.esc(op.descOperacao) + "</td><td>" + M.esc(op.codCentro) + "</td><td>" + itens + "</td></tr>";
@@ -999,6 +1020,7 @@ window.Janelas.cargamaquina = (function () {
               fmtN(i.faltaQtd) +
               (i.dataDisponivel ? ", disp. " + fmtDataSimples(i.dataDisponivel) : ", sem previsão de recebimento") +
               (i.ordemFornecedora ? ", ordem " + i.ordemFornecedora : "") +
+              avisoCompraVencida(i) +
               ")"
             );
           })
@@ -1249,7 +1271,7 @@ window.Janelas.cargamaquina = (function () {
     if (op.agMaterialOk === !1) {
       var itens = (op.agMaterialItensFaltantes || [])
         .map(function (i) {
-          return M.esc(i.codigo) + (i.dataDisponivel ? " (disp. " + fmtDataSimples(i.dataDisponivel) : " (sem previsão") + (i.ordemFornecedora ? " — ordem " + M.esc(i.ordemFornecedora) : "") + ")";
+          return M.esc(i.codigo) + (i.dataDisponivel ? " (disp. " + fmtDataSimples(i.dataDisponivel) : " (sem previsão") + (i.ordemFornecedora ? " — ordem " + M.esc(i.ordemFornecedora) : "") + avisoCompraVencida(i) + ")";
         })
         .join(", ");
       h += '<div class="det-campo"><div class="det-label">Material</div><div class="det-valor" style="color:var(--red)"><i class="fa-solid fa-boxes-packing"></i> Faltando: ' + itens + "</div></div>";

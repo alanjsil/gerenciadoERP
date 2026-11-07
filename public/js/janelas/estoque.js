@@ -154,7 +154,7 @@ window.Janelas.estoque = (function () {
     $("estoque-btnTentarNovamente").style.display = erro ? "inline-block" : "none";
   }
   function exibirItens(items, ts) {
-    var repInfo = ["Empresa: " + window.Mazi.empresaNome(), "Itens carregados: " + items.length, "Atualizado em: " + (ts ? new Date(ts).toLocaleString("pt-BR") : "(cache local)")];
+    var repInfo = ["Empresa: " + window.Mazi.empresaNome(), "Itens carregados: " + items.length];
     aplicarItensCarregados(items, repInfo);
     tsDados = ts;
     $("estoque-uploadScreen").style.display = "none";
@@ -349,18 +349,18 @@ window.Janelas.estoque = (function () {
   function openModal() {
     var c = $("estoque-modalContent");
     if (!state.reportInfo.length) {
-      c.innerHTML = '<p style="color:var(--text2)">Nenhuma informação disponível. Atualize os dados primeiro.</p>';
+      c.innerHTML = "<p>Nenhuma informação disponível. Atualize os dados primeiro.</p>";
     } else {
       var h = "";
       state.reportInfo.forEach(function (line) {
-        h += '<div class="modal-row"><span class="mr-value">' + M.esc(line) + "</span></div>";
+        h += "<p>" + M.esc(line) + "</p>";
       });
       c.innerHTML = h;
     }
-    $("estoque-infoModal").classList.add("show");
+    $("estoque-infoModal").classList.add("aberto");
   }
   function closeModal() {
-    $("estoque-infoModal").classList.remove("show");
+    $("estoque-infoModal").classList.remove("aberto");
   }
   function fecharModalItem() {
     $("estoque-modalItem").classList.remove("aberto");

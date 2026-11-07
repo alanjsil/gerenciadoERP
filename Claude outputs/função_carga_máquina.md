@@ -267,6 +267,10 @@ funções abaixo moram em `carga-comum.js`; `cargamaquina.js` as chama por wrapp
   `qtde - qtdAtendida - qtdCancelada > 0` e `dtEntregaTs` preenchida. Indexadas **só por código**
   (`it.codigo`) — a máscara é ignorada, então um recebimento de uma variante configurável cobre a falta
   de qualquer outra variante do mesmo código. Linha de pedido sem data de entrega nunca conta.
+- **Compra vencida** (entrega antes de hoje; desde 2026-11-06): **não** entra no saldo projetado, porque não
+  chegou e não se sabe quando chega (antes, a data no passado somava no saldo como se já estivesse em estoque).
+  Se isso gerar falta, o item fica "sem previsão", a ordem não é empurrada e a tela mostra a quantidade vencida
+  (`compraVencidaQtde`, de `construirComprasVencidasPorCodigo`) para confirmar com Compras. Entrega de hoje conta.
 - **Pré-requisito**: estoque e pedidos de compra vêm do IndexedDB preenchido pelas janelas Estoque e
   Pedidos de Compra. Se elas não carregaram (ou estão desatualizadas), o saldo é 0 e a checagem acusa
   falta em tudo — o cálculo não busca esses dados por conta própria.
@@ -425,6 +429,8 @@ menu **Gestão** (Calcular Carga Máquina / Salvar Cenário / Cenários Salvos),
   Violações de Prazo, Risco de Falta de Material (+ aviso de máscara ambígua) e lista de operações por
   centro. Os filtros recortam o Gantt, o gráfico e a lista por centro; KPIs, Ocupação e Violações usam o
   conjunto completo (§6).
+- **Aviso de operações sem tempo** (`renderAvisoTempos`, acima das abas, desde 2026-11-06): mostra quantas
+  operações do cálculo completo têm `semTempo`, porque elas quase não ocupam o centro e a carga fica abaixo da real.
 - **Tempo Padrão** — fica **aqui, na janela**, não em Configurações: lista por centro as operações vistas
   nas ordens, com badges "N sem tempo"/"N estimado", e um campo seg/un por operação. Valor ≤ 0 apaga a
   entrada. Salvar pede senha (§8).

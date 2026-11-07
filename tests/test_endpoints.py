@@ -27,6 +27,14 @@ def test_favicon(client):
     r = client.get("/favicon.png")
     assert r.status_code == 200
 
+def test_erp_ultimo_dado(client):
+    dados = assert_ok(client.get("/api/erp/ultimo-dado", params={"empresa_id": EMPRESA_ID}))
+    assert set(dados) == {"ultimoDado", "diasSemDado", "alerta", "limiteDias"}
+    assert dados["ultimoDado"] is not None
+    assert dados["diasSemDado"] >= 0
+    assert dados["alerta"] == (dados["diasSemDado"] > dados["limiteDias"])
+    salvar_snapshot("erp_ultimo_dado", dados)
+
 def test_ppcp_ordens_analise_planejador(client):
     dados = assert_ok(client.get(
         "/api/ppcp/ordens-analise-planejador",

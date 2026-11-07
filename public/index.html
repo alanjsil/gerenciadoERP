@@ -81,6 +81,7 @@
           </button>
           <button class="sidebar-item" data-janela="config"><i class="fa-solid fa-gear icone"></i><span class="rotulo">Configurações</span><span class="sidebar-dot" id="dot-config"></span></button>
         </div>
+        <div class="sidebar-erp-data" id="erpDadosData" hidden></div>
         <div class="sidebar-bottom">
           <span>GETSU &middot; Automações</span>
           <span class="footer-contact">
@@ -94,13 +95,16 @@
       </nav>
 
       <main id="janelasContainer">
+        <div class="aviso-faixa" id="erpDadosAviso" role="alert" hidden></div>
         <!-- ===================== JANELA: ESTOQUE ===================== -->
         <div id="janela-estoque" class="janela">
           <div class="modal-overlay" id="estoque-infoModal">
-            <div class="modal-box">
-              <button class="modal-close" id="estoque-btnCloseModal">&times;</button>
-              <h2><i class="fa-solid fa-circle-info"></i> Informações do Relatório</h2>
-              <div id="estoque-modalContent"></div>
+            <div class="modal-card">
+              <div class="modal-header">
+                <span class="modal-header-titulo"><i class="fa-solid fa-circle-info" style="color: var(--accent)"></i> Informações do Relatório</span>
+                <button id="estoque-btnCloseModal">&times;</button>
+              </div>
+              <div class="modal-body" id="estoque-modalContent"></div>
             </div>
           </div>
 
@@ -306,7 +310,7 @@
           <div class="modal-overlay" id="estrutura-modalInfo">
             <div class="modal-card">
               <div class="modal-header">
-                <span><i class="fa-solid fa-circle-info" style="color: var(--accent)"></i> Informações do Relatório</span>
+                <span class="modal-header-titulo"><i class="fa-solid fa-circle-info" style="color: var(--accent)"></i> Informações do Relatório</span>
                 <button id="estrutura-fecharModalInfo">&times;</button>
               </div>
               <div class="modal-body" id="estrutura-modalInfoBody"></div>
@@ -493,6 +497,7 @@
             </div>
 
             <div id="cargamaquina-conteudo" style="display: none">
+              <div class="aviso-faixa" id="cargamaquina-avisoTempos" role="status" hidden></div>
               <div class="cm-tabs">
                 <button class="tab-btn ativo" data-view="gantt" type="button"><i class="fa-solid fa-chart-gantt"></i> Gantt</button>
                 <button class="tab-btn" data-view="carga" type="button"><i class="fa-solid fa-industry"></i> Carga</button>
@@ -691,7 +696,7 @@
           <div class="modal-overlay" id="pdvenda-modalInfo">
             <div class="modal-card">
               <div class="modal-header">
-                <span><i class="fa-solid fa-circle-info" style="color: var(--accent)"></i> Informacoes do Relatorio</span>
+                <span class="modal-header-titulo"><i class="fa-solid fa-circle-info" style="color: var(--accent)"></i> Informações do Relatório</span>
                 <button id="pdvenda-fecharModalInfo">&times;</button>
               </div>
               <div class="modal-body" id="pdvenda-modalInfoBody"></div>
@@ -960,28 +965,50 @@
                 <button class="btn-secundario" id="maq-next" type="button" title="Próximo mês">
                   <i class="fa-solid fa-chevron-right"></i>
                 </button>
-                <button class="btn-limpar" id="maq-btnGerar" type="button" title="Grava as ordens abertas das máquinas que ainda não estão na lista">
-                  <i class="fa-solid fa-floppy-disk"></i> Gerar
-                </button>
+                <select id="maq-snap" class="maq-select" title="Snap = plano congelado das ordens abertas das máquinas"></select>
+                <div class="maq-modo" id="maq-modo">
+                  <button type="button" data-modo="planejado" title="Só o plano do snap (prazo do ERP)">Planejado</button>
+                  <button type="button" data-modo="realizado" title="Só o que foi apontado">Realizado</button>
+                  <button type="button" data-modo="comparar" class="ativo" title="Plano × apontado × fora do plano">Comparar</button>
+                </div>
                 <span class="maq-info" id="maq-info"></span>
+              </div>
+              <div class="maq-barra">
+                <input type="text" id="maq-snapNome" class="maq-snap-nome" placeholder="Nome do novo snap (opcional)" maxlength="80" autocomplete="off" />
+                <button class="btn-limpar" id="maq-btnGerar" type="button" title="Cria um snap novo com as ordens abertas das máquinas de agora">
+                  <i class="fa-solid fa-camera"></i> Novo snap
+                </button>
+                <button class="btn-secundario" id="maq-btnAtualizar" type="button" title="Acrescenta ao snap selecionado só as ordens abertas que ainda não estão nele">
+                  <i class="fa-solid fa-plus"></i> Atualizar snap
+                </button>
+                <button class="btn-secundario" id="maq-btnExcluir" type="button" title="Move o snap selecionado para a pasta de excluídos do servidor">
+                  <i class="fa-solid fa-trash"></i> Excluir snap
+                </button>
               </div>
               <span class="config-feedback" id="maq-feedback"></span>
               <div class="maq-resumo" id="maq-resumo"></div>
-              <div class="maq-legenda">
-                <span><span class="maq-chip-amostra"></span>Fabricado no dia (apontamento da última operação)</span>
-                <span><span class="maq-chip-amostra antes"></span>Antes da gravação da ordem (não conta no Fabricado)</span>
-              </div>
+              <div class="maq-legenda" id="maq-legenda"></div>
               <div class="maq-dias-semana"><span>Segunda</span><span>Terça</span><span>Quarta</span><span>Quinta</span><span>Sexta</span></div>
               <div id="maq-calendario"></div>
-              <h3 class="maq-titulo-tabela">Ordens gravadas</h3>
+              <div class="maq-info" id="maq-semPrazo"></div>
+              <h3 class="maq-titulo-tabela">Ordens do snap</h3>
               <div class="maq-tabela-wrap">
                 <table class="maq-tabela">
                   <thead id="maq-thead"></thead>
                   <tbody id="maq-tbody"></tbody>
                 </table>
               </div>
+              <h3 class="maq-titulo-tabela"><i class="fa-solid fa-sack-dollar"></i> Estimativa de faturamento</h3>
+              <div class="maq-kpis" id="maq-fat"></div>
+              <p class="maq-nota" id="maq-fatNota"></p>
               <h3 class="maq-titulo-tabela"><i class="fa-solid fa-gauge-high"></i> Indicadores</h3>
               <div class="maq-kpis" id="maq-kpis"></div>
+              <div class="maq-barra">
+                <select id="maq-unidade" class="maq-select" title="Unidade dos dois gráficos">
+                  <option value="un">Gráficos em unidades</option>
+                  <option value="brl">Gráficos em R$ (preço de tabela)</option>
+                </select>
+              </div>
               <div class="maq-graficos">
                 <div class="maq-grafico">
                   <div class="maq-grafico-titulo">
@@ -993,12 +1020,16 @@
                   </div>
                 </div>
                 <div class="maq-grafico">
-                  <div class="maq-grafico-titulo"><i class="fa-solid fa-chart-bar"></i> Atendimento por máquina</div>
+                  <div class="maq-grafico-titulo"><i class="fa-solid fa-chart-bar"></i> Plano × realizado por máquina</div>
                   <div class="maq-grafico-area" id="maq-chartMaquinasArea">
                     <canvas id="maq-chartMaquinas"></canvas>
                   </div>
                 </div>
               </div>
+              <h3 class="maq-titulo-tabela"><i class="fa-solid fa-scale-balanced"></i> Aderência ao plano por máquina</h3>
+              <div id="maq-aderencia"></div>
+              <h3 class="maq-titulo-tabela"><i class="fa-solid fa-circle-exclamation"></i> Apontamentos fora do plano</h3>
+              <div id="maq-fora"></div>
               <h3 class="maq-titulo-tabela"><i class="fa-solid fa-hourglass-half"></i> Ordens sem produção desde a gravação</h3>
               <div class="maq-paradas" id="maq-paradas"></div>
             </div>
@@ -1121,7 +1152,7 @@
               <div class="config-secao">
                 <div class="config-secao-titulo"><i class="fa-solid fa-gears"></i> Máquinas acompanhadas</div>
                 <p class="config-secao-desc">
-                  Itens cujas ordens abertas entram no Calendário de Máquinas (Relatórios &gt; PPCP) ao clicar em Gerar. Busque pelo código e escolha na lista; só códigos que existem na empresa são
+                  Itens cujas ordens abertas entram no Calendário de Máquinas (Relatórios &gt; PPCP) ao criar ou atualizar um snap. Busque pelo código e escolha na lista; só códigos que existem na empresa são
                   aceitos. Salvar exige senha.
                 </p>
                 <div class="dataline" style="margin-bottom: 10px">
@@ -1137,6 +1168,45 @@
                   <button class="btn-salvar" id="maq-cfgSalvar" type="button"><i class="fa-solid fa-floppy-disk"></i> Salvar lista</button>
                   <button class="btn-secundario" id="maq-cfgDescartar" type="button">Descartar alterações</button>
                   <span class="config-feedback" id="maq-cfgFeedback"></span>
+                </div>
+              </div>
+              <div class="config-secao">
+                <div class="config-secao-titulo"><i class="fa-solid fa-tags"></i> Tabela de preços (estimativa de faturamento)</div>
+                <p class="config-secao-desc">
+                  Preço unitário de cada máquina, usado no Calendário de Máquinas para valorizar o planejado, o fabricado e o fora do plano. Valores de tabela, sem frete e sem IPI. Itens que
+                  compartilham o mesmo código do ERP (ex.: DEHM32T 400/500/600) usam a variante marcada como padrão. Gravado como JSON no servidor; salvar exige senha. Ao mudar a tabela de
+                  preços, edite aqui e salve.
+                </p>
+                <div class="dataline" style="margin-bottom: 10px">
+                  <label>Preço de referência
+                    <select id="maq-prcColuna">
+                      <option value="avista">À vista</option>
+                      <option value="p3">1+3</option>
+                      <option value="p6">1+6</option>
+                      <option value="p9">1+9</option>
+                      <option value="p12">1+12</option>
+                    </select>
+                  </label>
+                  <label>Vigência <input type="date" id="maq-prcVigencia" /></label>
+                  <span class="maq-info" id="maq-prcContagem"></span>
+                </div>
+                <div class="maq-tabela-wrap">
+                  <table class="maq-tabela maq-prc">
+                    <thead>
+                      <tr>
+                        <th>Código</th><th>Código no ERP</th><th>Descrição</th><th class="num">À vista</th><th class="num">1+3</th><th class="num">1+6</th><th class="num">1+9</th><th class="num">1+12</th><th>Padrão</th><th></th>
+                      </tr>
+                    </thead>
+                    <tbody id="maq-prcLista"></tbody>
+                  </table>
+                </div>
+                <div class="maq-vazio maq-vencido" id="maq-prcAviso"></div>
+                <div class="dataline" style="margin-top: 14px">
+                  <button class="btn-secundario" id="maq-prcAdicionar" type="button"><i class="fa-solid fa-plus"></i> Adicionar item</button>
+                  <button class="btn-salvar" id="maq-prcSalvar" type="button"><i class="fa-solid fa-floppy-disk"></i> Salvar preços</button>
+                  <button class="btn-secundario" id="maq-prcDescartar" type="button">Descartar alterações</button>
+                  <button class="btn-secundario" id="maq-prcBaixar" type="button"><i class="fa-solid fa-download"></i> Baixar JSON</button>
+                  <span class="config-feedback" id="maq-prcFeedback"></span>
                 </div>
               </div>
             </div>
@@ -1299,7 +1369,7 @@
       <div class="modal-overlay" id="pdcompra-modalInfo">
         <div class="modal-card">
           <div class="modal-header">
-            <span class="modal-header-titulo" id="pdcompra-modalInfoTitulo"><i class="fa-solid fa-circle-info" style="color: var(--accent)"></i> Informacoes do Relatorio</span>
+            <span class="modal-header-titulo" id="pdcompra-modalInfoTitulo"><i class="fa-solid fa-circle-info" style="color: var(--accent)"></i> Informações do Relatório</span>
             <button id="pdcompra-fecharModalInfo">&times;</button>
           </div>
           <div class="modal-body" id="pdcompra-modalInfoBody"></div>

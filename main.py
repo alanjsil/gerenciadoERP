@@ -4308,15 +4308,22 @@ def carga_maquina_cenario_excluir(cenario_id: str, empresa_id: int = 1):
 #endregion
 
 #region Rotas: Calendário de Máquinas (PPCP)
-# Acompanha a produção das máquinas do PCP. "Gerar" grava as ordens ABERTAS (FINAL=0, qualquer
-# TIPO_ORDEM - na prática OFA/OFM; as OFE desses itens já ficam encerradas) dos itens configurados
-# em data/calendario-maquinas/<empresa_id>/ordens.json, guardando o ID da ordem para rastreio.
-# Gerar de novo ACUMULA: ordens já gravadas mantêm o gravadoEm original, só entram IDs novos.
-# Ao abrir, o GET busca o status atual de cada ordem gravada e a produção por dia, que vem dos
-# apontamentos da ÚLTIMA operação do roteiro (TORDENS_MOVTO) - TORDENS.DT_ENTREGA só guarda a
-# última entrega, não serve para o dia a dia.
-# A lista de máquinas é editada em Configurações > Calendário de Máquinas e fica em
-# .../<empresa_id>/itens.json. Gerar e salvar a lista exigem a mesma senha do faturamento/cálculo.
+# Acompanha a produção das máquinas do PCP contra um PLANO congelado ("snap").
+# - Snap: foto das ordens ABERTAS (FINAL=0) dos itens configurados, com o ID da ordem, a quantidade
+#   pendente e o prazo do ERP (dtFinal) no momento da gravação. O plano de cada ordem é o dtFinal gravado
+#   (a Carga Máquina NÃO entra aqui: suas datas ainda precisam de refinamento).
+#   Vários snaps (cenários) por empresa em data/calendario-maquinas/<empresa_id>/snaps/<id>.json +
+#   _indice.json; excluir move para snaps/_excluidos/. "Gerar" cria um snap novo (nome livre) ou, com
+#   snap_id, ACUMULA ordens novas num snap existente (ordem já gravada mantém o gravadoEm original).
+#   Snap legado: o antigo ordens.json (um só por empresa) vira o snap "snap_legado" na primeira leitura.
+# - Realizado: apontamentos da ÚLTIMA operação do roteiro (TORDENS_MOVTO) - TORDENS.DT_ENTREGA só guarda
+#   a última entrega, não serve para o dia a dia.
+# - Fora do plano: apontamentos (a partir do dia do snap) de ordens dos mesmos itens que NÃO estão no snap
+#   - inclusive ordens abertas e já encerradas (OFE) entre dois snaps, que o Gerar nunca enxerga.
+# - Preços: data/calendario-maquinas/<empresa_id>/precos.json (semente da tabela de 13/08/2026 na empresa 1),
+#   editado em Configurações > Calendário de Máquinas; base da estimativa de faturamento no front.
+# A lista de máquinas fica em .../<empresa_id>/itens.json. Gerar, excluir snap e salvar lista/preços
+# exigem a mesma senha do faturamento/cálculo (X-Senha-Faturamento).
 MAQUINAS_DADOS_DIR = Path(__file__).resolve().parent / "data" / "calendario-maquinas"
 # Semente da empresa 1, usada só enquanto itens.json não existe (lista passada pelo PCP em 2026-10-20).
 ITENS_PADRAO_MAQUINAS = [
@@ -4328,11 +4335,64 @@ ITENS_PADRAO_MAQUINAS = [
 ]
 MAX_ITENS_MAQUINAS = 300
 
-def _caminho_maquinas(empresa_id: int) -> Path:
-    return MAQUINAS_DADOS_DIR / str(int(empresa_id)) / "ordens.json"
+# Tabela de preços "Máquinas - Vigência 13 Agosto 2026" (PJ contribuinte de ICMS), frete não incluso.
+PRECOS_VIGENCIA_PADRAO = "2026-08-13"
+# DEHM32T/DEHPM32T têm 3 variantes (400/500/600) na tabela e um só código no ERP: a marcada como
+# padrão (500) é a usada na estimativa; MP60 MAXX 360 e TITAN KLL não têm código no ERP.
+PRECOS_PADRAO_MAQUINAS = [
+    # (codigo na tabela, codigo no ERP, descricao, IPI %, NCM, a vista, 1+3, 1+6, 1+9, 1+12, padrao p/ estimativa)
+    ('MAP55/21 DUPLA', 'MAP55/21 DUPLA', 'Arqueadora de Molas Dupla Ação', 0.0, '84624900', 18730.0, 19740.0, 20530.0, 21340.0, 22190.0, False),
+    ('MAP55/21 SIMPLES', 'MAP55/21 SIMPLES', 'Arqueadora de Molas Simples Ação', 0.0, '84624900', 18855.0, 19870.0, 20660.0, 21490.0, 22340.0, False),
+    ('MAN 40', 'MAN40', 'Arqueadora de Molas', 0.0, '84624900', 30220.0, 31850.0, 33120.0, 34440.0, 35800.0, False),
+    ('CMH 16', 'CMH16', 'Carrinho com Morsa Hidráulica', 0.0, '84798999', 6845.0, 7210.0, 7500.0, 7800.0, 8110.0, False),
+    ('CSM 12T', 'CSM12T', 'Sacador de Feixe de Molas', 0.0, '84798999', 4580.0, 4830.0, 5020.0, 5220.0, 5430.0, False),
+    ('MP60 MAXX', 'MP60MAXX', 'Desparafusadeira MP60 MAXX', 0.0, '84798999', 13870.0, 14620.0, 15200.0, 15810.0, 16430.0, False),
+    ('MP60 MAXX 360', None, 'Desparafusadeira MAP60 com Giro 360', 0.0, '84798999', 14950.0, 15760.0, 16390.0, 17040.0, 17710.0, False),
+    ('MP95 SLIM', 'MP95 SLIM', 'Desparafusadeira MP95 SLIM', 0.0, '84798999', 14670.0, 15460.0, 16080.0, 16720.0, 17380.0, False),
+    ('MP 130 TOP', 'MP130', 'Desparafusadeira MP130 TOP', 0.0, '84798999', 16895.0, 17800.0, 18520.0, 19250.0, 20020.0, False),
+    ('MPR11', 'MPR11', 'Rebitadeira Pneumática', 0.0, '84624900', 7620.0, 8030.0, 8350.0, 8680.0, 9030.0, False),
+    ('DPR7', 'DPR7', 'Rebitadeira Pneumática de Bancada', 0.0, '84624900', 5785.0, 6100.0, 6340.0, 6590.0, 6850.0, False),
+    ('MPRE 15', 'MPRE15', 'Rebitadeira Eletrohidráulica', 0.0, '84624900', 11375.0, 11990.0, 12470.0, 12960.0, 13480.0, False),
+    ('DPM3.1T', 'DPM3.1T', 'Dispositivo de Rebitagem', 0.0, '84624900', 1000.0, 1050.0, 1100.0, 1140.0, 1180.0, False),
+    ('CSC12T', 'CSC12T', 'Sacador de Caixa de Transmissão', 0.0, '84798999', 6225.0, 6560.0, 6820.0, 7090.0, 7370.0, False),
+    ('DPSB 16T', 'DPSB16T', 'Sacador de Buchas', 0.0, '84798999', 7000.0, 7380.0, 7670.0, 7980.0, 8290.0, False),
+    ('SHM 20T', 'SHM20T', 'Sacador Multifuncional', 0.0, '84798999', 8550.0, 9010.0, 9370.0, 9740.0, 10130.0, False),
+    ('SPHM 60T', 'SPHM60T', 'Sacador Pino Manga Eixo', 0.0, '84798999', 9060.0, 9550.0, 9930.0, 10320.0, 10730.0, False),
+    ('CSPHM 60T', 'CSPHM60T', 'Carrinho c/ Sacador Pino Manga de Eixo', 0.0, '84798999', 11550.0, 12170.0, 12660.0, 13160.0, 13680.0, False),
+    ('TITAN', 'TITAN', 'Sacador de Pino Manga Eixo Universal', 0.0, '84798999', 9300.0, 9800.0, 10190.0, 10600.0, 11020.0, False),
+    ('TITAN KLL', None, 'Sacador de Pino Manga Eixo Universal + KLL', 0.0, '84798999', 14950.0, 15760.0, 16390.0, 17040.0, 17710.0, False),
+    ('HERCULES', 'HERCULES', 'Sacador de Buchas Hidropneumático', 0.0, '84798999', 9000.0, 9480.0, 9860.0, 10260.0, 10660.0, False),
+    ('APOLO', 'APOLO', 'Sacador de Terminal da Barra de Direção', 0.0, '84798999', 5300.0, 5590.0, 5810.0, 6040.0, 6280.0, False),
+    ('MSR1', 'MSR1', 'Sacador de Rodados', 0.0, '84798999', 3600.0, 3790.0, 3950.0, 4100.0, 4260.0, False),
+    ('ESTM24', 'ESTM24', 'Sacador de Tambor de Freio', 0.0, '84798999', 5600.0, 5900.0, 6140.0, 6380.0, 6630.0, False),
+    ('FCM14', 'FCM14', 'Furadeira de Chassis', 0.0, '84592900', 11215.0, 11820.0, 12290.0, 12780.0, 13290.0, False),
+    ('EPHM 20/10T', 'EPHM20/10T', 'Esticador Puxador Hidráulico', 0.0, '84798999', 4840.0, 5100.0, 5300.0, 5520.0, 5730.0, False),
+    ('ASRM 22', 'ASRM22', 'Alinhador de Semi Reboque', 5.2, '82079000', 5265.0, 5550.0, 5770.0, 6000.0, 6240.0, False),
+    ('CTC2', 'CTC2', 'Chave Transmissão - 36 mm', 5.2, '82041100', 2400.0, 2530.0, 2630.0, 2740.0, 2840.0, False),
+    ('CTC', 'CTC', 'Chave Transmissão - 38 mm', 5.2, '82041100', 2400.0, 2530.0, 2630.0, 2740.0, 2840.0, False),
+    ('MGHM 32T', 'MGHM32T', 'Macaco Garrafa Hidropneumático', 0.0, '84254200', 1865.0, 1970.0, 2040.0, 2130.0, 2210.0, False),
+    ('MGM 32T', 'MGM32T', 'Macaco Garrafa Hidráulico', 0.0, '84254200', 1430.0, 1510.0, 1570.0, 1630.0, 1690.0, False),
+    ('DEHPM32T 400', 'DEHPM32T', 'Dispositivo Elevação Hidropneumático', 0.0, '84254200', 3750.0, 3950.0, 4110.0, 4270.0, 4440.0, False),
+    ('DEHPM32T 500', 'DEHPM32T', 'Dispositivo Elevação Hidropneumático', 0.0, '84254200', 4025.0, 4240.0, 4410.0, 4590.0, 4770.0, True),
+    ('DEHPM32T 600', 'DEHPM32T', 'Dispositivo Elevação Hidropneumático', 0.0, '84254200', 4095.0, 4320.0, 4490.0, 4670.0, 4850.0, False),
+    ('DEHM32T 400', 'DEHM32T', 'Dispositivo Elevação Hidráulico', 0.0, '84254200', 2375.0, 2500.0, 2600.0, 2710.0, 2810.0, False),
+    ('DEHM32T 500', 'DEHM32T', 'Dispositivo Elevação Hidráulico', 0.0, '84254200', 2525.0, 2660.0, 2770.0, 2880.0, 2990.0, True),
+    ('DEHM32T 600', 'DEHM32T', 'Dispositivo Elevação Hidráulico', 0.0, '84254200', 2750.0, 2900.0, 3010.0, 3130.0, 3260.0, False),
+]
+PRECOS_COLUNAS = ("avista", "p3", "p6", "p9", "p12")   # À vista, 1+3, 1+6, 1+9, 1+12
+MAX_PRECOS_MAQUINAS = 500
 
 def _caminho_itens_maquinas(empresa_id: int) -> Path:
     return MAQUINAS_DADOS_DIR / str(int(empresa_id)) / "itens.json"
+
+def _caminho_precos_maquinas(empresa_id: int) -> Path:
+    return MAQUINAS_DADOS_DIR / str(int(empresa_id)) / "precos.json"
+
+def _caminho_ordens_legado(empresa_id: int) -> Path:
+    return MAQUINAS_DADOS_DIR / str(int(empresa_id)) / "ordens.json"
+
+def _pasta_snaps(empresa_id: int) -> Path:
+    return MAQUINAS_DADOS_DIR / str(int(empresa_id)) / "snaps"
 
 def _binds_lista(prefixo: str, valores: list) -> tuple[str, dict]:
     # ":p0, :p1, ..." + dict de binds, para IN com lista variável.
@@ -4402,70 +4462,285 @@ def calendario_maquinas_itens_salvar(body: dict, empresa_id: int = 1,
         })
     return {"itens": itens}
 
+# ---- Preços (base da estimativa de faturamento) -----------------------------------------------------
+def _precos_padrao_maquinas() -> dict:
+    itens = []
+    for (cod, cod_erp, desc, ipi, ncm, *precos, padrao) in PRECOS_PADRAO_MAQUINAS:
+        itens.append({"cod": cod, "codErp": cod_erp, "descricao": desc, "ipi": ipi, "ncm": ncm,
+                      "padrao": padrao, "precos": dict(zip(PRECOS_COLUNAS, precos))})
+    return {"vigencia": PRECOS_VIGENCIA_PADRAO, "colunaReferencia": "avista", "itens": itens, "atualizadoEm": None}
+
+def _normalizar_precos(body: dict) -> dict:
+    # Valida o corpo do PUT e devolve o dict a gravar. Levanta 400 com mensagem clara.
+    coluna = body.get("colunaReferencia", "avista")
+    if coluna not in PRECOS_COLUNAS:
+        raise HTTPException(status_code=400, detail="colunaReferencia inválida (use: " + ", ".join(PRECOS_COLUNAS) + ").")
+    brutos = body.get("itens")
+    if not isinstance(brutos, list):
+        raise HTTPException(status_code=400, detail="Campo 'itens' (lista de preços) é obrigatório.")
+    if len(brutos) > MAX_PRECOS_MAQUINAS:
+        raise HTTPException(status_code=400, detail=f"No máximo {MAX_PRECOS_MAQUINAS} itens.")
+    vigencia = str(body.get("vigencia") or "").strip()[:10] or None
+    itens, vistos, com_padrao = [], set(), set()
+    for b in brutos:
+        if not isinstance(b, dict):
+            raise HTTPException(status_code=400, detail="Item de preço inválido.")
+        cod = str(b.get("cod") or "").strip()
+        if not cod:
+            raise HTTPException(status_code=400, detail="Todo item precisa de código.")
+        if cod in vistos:
+            raise HTTPException(status_code=400, detail=f"Código repetido na tabela: {cod}.")
+        vistos.add(cod)
+        cod_erp = str(b.get("codErp") or "").strip() or None
+        precos = {}
+        for col in PRECOS_COLUNAS:
+            v = (b.get("precos") or {}).get(col)
+            if v is None or v == "":
+                precos[col] = None
+                continue
+            try:
+                v = float(v)
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=400, detail=f"Preço inválido em {cod} ({col}).")
+            if not math.isfinite(v) or v < 0:
+                raise HTTPException(status_code=400, detail=f"Preço inválido em {cod} ({col}).")
+            precos[col] = round(v, 2)
+        if precos[coluna] is None:
+            raise HTTPException(status_code=400, detail=f"{cod}: falta o preço da coluna de referência ({coluna}).")
+        padrao = bool(b.get("padrao"))
+        if padrao and cod_erp:
+            if cod_erp in com_padrao:
+                padrao = False          # só uma variante "padrão" por código do ERP
+            com_padrao.add(cod_erp)
+        try:
+            ipi = round(float(b.get("ipi") or 0), 2)
+        except (TypeError, ValueError):
+            ipi = 0.0
+        itens.append({"cod": cod, "codErp": cod_erp, "descricao": str(b.get("descricao") or "").strip(),
+                      "ipi": ipi, "ncm": str(b.get("ncm") or "").strip(), "padrao": padrao, "precos": precos})
+    return {"vigencia": vigencia, "colunaReferencia": coluna, "itens": itens,
+            "atualizadoEm": datetime.now().isoformat(timespec="seconds")}
+
+@app.get("/api/calendario-maquinas/precos")
+@rota_api
+def calendario_maquinas_precos(empresa_id: int = 1):
+    # Preços gravados; sem precos.json, a semente da empresa 1 (tabela de 13/08/2026) ou lista vazia.
+    with _dados_carga_lock:
+        salvo = _ler_json(_caminho_precos_maquinas(empresa_id), None)
+    if salvo is not None:
+        return salvo
+    if int(empresa_id) == 1:
+        return _precos_padrao_maquinas()
+    return {"vigencia": None, "colunaReferencia": "avista", "itens": [], "atualizadoEm": None}
+
+@app.put("/api/calendario-maquinas/precos")
+@rota_api
+def calendario_maquinas_precos_salvar(body: dict, empresa_id: int = 1,
+                                      x_senha_faturamento: str | None = Header(default=None)):
+    _exigir_senha_faturamento_mensal(x_senha_faturamento)
+    dado = _normalizar_precos(body)
+    with _dados_carga_lock:
+        _gravar_json_atomico(_caminho_precos_maquinas(empresa_id), dado)
+    return dado
+
+# ---- Snaps (planos congelados) ----------------------------------------------------------------------
+def _validar_id_snap(snap_id: str):
+    if not _ID_CENARIO_RE.match(snap_id or "") or snap_id == "_indice":
+        raise HTTPException(status_code=400, detail="Id de snap inválido.")
+
+def _meta_snap(snap: dict) -> dict:
+    return {"id": snap["id"], "nome": snap.get("nome"), "criadoEm": snap.get("criadoEm"),
+            "atualizadoEm": snap.get("atualizadoEm"), "totalOrdens": len(snap.get("ordens") or [])}
+
+def _migrar_snap_legado(empresa_id: int):
+    # Chamar sob _dados_carga_lock. Cria snaps/_indice.json (e o snap "snap_legado") uma única vez:
+    # o ordens.json antigo permanece no disco, intacto.
+    pasta = _pasta_snaps(empresa_id)
+    if (pasta / "_indice.json").exists():
+        return
+    indice = {}
+    legado = _ler_json(_caminho_ordens_legado(empresa_id), None)
+    if legado and legado.get("ordens"):
+        ordens = legado["ordens"]
+        criado = min((o.get("gravadoEm") or "" for o in ordens if o.get("gravadoEm")), default=None)
+        snap = {"id": "snap_legado", "nome": "Snap acumulado (migrado)", "criadoEm": criado or legado.get("atualizadoEm"),
+                "atualizadoEm": legado.get("atualizadoEm"), "ordens": ordens}
+        _gravar_json_atomico(pasta / "snap_legado.json", snap)
+        indice["snap_legado"] = _meta_snap(snap)
+    _gravar_json_atomico(pasta / "_indice.json", indice)
+
+def _indice_snaps(empresa_id: int) -> dict:
+    with _dados_carga_lock:
+        _migrar_snap_legado(empresa_id)
+        return _ler_json(_pasta_snaps(empresa_id) / "_indice.json", {})
+
+def _ler_snap(empresa_id: int, snap_id: str | None):
+    # Snap pedido, ou o mais recente se snap_id vier vazio. None se não houver nenhum.
+    indice = _indice_snaps(empresa_id)
+    if not snap_id:
+        if not indice:
+            return None
+        snap_id = max(indice.values(), key=lambda m: m.get("criadoEm") or "")["id"]
+    _validar_id_snap(snap_id)
+    with _dados_carga_lock:
+        snap = _ler_json(_pasta_snaps(empresa_id) / f"{snap_id}.json", None)
+    if snap is None:
+        raise HTTPException(status_code=404, detail="Snap não encontrado.")
+    return snap
+
+def _ordens_abertas_maquinas(cursor, empresa_id: int, codigos: list[str]) -> list:
+    in_itens, binds = _binds_lista("c", codigos)
+    binds["empresa_id"] = empresa_id
+    cursor.execute(montar_ctes(f"""
+        SELECT o.ID, o.NUM_ORDEM, o.TIPO_ORDEM, z.COD_ITEM, z.ITEM_DESC_TECNICA, z.COD_UNID_MED,
+               o.QTDE, o.QTDE_PENDENTE, o.QTDE_ENTREGUE, o.DT_EMISSAO, o.DT_FINAL
+          FROM FOCCO3I.TORDENS o
+          JOIN CLI_ITENS_VW z ON z.ITPL_ID = o.ITPL_ID
+         WHERE o.EMPR_ID = :empresa_id
+           AND o.FINAL = 0
+           AND z.COD_ITEM IN ({in_itens})
+         ORDER BY z.COD_ITEM, o.DT_EMISSAO
+    """), binds)
+    return cursor.fetchall()
+
+@app.get("/api/calendario-maquinas/snaps")
+@rota_api
+def calendario_maquinas_snaps(empresa_id: int = 1):
+    # Metadados dos snaps (mais recente primeiro). Lista vazia se nunca gerou.
+    indice = _indice_snaps(empresa_id)
+    return {"snaps": sorted(indice.values(), key=lambda m: m.get("criadoEm") or "", reverse=True)}
+
 @app.post("/api/calendario-maquinas/gerar")
 @rota_api
-def calendario_maquinas_gerar(empresa_id: int = 1, x_senha_faturamento: str | None = Header(default=None)):
+def calendario_maquinas_gerar(empresa_id: int = 1, nome: str | None = None, snap_id: str | None = None,
+                              x_senha_faturamento: str | None = Header(default=None)):
+    # Sem snap_id: cria um snap NOVO (nome livre, padrão "Snap dd/mm/aaaa hh:mm"). Com snap_id: acumula
+    # no snap existente só as ordens abertas que ainda não estão nele (as já gravadas não mudam).
     _exigir_senha_faturamento_mensal(x_senha_faturamento)
     codigos = _codigos_maquinas(empresa_id)
     if not codigos:
         raise HTTPException(status_code=400, detail="Nenhuma máquina configurada (Configurações > Calendário de Máquinas).")
-    in_itens, binds = _binds_lista("c", codigos)
-    binds["empresa_id"] = empresa_id
+    if snap_id:
+        _validar_id_snap(snap_id)
     with db_cursor() as (conn, cursor):
-        cursor.execute(montar_ctes(f"""
-            SELECT o.ID, o.NUM_ORDEM, o.TIPO_ORDEM, z.COD_ITEM, z.ITEM_DESC_TECNICA, z.COD_UNID_MED,
-                   o.QTDE, o.QTDE_PENDENTE, o.QTDE_ENTREGUE, o.DT_EMISSAO, o.DT_FINAL
-              FROM FOCCO3I.TORDENS o
-              JOIN CLI_ITENS_VW z ON z.ITPL_ID = o.ITPL_ID
-             WHERE o.EMPR_ID = :empresa_id
-               AND o.FINAL = 0
-               AND z.COD_ITEM IN ({in_itens})
-             ORDER BY z.COD_ITEM, o.DT_EMISSAO
-        """), binds)
-        rows = cursor.fetchall()
+        rows = _ordens_abertas_maquinas(cursor, empresa_id, codigos)
 
-    agora = datetime.now().isoformat(timespec="seconds")
+    agora_dt = datetime.now()
+    agora = agora_dt.isoformat(timespec="seconds")
+    novas = 0
     with _dados_carga_lock:
-        caminho = _caminho_maquinas(empresa_id)
-        dados: dict[str, Any] = _ler_json(caminho, None) or {"ordens": []}
-        ja_gravadas = {o["id"] for o in dados["ordens"]}
-        novas = 0
+        _migrar_snap_legado(empresa_id)
+        pasta = _pasta_snaps(empresa_id)
+        indice = _ler_json(pasta / "_indice.json", {})
+        if snap_id:
+            snap = _ler_json(pasta / f"{snap_id}.json", None)
+            if snap is None:
+                raise HTTPException(status_code=404, detail="Snap não encontrado.")
+        else:
+            nome_final = (nome or "").strip()[:80] or "Snap " + agora_dt.strftime("%d/%m/%Y %H:%M")
+            snap = {"id": f"snap_{int(time.time() * 1000)}", "nome": nome_final, "criadoEm": agora, "ordens": []}
+        ja_gravadas = {o["id"] for o in snap["ordens"]}
         for (oid, num, tipo, cod, desc, um, qtde, pend, ent, emi, fim) in rows:
             if oid in ja_gravadas:
                 continue
-            dados["ordens"].append({
+            snap["ordens"].append({
                 "id": oid, "numOrdem": num, "tipoOrdem": tipo,
                 "codItem": cod, "descricao": desc, "um": um, "qtde": _num(qtde),
                 "qtdePendenteGravacao": _num(pend), "qtdeEntregueGravacao": _num(ent),
                 "dtEmissao": _data_iso(emi), "dtFinal": _data_iso(fim), "gravadoEm": agora,
             })
             novas += 1
-        dados["atualizadoEm"] = agora
-        _gravar_json_atomico(caminho, dados)
-    return {"ok": True, "novas": novas, "total": len(dados["ordens"])}
+        snap["atualizadoEm"] = agora
+        _gravar_json_atomico(pasta / f"{snap['id']}.json", snap)
+        indice[snap["id"]] = _meta_snap(snap)
+        _gravar_json_atomico(pasta / "_indice.json", indice)
+        meta = indice[snap["id"]]
+    return {"ok": True, "novas": novas, "total": meta["totalOrdens"], "snap": meta}
+
+@app.delete("/api/calendario-maquinas/snaps/{snap_id}")
+@rota_api
+def calendario_maquinas_snap_excluir(snap_id: str, empresa_id: int = 1,
+                                     x_senha_faturamento: str | None = Header(default=None)):
+    _exigir_senha_faturamento_mensal(x_senha_faturamento)
+    _validar_id_snap(snap_id)
+    with _dados_carga_lock:
+        _migrar_snap_legado(empresa_id)
+        pasta = _pasta_snaps(empresa_id)
+        arq = pasta / f"{snap_id}.json"
+        if arq.exists():
+            # Move em vez de apagar: protege contra exclusão acidental (mesmo padrão dos cenários).
+            lixeira = pasta / "_excluidos"
+            lixeira.mkdir(parents=True, exist_ok=True)
+            arq.replace(lixeira / f"{snap_id}_{int(time.time())}.json")
+        indice = _ler_json(pasta / "_indice.json", {})
+        if indice.pop(snap_id, None) is not None:
+            _gravar_json_atomico(pasta / "_indice.json", indice)
+    return {"ok": True}
+
+def _desde_do_snap(snap: dict) -> datetime:
+    # Dia (00:00) a partir do qual um apontamento fora do snap conta como "fora do plano".
+    bruto = str(snap.get("criadoEm") or "")[:10]
+    try:
+        return datetime.strptime(bruto, "%Y-%m-%d")
+    except ValueError:
+        return datetime.now() - timedelta(days=30)
+
+def _apontamentos_fora_do_snap(cursor, empresa_id: int, codigos: list[str], ids_snap: set, desde: datetime) -> list:
+    # Produção (última operação do roteiro) de ordens dos itens configurados que NÃO estão no snap.
+    # Inclui ordens encerradas (OFE) e de qualquer tipo. A soma por ordem/dia é feita numa subconsulta
+    # ANTES de juntar com CLI_ITENS_VW, para uma duplicidade na view nunca dobrar a quantidade.
+    if not codigos:
+        return []
+    in_itens, binds = _binds_lista("c", codigos)
+    binds["empresa_id"] = empresa_id
+    binds["desde"] = desde
+    cursor.execute(montar_ctes(f"""
+        SELECT o.ID, o.NUM_ORDEM, o.TIPO_ORDEM, o.FINAL, z.COD_ITEM, z.ITEM_DESC_TECNICA,
+               o.QTDE, o.DT_EMISSAO, o.DT_FINAL, a.DIA, a.QTDE_APONT
+          FROM (SELECT r.ORDEM_ID, TRUNC(m.DT_APONT) DIA, SUM(m.QUANTIDADE) QTDE_APONT
+                  FROM FOCCO3I.TORDENS_ROT r
+                  JOIN FOCCO3I.TORDENS_MOVTO m ON m.TORDEN_ROT_ID = r.ID
+                 WHERE m.DT_APONT >= :desde
+                   AND r.SEQ = (SELECT MAX(r2.SEQ) FROM FOCCO3I.TORDENS_ROT r2 WHERE r2.ORDEM_ID = r.ORDEM_ID)
+                 GROUP BY r.ORDEM_ID, TRUNC(m.DT_APONT)) a
+          JOIN FOCCO3I.TORDENS o ON o.ID = a.ORDEM_ID
+          JOIN CLI_ITENS_VW z ON z.ITPL_ID = o.ITPL_ID
+         WHERE o.EMPR_ID = :empresa_id
+           AND z.COD_ITEM IN ({in_itens})
+         ORDER BY a.DIA, z.COD_ITEM
+    """), binds)
+    saida = []
+    for (oid, num, tipo, final, cod, desc, qtde, emi, fim, dia, q) in cursor.fetchall():
+        if oid in ids_snap or not q or q <= 0:
+            continue
+        saida.append({"ordemId": oid, "numOrdem": num, "tipoOrdem": tipo, "final": final, "codItem": cod,
+                      "descricao": desc, "qtdeOrdem": _num(qtde), "dtEmissao": _data_iso(emi),
+                      "dtFinal": _data_iso(fim), "data": _data_iso(dia), "qtde": _num(q)})
+    return saida
 
 @app.get("/api/calendario-maquinas/dados")
 @rota_api
-def calendario_maquinas_dados(empresa_id: int = 1):
-    # JSON gravado + status atual de cada ordem + produção por dia (null se nunca gerou).
-    with _dados_carga_lock:
-        dados = _ler_json(_caminho_maquinas(empresa_id), None)
-    if not dados:
+def calendario_maquinas_dados(empresa_id: int = 1, snap_id: str | None = None):
+    # Snap (o pedido ou o mais recente) + status atual de cada ordem + produção por dia + apontamentos
+    # fora do plano. null se nunca gerou.
+    snap = _ler_snap(empresa_id, snap_id)
+    if not snap:
         return None
-    ordens = dados.get("ordens") or []
+    ordens = snap.get("ordens") or []
     status = {}
     producao = []
     ids = [o["id"] for o in ordens]
+    codigos = _codigos_maquinas(empresa_id)
     with db_cursor() as (conn, cursor):
         for i in range(0, len(ids), 1000):
             in_ids, binds = _binds_lista("o", ids[i:i + 1000])
             cursor.execute(f"""
-                SELECT ID, FINAL, QTDE, QTDE_ENTREGUE, QTDE_PENDENTE
+                SELECT ID, FINAL, TIPO_ORDEM, QTDE, QTDE_ENTREGUE, QTDE_PENDENTE
                   FROM FOCCO3I.TORDENS
                  WHERE ID IN ({in_ids})
             """, binds)
-            for (oid, final, qtde, ent, pend) in cursor.fetchall():
-                status[oid] = {"final": final, "qtdeAtual": _num(qtde),
+            for (oid, final, tipo, qtde, ent, pend) in cursor.fetchall():
+                status[oid] = {"final": final, "tipoOrdemAtual": tipo, "qtdeAtual": _num(qtde),
                                "qtdeEntregueAtual": _num(ent), "qtdePendenteAtual": _num(pend)}
             cursor.execute(f"""
                 SELECT r.ORDEM_ID, TRUNC(m.DT_APONT), SUM(m.QUANTIDADE)
@@ -4479,9 +4754,11 @@ def calendario_maquinas_dados(empresa_id: int = 1):
             """, binds)
             producao.extend({"ordemId": oid, "data": _data_iso(dt), "qtde": _num(q)}
                             for (oid, dt, q) in cursor.fetchall())
+        fora = _apontamentos_fora_do_snap(cursor, empresa_id, codigos, set(ids), _desde_do_snap(snap))
     for o in ordens:
         o.update(status.get(o["id"], {}))
-    return {"atualizadoEm": dados.get("atualizadoEm"), "ordens": ordens, "producao": producao}
+    return {"snap": _meta_snap(snap), "atualizadoEm": snap.get("atualizadoEm"), "ordens": ordens,
+            "producao": producao, "foraDoPlano": fora}
 #endregion
 
 #region Nome empresas
@@ -4498,6 +4775,38 @@ def listar_empresas():
         """)
         rows = [{"id": int(r[0]), "nome": r[1]} for r in cursor.fetchall()]
     return rows
+#endregion
+
+#region Data do ultimo dado do ERP
+# /api/health so diz se o banco responde; uma base restaurada/parada responde normalmente com dado
+# velho. Esta rota diz ate quando vao os dados, para o front avisar. Datas futuras sao ignoradas.
+# Tolerancia de 4 dias: cobre fim de semana + feriado sem alarme falso.
+ERP_DADOS_ALERTA_DIAS = 4
+
+@app.get("/api/erp/ultimo-dado")
+@rota_api
+def erp_ultimo_dado(empresa_id: int = 1):
+    with db_cursor(call_timeout_ms=30000) as (conn, cursor):
+        cursor.execute("""
+            SELECT TRUNC(SYSDATE),
+                   (SELECT MAX(DT) FROM FOCCO3I.TMOV_ESTQ WHERE EMPR_ID = :empresa_id AND DT <= SYSDATE),
+                   (SELECT MAX(DT_EMIS) FROM FOCCO3I.TNFS_SAIDA WHERE EMPR_ID = :empresa_id AND DT_EMIS <= SYSDATE),
+                   (SELECT MAX(DT_EMIS) FROM FOCCO3I.TPEDIDOS_VENDA WHERE EMPR_ID = :empresa_id AND DT_EMIS <= SYSDATE),
+                   (SELECT MAX(DT_EMISSAO) FROM FOCCO3I.TORDENS WHERE EMPR_ID = :empresa_id AND DT_EMISSAO <= SYSDATE)
+              FROM DUAL
+        """, {"empresa_id": empresa_id})
+        hoje, *datas = cursor.fetchone()
+    datas = [d for d in datas if d]
+    if not datas:
+        return {"ultimoDado": None, "diasSemDado": None, "alerta": False, "limiteDias": ERP_DADOS_ALERTA_DIAS}
+    ultimo = max(datas)
+    dias = (hoje.date() - ultimo.date()).days
+    return {
+        "ultimoDado": ultimo.date().isoformat(),
+        "diasSemDado": dias,
+        "alerta": dias > ERP_DADOS_ALERTA_DIAS,
+        "limiteDias": ERP_DADOS_ALERTA_DIAS,
+    }
 #endregion
 
 #region Rotas: Origem das demandas do MRP (drill down OCP -> OF -> ... -> produto final)

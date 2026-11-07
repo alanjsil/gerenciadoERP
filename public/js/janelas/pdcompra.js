@@ -92,7 +92,6 @@ window.Janelas.pdcompra = (function () {
       "Empresa: " + window.Mazi.empresaNome(),
       "Pedidos carregados: " + registros.length,
       "Escopo: Somente itens com saldo em aberto (atendidos não aparecem)",
-      "Atualizado em: " + (ts ? new Date(ts).toLocaleString("pt-BR") : "(cache local)"),
     ]);
     tsDados = ts;
     $("pdcompra-uploadScreen").style.display = "none";
@@ -496,14 +495,14 @@ window.Janelas.pdcompra = (function () {
       if (e.target === e.currentTarget) e.currentTarget.classList.remove("aberto");
     });
     $("pdcompra-btnInfo").addEventListener("click", function () {
-      $("pdcompra-modalInfoTitulo").innerHTML = '<i class="fa-solid fa-circle-info" style="color:var(--accent)"></i> Informacoes do Relatorio';
+      $("pdcompra-modalInfoTitulo").innerHTML = '<i class="fa-solid fa-circle-info" style="color:var(--accent)"></i> Informações do Relatório';
       var linhas = state.linhas || [];
       if (!linhas.length) {
-        $("pdcompra-modalInfoBody").innerHTML = '<p style="color:var(--text2)">Nenhuma informacao disponivel.</p>';
+        $("pdcompra-modalInfoBody").innerHTML = "<p>Nenhuma informação disponível.</p>";
       } else {
         var html = "";
         linhas.forEach(function (t) {
-          html += '<div class="info-linha">' + esc(t) + "</div>";
+          html += "<p>" + esc(t) + "</p>";
         });
         $("pdcompra-modalInfoBody").innerHTML = html;
       }

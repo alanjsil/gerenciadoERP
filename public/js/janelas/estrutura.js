@@ -711,11 +711,11 @@ window.Janelas.estrutura = (function () {
     $("estrutura-btnInfo").addEventListener("click", function () {
       var linhas = state.linhas || [];
       if (!linhas.length) {
-        $("estrutura-modalInfoBody").innerHTML = '<p style="color:var(--text2)">Nenhuma informação disponível.</p>';
+        $("estrutura-modalInfoBody").innerHTML = "<p>Nenhuma informação disponível.</p>";
       } else {
         var html = "";
         linhas.forEach(function (t) {
-          html += '<div class="info-linha">' + esc(t) + "</div>";
+          html += "<p>" + esc(t) + "</p>";
         });
         $("estrutura-modalInfoBody").innerHTML = html;
       }
