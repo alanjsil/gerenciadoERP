@@ -210,9 +210,8 @@ gravam só em `data/calendario-maquinas/<empresa_id>/`; ver o parágrafo do Cale
 — turnos, feriados, recursosCentros, temposPadrao — exige a senha `X-Senha-Faturamento`), as rotas de **resultado
 do cálculo da Carga Máquina** (ver parágrafo abaixo), `POST
 /api/suprimentos/faltas-atualizar` (grava no portal externo da Lista de Faltas, fora do Oracle) e os
-dois `conn.commit()` de `/api/perfil-item/listar` e `/api/perfil-item/detalhe`, que existem porque a
-procedure `CLI_PERFIL_PR` insere/apaga em `OTIMIZA.OTM_MENSAGEM` (tabela permanente). Não há outra
-gravação no Oracle.
+(desde 2026-11-08 `/api/perfil-item/listar` e `/detalhe` não gravam mais: leem direto do FOCCO3I pelas
+CTEs `PRF_*`, sem `CLI_PERFIL_PR`). Não há outra gravação no Oracle.
 
 **Resultado da Carga Máquina em JSON (desde 2026-10-08)**: o PCP calcula e os demais usuários só
 consultam, então o cálculo não vive mais só no IndexedDB de cada navegador. Rotas (todas `def`,
@@ -371,11 +370,10 @@ TABLE` (sem grant option), então o `GRANT SELECT` nelas falha com ORA-01720 —
   Na exibição, a posição dos componentes é consolidada por `(COD_ITEM, TMASC_ITEM_ID)` — não por
   código só; documentos antigos que dizem "consolidado por código" estão defasados.
 - **GTT + pool de conexões (armadilha)**: as Global Temporary Tables que o app usa
-  (`OTIMIZA.CLI_AUX_EP_WK`, `OTIMIZA.CLI_PERFIL_WK`) são `DURATION = SYS$SESSION`, isto é _ON COMMIT
+  (hoje só `OTIMIZA.CLI_AUX_EP_WK`; a `CLI_PERFIL_WK` deixou de ser usada em 2026-11-08) são `DURATION = SYS$SESSION`, isto é _ON COMMIT
   PRESERVE ROWS_. Como o pool reaproveita a mesma sessão Oracle entre requisições diferentes, linha
-  de uma requisição **poderia** ser lida pela seguinte. Hoje não vaza porque as duas procedures
-  truncam a própria GTT no início (`CLI_PERFIL_PR` faz `execute immediate 'truncate table
-CLI_PERFIL_WK'`; `CLI_AUX_EP_PR` idem com `CLI_AUX_EP_WK`). **Regra para rota nova**: se usar GTT,
+  de uma requisição **poderia** ser lida pela seguinte. Hoje não vaza porque a procedure
+  `CLI_AUX_EP_PR` trunca a própria GTT (`CLI_AUX_EP_WK`) no início. **Regra para rota nova**: se usar GTT,
   garanta que a própria requisição trunca ou filtra o conteúdo — desde o pool não existe mais "cada
   requisição tem sessão nova".
 - **`FOCCO3I.TITENS_PLANEJAMENTO.LLC`** guarda o low-level code oficial do MRP do próprio ERP, por

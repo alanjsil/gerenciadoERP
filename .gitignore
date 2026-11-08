@@ -25,7 +25,6 @@ backups/
 .vscode/
 servico/
 META-INF/
-.mcp.json
 Versão */
 sqlnet.log
 Backup.rar

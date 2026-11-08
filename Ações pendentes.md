@@ -17,20 +17,6 @@ fluxo ou mostra número errado em caso específico) · **Baixa** (higiene, dívi
 
 ---
 
-## 2. Remover a dependência do schema OTIMIZA — o que resta
-
-Origem: [plano-remover-dependencia-otimiza.md](Claude%20outputs/plano-remover-dependencia-otimiza.md).
-Situação em 2026-10-02: **Fase 1** (views como CTE) e **Fase 2** (saldo de estoque via `SLD_ESTQ*`)
-concluídas; **Fase 5** (BFS em Python no lugar de `CLI_AUX_EP_PR`) **ignorada** por falta de vantagem —
-`CLI_AUX_EP_PR`/`CLI_AUX_EP_WK` continuam em uso, com grant e sinônimo; Fases 3, 4 e 6 em aberto abaixo.
-
-| #   | Ação                                                                                                                                                                                                                                                                                                                                                                                                                                                | Severidade                       | Esforço | Pré-requisito                                                            |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | ------- | ------------------------------------------------------------------------ |
-| 2.4 | ~~**Fase 3 — portar `MAZ_RET_SIT_DEM_ORD_FC` para Python** em `/api/ppcp/ordem-demandas`~~ **Concluído em 2026-11-08**: a situação (IND/MENSAGEM) é calculada em Python em lote (`_sit_demanda_ind`, `_ind_com_roteiro`, `_mensagem_sit_demanda` em `main.py`); `main.py` não chama mais a função. A/B contra a função: 116 ordens / 847 demandas, 0 divergência (`tests/test_sit_demanda.py`). Efeito colateral: a consulta antiga passava de 3 min em algumas ordens, a nova responde em ~0,6 s. | — | — | — |
-| 2.5 | **Fase 4 — reescrever `/api/perfil-item/listar` e `/detalhe`** sem `CLI_PERFIL_PR`/`CLI_PERFIL_WK`. Ganho: acaba a **escrita** em `OTIMIZA.OTM_MENSAGEM` (e os dois `conn.commit()`) e o SQL dinâmico que, segundo o plano, concatena o parâmetro `descricao` dentro da procedure (risco de SQL injection que some com bind). Cuidado com a descrição da máscara e a regra do filtro `estoq`; comparar a saída nova com a da procedure item a item. | Média (a injeção puxa para alta) | Médio   | `GRANT SELECT` em `TMRP_PAR_ITENS`, `TVARIAVEIS` e `TCONFIG_ITENS` (2.2) |
-
----
-
 ## 5. MPS e planejamento
 
 Origem: [função_MPS_calculos.md](Claude%20outputs/fun%C3%A7%C3%A3o_MPS_calculos.md).
