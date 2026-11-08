@@ -837,6 +837,53 @@ def ppcp_ordens_analise_planejador(empresa_id: int = 1, planejador: str | None =
         columns, rows = _linhas_com_datas_str(cursor)
         return {"columns": columns, "rows": rows, "count": len(rows)}
 
+def _in_lotes(valores, tam=500):
+    # Fatia uma lista em lotes (o Oracle limita o IN a 1000 elementos).
+    valores = list(valores)
+    for i in range(0, len(valores), tam):
+        yield valores[i:i + tam]
+
+def _sit_demanda_ind(pendente, saldo, ofs_pendente, of_max_id):
+    # Porte do ramo "por demanda" de OTIMIZA.MAZ_RET_SIT_DEM_ORD_FC (demanda
+    # aberta, QTDE_PENDENTE > 0). Retorna:
+    #   1          saldo disponivel cobre a demanda
+    #   3          falta e as OFs abertas do item (+mascara, se houver) nao cobrem
+    #   of_max_id  falta, mas as OFs abertas cobrem: ID da maior OF aberta
+    # O chamador troca o ID da OF pelo -ID do roteiro final (_ind_com_roteiro).
+    if saldo >= pendente:
+        return 1
+    falta = pendente - saldo
+    if ofs_pendente < falta:
+        return 3
+    return of_max_id
+
+def _ind_com_roteiro(ind, roteiro_final_por_ordem):
+    # Se IND e' o ID de uma OF (> 3), troca por -ID do ultimo roteiro com
+    # FINAL=1 (maior SEQ); sem roteiro final, mantem o ID da OF.
+    if ind is not None and ind > 3:
+        return roteiro_final_por_ordem.get(ind, ind)
+    return ind
+
+def _mensagem_sit_demanda(ind, num_ordem_por_id, rot_por_id):
+    # Texto de MENSAGEM a partir de IND (mesma tabela do CASE que havia no SQL).
+    # num_ordem_por_id: {ordem_id: num_ordem}; rot_por_id: {rot_id: (num_ordem, cod_operacao, descricao)}.
+    if ind == -1:
+        return None
+    fixas = {0: "Requisitada", 4: "Em trânsito", 1: "Em estoque", 3: "Sem ordem", 9: "Item comprado"}
+    if ind in fixas:
+        return fixas[ind]
+    if ind > 0:
+        num = num_ordem_por_id.get(ind)
+        sufixo = f"na OF {num} (sem apontamento)" if num is not None else ""
+    else:
+        info = rot_por_id.get(-ind)
+        if info is None:
+            sufixo = ""
+        else:
+            num, cod_op, desc_op = info
+            sufixo = f"na OF {num if num is not None else ''} ({cod_op if cod_op is not None else ''}-{desc_op if desc_op is not None else ''})"
+    return "Em produção " + sufixo
+
 @app.get("/api/ppcp/ordem-demandas")
 @rota_api
 def ppcp_ordem_demandas(num_ordem: str, empresa_id: int = 1):
@@ -867,6 +914,9 @@ def ppcp_ordem_demandas(num_ordem: str, empresa_id: int = 1):
             "qtde_pendente": cab[8],
         }
 
+        # Linhas das demandas (sem a funcao OTIMIZA.MAZ_RET_SIT_DEM_ORD_FC): a
+        # situacao (IND/MENSAGEM) e' calculada abaixo em Python, em lote. As 4
+        # ultimas colunas (D_*) sao auxiliares e saem da resposta.
         cursor.execute(montar_ctes("""
             SELECT COD_ITEM, TMASC_ITEM_ID, DESC_TECNICA, TP_ITEM, QTDE, QTDE_PENDENTE,
                    CASE WHEN NVL(CASE WHEN x.TMASC_ITEM_ID IS NULL THEN sldt.T_QTDE ELSE sldm.M_QTDE END, 0) < QTDE_PENDENTE
@@ -875,29 +925,12 @@ def ppcp_ordem_demandas(num_ordem: str, empresa_id: int = 1):
                    (SELECT tm.COD_UNID_MED
                       FROM FOCCO3I.TITENS_ESTOQUE te JOIN FOCCO3I.TUNID_MED tm ON (te.UNID_MED_ID = tm.ID)
                      WHERE te.ITEMPR_ID = x.ITEMPR_ID) UM,
-                   CASE WHEN IND = -1 THEN NULL
-                        WHEN IND = 0 THEN 'Requisitada'
-                        WHEN IND = 4 THEN 'Em trânsito'
-                        WHEN IND = 1 THEN 'Em estoque'
-                        WHEN IND = 3 THEN 'Sem ordem'
-                        WHEN IND = 9 THEN 'Item comprado'
-                        ELSE 'Em produção ' ||
-                             CASE WHEN IND > 0 THEN
-                                 (SELECT 'na OF ' || NUM_ORDEM || ' (sem apontamento)' FROM FOCCO3I.TORDENS WHERE ID = IND)
-                             ELSE
-                                 (SELECT 'na OF ' || NUM_ORDEM || ' (' || OP.COD_OPERACAO || '-' || OP.DESCRICAO || ')'
-                                    FROM FOCCO3I.TORDENS O, FOCCO3I.TORDENS_ROT R, FOCCO3I.TOPERACAO OP
-                                   WHERE R.ID = -IND AND O.ID = R.ORDEM_ID AND OP.ID = R.OPERACAO_ID)
-                             END
-                   END MENSAGEM
+                   x.ID D_ID, x.FINAL D_FINAL, x.ITPL_ID D_ITPL_ID, x.TEM_EST D_TEM_EST
               FROM (
                 SELECT
                     I.COD_ITEM, D.TMASC_ITEM_ID, I.DESC_TECNICA, D.FINAL, D.QTDE_PENDENTE, D.QTDE,
-                    ENG.TP_ITEM, IE.EMPR_ID, IE.ITEM_ID, P.ITEMPR_ID,
-                    CASE WHEN D.FINAL = 0 AND D.QTDE_PENDENTE > 0
-                         THEN OTIMIZA.MAZ_RET_SIT_DEM_ORD_FC(NULL, D.ID, ENG.TP_ITEM)
-                         ELSE -1 END IND,
-                    D.ID
+                    ENG.TP_ITEM, IE.EMPR_ID, IE.ITEM_ID, P.ITEMPR_ID, D.ITPL_ID, D.ID,
+                    (SELECT COUNT(*) FROM FOCCO3I.TITENS_ESTOQUE EST WHERE EST.ITEMPR_ID = ENG.ITEMPR_ID) TEM_EST
                 FROM FOCCO3I.TDEMANDAS D, FOCCO3I.TITENS_PLANEJAMENTO P, FOCCO3I.TITENS_EMPR IE,
                      FOCCO3I.TITENS I, FOCCO3I.TITENS_ENGENHARIA ENG
                WHERE D.ORDEM_ID = :ordem_id
@@ -909,9 +942,80 @@ def ppcp_ordem_demandas(num_ordem: str, empresa_id: int = 1):
               LEFT JOIN SLD_ESTQ_TOT sldt ON sldt.T_EMPR_ID = x.EMPR_ID AND sldt.T_ITEM_ID = x.ITEM_ID
               LEFT JOIN SLD_ESTQ_MASC sldm ON sldm.M_EMPR_ID = x.EMPR_ID AND sldm.M_ITEM_ID = x.ITEM_ID
                                           AND sldm.M_TMASC_ITEM_ID = x.TMASC_ITEM_ID
-             ORDER BY TP_ITEM, COD_ITEM
+             ORDER BY TP_ITEM, COD_ITEM, x.ID
         """), {"ordem_id": ordem_id, "empresa_id": empresa_id})
         columns, rows = _linhas_com_datas_str(cursor)
+        n_vis = len(columns) - 4  # colunas visiveis (as 4 ultimas sao auxiliares)
+
+        # OFs abertas por (ITPL_ID, mascara) dos itens das demandas desta ordem.
+        cursor.execute("""
+            SELECT O.ITPL_ID, O.TMASC_ITEM_ID, SUM(O.QTDE_PENDENTE), MAX(O.ID)
+              FROM FOCCO3I.TORDENS O
+             WHERE O.EMPR_ID = :empresa_id AND O.FINAL = 0
+               AND O.ITPL_ID IN (SELECT D.ITPL_ID FROM FOCCO3I.TDEMANDAS D WHERE D.ORDEM_ID = :ordem_id)
+             GROUP BY O.ITPL_ID, O.TMASC_ITEM_ID
+        """, {"empresa_id": empresa_id, "ordem_id": ordem_id})
+        ofs_por_itpl = {}
+        for itpl_id, masc_id, soma, max_id in cursor.fetchall():
+            ofs_por_itpl.setdefault(itpl_id, []).append((masc_id, soma or 0, max_id))
+
+        # IND por demanda (o -1 / 0 / 1 / 3 / ID da OF do antigo MAZ_RET_SIT_DEM_ORD_FC).
+        inds = []
+        for r in rows:
+            masc_id, qtde_pend = r[1], r[5]
+            estoque, d_final, itpl_id, tem_est = r[7], r[n_vis + 1], r[n_vis + 2], r[n_vis + 3]
+            if not (d_final == 0 and qtde_pend is not None and qtde_pend > 0):
+                inds.append(-1)
+            elif not tem_est:
+                inds.append(0)  # a funcao so olhava itens com TITENS_ESTOQUE
+            else:
+                if masc_id is None:
+                    cand = ofs_por_itpl.get(itpl_id, [])
+                else:
+                    cand = [c for c in ofs_por_itpl.get(itpl_id, []) if c[0] == masc_id]
+                soma_ofs = sum(c[1] for c in cand)
+                max_id = max((c[2] for c in cand), default=None)
+                inds.append(_sit_demanda_ind(qtde_pend, estoque or 0, soma_ofs, max_id))
+
+        # OF -> -ID do roteiro final (maior SEQ, FINAL=1), so' para IND > 3.
+        ids_of = sorted({i for i in inds if i is not None and i > 3})
+        roteiro_final = {}
+        for lote in _in_lotes(ids_of):
+            binds = {f"o{k}": v for k, v in enumerate(lote)}
+            cursor.execute(
+                "SELECT ORDEM_ID, ID, SEQ FROM FOCCO3I.TORDENS_ROT WHERE FINAL = 1 AND ORDEM_ID IN ("
+                + ",".join(f":{k}" for k in binds) + ")", binds)
+            melhor = {}
+            for ordem_rot, rot_id, seq in cursor.fetchall():
+                # ORDER BY SEQ DESC do Oracle poe NULL primeiro; empate de SEQ: o primeiro lido.
+                chave = (seq is None, seq if seq is not None else 0)
+                if ordem_rot not in melhor or chave > melhor[ordem_rot][0]:
+                    melhor[ordem_rot] = (chave, rot_id)
+            for ordem_rot, (_chave, rot_id) in melhor.items():
+                roteiro_final[ordem_rot] = -rot_id
+        inds = [_ind_com_roteiro(i, roteiro_final) for i in inds]
+
+        # Textos: OF sem apontamento (IND > 0) e OF/operacao do roteiro (IND < 0).
+        ids_num = sorted({i for i in inds if i is not None and i > 0 and i not in (1, 3, 4, 9)})
+        ids_rot = sorted({-i for i in inds if i is not None and i < -1})
+        num_ordem_por_id, rot_por_id = {}, {}
+        for lote in _in_lotes(ids_num):
+            binds = {f"o{k}": v for k, v in enumerate(lote)}
+            cursor.execute("SELECT ID, NUM_ORDEM FROM FOCCO3I.TORDENS WHERE ID IN ("
+                           + ",".join(f":{k}" for k in binds) + ")", binds)
+            num_ordem_por_id.update({i: n for i, n in cursor.fetchall()})
+        for lote in _in_lotes(ids_rot):
+            binds = {f"r{k}": v for k, v in enumerate(lote)}
+            cursor.execute(
+                "SELECT R.ID, O.NUM_ORDEM, OP.COD_OPERACAO, OP.DESCRICAO"
+                "  FROM FOCCO3I.TORDENS O, FOCCO3I.TORDENS_ROT R, FOCCO3I.TOPERACAO OP"
+                " WHERE R.ID IN (" + ",".join(f":{k}" for k in binds) + ")"
+                "   AND O.ID = R.ORDEM_ID AND OP.ID = R.OPERACAO_ID", binds)
+            rot_por_id.update({i: (n, c, d) for i, n, c, d in cursor.fetchall()})
+
+        columns = columns[:n_vis] + ["MENSAGEM"]
+        rows = [r[:n_vis] + [_mensagem_sit_demanda(ind, num_ordem_por_id, rot_por_id)]
+                for r, ind in zip(rows, inds)]
         return {"cabecalho": cabecalho, "columns": columns, "rows": rows, "count": len(rows)}
 
 @app.get("/api/ppcp/posicao-estrutura")

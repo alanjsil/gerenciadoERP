@@ -38,22 +38,22 @@ vencidas e esconde o problema; o número certo é o de `DT_FINAL`.
 
 ## O que os dados mostram (empresa 1, produção, 06/11/2026)
 
-| Indicador                                           | Resultado hoje                                                   | Antes (base de teste)         | Como eu leio                                 |
-| --------------------------------------------------- | ---------------------------------------------------------------- | ----------------------------- | -------------------------------------------- |
-| Ordens de fabricação abertas e vencidas (`DT_FINAL`) | **395 de 465 (85%)**; 209 com mais de 30 dias, 93 com mais de 90 | 347 de 418 (83%); 212; 92     | Data de OF não serve hoje para priorizar     |
-| OFs vencidas sem nenhum apontamento                 | **304 de 395 (77%)**                                             | cerca de 7 em 10              | Não começaram, ou a fábrica não aponta       |
-| Linhas de pedido de venda vencidas (só TIPO PDV)    | 59 de 68; **nenhuma** com mais de 30 dias (54 de 1 a 7 dias)     | 47 de 88; só 1                | Venda real está pouco atrasada               |
-| Linhas de pedido de compra vencidas                 | **301 de 522 (58%)**; 75 com mais de 30 dias, 13 com mais de 90  | 144 de 353 (41%); 68          | Falta rotina de cobrança/reprogramação       |
-| Linhas de roteiro das OFs abertas sem tempo         | **453 de 627 (72%)**                                             | 422 de 569 (74%)              | A carga máquina sai muito abaixo da real     |
-| Tempo padrão no último cálculo salvo (refeito hoje) | **453 operações** (antes: 0), 4.008 h em 626 operações           | 0 operações; 589 h em 569     | O paliativo agora está em uso, mas é estimado |
-| Operações com material em falta no último cálculo   | 182 de 626 (29%), já sem tratar compra vencida como recebida     | 179 de 569                    | Checagem de material continua sinalizando    |
-| Previsão x faturado, jul–set (itens com previsão)   | 2.461 x 1.809 por mês                                            | 2.461 x 1.784                 | 36% acima (antes 38%)                        |
-| Previsão x faturado, ago–out (itens com previsão)   | 2.291 x 1.398 por mês                                            | não medido                    | 64% acima, e a diferença cresce              |
-| Itens com previsão e sem nenhuma venda no trimestre | **199 de 419 (47%)**                                             | 213 de 428                    | Previsão gerando necessidade sem cliente     |
-| Itens com previsão acima do dobro do faturado       | 324 de 419 (125 se só contar quem teve venda)                    | 333 de 428                    | Mesma causa                                  |
-| Itens com OF aberta e consumo médio zerado          | 72 de 352 (20%)                                                  | 53 de 319                     | Cobertura sai vazia nesses itens             |
-| Itens com OF aberta sem nenhuma segurança           | 326 de 352 (93%)                                                 | 303 de 319                    | Só é problema se não for fabricar sob pedido |
-| Itens com OF aberta e TR zerado                     | **0 de 352**                                                     | 0 de 319                      | Ponto positivo                               |
+| Indicador                                            | Resultado hoje                                                   | Antes (base de teste)     | Como eu leio                                  |
+| ---------------------------------------------------- | ---------------------------------------------------------------- | ------------------------- | --------------------------------------------- |
+| Ordens de fabricação abertas e vencidas (`DT_FINAL`) | **395 de 465 (85%)**; 209 com mais de 30 dias, 93 com mais de 90 | 347 de 418 (83%); 212; 92 | Data de OF não serve hoje para priorizar      |
+| OFs vencidas sem nenhum apontamento                  | **304 de 395 (77%)**                                             | cerca de 7 em 10          | Não começaram, ou a fábrica não aponta        |
+| Linhas de pedido de venda vencidas (só TIPO PDV)     | 59 de 68; **nenhuma** com mais de 30 dias (54 de 1 a 7 dias)     | 47 de 88; só 1            | Venda real está pouco atrasada                |
+| Linhas de pedido de compra vencidas                  | **301 de 522 (58%)**; 75 com mais de 30 dias, 13 com mais de 90  | 144 de 353 (41%); 68      | Falta rotina de cobrança/reprogramação        |
+| Linhas de roteiro das OFs abertas sem tempo          | **453 de 627 (72%)**                                             | 422 de 569 (74%)          | A carga máquina sai muito abaixo da real      |
+| Tempo padrão no último cálculo salvo (refeito hoje)  | **453 operações** (antes: 0), 4.008 h em 626 operações           | 0 operações; 589 h em 569 | O paliativo agora está em uso, mas é estimado |
+| Operações com material em falta no último cálculo    | 182 de 626 (29%), já sem tratar compra vencida como recebida     | 179 de 569                | Checagem de material continua sinalizando     |
+| Previsão x faturado, jul–set (itens com previsão)    | 2.461 x 1.809 por mês                                            | 2.461 x 1.784             | 36% acima (antes 38%)                         |
+| Previsão x faturado, ago–out (itens com previsão)    | 2.291 x 1.398 por mês                                            | não medido                | 64% acima, e a diferença cresce               |
+| Itens com previsão e sem nenhuma venda no trimestre  | **199 de 419 (47%)**                                             | 213 de 428                | Previsão gerando necessidade sem cliente      |
+| Itens com previsão acima do dobro do faturado        | 324 de 419 (125 se só contar quem teve venda)                    | 333 de 428                | Mesma causa                                   |
+| Itens com OF aberta e consumo médio zerado           | 72 de 352 (20%)                                                  | 53 de 319                 | Cobertura sai vazia nesses itens              |
+| Itens com OF aberta sem nenhuma segurança            | 326 de 352 (93%)                                                 | 303 de 319                | Só é problema se não for fabricar sob pedido  |
+| Itens com OF aberta e TR zerado                      | **0 de 352**                                                     | 0 de 319                  | Ponto positivo                                |
 
 Notas de definição:
 
@@ -171,16 +171,16 @@ Item. Fazem pouco sentido enquanto 72% dos tempos estiverem vazios (ou estimados
 
 ## Empresas 3 e 5 (medido em produção, 06/11)
 
-| Métrica                                       | Empresa 1       | Empresa 3       | Empresa 5      |
-| --------------------------------------------- | --------------- | --------------- | -------------- |
-| OFs abertas (sem OFE)                         | 465             | 176             | 34             |
-| OFs vencidas (`DT_FINAL`)                     | 395 (85%)       | 159 (90%)       | 26 (76%)       |
-| OFs vencidas há mais de 30 dias               | 209             | 138             | 9              |
-| Linhas de roteiro sem tempo                   | 453 de 627 (72%) | 60 de 261 (23%) | 34 de 34 (100%) |
-| Linhas de pedido de compra pendentes          | 522             | 201             | 401            |
-| Compras vencidas                              | 301 (58%)       | 118 (59%)       | 298 (74%)      |
-| Linhas de pedido de venda em aberto (PDV)     | 68              | 226             | 83             |
-| Pedidos de venda vencidos                     | 59              | 90              | 6              |
+| Métrica                                   | Empresa 1        | Empresa 3       | Empresa 5       |
+| ----------------------------------------- | ---------------- | --------------- | --------------- |
+| OFs abertas (sem OFE)                     | 465              | 176             | 34              |
+| OFs vencidas (`DT_FINAL`)                 | 395 (85%)        | 159 (90%)       | 26 (76%)        |
+| OFs vencidas há mais de 30 dias           | 209              | 138             | 9               |
+| Linhas de roteiro sem tempo               | 453 de 627 (72%) | 60 de 261 (23%) | 34 de 34 (100%) |
+| Linhas de pedido de compra pendentes      | 522              | 201             | 401             |
+| Compras vencidas                          | 301 (58%)        | 118 (59%)       | 298 (74%)       |
+| Linhas de pedido de venda em aberto (PDV) | 68               | 226             | 83              |
+| Pedidos de venda vencidos                 | 59               | 90              | 6               |
 
 Leitura: o problema de OF vencida é igual ou pior nas empresas 3 e 5. Na empresa 5, **nenhuma** linha de roteiro tem
 tempo, então Carga Máquina e MPS não calculam nada confiável para ela. A empresa 5 tem mais linhas de compra pendentes

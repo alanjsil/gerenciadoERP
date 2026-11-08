@@ -40,13 +40,13 @@ pytest tests -q -x --tb=short        # para no primeiro erro
 
 ## Estrutura
 
-| Arquivo                                           | O que faz                                                                                   |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `conftest.py`                                     | fixture `client` (sessão) e `amostra` (valores REAIS descobertos via endpoints de listagem) |
-| `_helpers.py`                                     | `assert_ok`, `assert_columns_rows_count`, `salvar_snapshot`                                 |
-| `test_endpoints.py`                               | um `test_*` por endpoint GET                                                                |
-| `test_extrato_item.py`, `test_estoque_analise.py` | relatórios de estoque (parte offline com `monkeypatch` + rotas ao vivo)                     |
-| `test_carga_maquina_json.py`                      | snapshot/cenários/senha da Carga Máquina (grava em `data/`)                                 |
+| Arquivo                                           | O que faz                                                                                                       |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `conftest.py`                                     | fixture `client` (sessão) e `amostra` (valores REAIS descobertos via endpoints de listagem)                     |
+| `_helpers.py`                                     | `assert_ok`, `assert_columns_rows_count`, `salvar_snapshot`                                                     |
+| `test_endpoints.py`                               | um `test_*` por endpoint GET                                                                                    |
+| `test_extrato_item.py`, `test_estoque_analise.py` | relatórios de estoque (parte offline com `monkeypatch` + rotas ao vivo)                                         |
+| `test_carga_maquina_json.py`                      | snapshot/cenários/senha da Carga Máquina (grava em `data/`)                                                     |
 | `inventario_rotas.py`                             | não é teste: lista as rotas registradas (`python tests/inventario_rotas.py`); comparar antes/depois de refactor |
 
 ## Escrever um teste novo

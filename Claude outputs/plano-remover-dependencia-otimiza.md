@@ -20,7 +20,7 @@ trazem a data. O estado do banco (grants/sinônimos) **não** foi relido nesta r
 | ---- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1    | Views `CLI_IPDV/IPDC/INFS/CONF_ITENS` como CTE + prefixo `FOCCO3I.` | **CONCLUÍDA** em 2026-09-29 (conferida em 2026-09-30: `_CTES_VIEWS` cobre as 6 views e `TORDENS`/`TDEMANDAS`/`TPREV_VENDAS` estão prefixados). Nada pendente no código                                                                                               |
 | 2    | Saldo de estoque (`OTIMIZA.MAZ_RET_SLD_ESTQ_FC`)                    | **CONCLUÍDA** em 2026-10-01 — as 6 chamadas viraram as CTEs `SLD_ESTQ*` (ver §Fase 2). `/api/ppcp/mps` 2,6 s → ~1,9 s, resto empatado; 0 divergências de valor                                                                                                       |
-| 3    | Situação da demanda (`OTIMIZA.MAZ_RET_SIT_DEM_ORD_FC`)              | **NÃO INICIADA** — 1 chamada ainda no código                                                                                                                                                                                                                         |
+| 3    | Situação da demanda (`OTIMIZA.MAZ_RET_SIT_DEM_ORD_FC`)              | **CONCLUÍDA** em 2026-11-08 — regra portada para Python em `ppcp_ordem_demandas` (`_sit_demanda_ind`/`_ind_com_roteiro`/`_mensagem_sit_demanda`); A/B contra a função: 116 ordens, 847 demandas, 0 divergência (`tests/test_sit_demanda.py`); suíte inteira verde. Não há mais chamada da função em `main.py` |
 | 4    | Perfil do item (`CLI_PERFIL_PR` + GTT `CLI_PERFIL_WK`)              | **NÃO INICIADA** — 2 chamadas da procedure, 6 leituras da GTT, os 2 `conn.commit()` continuam lá                                                                                                                                                                     |
 | 5    | Estrutura (`CLI_AUX_EP_PR` + GTT `CLI_AUX_EP_WK`)                   | **IGNORADA em 2026-10-01 (sem vantagem)** — `_montar_estrutura_via_ep` intacta, segue usando `CLI_AUX_EP_PR`                                                                                                                                                         |
 | 6    | Limpeza de permissões e documentação                                | **PARCIAL** — a parte de documentação da Fase 1 está feita (`CLAUDE.md` e a skill `novo-endpoint` já descrevem `montar_ctes`/`_CTES_VIEWS`/ORA-01720); falta a parte de permissões: nenhum script de `REVOKE`/`DROP SYNONYM` existe e há 6 sinônimos órfãos no banco |
@@ -144,7 +144,7 @@ em `main.py`, com o comentário explicativo no topo da função).
 3. Medir tempo antes/depois de `/api/ppcp/mps` e das posições (a função é chamada por linha; a CTE
    deve empatar ou ganhar, mas conferir).
 
-### Fase 3 — Situação da demanda (item 6) — **NÃO INICIADA** (conferido em 2026-09-30)
+### Fase 3 — Situação da demanda (item 6) — **CONCLUÍDA em 2026-11-08** (texto abaixo = plano original, mantido por histórico)
 
 Só o ramo "por demanda" é usado. Portar para Python no endpoint `/api/ppcp/ordem-demandas`
 (`ppcp_ordem_demandas` em [main.py](../main.py); a chamada de `OTIMIZA.MAZ_RET_SIT_DEM_ORD_FC` está
