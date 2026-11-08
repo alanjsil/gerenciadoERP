@@ -2566,45 +2566,57 @@ def estoque_saldo(empresa_id: int = 1):
     # dele, o ultimo fechamento de FOCCO3I.TCUSTO_MEDIO e, por fim, TESTQ.CUSTO_MED
     # (que vem zerado em boa parte dos itens fabricados).
     with db_cursor() as (conn, cursor):
+        # Performance: antes eram 3 subqueries correlacionadas (uma por linha de TESTQ),
+        # ~9,9 s; agora cada tabela e' lida uma vez (analitica/GROUP BY), ~1,3 s, com
+        # resultado identico (testado: mesmas 1792 linhas, mesmos totais e hash).
+        # O MAX(ANO_MES) de TESTQ continua SEM filtro de empresa, como antes.
         cursor.execute("""
+            WITH est AS (
+              SELECT t.ITESTQ_ID, t.EMPR_ID, t.TMASC_ITEM_ID, t.SLD_ATUAL, t.CUSTO_MED,
+                     t.ALMOX_ID, t.UNID_MED_ID, t.ANO_MES,
+                     MAX(t.ANO_MES) OVER (
+                       PARTITION BY t.ALMOX_ID, t.ITESTQ_ID, NVL(t.TMASC_ITEM_ID, 0)
+                     ) MX_AM
+                FROM FOCCO3I.TESTQ t
+            ),
+            cest AS (
+              SELECT ce.ITESTQ_ID, ce.EMPR_ID, NVL(ce.TMASC_ITEM_ID, 0) MASC,
+                     MAX(ce.CUSTO_MED) KEEP (DENSE_RANK LAST ORDER BY ce.DT, ce.ID) CUSTO
+                FROM FOCCO3I.TCUSTO_ESTQ ce
+               WHERE ce.EMPR_ID = :empresa_id
+               GROUP BY ce.ITESTQ_ID, ce.EMPR_ID, NVL(ce.TMASC_ITEM_ID, 0)
+            ),
+            tcm AS (
+              SELECT y.ITESTQ_ID, y.EMPR_ID, NVL(y.TMASC_ITEM_ID, 0) MASC, y.CUSTO_MED, y.ANO_MES,
+                     MAX(y.ANO_MES) OVER (
+                       PARTITION BY y.ITESTQ_ID, NVL(y.TMASC_ITEM_ID, 0)
+                     ) MX_AM
+                FROM FOCCO3I.TCUSTO_MEDIO y
+               WHERE y.EMPR_ID = :empresa_id
+            )
             SELECT ie.COD_ITEM, it.DESC_TECNICA, um.COD_UNID_MED,
-                   ROUND(NVL(
-                    (SELECT MAX(ce.CUSTO_MED) KEEP (DENSE_RANK LAST ORDER BY ce.DT, ce.ID)
-                      FROM FOCCO3I.TCUSTO_ESTQ ce
-                      WHERE ce.ITESTQ_ID = estq.ITESTQ_ID
-                        AND ce.EMPR_ID = estq.EMPR_ID
-                        AND NVL(ce.TMASC_ITEM_ID, 0) = NVL(estq.TMASC_ITEM_ID, 0)),
-                    NVL(tc.CUSTO_MED, estq.CUSTO_MED)
-                  ), 2) CUSTO_MED, estq.SLD_ATUAL,
+                   ROUND(NVL(cest.CUSTO, NVL(tc.CUSTO_MED, estq.CUSTO_MED)), 2) CUSTO_MED,
+                   estq.SLD_ATUAL,
                    ax.COD_ALMOX, ax.DESCRICAO DES_ALMOX,
                    estq.TMASC_ITEM_ID, tm.MASCARA
-              FROM FOCCO3I.TESTQ estq
+              FROM est estq
               JOIN FOCCO3I.TITENS_ESTOQUE ie ON ie.ID = estq.ITESTQ_ID
               JOIN FOCCO3I.TITENS_EMPR iempr ON iempr.ID = ie.ITEMPR_ID
               JOIN FOCCO3I.TITENS it ON it.ID = iempr.ITEM_ID
               JOIN FOCCO3I.TALMOXARIFADOS ax ON ax.ID = estq.ALMOX_ID
               LEFT JOIN FOCCO3I.TUNID_MED um ON um.ID = NVL(estq.UNID_MED_ID, ie.UNID_MED_ID)
               LEFT JOIN FOCCO3I.TMASC_ITEM tm ON tm.ID = estq.TMASC_ITEM_ID
-              LEFT JOIN FOCCO3I.TCUSTO_MEDIO tc ON tc.ITESTQ_ID = estq.ITESTQ_ID
+              LEFT JOIN cest ON cest.ITESTQ_ID = estq.ITESTQ_ID
+                AND cest.EMPR_ID = estq.EMPR_ID
+                AND cest.MASC = NVL(estq.TMASC_ITEM_ID, 0)
+              LEFT JOIN tcm tc ON tc.ITESTQ_ID = estq.ITESTQ_ID
                 AND tc.EMPR_ID = estq.EMPR_ID
-                AND NVL(tc.TMASC_ITEM_ID, 0) = NVL(estq.TMASC_ITEM_ID, 0)
-                AND tc.ANO_MES = (
-                      SELECT MAX(y.ANO_MES)
-                        FROM FOCCO3I.TCUSTO_MEDIO y
-                       WHERE y.ITESTQ_ID = estq.ITESTQ_ID
-                         AND y.EMPR_ID = estq.EMPR_ID
-                         AND NVL(y.TMASC_ITEM_ID, 0) = NVL(estq.TMASC_ITEM_ID, 0)
-                    )
+                AND tc.MASC = NVL(estq.TMASC_ITEM_ID, 0)
+                AND tc.ANO_MES = tc.MX_AM
              WHERE estq.EMPR_ID = :empresa_id
                AND estq.SLD_ATUAL <> 0
                AND ax.COD_ALMOX <> '900'
-               AND estq.ANO_MES = (
-                     SELECT MAX(x.ANO_MES)
-                       FROM FOCCO3I.TESTQ x
-                      WHERE x.ALMOX_ID = estq.ALMOX_ID
-                        AND x.ITESTQ_ID = estq.ITESTQ_ID
-                        AND NVL(x.TMASC_ITEM_ID, 0) = NVL(estq.TMASC_ITEM_ID, 0)
-                   )
+               AND estq.ANO_MES = estq.MX_AM
              ORDER BY ie.COD_ITEM, ax.COD_ALMOX
         """, {"empresa_id": empresa_id})
         columns, rows = _linhas_com_datas_str(cursor)

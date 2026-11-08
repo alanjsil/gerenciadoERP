@@ -9,6 +9,7 @@ import re
 import sys
 import time
 import uuid
+import logging
 import uvicorn
 import oracledb
 import threading
@@ -310,6 +311,58 @@ async def _log_requisicoes(request: Request, call_next):
     finally:
         _req_id.reset(token_req)
         _ip_atual.reset(token)
+
+# Monitor de performance: mede o tempo total de cada requisição, devolve no
+# header X-Process-Time e loga no logger "api.performance".
+# O logging do Python não está configurado neste projeto (só o uvicorn configura
+# os loggers dele), então sem handler próprio o logger.info nunca apareceria.
+logger = logging.getLogger("api.performance")
+if not logger.handlers:
+    _h = logging.StreamHandler()
+    _h.setFormatter(logging.Formatter("%(asctime)s [%(name)s] %(message)s"))
+    logger.addHandler(_h)
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+
+# Registrado POR ÚLTIMO de propósito: no Starlette o último middleware
+# adicionado fica mais externo, então o tempo medido inclui os demais
+# (log de requisições, GZip e CORS).
+@app.middleware("http")
+async def performance_monitor(request: Request, call_next):
+    # O watchdog chama /api/health a cada minuto: não polui o log com isso.
+    if request.url.path == "/api/health":
+        return await call_next(request)
+
+    start = time.perf_counter()
+
+    try:
+        response = await call_next(request)
+
+        elapsed_ms = (time.perf_counter() - start) * 1000
+
+        response.headers["X-Process-Time"] = f"{elapsed_ms:.2f}ms"
+
+        logger.info(
+            "%s %s | Status: %s | Time: %.2f ms",
+            request.method,
+            request.url.path,
+            response.status_code,
+            elapsed_ms
+        )
+
+        return response
+
+    except Exception:
+        elapsed_ms = (time.perf_counter() - start) * 1000
+
+        logger.exception(
+            "%s %s | ERROR | Time: %.2f ms",
+            request.method,
+            request.url.path,
+            elapsed_ms
+        )
+
+        raise
 #endregion
 
 #region Helpers
