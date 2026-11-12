@@ -102,7 +102,7 @@ tmasc_item_id)`.
   semântica de `MAZ_PLANEJAMENTO_PRODUCAO_VW` do zero — o `/api/ppcp/mps` já documenta como
   Estoque/Ordens/Necessidade são derivados dela por `tipo` (`ORD`, `PDC`, `PDV_LIB`/`PDV_BLQ`,
   `DEM`, `PV`, `NFS_MED3M`).
-- **Global Temporary Table**: se a rota usar GTT (`OTIMIZA.CLI_AUX_EP_WK`, `CLI_PERFIL_WK`), garanta
+- **Global Temporary Table**: se a rota usar GTT (hoje só `OTIMIZA.CLI_AUX_EP_WK`; o Perfil do Item não usa mais GTT), garanta
   que a própria requisição trunca ou filtra o conteúdo — o pool reaproveita a sessão Oracle e a GTT é
   `ON COMMIT PRESERVE ROWS`.
 - **`/api/health`** é a exceção: não usa `db_cursor()` nem `@rota_api` de propósito (watchdog do
