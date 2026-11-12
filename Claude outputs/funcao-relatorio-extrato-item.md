@@ -1,4 +1,4 @@
-# Relatório "Extrato de Item" (Relatórios > Suprimentos)
+# Relatório "Extrato de Item" (Relatórios > Perfil do Item)
 
 Recria a tela **Consulta Extrato de Item(ns)** do ERP: todos os movimentos de estoque de um item, do
 mais recente para o mais antigo, com o saldo corrente de cada movimento. Versão simples (2026-10-19).
@@ -8,7 +8,7 @@ mais recente para o mais antigo, com o saldo corrente de cada movimento. Versão
 - Backend: `main.py`, região `Rotas: Extrato de Item` (antes de `Rotas: Estoque`). Desde 2026-10-27 as rotas
   moram no `main.py`; o `oracle_server.py` ficou só com a infraestrutura (`db_cursor`, `rota_api`, etc.).
 - Frontend: entrada `suprimentosExtratoItem` no array `RELATORIOS` de `public/js/janelas/relatorios.js`
-  (grupo Suprimentos, logo após "Análise de Estoque"), mais a função `carregarOpcoesAlmoxarifados`
+  (grupo Perfil do Item, logo após "Origem das Demandas do MRP"; estava em Suprimentos até 2026-11-09), mais a função `carregarOpcoesAlmoxarifados`
   perto do topo do arquivo.
 - CSS: bloco `linha-mov-*` no fim de `public/css/gerenciador.css`.
 

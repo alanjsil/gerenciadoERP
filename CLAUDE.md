@@ -569,7 +569,7 @@ sobe um nível (`../main.py`).
   `(empresa_id, d0, d1)` e as regras de parado/excesso/compra evitável. **Sem senha** (decisão do
   usuário) — diferente de `/api/fiscal/faturamento-mensal`.
 - `Claude outputs/funcao-relatorio-extrato-item.md` documenta o relatório **Extrato de Item**
-  (Relatórios > Suprimentos): recria a tela "Consulta Extrato de Item(ns)" do ERP a partir de
+  (Relatórios > Perfil do Item, movido de Suprimentos em 2026-11-09): recria a tela "Consulta Extrato de Item(ns)" do ERP a partir de
   `TCUSTO_ESTQ`/`TMOV_ESTQ`/`TTP_MOV_ESTQ` (o item liga por `ITESTQ_ID` → `TITENS_ESTOQUE.ID`, não
   `TITENS`/`TITENS_EMPR`), com filtro de depósito, máscara, cor por tipo de movimento e os ganchos novos
   do framework (`endpointSugestoes`, `linhaClasseFn`, `colunasTexto`, `colunasMoeda`).

@@ -2255,6 +2255,10 @@ tbody tr:last-child td {
 #estoque-modalHistorico {
   z-index: 8100;
 }
+/* Modal de senha compartilhado: vem antes das janelas no DOM e, com o mesmo z-index, ficava atras de qualquer modal aberto por cima dele (ex.: Recebimento). */
+#mazi-modalSenha {
+  z-index: 9100;
+}
 @media (max-width: 900px) {
   .est-grid,
   .est-box-cheio > .est-grid {
@@ -3928,4 +3932,238 @@ tbody tr:last-child td {
 .maq-prc td:nth-child(1) input,
 .maq-prc td:nth-child(2) input {
   min-width: 132px;
+}
+#relatorios-tbody tr.linha-duplo-clique {
+  cursor: pointer;
+  user-select: none;
+}
+.mov-dados {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.mov-especie {
+  align-self: flex-start;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+.mov-valores {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+.mov-valor,
+.mov-ponta {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+.mov-valor span,
+.mov-ponta span,
+.mov-campo span {
+  display: block;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text2);
+}
+.mov-valor b {
+  display: block;
+  margin-top: 2px;
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+}
+.mov-rota {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+.mov-rota > i {
+  align-self: center;
+  color: var(--text2);
+}
+.mov-ponta {
+  flex: 1;
+  min-width: 0;
+}
+.mov-ponta b {
+  display: block;
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+.mov-campos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px 20px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.mov-campo b {
+  display: block;
+  margin-top: 1px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* ===== Relatórios > Recebimento de Material (relatorios-recebimento.js) ===== */
+.receb-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  margin: 0 4px 2px 0;
+}
+.receb-f-completo,
+.receb-f-chegou {
+  background: #d6f5e0;
+  color: #12643a;
+}
+.receb-f-parcial {
+  background: #fff0c9;
+  color: #7a5200;
+}
+.receb-f-divergente {
+  background: #ffe0c2;
+  color: #8a3d00;
+}
+.receb-f-recusado {
+  background: #fbd5d5;
+  color: #8f1d1d;
+}
+.receb-f-avariado {
+  background: #e6d9f5;
+  color: #4a2a7a;
+}
+.receb-enviado {
+  opacity: 0.75;
+  font-size: 0.72rem;
+  margin-left: 4px;
+}
+.receb-l-completo td:first-child {
+  box-shadow: inset 4px 0 0 #2e9e5b;
+}
+.receb-l-parcial td:first-child {
+  box-shadow: inset 4px 0 0 #d9a000;
+}
+.receb-l-recusado td:first-child {
+  box-shadow: inset 4px 0 0 #d64545;
+}
+.receb-chegada {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.receb-chegada small {
+  display: block;
+  font-weight: 400;
+  opacity: 0.7;
+  text-transform: capitalize;
+}
+.receb-recebido {
+  white-space: nowrap;
+  font-weight: 600;
+}
+.receb-recebido small {
+  display: block;
+  font-weight: 400;
+  opacity: 0.75;
+}
+.receb-atrasado {
+  color: var(--red-soft-text);
+  font-weight: 600;
+}
+.receb-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 4px 0 16px;
+}
+.receb-flags label {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 1rem;
+}
+.receb-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px 18px;
+}
+.receb-campo {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.receb-campo.cheio {
+  grid-column: 1 / -1;
+}
+.receb-campo label {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.receb-campo input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 42px;
+  padding: 8px 12px;
+  font-size: 1rem;
+  border: 1px solid var(--border-color, #c8ced8);
+  border-radius: 8px;
+  background: var(--input-bg, transparent);
+  color: inherit;
+}
+.receb-prog {
+  margin: 8px 0 14px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color, #c8ced8);
+  font-weight: 600;
+}
+.receb-barra {
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(128, 128, 128, 0.25);
+  margin-top: 8px;
+  overflow: hidden;
+}
+.receb-barra > div {
+  height: 100%;
+  background: #2e9e5b;
+}
+.receb-hist {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+  margin-bottom: 16px;
+}
+.receb-hist th,
+.receb-hist td {
+  padding: 5px 8px;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.25);
+  text-align: left;
+}
+.receb-subtitulo {
+  font-weight: 700;
+  margin: 6px 0 8px;
+}
+.receb-mini {
+  padding: 2px 8px;
+  font-size: 0.78rem;
+}
+.receb-mais {
+  text-align: center;
+  padding: 12px;
+}
+@media (max-width: 640px) {
+  .receb-grid {
+    grid-template-columns: 1fr;
+  }
 }

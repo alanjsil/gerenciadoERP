@@ -14,15 +14,15 @@ import oracledb
 import threading
 import urllib.parse
 import urllib.request
-from pathlib import Path
 from typing import Any
+from pathlib import Path
 from collections import deque
 from fastapi.staticfiles import StaticFiles
 from datetime import datetime, date, timedelta
-from fastapi.exception_handlers import http_exception_handler
 from fastapi import HTTPException, Request, Header, Query
-from starlette.exceptions import HTTPException as StarletteHTTPException
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import HTMLResponse, FileResponse, Response
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from oracle_server import (  # infraestrutura (conexao, logs, app, helpers de rota)
     app, ao_iniciar, db_cursor, log_evento, log_excecao, rota_api,
     _fmt_data_br, _linhas_com_datas_str, _ts_ms,
@@ -2703,7 +2703,8 @@ def estoque_extrato_item(cod_item: str, empresa_id: int = 1, dt_ini: str | None 
                    ROUND(CASE WHEN QTDE <> 0 THEN VALOR_MOVTO / QTDE END, 2) VLR_UNIT,
                    ROUND(CUSTO_MED, 2) CUSTO_MED,
                    CASE WHEN :almox IS NULL THEN SALDO_QTDE ELSE SLD_ALMOX END SALDO_QTDE,
-                   CASE WHEN :almox IS NULL THEN ROUND(SALDO_VLR, 2) ELSE ROUND(SLD_ALMOX * CUSTO_MED, 2) END SALDO_VLR
+                   CASE WHEN :almox IS NULL THEN ROUND(SALDO_VLR, 2) ELSE ROUND(SLD_ALMOX * CUSTO_MED, 2) END SALDO_VLR,
+                   MOV_ESTQ_ID
               FROM calc
              WHERE (:dt_ini IS NULL OR DT >= TO_DATE(:dt_ini, 'YYYY-MM-DD'))
                AND (:dt_fim IS NULL OR DT <= TO_DATE(:dt_fim, 'YYYY-MM-DD'))
@@ -2718,6 +2719,87 @@ def estoque_extrato_item(cod_item: str, empresa_id: int = 1, dt_ini: str | None 
         })
         columns, rows = _linhas_com_datas_str(cursor)
         return {"columns": columns, "rows": rows, "count": len(rows)}
+
+def _mov_texto_almox(cod, desc):
+    # "1 - MATERIA PRIMA E COMPONENTES"; vazio quando o movimento nao tem deposito.
+    cod, desc = (cod or "").strip(), (desc or "").strip()
+    return f"{cod} - {desc}" if cod and desc else (cod or desc or None)
+
+@app.get("/api/estoque/extrato-item/movimento")
+@rota_api
+def estoque_extrato_item_movimento(mov_estq_id: int, empresa_id: int = 1):
+    # Dados complementares de UM movimento do extrato (janela "Dados do Movimento" do ERP,
+    # que o front abre com duplo clique na linha). mov_estq_id e' a coluna oculta MOV_ESTQ_ID
+    # do /extrato-item (TMOV_ESTQ.ID = TCUSTO_ESTQ.MOV_ESTQ_ID).
+    #
+    # Usuario: TMOV_ESTQ.USUARIO vem como "FREC0200#I#JULIANA (MAZI39) / fiscal / MAZI\\MAZI39"; o ERP
+    # mostra so o trecho antes do primeiro " / " (o texto completo segue em usuario_completo).
+    # Custo do movimento = VALOR_MOVTO / QTDE (TMOV_ESTQ.VALOR e' o preco da nota, nao o custo).
+    # Origem/Destino (validados contra o ERP):
+    #   NFE (entrada): origem = fornecedor (TMOV_ESTQ.FORN_ID); destino = deposito de destino.
+    #   NFS (saida): origem = fornecedor da nota (TNFS_SAIDA.FORN_ID = transportadora, como o ERP
+    #   mostra); destino = cliente (TNFS_SAIDA.NOME).
+    # Demais especies (REP, EPP, TRA, ...): ainda NAO conferido contra o ERP - origem/destino saem
+    # dos depositos (ALMOX_ID_ORIG/DEST) e, quando ha ordem de producao, ela entra no lado oposto
+    # ao deposito (EPP: origem; REP: destino).
+    with db_cursor() as (conn, cursor):
+        cursor.execute("""
+            SELECT m.DT, m.DT_SIST, m.USUARIO, m.EMPR_ID, m.LCTO, t.SIGLA ESP, t.DESCRICAO ESP_DESC,
+                   m.ENT_SAI, c.QTDE, c.VALOR_MOVTO / NULLIF(c.QTDE, 0) CUSTO_MOVTO, c.CUSTO_MED,
+                   m.LOTE, m.OBS, m.ITNFS_ID,
+                   f.DESCRICAO FORNECEDOR,
+                   ns.NOME CLIENTE_NFS, fs.DESCRICAO FORN_NFS, ns.NOME_TRP TRANSP_NFS,
+                   ao.COD_ALMOX COD_ORIG, ao.DESCRICAO DESC_ORIG,
+                   ad.COD_ALMOX COD_DEST, ad.DESCRICAO DESC_DEST,
+                   o.NUM_ORDEM
+              FROM FOCCO3I.TMOV_ESTQ m
+              JOIN FOCCO3I.TCUSTO_ESTQ c ON c.MOV_ESTQ_ID = m.ID
+              LEFT JOIN FOCCO3I.TTP_MOV_ESTQ t ON t.ID = c.TMVES_ID
+              LEFT JOIN FOCCO3I.TFORNECEDORES f ON f.ID = m.FORN_ID
+              LEFT JOIN FOCCO3I.TITENS_NFS ins ON ins.ID = m.ITNFS_ID
+              LEFT JOIN FOCCO3I.TNFS_SAIDA ns ON ns.ID = ins.NFS_ID
+              LEFT JOIN FOCCO3I.TFORNECEDORES fs ON fs.ID = ns.FORN_ID
+              LEFT JOIN FOCCO3I.TALMOXARIFADOS ao ON ao.ID = m.ALMOX_ID_ORIG
+              LEFT JOIN FOCCO3I.TALMOXARIFADOS ad ON ad.ID = m.ALMOX_ID_DEST
+              LEFT JOIN FOCCO3I.TORDENS o ON o.ID = m.ORDEM_ID
+             WHERE m.ID = :mov AND c.EMPR_ID = :empresa_id
+             FETCH FIRST 1 ROWS ONLY
+        """, {"mov": mov_estq_id, "empresa_id": empresa_id})
+        linha = cursor.fetchone()
+        if linha is None:
+            raise HTTPException(status_code=404, detail="Movimento nao encontrado.")
+        d = dict(zip([c[0] for c in cursor.description], linha))
+
+    alm_orig = _mov_texto_almox(d["COD_ORIG"], d["DESC_ORIG"])
+    alm_dest = _mov_texto_almox(d["COD_DEST"], d["DESC_DEST"])
+    ordem = f"Ordem {d['NUM_ORDEM']}" if d["NUM_ORDEM"] is not None else None
+    if d["ITNFS_ID"] is not None:
+        origem, destino = d["FORN_NFS"] or d["TRANSP_NFS"], d["CLIENTE_NFS"]
+    elif d["FORNECEDOR"]:
+        origem, destino = d["FORNECEDOR"], alm_dest
+    elif d["ENT_SAI"] == "E":
+        origem, destino = alm_orig or ordem, alm_dest
+    else:
+        origem, destino = alm_orig, alm_dest or ordem
+
+    usuario_completo = (d["USUARIO"] or "").strip()
+    esp = " - ".join(x for x in (d["ESP"], d["ESP_DESC"]) if x) or None
+    return {"movimento": {
+        "data_movto": d["DT"].strftime("%d/%m/%Y") if d["DT"] else None,
+        "data_sistema": d["DT_SIST"].strftime("%d/%m/%Y %H:%M:%S") if d["DT_SIST"] else None,
+        "usuario": usuario_completo.split(" / ")[0] or None,
+        "usuario_completo": usuario_completo or None,
+        "empresa": d["EMPR_ID"],
+        "lancamento": d["LCTO"],
+        "especie": esp,
+        "qtde": d["QTDE"],
+        "custo_movto": d["CUSTO_MOVTO"],
+        "custo_medio": d["CUSTO_MED"],
+        "lote": d["LOTE"],
+        "obs": d["OBS"],
+        "origem": origem,
+        "destino": destino,
+    }}
 #endregion
 
 #region Rotas: Estoque
@@ -3560,6 +3642,226 @@ def pedidos_compra_listar(empresa_id: int = 1):
         for ped in ordem:
             ped["totalItens"] = len(ped["itens"])
         return {"pedidos": ordem, "count": len(ordem), "vinculoTerceiro": terceiros_ok}
+#endregion
+
+#region Rotas: Suprimentos (Recebimento)
+# Recebimento de material (Relatorios > Suprimentos > Recebimento). A lista de pedidos vem de
+# /api/pedidos-compra/listar (reaproveitada pelo front); aqui so ficam as MARCACOES que o
+# recebimento faz por item de pedido (chegou, parcial, divergente, recusado, avariado) e o envio
+# do resumo por e-mail. Marcacoes em data/recebimento/<empresa_id>/marcacoes.json (escrita atomica);
+# NAO gravam nada no ERP. Gravar exige a senha do usuario (header X-Senha-Recebimento).
+#
+# E-mail: o front abre o cliente de e-mail do usuario (mailto:) com o resumo pronto; o servidor so
+# guarda quem sao os destinatarios (RECEB_EMAIL_PARA no .env, separado por ; ou ,) e quais marcacoes
+# ja foram enviadas (POST /api/recebimento/marcar-enviado). Nao ha SMTP no servidor.
+RECEB_DIR = Path(__file__).resolve().parent / "data" / "recebimento"
+_receb_lock = threading.Lock()
+# Cada item de pedido tem uma LISTA de recebimentos (chegadas): 10 hoje + 5 amanha = duas linhas, com
+# data, quantidade, NF, transportadora e responsavel proprios. A situacao do item (parcial/completo)
+# e' calculada no front pela soma das quantidades contra a quantidade base (pendente no ERP no 1o recebimento).
+# Flag de cada chegada: chegou (ok), divergente, avariado, recusado (recusado nao entra na soma recebida).
+RECEB_FLAGS = {
+    "chegou": "Chegou",
+    "divergente": "Divergente",
+    "avariado": "Avariado",
+    "recusado": "Recusado",
+}
+RECEB_EMAIL_PARA_PADRAO = "pcpmaquinas@mazi.com.br;pcpautomotiva@mazi.com.br;compras@mazi.com.br"
+# PROVISORIO ate existir um cadastro de usuarios.
+RECEB_USUARIOS = {"841284": "Eduardo", "853330": "Josue"}
+_RECEB_CTX = (("numPedido", 30), ("fornecedor", 120), ("codigo", 40), ("descricao", 160), ("unidade", 10))
+
+
+def _receb_usuario_por_senha(senha):
+    # Devolve o nome do usuario dono da senha ou levanta 401 (o front reabre o modal de senha).
+    if senha:
+        for s, nome in RECEB_USUARIOS.items():
+            if secrets.compare_digest(senha.encode("utf-8"), s.encode("utf-8")):
+                return nome
+    raise HTTPException(status_code=401, detail="Senha incorreta.")
+
+
+def _receb_texto(valor, limite: int) -> str:
+    return str(valor if valor is not None else "").strip()[:limite]
+
+
+def _receb_num(valor):
+    if valor is None or valor == "":
+        return None
+    try:
+        n = float(str(valor).replace(",", "."))
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Quantidade inválida.")
+    if not math.isfinite(n) or n < 0:
+        raise HTTPException(status_code=400, detail="Quantidade inválida.")
+    return n
+
+
+def _receb_data_iso(valor):
+    texto = _receb_texto(valor, 10)
+    if not texto:
+        return datetime.now().strftime("%Y-%m-%d")
+    try:
+        return datetime.strptime(texto, "%Y-%m-%d").strftime("%Y-%m-%d")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Data de chegada inválida.")
+
+
+def _receb_destinatarios() -> list:
+    bruto = os.environ.get("RECEB_EMAIL_PARA") or RECEB_EMAIL_PARA_PADRAO
+    return [e for e in re.split(r"[;,\s]+", bruto) if e]
+
+
+def _receb_arquivo(empresa_id: int) -> Path:
+    return RECEB_DIR / str(int(empresa_id)) / "marcacoes.json"
+
+
+def _receb_novo_id() -> str:
+    return secrets.token_hex(4)
+
+
+def _receb_normalizar(item: dict) -> dict:
+    # Migra o formato da 1a versao (uma unica marcacao com "flag" no topo) para a lista de recebimentos.
+    if isinstance(item.get("recebimentos"), list):
+        return item
+    novo = {k: item.get(k) for k in ("pedidoId", "numItem", "numPedido", "fornecedor", "codigo", "descricao", "unidade")}
+    novo["qtdeBase"] = item.get("qtdePedida") or 0
+    novo["recebimentos"] = []
+    if item.get("flag"):
+        novo["recebimentos"].append({
+            "id": "legado",  # id fixo: a migracao roda a cada leitura ate a 1a gravacao
+            "flag": "chegou" if item["flag"] == "parcial" else item["flag"],
+            "qtd": item.get("qtdRecebida") if item.get("qtdRecebida") is not None else (item.get("qtdePedida") or 0),
+            "dtChegada": item.get("dtChegada") or (item.get("atualizadoEm") or "")[:10] or None,
+            "nf": item.get("nf") or "", "transportadora": item.get("transportadora") or "",
+            "obs": item.get("obs") or "", "usuario": item.get("usuario") or "", "login": item.get("login") or "",
+            "criadoEm": item.get("atualizadoEm"), "enviadoEm": item.get("enviadoEm"),
+        })
+    return novo
+
+
+def _receb_carregar(empresa_id: int) -> dict:
+    bruto = _ler_json(_receb_arquivo(empresa_id), {}) or {}
+    return {k: _receb_normalizar(v) for k, v in bruto.items()}
+
+
+def _receb_chave(body: dict) -> tuple:
+    try:
+        pedido_id = int(body.get("pedidoId"))
+        num_item = int(body.get("numItem"))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Pedido/item inválido.")
+    return pedido_id, num_item, f"{pedido_id}:{num_item}"
+
+
+@app.get("/api/recebimento/login")
+@rota_api
+def recebimento_login(x_senha_recebimento: str | None = Header(default=None)):
+    return {"usuario": _receb_usuario_por_senha(x_senha_recebimento)}
+
+
+@app.get("/api/recebimento/marcacoes")
+@rota_api
+def recebimento_marcacoes(empresa_id: int = 1):
+    with _receb_lock:
+        marcacoes = _receb_carregar(empresa_id)
+    return {
+        "marcacoes": marcacoes,
+        "flags": [{"id": k, "label": v} for k, v in RECEB_FLAGS.items()],
+        "destinatarios": _receb_destinatarios(),
+    }
+
+
+@app.put("/api/recebimento/recebimento")
+@rota_api
+def recebimento_salvar(body: dict, empresa_id: int = 1,
+                       x_senha_recebimento: str | None = Header(default=None)):
+    # Cria uma chegada (sem recId) ou corrige uma existente (com recId). Corrigir zera "enviadoEm".
+    login = _receb_usuario_por_senha(x_senha_recebimento)
+    pedido_id, num_item, chave = _receb_chave(body)
+    flag = _receb_texto(body.get("flag"), 20)
+    if flag not in RECEB_FLAGS:
+        raise HTTPException(status_code=400, detail="Situação inválida.")
+    qtd = _receb_num(body.get("qtd"))
+    if not qtd:
+        raise HTTPException(status_code=400, detail="Informe a quantidade desta chegada.")
+    rec_id = _receb_texto(body.get("recId"), 20)
+    dados = {
+        "flag": flag,
+        "qtd": qtd,
+        "dtChegada": _receb_data_iso(body.get("dtChegada")),
+        "nf": _receb_texto(body.get("nf"), 40),
+        "transportadora": _receb_texto(body.get("transportadora"), 80),
+        "obs": _receb_texto(body.get("obs"), 300),
+        "usuario": _receb_texto(body.get("usuario"), 60) or login,
+        "login": login,  # dono da senha usada (o campo "usuario" e' editavel)
+    }
+    agora = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+    with _receb_lock:
+        marcacoes = _receb_carregar(empresa_id)
+        item = marcacoes.get(chave)
+        if item is None:
+            if rec_id:
+                raise HTTPException(status_code=404, detail="Item sem recebimentos.")
+            item = {"pedidoId": pedido_id, "numItem": num_item, "recebimentos": [],
+                    # contexto gravado junto para o e-mail nao depender de nova consulta ao Oracle
+                    "qtdeBase": _receb_num(body.get("qtdeBase")) or 0}
+            for campo, limite in _RECEB_CTX:
+                item[campo] = _receb_texto(body.get(campo), limite)
+            marcacoes[chave] = item
+        if rec_id:
+            alvo = next((r for r in item["recebimentos"] if r.get("id") == rec_id), None)
+            if alvo is None:
+                raise HTTPException(status_code=404, detail="Chegada não encontrada.")
+            alvo.update(dados)
+            alvo["atualizadoEm"] = agora
+            alvo["enviadoEm"] = None
+        else:
+            item["recebimentos"].append({"id": _receb_novo_id(), **dados, "criadoEm": agora, "enviadoEm": None})
+        _gravar_json_atomico(_receb_arquivo(empresa_id), marcacoes)
+    return {"ok": True, "chave": chave, "marcacao": item}
+
+
+@app.delete("/api/recebimento/recebimento")
+@rota_api
+def recebimento_excluir(pedido_id: int, num_item: int, rec_id: str, empresa_id: int = 1,
+                        x_senha_recebimento: str | None = Header(default=None)):
+    _receb_usuario_por_senha(x_senha_recebimento)
+    chave = f"{pedido_id}:{num_item}"
+    with _receb_lock:
+        marcacoes = _receb_carregar(empresa_id)
+        item = marcacoes.get(chave)
+        if item is None or not any(r.get("id") == rec_id for r in item["recebimentos"]):
+            raise HTTPException(status_code=404, detail="Chegada não encontrada.")
+        item["recebimentos"] = [r for r in item["recebimentos"] if r.get("id") != rec_id]
+        if not item["recebimentos"]:
+            marcacoes.pop(chave)
+            item = None
+        _gravar_json_atomico(_receb_arquivo(empresa_id), marcacoes)
+    return {"ok": True, "chave": chave, "marcacao": item}
+
+
+@app.post("/api/recebimento/marcar-enviado")
+@rota_api
+def recebimento_marcar_enviado(body: dict, empresa_id: int = 1,
+                               x_senha_recebimento: str | None = Header(default=None)):
+    _receb_usuario_por_senha(x_senha_recebimento)
+    # O front abriu o e-mail (mailto:) e o usuario confirmou o envio: marca as chegadas como enviadas.
+    itens = body.get("itens")
+    if not isinstance(itens, list) or not itens:
+        raise HTTPException(status_code=400, detail="Nenhuma chegada informada.")
+    pedidos = {(str(i.get("chave")), str(i.get("recId"))) for i in itens if isinstance(i, dict)}
+    agora = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+    marcadas = 0
+    with _receb_lock:
+        marcacoes = _receb_carregar(empresa_id)
+        for chave, item in marcacoes.items():
+            for r in item["recebimentos"]:
+                if (chave, r.get("id")) in pedidos and not r.get("enviadoEm"):
+                    r["enviadoEm"] = agora
+                    marcadas += 1
+        _gravar_json_atomico(_receb_arquivo(empresa_id), marcacoes)
+    return {"ok": True, "marcadas": marcadas, "enviadoEm": agora}
 #endregion
 
 #region Rotas: Suprimentos (Lista de Faltas)

@@ -806,6 +806,20 @@
               </div>
             </div>
           </div>
+          <div class="modal-overlay" id="receb-modalFlag">
+            <div class="modal-card">
+              <div class="modal-header">
+                <span class="modal-header-titulo" id="receb-modalTitulo"><i class="fa-solid fa-flag" style="color: var(--accent)"></i> Marcar recebimento</span>
+                <button id="receb-fecharModal">&times;</button>
+              </div>
+              <div class="modal-body" id="receb-modalBody"></div>
+              <div style="display: flex; justify-content: flex-end; gap: 10px; padding: 0 20px 20px">
+                <button class="btn-secundario" id="receb-modalRemover" type="button" style="display: none">Excluir esta chegada</button>
+                <button class="btn-limpar" id="receb-modalEditar" type="button" style="display: none"><i class="fa-solid fa-pen"></i> Editar (pede senha)</button>
+                <button class="btn-limpar" id="receb-modalSalvar" type="button">Salvar</button>
+              </div>
+            </div>
+          </div>
           <div class="modal-overlay" id="estoque-modalLista">
             <div class="modal-card est-modal-largo">
               <div class="modal-header">
@@ -975,9 +989,7 @@
               </div>
               <div class="maq-barra">
                 <input type="text" id="maq-snapNome" class="maq-snap-nome" placeholder="Nome do novo snap (opcional)" maxlength="80" autocomplete="off" />
-                <button class="btn-limpar" id="maq-btnGerar" type="button" title="Cria um snap novo com as ordens abertas das máquinas de agora">
-                  <i class="fa-solid fa-camera"></i> Novo snap
-                </button>
+                <button class="btn-limpar" id="maq-btnGerar" type="button" title="Cria um snap novo com as ordens abertas das máquinas de agora"><i class="fa-solid fa-camera"></i> Novo snap</button>
                 <button class="btn-secundario" id="maq-btnAtualizar" type="button" title="Acrescenta ao snap selecionado só as ordens abertas que ainda não estão nele">
                   <i class="fa-solid fa-plus"></i> Atualizar snap
                 </button>
@@ -1072,6 +1084,43 @@
                 <div id="estoque-cfConteudo"></div>
               </div>
             </div>
+            <div id="relatorios-recebimento" style="display: none">
+              <div class="relatorios-toolbar">
+                <button class="btn-secundario" id="receb-btnVoltar" type="button"><i class="fa-solid fa-arrow-left"></i> Voltar</button>
+                <h2>Recebimento de Material</h2>
+                <button class="btn-header" id="receb-btnAtualizar" type="button" title="Relê os pedidos de compra em aberto no banco"><i class="fa-solid fa-rotate"></i> Atualizar</button>
+                <button class="btn-header" id="receb-btnEmail" type="button" disabled title="Envia as marcações novas por e-mail">
+                  <i class="fa-solid fa-envelope"></i> Enviar e-mail (<span id="receb-qtdEmail">0</span>)
+                </button>
+              </div>
+              <div class="filtros">
+                <div class="filtros-esq">
+                  <div class="filtros-titulo"><i class="fa-solid fa-filter"></i> Filtros</div>
+                  <div class="atalhos-grupo">
+                    <div class="filtros-busca">
+                      <i class="fa-solid fa-magnifying-glass"></i>
+                      <input id="receb-busca" placeholder="Buscar pedido, fornecedor, código ou descrição..." />
+                    </div>
+                    <div class="dataline">
+                      <label for="receb-situacao">Situação</label>
+                      <select id="receb-situacao">
+                        <option value="">Todas</option>
+                      </select>
+                      <label for="receb-de">Entrega de</label>
+                      <input type="date" id="receb-de" />
+                      <label for="receb-ate">até</label>
+                      <input type="date" id="receb-ate" />
+                    </div>
+                    <button class="btn-limpar" id="receb-btnLimpar" type="button"><i class="fa-solid fa-xmark"></i> Limpar</button>
+                  </div>
+                  <div class="est-info">
+                    <span id="receb-info"></span>
+                    <span class="config-feedback" id="receb-feedback"></span>
+                  </div>
+                </div>
+              </div>
+              <div class="tabela-grupos-wrap" id="receb-conteudo"></div>
+            </div>
             <div id="relatorios-origem-mrp" style="display: none">
               <div class="relatorios-toolbar">
                 <button class="btn-secundario" id="omrp-btnVoltar" type="button"><i class="fa-solid fa-arrow-left"></i> Voltar</button>
@@ -1152,8 +1201,8 @@
               <div class="config-secao">
                 <div class="config-secao-titulo"><i class="fa-solid fa-gears"></i> Máquinas acompanhadas</div>
                 <p class="config-secao-desc">
-                  Itens cujas ordens abertas entram no Calendário de Máquinas (Relatórios &gt; PPCP) ao criar ou atualizar um snap. Busque pelo código e escolha na lista; só códigos que existem na empresa são
-                  aceitos. Salvar exige senha.
+                  Itens cujas ordens abertas entram no Calendário de Máquinas (Relatórios &gt; PPCP) ao criar ou atualizar um snap. Busque pelo código e escolha na lista; só códigos que existem na
+                  empresa são aceitos. Salvar exige senha.
                 </p>
                 <div class="dataline" style="margin-bottom: 10px">
                   <div class="maq-cfg-busca">
@@ -1174,11 +1223,12 @@
                 <div class="config-secao-titulo"><i class="fa-solid fa-tags"></i> Tabela de preços (estimativa de faturamento)</div>
                 <p class="config-secao-desc">
                   Preço unitário de cada máquina, usado no Calendário de Máquinas para valorizar o planejado, o fabricado e o fora do plano. Valores de tabela, sem frete e sem IPI. Itens que
-                  compartilham o mesmo código do ERP (ex.: DEHM32T 400/500/600) usam a variante marcada como padrão. Gravado como JSON no servidor; salvar exige senha. Ao mudar a tabela de
-                  preços, edite aqui e salve.
+                  compartilham o mesmo código do ERP (ex.: DEHM32T 400/500/600) usam a variante marcada como padrão. Gravado como JSON no servidor; salvar exige senha. Ao mudar a tabela de preços,
+                  edite aqui e salve.
                 </p>
                 <div class="dataline" style="margin-bottom: 10px">
-                  <label>Preço de referência
+                  <label
+                    >Preço de referência
                     <select id="maq-prcColuna">
                       <option value="avista">À vista</option>
                       <option value="p3">1+3</option>
@@ -1194,7 +1244,16 @@
                   <table class="maq-tabela maq-prc">
                     <thead>
                       <tr>
-                        <th>Código</th><th>Código no ERP</th><th>Descrição</th><th class="num">À vista</th><th class="num">1+3</th><th class="num">1+6</th><th class="num">1+9</th><th class="num">1+12</th><th>Padrão</th><th></th>
+                        <th>Código</th>
+                        <th>Código no ERP</th>
+                        <th>Descrição</th>
+                        <th class="num">À vista</th>
+                        <th class="num">1+3</th>
+                        <th class="num">1+6</th>
+                        <th class="num">1+9</th>
+                        <th class="num">1+12</th>
+                        <th>Padrão</th>
+                        <th></th>
                       </tr>
                     </thead>
                     <tbody id="maq-prcLista"></tbody>
@@ -1412,6 +1471,7 @@
     <!-- Chart.js e carregado sob demanda (Mazi.LIBS.chart). -->
     <script src="js/janelas/relatorios.js"></script>
     <script src="js/janelas/relatorios-estoque.js"></script>
+    <script src="js/janelas/relatorios-recebimento.js"></script>
     <script src="js/janelas/relatorios-maquinas.js"></script>
     <script src="js/xlsx-simples.js"></script>
     <script src="js/janelas/relatorios-origem-mrp.js"></script>

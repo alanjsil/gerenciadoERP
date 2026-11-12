@@ -25,6 +25,7 @@ window.Janelas.ordens = (function () {
     filtroAtrasado: !1,
     processando: !1,
     grupoExpandido: null,
+    totalGrupos: 0,
     gruposPagina: [],
     sortCol: "codigo",
     sortAsc: !0,
@@ -257,6 +258,7 @@ window.Janelas.ordens = (function () {
   function filtrar() {
     if (!state.ordens.length) {
       state.gruposPagina = [];
+      state.totalGrupos = 0;
       renderTabelaGrupos([]);
       renderPaginacao(0);
       renderContador([]);
@@ -277,6 +279,7 @@ window.Janelas.ordens = (function () {
       });
     }
     ordenarGrupos(grupos);
+    state.totalGrupos = grupos.length;
     var totalPaginasG = Math.max(1, Math.ceil(grupos.length / state.itensPorPagina));
     if (state.paginaAtual < 1) state.paginaAtual = 1;
     if (state.paginaAtual > totalPaginasG) state.paginaAtual = totalPaginasG;
@@ -505,6 +508,7 @@ window.Janelas.ordens = (function () {
   }
   function renderTabelaGrupos(grupos) {
     var tbody = $("ordens-tbodyGrupos");
+    var autoExp = M.autoExpandirGrupos("ordens", state.totalGrupos);
     if (!grupos.length) {
       tbody.innerHTML =
         '<tr><td colspan="6" class="sem-resultado"><i class="fa-solid fa-inbox" style="font-size:28px;opacity:.5"></i><p style="margin-top:10px">Nenhuma ordem encontrada com os filtros atuais.</p></td></tr>';
@@ -513,7 +517,7 @@ window.Janelas.ordens = (function () {
     var html = "";
     grupos.forEach(function (g) {
       var critica = dataCriticaGrupo(g.ordens);
-      var expandida = state.grupoExpandido === g.codigo;
+      var expandida = autoExp || state.grupoExpandido === g.codigo;
       html +=
         '<tr class="linha-grupo' +
         (expandida ? " expandida" : "") +
@@ -990,7 +994,13 @@ window.Janelas.ordens = (function () {
       var linha = e.target.closest("tr.linha-grupo");
       if (!linha) return;
       var cod = linha.dataset.codigo;
-      state.grupoExpandido = state.grupoExpandido === cod ? null : cod;
+      if (M.autoExpandirGrupos("ordens", state.totalGrupos)) {
+        // grupos abertos pela busca: o clique recolhe todos (e passa a valer o controle manual)
+        M.suprimirAutoExpandir("ordens");
+        state.grupoExpandido = null;
+      } else {
+        state.grupoExpandido = state.grupoExpandido === cod ? null : cod;
+      }
       renderTabelaGrupos(state.gruposPagina);
     });
     document.querySelectorAll("#ordens-resultadoTabela thead th[data-campo]").forEach(function (th) {

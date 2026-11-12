@@ -21,6 +21,7 @@ window.Janelas.pdvenda = (function () {
     busca: "",
     processando: !1,
     grupoExpandido: null,
+    totalGrupos: 0,
     sortCol: "codigo",
     sortAsc: !0,
     buscaSoCodigo: !1,
@@ -89,11 +90,7 @@ window.Janelas.pdvenda = (function () {
     $("pdvenda-btnTentarNovamente").style.display = erro ? "inline-block" : "none";
   }
   function exibirPedidos(registros, ts) {
-    aplicarPedidosCarregados(registros, [
-      "Empresa: " + window.Mazi.empresaNome(),
-      "Pedidos carregados: " + registros.length,
-      "Escopo: somente pedidos com saldo em aberto (atendidos não aparecem)"
-    ]);
+    aplicarPedidosCarregados(registros, ["Empresa: " + window.Mazi.empresaNome(), "Pedidos carregados: " + registros.length, "Escopo: somente pedidos com saldo em aberto (atendidos não aparecem)"]);
     tsDados = ts;
     $("pdvenda-uploadScreen").style.display = "none";
     $("pdvenda-dashboard").style.display = "block";
@@ -233,6 +230,7 @@ window.Janelas.pdvenda = (function () {
   function filtrar() {
     if (!state.itens.length) {
       state.gruposPagina = [];
+      state.totalGrupos = 0;
       renderTabelaGrupos([]);
       renderPaginacao(0);
       return;
@@ -254,6 +252,7 @@ window.Janelas.pdvenda = (function () {
     state.itensFiltrados = filtrados;
     var grupos = agruparPorCodigo(filtrados);
     ordenarGrupos(grupos);
+    state.totalGrupos = grupos.length;
     var totalPaginasG = Math.max(1, Math.ceil(grupos.length / state.itensPorPagina));
     if (state.paginaAtual < 1) state.paginaAtual = 1;
     if (state.paginaAtual > totalPaginasG) state.paginaAtual = totalPaginasG;
@@ -301,6 +300,7 @@ window.Janelas.pdvenda = (function () {
   }
   function renderTabelaGrupos(grupos) {
     var tbody = $("pdvenda-tbodyGrupos");
+    var autoExp = M.autoExpandirGrupos("pdvenda", state.totalGrupos);
     if (!grupos.length) {
       tbody.innerHTML =
         '<tr><td colspan="7" class="sem-resultado"><i class="fa-solid fa-inbox" style="font-size:28px;opacity:.5"></i><p style="margin-top:10px">Nenhum item encontrado com os filtros atuais.</p></td></tr>';
@@ -310,7 +310,7 @@ window.Janelas.pdvenda = (function () {
     grupos.forEach(function (g) {
       var critica = dataCriticaGrupo(g.itens);
       var pior = piorStatusGrupo(g.itens);
-      var expandida = state.grupoExpandido === g.chave;
+      var expandida = autoExp || state.grupoExpandido === g.chave;
       html +=
         '<tr class="linha-grupo' +
         (expandida ? " expandida" : "") +
@@ -471,7 +471,13 @@ window.Janelas.pdvenda = (function () {
       var linha = e.target.closest("tr.linha-grupo");
       if (!linha) return;
       var chave = linha.dataset.chave;
-      state.grupoExpandido = state.grupoExpandido === chave ? null : chave;
+      if (M.autoExpandirGrupos("pdvenda", state.totalGrupos)) {
+        // grupos abertos pela busca: o clique recolhe todos (e passa a valer o controle manual)
+        M.suprimirAutoExpandir("pdvenda");
+        state.grupoExpandido = null;
+      } else {
+        state.grupoExpandido = state.grupoExpandido === chave ? null : chave;
+      }
       renderTabelaGrupos(state.gruposPagina);
     });
     document.querySelectorAll("#pdvenda-resultadoTabela thead th[data-campo]").forEach(function (th) {

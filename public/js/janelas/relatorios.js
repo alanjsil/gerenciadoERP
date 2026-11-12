@@ -389,6 +389,58 @@ window.Janelas.relatorios = (function () {
       dashboard: "origemMrp",
     },
     {
+      id: "suprimentosExtratoItem",
+      grupo: "Perfil do Item",
+      label: "Extrato de Item",
+      endpoint: "/api/estoque/extrato-item",
+      params: [
+        {
+          nome: "cod_item",
+          label: "Buscar item para ver o extrato.",
+          tipo: "itemMascara",
+          obrigatorio: !0,
+          endpointSugestoes: "/api/estoque/itens-sugestao",
+        },
+        { nome: "dt_ini", label: "De", tipo: "date" },
+        { nome: "dt_fim", label: "Até", tipo: "date" },
+        {
+          nome: "almox_id",
+          label: "Depósito",
+          tipo: "select",
+          dependeDe: "cod_item",
+          carregarOpcoes: carregarOpcoesAlmoxarifados,
+        },
+      ],
+      buscarAoAbrir: !1,
+      ocultarBuscaGeral: !0,
+      colunasLabels: {
+        DT: "Data",
+        ESP: "Esp",
+        DOCUMENTO: "Documento",
+        ENT_SAI: "E/S",
+        QTDE: "Quantidade",
+        VLR_UNIT: "Valor Unitário",
+        CUSTO_MED: "Custo Médio",
+        SALDO_QTDE: "Saldo Qtde.",
+        SALDO_VLR: "Saldo Valor",
+      },
+      colunasOcultas: ["TIPO_MOV", "MOV_ESTQ_ID"],
+      colunasTexto: ["DOCUMENTO"],
+      colunasMoeda: ["CUSTO_MED", "SALDO_VLR"],
+      linhaDuploCliqueDica: "Duplo clique para ver os dados do movimento",
+      linhaDuploClique: function (linha, colunas) {
+        var id = linha[colunas.indexOf("MOV_ESTQ_ID")];
+        if (id != null) abrirModalMovimento(id, linha[colunas.indexOf("DOCUMENTO")], linha[colunas.indexOf("ESP")]);
+      },
+      linhaClasseFn: function (linha, colunas) {
+        var tipo = linha[colunas.indexOf("TIPO_MOV")];
+        if (tipo === "E") return "linha-mov-entrada";
+        if (tipo === "S") return "linha-mov-saida";
+        if (tipo === "T") return "linha-mov-transf";
+        return null;
+      },
+    },
+    {
       id: "suprimentosFaltas",
       grupo: "Suprimentos",
       label: "Lista de Faltas (Compra)",
@@ -462,51 +514,10 @@ window.Janelas.relatorios = (function () {
       dashboard: "estoqueAnalise",
     },
     {
-      id: "suprimentosExtratoItem",
+      id: "suprimentosRecebimento",
       grupo: "Suprimentos",
-      label: "Extrato de Item",
-      endpoint: "/api/estoque/extrato-item",
-      params: [
-        {
-          nome: "cod_item",
-          label: "Buscar item para ver o extrato.",
-          tipo: "itemMascara",
-          obrigatorio: !0,
-          endpointSugestoes: "/api/estoque/itens-sugestao",
-        },
-        { nome: "dt_ini", label: "De", tipo: "date" },
-        { nome: "dt_fim", label: "Até", tipo: "date" },
-        {
-          nome: "almox_id",
-          label: "Depósito",
-          tipo: "select",
-          dependeDe: "cod_item",
-          carregarOpcoes: carregarOpcoesAlmoxarifados,
-        },
-      ],
-      buscarAoAbrir: !1,
-      ocultarBuscaGeral: !0,
-      colunasLabels: {
-        DT: "Data",
-        ESP: "Esp",
-        DOCUMENTO: "Documento",
-        ENT_SAI: "E/S",
-        QTDE: "Quantidade",
-        VLR_UNIT: "Valor Unitário",
-        CUSTO_MED: "Custo Médio",
-        SALDO_QTDE: "Saldo Qtde.",
-        SALDO_VLR: "Saldo Valor",
-      },
-      colunasOcultas: ["TIPO_MOV"],
-      colunasTexto: ["DOCUMENTO"],
-      colunasMoeda: ["CUSTO_MED", "SALDO_VLR"],
-      linhaClasseFn: function (linha, colunas) {
-        var tipo = linha[colunas.indexOf("TIPO_MOV")];
-        if (tipo === "E") return "linha-mov-entrada";
-        if (tipo === "S") return "linha-mov-saida";
-        if (tipo === "T") return "linha-mov-transf";
-        return null;
-      },
+      label: "Recebimento de Material",
+      dashboard: "recebimento",
     },
   ];
   var M = null;
@@ -547,7 +558,15 @@ window.Janelas.relatorios = (function () {
         btn.type = "button";
         btn.innerHTML =
           '<i class="fa-solid ' +
-          (rel.dashboard === "calendarioMaquinas" ? "fa-calendar-days" : rel.dashboard === "origemMrp" ? "fa-sitemap" : rel.dashboard ? "fa-chart-column" : "fa-table") +
+          (rel.dashboard === "calendarioMaquinas"
+            ? "fa-calendar-days"
+            : rel.dashboard === "origemMrp"
+              ? "fa-sitemap"
+              : rel.dashboard === "recebimento"
+                ? "fa-truck-ramp-box"
+                : rel.dashboard
+                  ? "fa-chart-column"
+                  : "fa-table") +
           '"></i> ' +
           rel.label;
         btn.addEventListener("click", function () {
@@ -555,6 +574,8 @@ window.Janelas.relatorios = (function () {
             window.RelatorioMaquinas.abrir();
           } else if (rel.dashboard === "estoqueAnalise") {
             window.RelatorioEstoque.abrir();
+          } else if (rel.dashboard === "recebimento") {
+            window.RelatorioRecebimento.abrir();
           } else if (rel.dashboard === "origemMrp") {
             window.RelatorioOrigemMrp.abrir();
           } else if (rel.dashboard) {
@@ -758,6 +779,13 @@ window.Janelas.relatorios = (function () {
       var tr = document.createElement("tr");
       var classeLinha = relatorioAtual && typeof relatorioAtual.linhaClasseFn === "function" ? relatorioAtual.linhaClasseFn(linha, colunasOriginais) : null;
       if (classeLinha) tr.classList.add(classeLinha);
+      if (relatorioAtual && typeof relatorioAtual.linhaDuploClique === "function") {
+        tr.classList.add("linha-duplo-clique");
+        if (relatorioAtual.linhaDuploCliqueDica) tr.title = relatorioAtual.linhaDuploCliqueDica;
+        tr.addEventListener("dblclick", function () {
+          relatorioAtual.linhaDuploClique(linha, colunasOriginais);
+        });
+      }
       var status = typeof statusFn === "function" ? statusFn(linha, colunasOriginais) : null;
       var colunasDestaque = status ? statusColunasMap[status] || [] : [];
       colunas.forEach(function (col, idx) {
@@ -829,6 +857,62 @@ window.Janelas.relatorios = (function () {
   }
   function tipoItemLabel(tp) {
     return tp === "C" ? "Comprado" : tp === "T" ? "Terceirizado" : tp === "F" ? "Fabricado" : tp || "—";
+  }
+  async function abrirModalMovimento(movEstqId, documento, esp) {
+    // "Dados do Movimento" do Extrato de Item (duplo clique na linha). Reaproveita o modal de demandas.
+    $("relatorios-modalDemandasTitulo").innerHTML =
+      '<i class="fa-solid fa-circle-info" style="color:var(--accent)"></i> Dados do Movimento' + (esp ? " — " + esc(esp) : "") + (documento ? " " + esc(documento) : "");
+    $("relatorios-modalDemandasBody").innerHTML = "<p>Carregando...</p>";
+    $("relatorios-modalDemandas").classList.add("aberto");
+    var minhaChamada = ++modalDemandasToken;
+    try {
+      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/estoque/extrato-item/movimento?mov_estq_id=" + encodeURIComponent(movEstqId) + "&empresa_id=" + EMPRESA_ID);
+      var data = await res.json();
+      if (minhaChamada !== modalDemandasToken) return;
+      if (!res.ok) throw new Error(data.detail || "Falha ao consultar.");
+      $("relatorios-modalDemandasBody").innerHTML = renderModalMovimento(data.movimento || {});
+    } catch (e) {
+      if (minhaChamada !== modalDemandasToken) return;
+      $("relatorios-modalDemandasBody").innerHTML = "<p>Erro: " + esc(e.message) + "</p>";
+    }
+  }
+  function renderModalMovimento(m) {
+    // Valores com 2 casas (padrão do Gerenciador); o ERP mostra 8.
+    var num = function (v, moeda) {
+      if (v === null || v === undefined || v === "") return "";
+      var t = Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return moeda ? "R$ " + t : t;
+    };
+    var vazio = function (v) {
+      return v === null || v === undefined || v === "";
+    };
+    var campo = function (rotulo, valor, titulo) {
+      if (vazio(valor)) return "";
+      return '<div class="mov-campo"><span>' + esc(rotulo) + "</span><b" + (titulo ? ' title="' + esc(titulo) + '"' : "") + ">" + esc(valor) + "</b></div>";
+    };
+    var valor = function (rotulo, v) {
+      return '<div class="mov-valor"><span>' + esc(rotulo) + "</span><b>" + esc(v) + "</b></div>";
+    };
+    var html = '<div class="mov-dados">';
+    if (m.especie) html += '<div class="mov-especie">' + esc(m.especie) + "</div>";
+    html += '<div class="mov-valores">' + valor("Qtde do Movto", num(m.qtde)) + valor("Custo do Movto", num(m.custo_movto, true)) + valor("Custo Médio", num(m.custo_medio, true)) + "</div>";
+    html +=
+      '<div class="mov-rota"><div class="mov-ponta"><span>Origem</span><b>' +
+      esc(m.origem || "—") +
+      '</b></div><i class="fa-solid fa-arrow-right"></i><div class="mov-ponta"><span>Destino</span><b>' +
+      esc(m.destino || "—") +
+      "</b></div></div>";
+    html +=
+      '<div class="mov-campos">' +
+      campo("Data Movto", m.data_movto) +
+      campo("Data Sistema", m.data_sistema) +
+      campo("Usuário", m.usuario, m.usuario_completo) +
+      campo("Empresa", m.empresa) +
+      campo("Lançamento", m.lancamento) +
+      campo("Lote", m.lote) +
+      campo("Observação", m.obs) +
+      "</div></div>";
+    return html;
   }
   async function abrirModalDemandas(numOrdem) {
     $("relatorios-modalDemandasTitulo").innerHTML = '<i class="fa-solid fa-diagram-project" style="color:var(--accent)"></i> Demandas da Ordem ' + esc(numOrdem);

@@ -20,6 +20,7 @@ window.Janelas.pdcompra = (function () {
     filtroAtrasado: !1,
     processando: !1,
     grupoExpandido: null,
+    totalGrupos: 0,
     sortCol: "codigo",
     sortAsc: !0,
     buscaSoCodigo: !1,
@@ -88,11 +89,7 @@ window.Janelas.pdcompra = (function () {
     $("pdcompra-btnTentarNovamente").style.display = erro ? "inline-block" : "none";
   }
   function exibirPedidos(registros, ts) {
-    aplicarPedidosCarregados(registros, [
-      "Empresa: " + window.Mazi.empresaNome(),
-      "Pedidos carregados: " + registros.length,
-      "Escopo: Somente itens com saldo em aberto (atendidos não aparecem)",
-    ]);
+    aplicarPedidosCarregados(registros, ["Empresa: " + window.Mazi.empresaNome(), "Pedidos carregados: " + registros.length, "Escopo: Somente itens com saldo em aberto (atendidos não aparecem)"]);
     tsDados = ts;
     $("pdcompra-uploadScreen").style.display = "none";
     $("pdcompra-dashboard").style.display = "block";
@@ -210,6 +207,7 @@ window.Janelas.pdcompra = (function () {
   function filtrar() {
     if (!state.itens.length) {
       state.gruposPagina = [];
+      state.totalGrupos = 0;
       renderTabelaGrupos([]);
       renderPaginacao(0);
       return;
@@ -231,6 +229,7 @@ window.Janelas.pdcompra = (function () {
     state.itensFiltrados = filtrados;
     var grupos = agruparPorCodigo(filtrados);
     ordenarGrupos(grupos);
+    state.totalGrupos = grupos.length;
     var totalPaginasG = Math.max(1, Math.ceil(grupos.length / state.itensPorPagina));
     if (state.paginaAtual < 1) state.paginaAtual = 1;
     if (state.paginaAtual > totalPaginasG) state.paginaAtual = totalPaginasG;
@@ -297,6 +296,7 @@ window.Janelas.pdcompra = (function () {
   }
   function renderTabelaGrupos(grupos) {
     var tbody = $("pdcompra-tbodyGrupos");
+    var autoExp = M.autoExpandirGrupos("pdcompra", state.totalGrupos);
     if (!grupos.length) {
       tbody.innerHTML =
         '<tr><td colspan="6" class="sem-resultado"><i class="fa-solid fa-inbox" style="font-size:28px;opacity:.5"></i><p style="margin-top:10px">Nenhum item encontrado com os filtros atuais.</p></td></tr>';
@@ -305,7 +305,7 @@ window.Janelas.pdcompra = (function () {
     var html = "";
     grupos.forEach(function (g) {
       var critica = dataCriticaGrupo(g.itens);
-      var expandida = state.grupoExpandido === g.codigo;
+      var expandida = autoExp || state.grupoExpandido === g.codigo;
       html +=
         '<tr class="linha-grupo' +
         (expandida ? " expandida" : "") +
@@ -472,7 +472,13 @@ window.Janelas.pdcompra = (function () {
       var linha = e.target.closest("tr.linha-grupo");
       if (!linha) return;
       var cod = linha.dataset.codigo;
-      state.grupoExpandido = state.grupoExpandido === cod ? null : cod;
+      if (M.autoExpandirGrupos("pdcompra", state.totalGrupos)) {
+        // grupos abertos pela busca: o clique recolhe todos (e passa a valer o controle manual)
+        M.suprimirAutoExpandir("pdcompra");
+        state.grupoExpandido = null;
+      } else {
+        state.grupoExpandido = state.grupoExpandido === cod ? null : cod;
+      }
       renderTabelaGrupos(state.gruposPagina);
     });
     document.querySelectorAll("#pdcompra-resultadoTabela thead th[data-campo]").forEach(function (th) {

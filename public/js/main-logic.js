@@ -567,6 +567,33 @@
       }
     }, 0);
   });
+
+  // Auto-expandir os grupos ao buscar: quando o campo <prefixo>-busca tem pelo menos
+  // AUTO_EXPANDIR_MIN_CHARS caracteres e o filtro deixa menos de AUTO_EXPANDIR_MAX_GRUPOS
+  // grupos, as janelas (Ordens, Pedidos de Compra e de Venda) já desenham os grupos
+  // expandidos (tr.linha-grupo.expandida + linha-drill). Para incluir outra janela com o mesmo
+  // padrão (#<prefixo>-busca + #<prefixo>-tbodyGrupos), basta acrescentar o prefixo na lista.
+  var AUTO_EXPANDIR_MIN_CHARS = 4;
+  var AUTO_EXPANDIR_MAX_GRUPOS = 10;
+  var AUTO_EXPANDIR_JANELAS = ["ordens", "pdcompra", "pdvenda"];
+  var autoExpandirSuprimido = {}; // prefixo -> true depois que o usuário clica numa linha (até a próxima digitação)
+  AUTO_EXPANDIR_JANELAS.forEach(function (prefixo) {
+    autoExpandirSuprimido[prefixo] = false;
+    // delegação: vale mesmo que o campo só seja montado depois
+    document.addEventListener("input", function (e) {
+      if (e.target && e.target.id === prefixo + "-busca") autoExpandirSuprimido[prefixo] = false;
+    });
+  });
+  // totalGrupos = quantidade de grupos do filtro inteiro (todas as páginas), não só da página atual
+  function autoExpandirGrupos(prefixo, totalGrupos) {
+    if (autoExpandirSuprimido[prefixo]) return false;
+    var campo = document.getElementById(prefixo + "-busca");
+    var termo = campo ? campo.value.trim() : "";
+    return termo.length >= AUTO_EXPANDIR_MIN_CHARS && totalGrupos > 0 && totalGrupos < AUTO_EXPANDIR_MAX_GRUPOS;
+  }
+  function suprimirAutoExpandir(prefixo) {
+    autoExpandirSuprimido[prefixo] = true;
+  }
   // #endregion
 
   // #region Inicialização (reconstrói os índices a partir do IndexedDB)
@@ -583,6 +610,8 @@
   // #region API pública (window.Mazi)
   window.Mazi = {
     LIBS: LIBS,
+    autoExpandirGrupos: autoExpandirGrupos,
+    suprimirAutoExpandir: suprimirAutoExpandir,
     comSenha: comSenha,
     cacheLer: cacheLer,
     cacheMarcar: cacheMarcar,
