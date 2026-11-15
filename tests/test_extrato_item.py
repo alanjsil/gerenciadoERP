@@ -14,7 +14,7 @@ from tests._helpers import assert_columns_rows_count, assert_ok, salvar_snapshot
 
 EMPRESA_ID = 1
 COLUNAS = ["DT", "ESP", "DOCUMENTO", "ENT_SAI", "TIPO_MOV", "QTDE", "VLR_UNIT",
-           "CUSTO_MED", "SALDO_QTDE", "SALDO_VLR"]
+           "CUSTO_MED", "SALDO_QTDE", "SALDO_VLR", "MOV_ESTQ_ID"]
 
 
 def _extrato(client, cod_item, **extra):
@@ -230,3 +230,29 @@ def test_almoxarifados_so_com_movimento_do_item(client, cod_item):
 def test_almoxarifados_item_inexistente_vazio(client):
     dados = assert_ok(client.get("/api/estoque/almoxarifados", params={"empresa_id": EMPRESA_ID, "cod_item": "ZZ.INEXISTENTE"}))
     assert dados == {"almoxarifados": []}
+
+
+# ---- /api/estoque/extrato-item/movimento (modal "Dados do Movimento") ------
+
+CHAVES_MOVIMENTO = {"data_movto", "data_sistema", "usuario", "usuario_completo", "empresa", "lancamento",
+                    "especie", "qtde", "custo_movto", "custo_medio", "lote", "obs", "origem", "destino"}
+
+
+def test_movimento_contrato(client, base):
+    mov_id = _col(base, "MOV_ESTQ_ID")[0]
+    dados = assert_ok(client.get("/api/estoque/extrato-item/movimento",
+                                 params={"empresa_id": EMPRESA_ID, "mov_estq_id": mov_id}))
+    mov = dados["movimento"]
+    assert set(mov) == CHAVES_MOVIMENTO
+    assert mov["lancamento"] is not None
+    # a data do movimento tem de ser a mesma da linha do extrato (DD/MM/AAAA x AAAA-MM-DD)
+    aaaa, mm, dd = _col(base, "DT")[0][:10].split("-")
+    assert mov["data_movto"] == f"{dd}/{mm}/{aaaa}"
+    # "usuario" e' o trecho antes do primeiro " / " do texto completo
+    if mov["usuario_completo"]:
+        assert mov["usuario_completo"].startswith(mov["usuario"])
+
+
+def test_movimento_inexistente_devolve_404(client):
+    r = client.get("/api/estoque/extrato-item/movimento", params={"empresa_id": EMPRESA_ID, "mov_estq_id": 0})
+    assert r.status_code == 404
