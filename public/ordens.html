@@ -169,6 +169,11 @@
         background: var(--ofm-bg);
         color: var(--ofm);
       }
+      .pcp-ok {
+        color: var(--ofa);
+        font-weight: 700;
+        text-align: center;
+      }
       .msg {
         padding: 32px;
         text-align: center;
@@ -217,11 +222,12 @@
               <th data-k="emissaoIso">Emissão<span class="ar"></span></th>
               <th data-k="hrEmissao">Hora<span class="ar"></span></th>
               <th data-k="usuario">Criado por<span class="ar"></span></th>
+              <th data-k="pcp">PCP<span class="ar"></span></th>
             </tr>
           </thead>
           <tbody id="tb">
             <tr>
-              <td colspan="7" class="msg">Carregando…</td>
+              <td colspan="8" class="msg">Carregando…</td>
             </tr>
           </tbody>
         </table>
@@ -237,6 +243,28 @@
         var sort = { k: "emissaoIso", dir: -1 };
         var empresa = 1;
         var tokenReq = 0;
+        var controleMapa = {};
+
+        function aplicarControle() {
+          dados.forEach(function (o) {
+            var c = controleMapa[o.numOrdem] || {};
+            o.pcp = c.pcp && c.pcp.em ? "1" : "";
+          });
+        }
+        // Check "PCP" do Controle de Ordens (somente leitura)
+        function buscarControle(meu) {
+          return fetch("/api/controle-ordens?empresa_id=" + encodeURIComponent(empresa), { cache: "no-store" })
+            .then(function (r) {
+              return r.ok ? r.json() : {};
+            })
+            .then(function (j) {
+              if (meu !== tokenReq) return;
+              controleMapa = j.ordens || {};
+              aplicarControle();
+              desenhar();
+            })
+            .catch(function () {});
+        }
 
         function lerEmpresa() {
           try {
@@ -305,7 +333,7 @@
             th.querySelector(".ar").textContent = on ? (sort.dir > 0 ? "▲" : "▼") : "";
           });
           if (!lista.length) {
-            $("tb").innerHTML = '<tr><td colspan="7" class="msg">Nenhuma ordem encontrada.</td></tr>';
+            $("tb").innerHTML = '<tr><td colspan="8" class="msg">Nenhuma ordem encontrada.</td></tr>';
             return;
           }
           var h = [];
@@ -336,7 +364,9 @@
                 esc(o.usuarioCompleto) +
                 '">' +
                 esc(o.usuario) +
-                "</td></tr>",
+                "</td>" +
+                (o.pcp ? '<td class="pcp-ok" title="Enviada pelo PCP">\u2714</td>' : "<td></td>") +
+                "</tr>",
             );
           }
           $("tb").innerHTML = h.join("");
@@ -362,6 +392,8 @@
             .then(function (j) {
               if (meu !== tokenReq) return;
               dados = j.ordens || [];
+              aplicarControle();
+              buscarControle(meu);
               $("atu").textContent = "Atualizado às " + new Date().toLocaleTimeString("pt-BR");
               desenhar();
             })
@@ -369,7 +401,7 @@
               if (meu !== tokenReq) return;
               $("atu").textContent = "";
               if (!dados.length) {
-                $("tb").innerHTML = '<tr><td colspan="7" class="msg err">Não foi possível carregar: ' + esc(e.message) + "</td></tr>";
+                $("tb").innerHTML = '<tr><td colspan="8" class="msg err">Não foi possível carregar: ' + esc(e.message) + "</td></tr>";
               } else {
                 $("atu").textContent = "Falha ao atualizar (" + e.message + "), mostrando dados anteriores.";
               }
@@ -416,7 +448,8 @@
           empresa = +$("emp").value || 1;
           salvarEmpresa(empresa);
           dados = [];
-          $("tb").innerHTML = '<tr><td colspan="7" class="msg">Carregando…</td></tr>';
+          controleMapa = {};
+          $("tb").innerHTML = '<tr><td colspan="8" class="msg">Carregando…</td></tr>';
           carregar();
         });
         setInterval(

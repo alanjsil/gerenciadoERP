@@ -34,6 +34,32 @@ window.RelatorioRecebimento = (function () {
     el.textContent = texto || "";
     el.style.color = erro ? "var(--red-soft-text)" : "";
   }
+  function injetarEstilo() {
+    if ($("receb-estilo")) return;
+    var st = document.createElement("style");
+    st.id = "receb-estilo";
+    st.textContent =
+      ".receb-badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:.78rem;font-weight:600;white-space:nowrap;margin:0 4px 2px 0}" +
+      ".receb-f-completo,.receb-f-chegou{background:#d6f5e0;color:#12643a}.receb-f-parcial{background:#fff0c9;color:#7a5200}" +
+      ".receb-f-divergente{background:#ffe0c2;color:#8a3d00}.receb-f-recusado{background:#fbd5d5;color:#8f1d1d}" +
+      ".receb-f-avariado{background:#e6d9f5;color:#4a2a7a}.receb-enviado{opacity:.75;font-size:.72rem;margin-left:4px}" +
+      ".receb-l-completo td:first-child{box-shadow:inset 4px 0 0 #2e9e5b}.receb-l-parcial td:first-child{box-shadow:inset 4px 0 0 #d9a000}" +
+      ".receb-l-recusado td:first-child{box-shadow:inset 4px 0 0 #d64545}" +
+      ".receb-chegada{font-weight:700;white-space:nowrap}.receb-chegada small{display:block;font-weight:400;opacity:.7;text-transform:capitalize}" +
+      ".receb-recebido{white-space:nowrap;font-weight:600}.receb-recebido small{display:block;font-weight:400;opacity:.75}" +
+      ".receb-atrasado{color:var(--red-soft-text);font-weight:600}.receb-flags{display:flex;flex-wrap:wrap;gap:8px 18px;margin:4px 0 16px}" +
+      ".receb-flags label{cursor:pointer;display:flex;align-items:center;gap:6px;font-size:1rem}" +
+      ".receb-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px 18px}.receb-campo{display:flex;flex-direction:column;gap:5px}" +
+      ".receb-campo.cheio{grid-column:1/-1}.receb-campo label{font-size:.85rem;font-weight:600}" +
+      ".receb-campo input{width:100%;box-sizing:border-box;min-height:42px;padding:8px 12px;font-size:1rem;border:1px solid var(--border-color,#c8ced8);border-radius:8px;background:var(--input-bg,transparent);color:inherit}" +
+      ".receb-prog{margin:8px 0 14px;padding:10px 14px;border-radius:8px;border:1px solid var(--border-color,#c8ced8);font-weight:600}" +
+      ".receb-barra{height:8px;border-radius:4px;background:rgba(128,128,128,.25);margin-top:8px;overflow:hidden}.receb-barra>div{height:100%;background:#2e9e5b}" +
+      ".receb-hist{width:100%;border-collapse:collapse;font-size:.88rem;margin-bottom:16px}.receb-hist th,.receb-hist td{padding:5px 8px;border-bottom:1px solid rgba(128,128,128,.25);text-align:left}" +
+      ".receb-subtitulo{font-weight:700;margin:6px 0 8px}.receb-mini{padding:2px 8px;font-size:.78rem}" +
+      "@media(max-width:640px){.receb-grid{grid-template-columns:1fr}}" +
+      ".receb-mais{text-align:center;padding:12px}";
+    document.head.appendChild(st);
+  }
   async function requisitar(url, opcoes) {
     var res = await M.fetchComTimeout(url, opcoes);
     var corpo;
@@ -617,6 +643,7 @@ window.RelatorioRecebimento = (function () {
   function montar() {
     M = window.Mazi;
     EMPRESA_ID = M.empresaId();
+    injetarEstilo();
     $("receb-btnVoltar").addEventListener("click", voltar);
     $("receb-btnAtualizar").addEventListener("click", carregar);
     $("receb-btnEmail").addEventListener("click", enviarEmail);

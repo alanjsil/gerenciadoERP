@@ -1,7 +1,7 @@
 <!doctype html>
 <!--
   Versao mobile do Gerenciador MAZI (Ordens de Producao + Pedidos de Compra +
-  Estoque + Estrutura + Lista de Faltas),
+  Estoque + Estrutura),
   otimizada pra celular Android (Galaxy S25+, ~384px CSS de largura).
   Servida em "/" pra celular (ver _eh_celular em oracle_server.py) e em "/m".
   Autocontida: NAO carrega main-logic.js/window-manager.js/janelas/*.js nem
@@ -31,7 +31,7 @@
   <body>
     <header class="m-topo">
       <div class="m-topo-linha">
-        <h1 id="m-titulo"><i class="fa-solid fa-truck-field"></i> Faltas</h1>
+        <h1 id="m-titulo"><i class="fa-solid fa-industry"></i> OF</h1>
         <select id="m-empresa" aria-label="Empresa"></select>
         <button class="m-icone-btn" id="m-btnAtualizar" aria-label="Atualizar">
           <i class="fa-solid fa-rotate"></i>
@@ -50,26 +50,6 @@
         </div>
         <div class="m-selects">
           <select id="o-centro" aria-label="Centro de trabalho"></select>
-        </div>
-      </div>
-
-      <!-- Filtros: Faltas -->
-      <div class="m-filtros" id="m-filtrosFaltas">
-        <div class="m-busca">
-          <i class="fa-solid fa-magnifying-glass"></i>
-          <input type="search" id="f-busca" placeholder="Código, item, ordem..." enterkeyhint="search" autocomplete="off" />
-        </div>
-        <div class="m-chips" id="f-chipsStatus" role="tablist">
-          <button class="m-chip ativo" data-status="">Pendentes</button>
-          <button class="m-chip" data-status="enviado">Aguard. Previsão</button>
-          <button class="m-chip" data-status="previsao_ok">Aguard. Receb.</button>
-          <button class="m-chip" data-status="recebido">Recebido</button>
-        </div>
-        <div class="m-chips" id="f-chipsPrevisao">
-          <button class="m-chip m-chip-sm ativo" data-previsao="">Toda previsão</button>
-          <button class="m-chip m-chip-sm" data-previsao="atrasada">Atrasada</button>
-          <button class="m-chip m-chip-sm" data-previsao="sem">Sem previsão</button>
-          <button class="m-chip m-chip-sm" data-previsao="com">Com previsão</button>
         </div>
       </div>
 
@@ -122,9 +102,6 @@
       <section id="m-viewEstrutura" class="m-view" hidden>
         <div class="m-lista" id="s-lista"></div>
       </section>
-      <section id="m-viewFaltas" class="m-view">
-        <div class="m-lista" id="f-lista"></div>
-      </section>
       <div class="m-estado" id="m-estado"></div>
       <div id="m-sentinela"></div>
     </main>
@@ -134,7 +111,6 @@
       <button class="m-aba" data-view="compras"><i class="fa-solid fa-cart-shopping"></i><span>Compras</span></button>
       <button class="m-aba" data-view="estoque"><i class="fa-solid fa-boxes-stacked"></i><span>Estoque</span></button>
       <button class="m-aba" data-view="estrutura"><i class="fa-solid fa-sitemap"></i><span>Estrutura</span></button>
-      <button class="m-aba ativo" data-view="faltas"><i class="fa-solid fa-truck-field"></i><span>Faltas</span></button>
     </nav>
 
     <!-- Bottom sheet genérico -->

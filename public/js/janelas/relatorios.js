@@ -12,8 +12,6 @@ window.Janelas.relatorios = (function () {
   var filtrosClienteValores = {};
   var mascaraEstado = { obrigatoria: !1, itemVerificado: null, token: 0 };
   var itensAcumulados = [];
-  var faltaModalId = null;
-  var faltaModalQtdOriginal = "";
   var graficoMensal = null;
   var graficosBarra = {};
   var faturamentoToken = 0;
@@ -288,6 +286,12 @@ window.Janelas.relatorios = (function () {
       dashboard: "calendarioMaquinas",
     },
     {
+      id: "ppcpPosicaoMaquinas",
+      grupo: "PPCP",
+      label: "Posição das Máquinas",
+      dashboard: "posicaoMaquinas",
+    },
+    {
       id: "fiscalNotasEntrada",
       grupo: "Fiscal",
       label: "Notas Fiscais de Entrada",
@@ -441,73 +445,6 @@ window.Janelas.relatorios = (function () {
       },
     },
     {
-      id: "suprimentosFaltas",
-      grupo: "Suprimentos",
-      label: "Lista de Faltas (Compra)",
-      endpoint: "/api/suprimentos/faltas-listar",
-      colunasLabels: {
-        DATA_SOLICITACAO: "Data Solicitação",
-        COD_ITEM: "Código",
-        DESC_ITEM: "Item",
-        QTD_FALTA: "Qtd. Falta",
-        NUM_ORDEM: "Ordem",
-        ORDEM_DESCRICAO: "Descrição",
-        QTD_ESTOQUE: "Qtd. Estoque",
-        SOLICITACAO: "Observação",
-        PREVISAO_CHEGADA: "Previsão Chegada",
-        CHEGOU: "Chegou",
-        DATA_CHEGADA: "Data Chegada",
-      },
-      colunasOcultas: ["ID", "STATUS", "CHEGOU", "DATA_CHEGADA"],
-      linhaClicavelFaltas: !0,
-      statusFn: statusFaltasCompra,
-      statusColunas: { "sem-ordem": ["NUM_ORDEM", "ORDEM_DESCRICAO"] },
-      filtrosCliente: [
-        {
-          nome: "previsao",
-          tipo: "select",
-          label: "Previsão",
-          opcoes: [
-            { value: "", label: "Todas" },
-            { value: "com", label: "Com previsão" },
-            { value: "sem", label: "Sem previsão" },
-            { value: "atrasada", label: "Atrasada" },
-          ],
-          aplicar: function (linha, colunas, valor) {
-            if (!valor) return !0;
-            var previsao = linha[colunas.indexOf("PREVISAO_CHEGADA")];
-            if (valor === "com") return !!previsao;
-            if (valor === "sem") return !previsao;
-            if (valor === "atrasada") {
-              var chegou = linha[colunas.indexOf("CHEGOU")] === "Sim";
-              if (!previsao || chegou) return !1;
-              var prev = parseIsoFaltas(previsao);
-              var hoje = new Date();
-              hoje.setHours(0, 0, 0, 0);
-              return !!(prev && prev < hoje);
-            }
-            return !0;
-          },
-        },
-        {
-          nome: "status",
-          tipo: "select",
-          label: "Status",
-          opcoes: [
-            { value: "", label: "Pendentes (aguardando)" },
-            { value: "enviado", label: "Aguardando Previsão (PCP)" },
-            { value: "previsao_ok", label: "Aguardando Recebimento" },
-            { value: "recebido", label: "Recebido" },
-          ],
-          aplicar: function (linha, colunas, valor) {
-            var status = linha[colunas.indexOf("STATUS")];
-            if (!valor) return status !== "recebido";
-            return status === valor;
-          },
-        },
-      ],
-    },
-    {
       id: "suprimentosEstoqueAnalise",
       grupo: "Suprimentos",
       label: "Análise de Estoque",
@@ -560,18 +497,22 @@ window.Janelas.relatorios = (function () {
           '<i class="fa-solid ' +
           (rel.dashboard === "calendarioMaquinas"
             ? "fa-calendar-days"
-            : rel.dashboard === "origemMrp"
-              ? "fa-sitemap"
-              : rel.dashboard === "recebimento"
-                ? "fa-truck-ramp-box"
-                : rel.dashboard
-                  ? "fa-chart-column"
-                  : "fa-table") +
+            : rel.dashboard === "posicaoMaquinas"
+              ? "fa-warehouse"
+              : rel.dashboard === "origemMrp"
+                ? "fa-sitemap"
+                : rel.dashboard === "recebimento"
+                  ? "fa-truck-ramp-box"
+                  : rel.dashboard
+                    ? "fa-chart-column"
+                    : "fa-table") +
           '"></i> ' +
           rel.label;
         btn.addEventListener("click", function () {
           if (rel.dashboard === "calendarioMaquinas") {
             window.RelatorioMaquinas.abrir();
+          } else if (rel.dashboard === "posicaoMaquinas") {
+            window.RelatorioPosicaoMaquinas.abrir();
           } else if (rel.dashboard === "estoqueAnalise") {
             window.RelatorioEstoque.abrir();
           } else if (rel.dashboard === "recebimento") {
@@ -643,26 +584,6 @@ window.Janelas.relatorios = (function () {
     if (saldo !== null && saldo < 0) return "critico";
     if (saldo !== null && estoque < necessidade) return "atencao";
     return null;
-  }
-  function statusFaltasCompra(linha, colunas) {
-    var idxDesc = colunas.indexOf("ORDEM_DESCRICAO");
-    if (idxDesc === -1) return null;
-    return linha[idxDesc] === "-" ? "sem-ordem" : null;
-  }
-  function parseIsoFaltas(str) {
-    if (!str) return null;
-    var partes = String(str).split("-");
-    if (partes.length !== 3) return null;
-    var y = Number(partes[0]);
-    var m = Number(partes[1]);
-    var d = Number(partes[2]);
-    if (!d || !m || !y) return null;
-    return new Date(y, m - 1, d);
-  }
-  function brFromIsoFaltas(iso) {
-    var partes = String(iso || "").split("-");
-    if (partes.length !== 3) return "";
-    return partes[2] + "/" + partes[1] + "/" + partes[0].slice(2);
   }
   function indicesDivisorGrupo(colunas, grupos) {
     var indices = [];
@@ -761,7 +682,6 @@ window.Janelas.relatorios = (function () {
     var idxPerfilItemPr = relatorioAtual && relatorioAtual.linhaClicavelPerfilItem ? colunasOriginais.indexOf("ITEMPR_ID") : -1;
     var idxPerfilItemTmasc = colunasOriginais.indexOf("TMASC_ITEM_ID");
     var idxPerfilItemDesc = colunasOriginais.indexOf("DESC_ITEM");
-    var idxFaltasId = relatorioAtual && relatorioAtual.linhaClicavelFaltas ? colunasOriginais.indexOf("ID") : -1;
     var colunasDrillOrigem = (relatorioAtual && relatorioAtual.colunasDrillOrigem) || [];
     var idxCodItem = colunasOriginais.indexOf("COD_ITEM");
     var idxItemDesc = colunasOriginais.indexOf("ITEM_DESC_TECNICA");
@@ -842,13 +762,6 @@ window.Janelas.relatorios = (function () {
             idxCodItem !== -1 ? linha[idxCodItem] : "",
             idxPerfilItemDesc !== -1 ? linha[idxPerfilItemDesc] : "",
           );
-        });
-      }
-      if (idxFaltasId !== -1 && linha[idxFaltasId] != null) {
-        tr.classList.add("linha-grupo");
-        tr.title = "Clique para atualizar esta falta (previsão/observação/chegou)";
-        tr.addEventListener("click", function () {
-          abrirModalFalta(linha, colunasOriginais);
         });
       }
       tbody.appendChild(tr);
@@ -1204,86 +1117,6 @@ window.Janelas.relatorios = (function () {
     } catch (e) {
       if (minhaChamada !== itemOrigemToken) return;
       $(bodyId).innerHTML = "<p>Erro: " + esc(e.message) + "</p>";
-    }
-  }
-  function fecharModalFalta() {
-    $("relatorios-modalFalta").classList.remove("aberto");
-    faltaModalId = null;
-  }
-  function abrirModalFalta(linha, colunas) {
-    var idx = function (nome) {
-      return colunas.indexOf(nome);
-    };
-    faltaModalId = linha[idx("ID")];
-    var codItem = idx("COD_ITEM") !== -1 ? linha[idx("COD_ITEM")] : "";
-    var descItem = idx("DESC_ITEM") !== -1 ? linha[idx("DESC_ITEM")] : "";
-    var previsao = (idx("PREVISAO_CHEGADA") !== -1 && linha[idx("PREVISAO_CHEGADA")]) || "";
-    var obs = (idx("SOLICITACAO") !== -1 && linha[idx("SOLICITACAO")]) || "";
-    var chegou = idx("CHEGOU") !== -1 && linha[idx("CHEGOU")] === "Sim";
-    var dataChegada = (idx("DATA_CHEGADA") !== -1 && linha[idx("DATA_CHEGADA")]) || "";
-    var qtdFalta = idx("QTD_FALTA") !== -1 && linha[idx("QTD_FALTA")] != null ? String(linha[idx("QTD_FALTA")]).replace(",", ".") : "";
-    faltaModalQtdOriginal = qtdFalta;
-    $("relatorios-modalFaltaTitulo").innerHTML = '<i class="fa-solid fa-truck-field" style="color:var(--accent)"></i> Atualizar Falta — ' + esc(codItem) + (descItem ? " — " + esc(descItem) : "");
-    var html =
-      '<div class="dataline" style="margin-bottom:12px">' +
-      "<label>Qtd. em falta</label>" +
-      '<input type="number" id="relatorios-modalFalta-qtd" min="0" step="any" value="' +
-      esc(qtdFalta) +
-      '" style="width:110px" />' +
-      "</div>" +
-      '<div class="dataline" style="margin-bottom:12px">' +
-      "<label>Previsão de chegada</label>" +
-      '<input type="date" id="relatorios-modalFalta-previsao" value="' +
-      esc(previsao) +
-      '" />' +
-      "</div>" +
-      '<div class="dataline" style="margin-bottom:12px">' +
-      "<label>Observação</label>" +
-      '<input type="text" id="relatorios-modalFalta-obs" value="' +
-      esc(obs) +
-      '" style="flex:1;min-width:220px" />' +
-      "</div>";
-    html += chegou
-      ? '<p style="color:var(--text2);font-size:.9rem">Já marcado como chegado' + (dataChegada ? " em " + esc(brFromIsoFaltas(dataChegada)) : "") + ".</p>"
-      : '<label class="dataline" style="cursor:pointer"><input type="checkbox" id="relatorios-modalFalta-chegou" /> Marcar como chegou hoje</label>';
-    html += '<p id="relatorios-modalFalta-feedback" style="color:var(--red-soft-text);font-size:.85rem;margin-top:10px"></p>';
-    $("relatorios-modalFaltaBody").innerHTML = html;
-    $("relatorios-modalFalta").classList.add("aberto");
-  }
-  async function salvarModalFalta() {
-    var feedbackEl = $("relatorios-modalFalta-feedback");
-    if (feedbackEl) feedbackEl.textContent = "";
-    var previsaoInput = $("relatorios-modalFalta-previsao");
-    var obsInput = $("relatorios-modalFalta-obs");
-    var chegouInput = $("relatorios-modalFalta-chegou");
-    var params = new URLSearchParams();
-    params.set("id", faltaModalId);
-    var qtdInput = $("relatorios-modalFalta-qtd");
-    if (qtdInput && qtdInput.value.trim() !== "" && Number(qtdInput.value) !== Number(faltaModalQtdOriginal)) {
-      var novaQtd = Number(qtdInput.value);
-      if (!(novaQtd > 0)) {
-        if (feedbackEl) feedbackEl.textContent = "Informe uma quantidade maior que zero.";
-        return;
-      }
-      params.set("qtd_falta", String(novaQtd));
-    }
-    if (previsaoInput && previsaoInput.value) {
-      params.set("previsao_chegada", brFromIsoFaltas(previsaoInput.value));
-    }
-    if (obsInput) {
-      params.set("solicitacao", obsInput.value.trim());
-    }
-    if (chegouInput && chegouInput.checked) {
-      params.set("chegou", "true");
-    }
-    try {
-      var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/suprimentos/faltas-atualizar?" + params.toString(), { method: "POST" });
-      var data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Falha ao atualizar.");
-      fecharModalFalta();
-      buscar(relatorioAtual);
-    } catch (e) {
-      if (feedbackEl) feedbackEl.textContent = "Erro: " + e.message;
     }
   }
   function renderListaItemOrigem(data, itemDesc) {
@@ -2506,11 +2339,6 @@ window.Janelas.relatorios = (function () {
     $("relatorios-modalDemandas").addEventListener("click", function (e) {
       if (e.target === e.currentTarget) e.currentTarget.classList.remove("aberto");
     });
-    $("relatorios-fecharModalFalta").addEventListener("click", fecharModalFalta);
-    $("relatorios-modalFalta").addEventListener("click", function (e) {
-      if (e.target === e.currentTarget) fecharModalFalta();
-    });
-    $("relatorios-modalFaltaSalvar").addEventListener("click", salvarModalFalta);
     $("ordens-fecharModal").addEventListener("click", function () {
       $("ordens-modalInfo").classList.remove("aberto");
     });

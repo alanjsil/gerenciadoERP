@@ -794,18 +794,6 @@
               <div class="modal-body" id="relatorios-modalDemandasBody"></div>
             </div>
           </div>
-          <div class="modal-overlay" id="relatorios-modalFalta">
-            <div class="modal-card">
-              <div class="modal-header">
-                <span class="modal-header-titulo" id="relatorios-modalFaltaTitulo"><i class="fa-solid fa-truck-field" style="color: var(--accent)"></i> Atualizar Falta</span>
-                <button id="relatorios-fecharModalFalta">&times;</button>
-              </div>
-              <div class="modal-body" id="relatorios-modalFaltaBody"></div>
-              <div style="display: flex; justify-content: flex-end; gap: 10px; padding: 0 20px 20px">
-                <button class="btn-limpar" id="relatorios-modalFaltaSalvar" type="button">Salvar</button>
-              </div>
-            </div>
-          </div>
           <div class="modal-overlay" id="receb-modalFlag">
             <div class="modal-card">
               <div class="modal-header">
@@ -965,6 +953,50 @@
                 </div>
               </div>
               <span class="config-feedback" id="faturamento-feedback"></span>
+            </div>
+            <div id="relatorios-posmaq" style="display: none">
+              <div class="relatorios-toolbar">
+                <button class="btn-secundario" id="posmaq-btnVoltar" type="button"><i class="fa-solid fa-arrow-left"></i> Voltar</button>
+                <h2>Posição das Máquinas</h2>
+              </div>
+              <div class="maq-barra">
+                <select id="posmaq-almox" class="maq-select" title="Depósito considerado no estoque"></select>
+                <input id="posmaq-busca" type="search" placeholder="Buscar máquina..." class="maq-select" />
+                <select id="posmaq-filtro" class="maq-select" title="Filtrar as linhas (máquina ou máscara)">
+                  <option value="">Todas as situações</option>
+                  <option value="comPedidos">Com pedidos</option>
+                  <option value="semPedidos">Sem pedidos</option>
+                  <option value="negativa">Projeção negativa (fora)</option>
+                  <option value="zerada">Projeção zerada</option>
+                  <option value="positiva">Projeção positiva</option>
+                  <option value="comOf">Com OF em aberto</option>
+                  <option value="estoqueZero">Estoque zerado</option>
+                </select>
+                <button class="btn-secundario" id="posmaq-btnAtualizar" type="button"><i class="fa-solid fa-rotate"></i> Atualizar</button>
+                <span class="config-feedback" id="posmaq-feedback"></span>
+              </div>
+              <div class="maq-resumo" id="posmaq-resumo"></div>
+              <div class="maq-tabela-wrap">
+                <table class="maq-tabela posmaq-tabela">
+                  <thead>
+                    <tr id="posmaq-thead">
+                      <th data-k="cod">Máquina</th>
+                      <th data-k="descricao">Descrição</th>
+                      <th data-k="estoque" class="num">Estoque</th>
+                      <th data-k="ofAberta" class="num">OF (em aberto)</th>
+                      <th data-k="vendas" class="num">Vendas</th>
+                      <th data-k="desejado" class="num">Desejado</th>
+                      <th data-k="projecao" class="num">Projeção</th>
+                    </tr>
+                  </thead>
+                  <tbody id="posmaq-tbody"></tbody>
+                </table>
+              </div>
+              <p class="maq-info">
+                Estoque = saldo só do depósito escolhido. OF = ordens de fabricação abertas. Vendas = pedidos em aberto, liberados + bloqueados. Projeção = Estoque + OF − Vendas − Desejado: negativo =
+                fora do planejado. Clique no título da coluna para ordenar (3º clique volta à ordem da lista). Clique na máquina para ver por máscara; o Desejado é digitado por máquina/máscara (Enter
+                grava, pede senha).
+              </p>
             </div>
             <div id="relatorios-maquinas" style="display: none">
               <div class="relatorios-toolbar">
@@ -1473,6 +1505,7 @@
     <script src="js/janelas/relatorios-estoque.js"></script>
     <script src="js/janelas/relatorios-recebimento.js"></script>
     <script src="js/janelas/relatorios-maquinas.js"></script>
+    <script src="js/janelas/relatorios-posicao-maquinas.js"></script>
     <script src="js/xlsx-simples.js"></script>
     <script src="js/janelas/relatorios-origem-mrp.js"></script>
     <script src="js/init.js"></script>

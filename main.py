@@ -12,8 +12,6 @@ import time
 import secrets
 import oracledb
 import threading
-import urllib.parse
-import urllib.request
 from typing import Any
 from pathlib import Path
 from collections import deque
@@ -33,13 +31,6 @@ from oracle_server import (  # infraestrutura (conexao, logs, app, helpers de ro
 SITUACAO_ORDEM_MAP = {"L": "Liberada", "F": "Firme", "P": "Planejada"} # Rotulo de exibição da situacao de uma ordem de fabricação (TORDENS.SITUACAO)
 COD_ITEM_EXCLUIDO_FATURAMENTO = "30.010.0737"
 
-FALTAS_API_URL = os.environ.get(
-    # Lista de Faltas: sistema externo, portal corporativo. Configuravel via .env.
-    "FALTAS_API_URL",
-    "http://portalcorporativo.mazi.com.br:8090/ListaFaltas/api/listar.asp",
-)
-
-FALTAS_API_COMPANY = os.environ.get("FALTAS_API_COMPANY", "maquinas")
 
 # Analise de Estoque (rotas /api/estoque-analise): a consulta item a item varre o razao de custos
 # inteiro (TCUSTO_ESTQ), entao tem timeout proprio (10 min) e o resultado fica em cache em memoria.
@@ -90,14 +81,6 @@ def favicon():
     return FileResponse("public/favicon.png")
 
 # Cache dos arquivos estaticos no navegador:
-# - /vendor (bibliotecas de terceiros, com a versao no nome da pasta) e
-#   qualquer arquivo pedido com "?v=..." -> cache de 1 ano, "immutable": o
-#   navegador nem pergunta ao servidor se mudou.
-# - o resto -> "no-cache" (o navegador revalida via ETag/Last-Modified).
-# O "?v=<mtime>" e' colocado automaticamente nas tags <script>/<link> do HTML
-# por _html_versionado() - editar um .js/.css muda o mtime, muda a URL e o
-# navegador baixa a versao nova sozinho. Nao ha numero de versao para manter
-# a mao.
 _CACHE_IMUTAVEL = "public, max-age=31536000, immutable"
 
 class _StaticComCache(StaticFiles):
@@ -165,7 +148,7 @@ def root(request: Request, desktop: int = 0):
 
 @app.get("/m", response_class=HTMLResponse)
 def root_mobile():
-    # Versao mobile (Lista de Faltas + Estoque), acessivel direto por URL de
+    # Versao mobile (Ordens + Compras + Estoque + Estrutura), acessivel direto por URL de
     # qualquer aparelho. Apaga a preferencia "forcar desktop" do cookie.
     resp = _pagina("public/mobile.html")
     resp.delete_cookie("mazi_forcar_desktop")
@@ -3864,179 +3847,6 @@ def recebimento_marcar_enviado(body: dict, empresa_id: int = 1,
     return {"ok": True, "marcadas": marcadas, "enviadoEm": agora}
 #endregion
 
-#region Rotas: Suprimentos (Lista de Faltas)
-def _faltas_data_iso(data_str):
-    # Datas da Lista de Faltas (sistema externo) vem como texto DD/MM/AA -
-    # o frontend generico de relatorios só reconhece ("valorNumericoBruto"/
-    # ordenacao) datas em ISO (YYYY-MM-DD), senão ordena a coluna como texto
-    # puro (errado: "01/12/26" viria antes de "25/01/26"). Convertida aqui
-    # ela ordena certo e ainda e' reformatada pro padrão BR na exibicao
-    # (ver formatarValor no relatorios.js).
-    if not data_str:
-        return None
-    texto = str(data_str).strip()
-    for fmt in ("%d/%m/%y", "%d/%m/%Y"):
-        try:
-            return datetime.strptime(texto, fmt).strftime("%Y-%m-%d")
-        except ValueError:
-            continue
-    return texto  # formato inesperado - devolve como veio, sem quebrar
-
-@app.get("/api/suprimentos/faltas-listar")
-@rota_api
-def suprimentos_faltas_listar(empresa_id: int = 1):
-    try:
-        url = FALTAS_API_URL + "?company=" + urllib.parse.quote(FALTAS_API_COMPANY)
-        with urllib.request.urlopen(url, timeout=15) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Falha ao consultar a Lista de Faltas: {e}")
-
-    # A API externa ora responde com um array JSON puro, ora com um objeto
-    # {"rows": [...]} (ou variantes tipo {"data": [...]}) - aceita as duas
-    # formas em vez de assumir uma so.
-    if isinstance(payload, list):
-        linhas_raw = payload
-    elif isinstance(payload, dict):
-        linhas_raw = payload.get("rows") or payload.get("data") or []
-    else:
-        linhas_raw = []
-
-    numeros_ordem = sorted({
-        str(r.get("ordem")).strip()
-        for r in linhas_raw
-        if r.get("ordem") not in (None, "", "0", 0)
-    })
-
-    descricao_por_ordem = {}
-    if numeros_ordem:
-        try:
-            with db_cursor() as (conn, cursor):
-                binds = {f"o{i}": num for i, num in enumerate(numeros_ordem)}
-                binds["empresa_id"] = str(empresa_id)
-                placeholders = ", ".join(f":o{i}" for i in range(len(numeros_ordem)))
-                cursor.execute(montar_ctes(f"""
-                    SELECT TO_CHAR(o.NUM_ORDEM), z.COD_ITEM, z.ITEM_DESC_TECNICA
-                      FROM FOCCO3I.TORDENS o
-                      JOIN CLI_ITENS_VW z ON (o.ITPL_ID = z.ITPL_ID)
-                     WHERE o.EMPR_ID = :empresa_id
-                       AND o.FINAL = 0
-                       AND TO_CHAR(o.NUM_ORDEM) IN ({placeholders})
-                """), binds)
-                for num_ordem, cod_item, desc_item in cursor.fetchall():
-                    descricao_por_ordem[str(num_ordem)] = (
-                        f"{cod_item} - {desc_item}" if cod_item else (desc_item or "-")
-                    )
-        except Exception:
-            # não derruba o relatorio inteiro por causa do "procv" - sem o
-            # cruzamento, toda linha simplesmente cai no "-" (mesmo efeito de
-            # "ordem não encontrada").
-            descricao_por_ordem = {}
-
-    colunas = [
-        "ID", "DATA_SOLICITACAO", "COD_ITEM", "DESC_ITEM", "QTD_FALTA",
-        "NUM_ORDEM", "ORDEM_DESCRICAO", "QTD_ESTOQUE", "SOLICITACAO",
-        "PREVISAO_CHEGADA", "CHEGOU", "DATA_CHEGADA", "STATUS",
-    ]
-    linhas = []
-    for r in linhas_raw:
-        num_ordem = str(r.get("ordem") or "").strip()
-        ordem_desc = (
-            descricao_por_ordem.get(num_ordem, "-")
-            if num_ordem not in ("", "0")
-            else "-"
-        )
-        linhas.append([
-            r.get("id"),
-            _faltas_data_iso(r.get("data_solicitacao")),
-            r.get("cod_item"),
-            r.get("descricao"),
-            r.get("qtd_falta"),
-            r.get("ordem"),
-            ordem_desc,
-            r.get("qtd_estoque"),
-            r.get("solicitacao"),
-            _faltas_data_iso(r.get("previsao_chegada")),
-            "Sim" if r.get("chegou") else "Não",
-            _faltas_data_iso(r.get("data_chegada")),
-            r.get("status"),
-        ])
-    return {"columns": colunas, "rows": linhas, "count": len(linhas)}
-
-@app.post("/api/suprimentos/faltas-atualizar")
-@rota_api
-def suprimentos_faltas_atualizar(
-    id: str,
-    previsao_chegada: str | None = None,
-    solicitacao: str | None = None,
-    chegou: bool | None = None,
-    qtd_falta: float | None = None,
-):
-
-    if chegou is False:
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "Desmarcar \"chegou\" exige usuário/senha protegidos - "
-                "use o app original da Lista de Faltas para isso."
-            ),
-        )
-
-    qtd_texto = None
-    if qtd_falta is not None:
-        if qtd_falta <= 0:
-            raise HTTPException(status_code=400, detail="A quantidade em falta deve ser maior que zero.")
-        qtd_texto = str(int(qtd_falta)) if float(qtd_falta).is_integer() else str(qtd_falta)
-
-    form = {"id": id}
-    if qtd_texto is not None:
-        form["qtd_falta"] = qtd_texto
-    if previsao_chegada is not None:
-        form["previsao_chegada"] = previsao_chegada
-    if solicitacao is not None:
-        form["solicitacao"] = solicitacao
-    if chegou is True:
-        form["chegou"] = "true"
-        form["data_chegada"] = datetime.now().strftime("%d/%m/%y")
-
-    url = FALTAS_API_URL.rsplit("/", 1)[0] + "/atualizar.asp"
-    body = urllib.parse.urlencode(form).encode("utf-8")
-    try:
-        req = urllib.request.Request(url, data=body, method="POST")
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Falha ao atualizar na Lista de Faltas: {e}")
-
-    if isinstance(payload, dict) and payload.get("ok") is False:
-        raise HTTPException(status_code=400, detail=payload.get("error") or "Falha ao atualizar.")
-
-    if qtd_falta is not None:
-        try:
-            url_listar = FALTAS_API_URL + "?company=" + urllib.parse.quote(FALTAS_API_COMPANY)
-            with urllib.request.urlopen(url_listar, timeout=15) as resp:
-                lista = json.loads(resp.read().decode("utf-8"))
-            linhas_raw = lista if isinstance(lista, list) else (lista.get("rows") or lista.get("data") or [])
-            reg = next((r for r in linhas_raw if str(r.get("id")) == str(id)), None)
-        except Exception:
-            reg = None  # não deu pra conferir - não bloqueia, o resto já foi gravado
-        if reg is not None:
-            try:
-                gravado = float(str(reg.get("qtd_falta")).replace(",", "."))
-            except (TypeError, ValueError):
-                gravado = None
-            if gravado != float(qtd_falta):
-                raise HTTPException(
-                    status_code=502,
-                    detail=(
-                        "A Lista de Faltas não gravou a nova quantidade (continua "
-                        f"{reg.get('qtd_falta')}). O atualizar.asp provavelmente não "
-                        "aceita o campo qtd_falta - os demais campos foram salvos."
-                    ),
-                )
-    return {"ok": True}
-#endregion
-
 #region Rotas: Ordens de Produção
 @app.get("/api/ordens-producao/listar")
 @rota_api
@@ -5239,6 +5049,148 @@ def calendario_maquinas_dados(empresa_id: int = 1, snap_id: str | None = None):
         o.update(status.get(o["id"], {}))
     return {"snap": _meta_snap(snap), "atualizadoEm": snap.get("atualizadoEm"), "ordens": ordens,
             "producao": producao, "foraDoPlano": fora}
+
+# --- Posição das máquinas (grade Estoque / OF / Vendas / Desejado / Projeção, com drill por máscara) ---
+# Estoque = SÓ o depósito escolhido (a tela escolhe "EXPEDICAO MAQUINAS"); OF e vendas não dependem de depósito.
+# "Desejado" = quantidade que o PCP quer ter em estoque de cada máquina+máscara; fica em
+# data/calendario-maquinas/<empresa_id>/desejado.json (lista [{cod, tmascId, mascara, qtde}]; tmascId 0 = sem máscara)
+# e só é gravado com a senha (X-Senha-Faturamento), como o resto do Calendário de Máquinas.
+MAX_DESEJADO_QTDE = 1_000_000
+
+def _caminho_desejado_maquinas(empresa_id: int) -> Path:
+    return MAQUINAS_DADOS_DIR / str(int(empresa_id)) / "desejado.json"
+
+def _ler_desejado_maquinas(empresa_id: int) -> dict:
+    # {(cod, tmasc_id): {"cod", "tmascId", "mascara", "qtde"}}
+    with _dados_carga_lock:
+        bruto = _ler_json(_caminho_desejado_maquinas(empresa_id), {}) or {}
+    saida = {}
+    for it in bruto.get("itens") or []:
+        try:
+            saida[(str(it["cod"]), int(it.get("tmascId") or 0))] = {
+                "cod": str(it["cod"]), "tmascId": int(it.get("tmascId") or 0),
+                "mascara": it.get("mascara"), "qtde": float(it["qtde"])}
+        except (KeyError, TypeError, ValueError):
+            continue
+    return saida
+
+@app.put("/api/calendario-maquinas/desejado")
+@rota_api
+def calendario_maquinas_desejado_salvar(body: dict, empresa_id: int = 1,
+                                        x_senha_faturamento: str | None = Header(default=None)):
+    # Upsert só das linhas enviadas ({"itens": [{cod, tmascId, mascara, qtde}]}); qtde nula/vazia remove a linha.
+    _exigir_senha_faturamento_mensal(x_senha_faturamento)
+    brutos = body.get("itens")
+    if not isinstance(brutos, list) or not brutos:
+        raise HTTPException(status_code=400, detail="Campo 'itens' (lista) é obrigatório.")
+    validos = set(_codigos_maquinas(empresa_id))
+    novos = []
+    for it in brutos:
+        cod = str((it or {}).get("cod") or "").strip()
+        if cod not in validos:
+            raise HTTPException(status_code=400, detail=f"Máquina fora da lista do Calendário: {cod or '(vazio)'}")
+        try:
+            tmasc = int(it.get("tmascId") or 0)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail=f"Máscara inválida em {cod}.")
+        qtde = it.get("qtde")
+        if qtde in (None, ""):
+            novos.append((cod, tmasc, None, None))
+            continue
+        try:
+            q = float(qtde)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail=f"Quantidade inválida em {cod}.")
+        if not (0 <= q <= MAX_DESEJADO_QTDE):          # também recusa NaN/infinito
+            raise HTTPException(status_code=400, detail=f"Quantidade fora do intervalo (0 a {MAX_DESEJADO_QTDE}) em {cod}.")
+        novos.append((cod, tmasc, q, (str(it.get("mascara") or "").strip() or None)))
+    caminho = _caminho_desejado_maquinas(empresa_id)
+    with _dados_carga_lock:
+        bruto = _ler_json(caminho, {}) or {}
+        atual = {}
+        for it in bruto.get("itens") or []:
+            try:
+                atual[(str(it["cod"]), int(it.get("tmascId") or 0))] = it
+            except (KeyError, TypeError, ValueError):
+                continue
+        for cod, tmasc, q, masc in novos:
+            if q is None:
+                atual.pop((cod, tmasc), None)
+            else:
+                atual[(cod, tmasc)] = {"cod": cod, "tmascId": tmasc, "mascara": masc, "qtde": q}
+        _gravar_json_atomico(caminho, {"itens": list(atual.values()), "atualizadoEm": datetime.now().isoformat(timespec="seconds")})
+    return {"ok": True, "gravados": len(novos)}
+
+@app.get("/api/calendario-maquinas/posicao")
+@rota_api
+def calendario_maquinas_posicao(almox_id: int, empresa_id: int = 1):
+    # Uma máquina por código da lista do Calendário (na ordem dela), com uma linha por máscara em "mascaras".
+    #   estoque  = saldo do depósito almox_id (SLD_ESTQ - sem o filtro "disponível" das CTEs _TOT/_MASC,
+    #              porque o depósito foi escolhido de propósito)
+    #   ofAberta = QTDE_PENDENTE das ordens de fabricação abertas (tipo ORD da view de planejamento)
+    #   vendas   = pedidos de venda em aberto, LIBERADOS + BLOQUEADOS (PDV_LIB + PDV_BLQ), por decisão do PCP
+    #   desejado = desejado.json
+    #   projecao = estoque + ofAberta - vendas - desejado   (>= 0 = dentro do planejado)
+    # Máquina da lista que não existe no ERP vem zerada e sem descrição. tmascId 0 = item sem máscara.
+    codigos = _codigos_maquinas(empresa_id)
+    if not codigos:
+        return {"almoxId": almox_id, "maquinas": []}
+    in_itens, binds = _binds_lista("c", codigos)
+    binds["empresa_id"] = empresa_id
+    with db_cursor() as (conn, cursor):
+        cursor.execute(montar_ctes(f"""
+            SELECT civ.COD_ITEM, x.TMASC_ITEM_ID, MAX(mi.MASCARA),
+                   SUM(CASE WHEN x.TIPO = 'ORD' THEN x.QTDE END),
+                   SUM(CASE WHEN x.TIPO IN ('PDV_LIB', 'PDV_BLQ') THEN x.QTDE END)
+              FROM MAZ_PLANEJAMENTO_PRODUCAO_VW x
+              JOIN CLI_ITENS_VW civ ON x.ITEMPR_ID = civ.ITEMPR_ID
+              LEFT JOIN FOCCO3I.TMASC_ITEM mi ON mi.ID = x.TMASC_ITEM_ID
+             WHERE x.EMPR_ID = :empresa_id
+               AND civ.COD_ITEM IN ({in_itens})
+             GROUP BY civ.COD_ITEM, x.TMASC_ITEM_ID
+        """), binds)
+        mov = cursor.fetchall()
+        cursor.execute(montar_ctes(f"""
+            SELECT i.COD_ITEM, s.S_TMASC_ITEM_ID, MAX(mi.MASCARA), SUM(s.S_QTDE)
+              FROM (SELECT DISTINCT COD_ITEM, ITEM_ID
+                      FROM CLI_ITENS_VW
+                     WHERE EMPR_ID = :empresa_id
+                       AND COD_ITEM IN ({in_itens})) i
+              JOIN SLD_ESTQ s ON s.S_EMPR_ID = :empresa_id AND s.S_ITEM_ID = i.ITEM_ID
+                             AND s.S_ALMOX_ID = :almox_id
+              LEFT JOIN FOCCO3I.TMASC_ITEM mi ON mi.ID = s.S_TMASC_ITEM_ID
+             GROUP BY i.COD_ITEM, s.S_TMASC_ITEM_ID
+        """), {**binds, "almox_id": almox_id})
+        est = cursor.fetchall()
+        descricoes = _descricoes_itens(cursor, empresa_id, codigos)
+    # (cod, tmasc) -> linha; as três fontes entram pela mesma chave
+    linhas = {}
+    def _linha(cod, tmasc, mascara=None):
+        k = (cod, int(tmasc or 0))
+        l = linhas.setdefault(k, {"tmascId": k[1], "mascara": None, "estoque": 0.0, "ofAberta": 0.0, "vendas": 0.0, "desejado": 0.0})
+        if mascara and not l["mascara"]:
+            l["mascara"] = mascara
+        return l
+    for (cod, tm, masc, of, vd) in mov:
+        l = _linha(cod, tm, masc)
+        l["ofAberta"] += _num(of) or 0.0
+        l["vendas"] += _num(vd) or 0.0
+    for (cod, tm, masc, q) in est:
+        _linha(cod, tm, masc)["estoque"] += _num(q) or 0.0
+    for (cod, tm), d in _ler_desejado_maquinas(empresa_id).items():
+        if cod in codigos:
+            _linha(cod, tm, d.get("mascara"))["desejado"] += d["qtde"]
+    maquinas = []
+    for cod in codigos:
+        masks = [l for (c, _), l in linhas.items() if c == cod]
+        if not masks:
+            masks = [_linha(cod, 0)]
+        masks.sort(key=lambda l: (l["tmascId"] != 0, l["mascara"] or ""))
+        for l in masks:
+            l["projecao"] = l["estoque"] + l["ofAberta"] - l["vendas"] - l["desejado"]
+        tot = {k: sum(l[k] for l in masks) for k in ("estoque", "ofAberta", "vendas", "desejado", "projecao")}
+        maquinas.append({"cod": cod, "descricao": descricoes.get(cod), **tot, "mascaras": masks})
+    return {"almoxId": almox_id, "maquinas": maquinas}
 #endregion
 
 #region Nome empresas

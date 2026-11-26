@@ -19,8 +19,7 @@ python oracle_server.py
 Dependências: `fastapi`, `uvicorn`, `oracledb` (+ `pytest`/`httpx` para a suíte). Não há
 `requirements.txt` na raiz — a lista mora em
 `Claude outputs/Outros Docs/requirements.txt`;
-instale manualmente se faltar. Lê as configurações de conexão do Oracle, `SERVER_PORT` e a URL da
-Lista de Faltas (`FALTAS_API_URL`/`FALTAS_API_COMPANY`) do `.env` (ver `load_env()` no topo de
+instale manualmente se faltar. Lê as configurações de conexão do Oracle, e `SERVER_PORT` do `.env` (ver `load_env()` no topo de
 `oracle_server.py`). Roda sem `--reload`; **reinicie o processo depois de editar
 `oracle_server.py` ou `main.py`** para as mudanças fazerem efeito.
 
@@ -76,8 +75,7 @@ pytest tests -q
   fazer uma mudança/refactor em `main.py` (ou `oracle_server.py`), e de novo com `SNAPSHOT_PHASE=after`
   **depois** — daí dá pra comparar as duas pastas de snapshot e ver se o _formato_ de alguma
   resposta mudou (colunas, chaves do dict). Não é comparação de dado, é comparação de forma.
-- **`tests/test_endpoints.py`**: um `test_*` por endpoint GET relevante. `POST
-/api/suprimentos/faltas-atualizar` fica de fora de propósito — grava num sistema externo, não é
+- **`tests/test_endpoints.py`**: um `test_*` por endpoint GET relevante. As rotas de escrita (PUT/POST) ficam de fora de propósito — não é
   seguro disparar automaticamente. Até 2026-09-21, `test_ppcp_posicao_estrutura`,
   `test_ppcp_posicao_itens` e o antigo `test_plano_alvo_dados` ficaram marcados `xfail` por uma falha
   pré-existente do próprio banco (centenas de objetos `INVALID` no schema Oracle, na cadeia
@@ -202,14 +200,13 @@ vai também para `stderr` e para `logs/erros.log`. `_ip_atual`/`_req_id` são `c
 `_req_id` (6 hex por requisição) que permite casar "Conexao Oracle aberta"/"ERRO" com a rota certa
 quando várias abas disparam ao mesmo tempo. `logs/` não é versionado.
 
-**Escrita**: o app é quase todo somente-leitura, com seis exceções conhecidas — o Controle de Ordens (PCP/Almoxarife: `PUT /api/controle-ordens/{num_ordem}` e `POST /api/controle-ordens/limpar`, protegidos por `X-Senha-Controle`, gravam em `data/controle-ordens/<empresa_id>/ordens.json`; a limpeza semanal das ordens já encerradas roda por `ao_iniciar`), o Calendário de
+**Escrita**: o app é quase todo somente-leitura, com cinco exceções conhecidas — o Controle de Ordens (PCP/Almoxarife: `PUT /api/controle-ordens/{num_ordem}` e `POST /api/controle-ordens/limpar`, protegidos por `X-Senha-Controle`, gravam em `data/controle-ordens/<empresa_id>/ordens.json`; a limpeza semanal das ordens já encerradas roda por `ao_iniciar`), o Calendário de
 Máquinas (`POST /api/calendario-maquinas/gerar`, `DELETE /api/calendario-maquinas/snaps/{id}`, `PUT /api/calendario-maquinas/itens` e `PUT /api/calendario-maquinas/precos`, todos com senha,
 gravam só em `data/calendario-maquinas/<empresa_id>/`; ver o parágrafo do Calendário de Máquinas abaixo), `PUT
 /api/carga-maquina/config` (grava `data/carga-maquina/config.json` em disco; até 2026-10-08 ficava no `config.json` da raiz — a migração automática já rodou e foi removida em 2026-10-09; escrita atômica via arquivo temporário +
 `replace`, protegida por `_config_lock`; cache em memória `_config_cache`; desde 2026-10-21 **toda chave**
 — turnos, feriados, recursosCentros, temposPadrao — exige a senha `X-Senha-Faturamento`), as rotas de **resultado
-do cálculo da Carga Máquina** (ver parágrafo abaixo), `POST
-/api/suprimentos/faltas-atualizar` (grava no portal externo da Lista de Faltas, fora do Oracle) e os
+do cálculo da Carga Máquina** (ver parágrafo abaixo), e os
 (desde 2026-11-08 `/api/perfil-item/listar` e `/detalhe` não gravam mais: leem direto do FOCCO3I pelas
 CTEs `PRF_*`, sem `CLI_PERFIL_PR`). Não há outra gravação no Oracle.
 
@@ -482,12 +479,10 @@ compartilha com a desktop só o que passa pelo servidor ou pelo navegador: as **
 `/api/...`, a mesma chave de empresa (`mazi_empresa_id`) e de tema (`mazi_tema`) no `localStorage`.
 Não usa IndexedDB nem `MaziIndex` — cada aba guarda o que carregou numa variável do módulo e ponto.
 
-Cinco abas na barra de baixo, cada uma seguindo a mesma forma (um objeto de estado com os dados
+Quatro abas na barra de baixo, cada uma seguindo a mesma forma (um objeto de estado com os dados
 crus, `<x>DeApi()` pra normalizar, `filtrar<X>()` pros filtros do topo, `carregar<X>()` pro fetch):
 
 - **OF** (aba inicial do menu, `data-view="ordens"`) — `/api/ordens-producao/listar` + `/api/ordens-producao/detalhe` (roteiro com apontamentos e componentes da ordem); filtro por centro de trabalho. Só leitura.
-- **Faltas** — `/api/suprimentos/faltas-listar` + `POST /api/suprimentos/faltas-atualizar`. É a
-  única tela de **escrita** do mobile (previsão de chegada, observação, "chegou").
 - **Estoque** — `/api/estoque/saldo`, agrupado por código quando nenhum almoxarifado está
   selecionado (mesma regra do `agruparPorCod` da janela desktop).
 - **Compras** — `/api/pedidos-compra/listar`, achatado em uma linha por item de pedido em aberto e
@@ -564,7 +559,7 @@ sobe um nível (`../main.py`).
   regras de netting/máscara e de estrutura — vínculo vencido, item inativo, fantasma). Substituiu os
   antigos `AUDITORIA-*.md` e `correcao-*.md`; leia antes de mexer em netting, estrutura ou faturamento.
 - `Claude outputs/funcao-relatorio-analise-estoque.md` documenta o relatório **Análise de Estoque**
-  (Relatórios > Suprimentos, ao lado da Lista de Faltas): rotas `/api/estoque-analise/*`, painel
+  (Relatórios > Suprimentos): rotas `/api/estoque-analise/*`, painel
   `public/js/janelas/relatorios-estoque.js` (`window.RelatorioEstoque`), cache em memória por
   `(empresa_id, d0, d1)` e as regras de parado/excesso/compra evitável. **Sem senha** (decisão do
   usuário) — diferente de `/api/fiscal/faturamento-mensal`.
