@@ -366,9 +366,7 @@ window.RelatorioMaquinas = (function () {
     return semanas;
   }
   function chip(cls, cod, qtde, titulo) {
-    return (
-      '<div class="maq-chip ' + cls + '" title="' + esc(titulo) + '"><span class="maq-chip-cod">' + esc(cod) + '</span><span class="maq-chip-qtd">' + fmt(qtde) + "</span></div>"
-    );
+    return '<div class="maq-chip ' + cls + '" title="' + esc(titulo) + '"><span class="maq-chip-cod">' + esc(cod) + '</span><span class="maq-chip-qtd">' + fmt(qtde) + "</span></div>";
   }
   function chipsPlano(k) {
     var grupos = {};
@@ -453,8 +451,14 @@ window.RelatorioMaquinas = (function () {
         if (modo !== "planejado" && re) totais += '<div class="maq-dia-total">real ' + fmt(re) + " un · " + moedaK(valorFabricadoNoDia(k) + valorForaNoDia(k)) + "</div>";
         var feriado = feriados[k];
         h +=
-          '<div class="maq-dia' + (chips ? "" : " vazio") + (k === hoje ? " hoje" : "") + (feriado ? " feriado" : "") + '">' +
-          '<div class="maq-dia-topo"><span class="maq-dia-num">' + Number(k.slice(8, 10)) + "</span>" +
+          '<div class="maq-dia' +
+          (chips ? "" : " vazio") +
+          (k === hoje ? " hoje" : "") +
+          (feriado ? " feriado" : "") +
+          '">' +
+          '<div class="maq-dia-topo"><span class="maq-dia-num">' +
+          Number(k.slice(8, 10)) +
+          "</span>" +
           (feriado ? '<span class="maq-feriado" title="' + esc(feriado) + '">feriado</span>' : "") +
           "</div>" +
           (chips ? '<div class="maq-chips">' + chips + "</div>" : "") +
@@ -490,14 +494,34 @@ window.RelatorioMaquinas = (function () {
             var plano = o.planoDia ? dataBR(o.planoDia) + (o.planoVenc ? " · vencida na gravação" : "") : "sem prazo";
             return (
               "<tr>" +
-              '<td class="num">' + esc(o.numOrdem) + ' <span class="maq-tipo">' + esc(o.tipoAtual) + "</span></td>" +
-              '<td class="maq-mono">' + esc(o.codItem) + "</td>" +
-              "<td>" + esc(o.descricao) + "</td>" +
-              '<td class="num">' + fmt(o.qtdePendenteGravacao) + "</td>" +
-              '<td class="num">' + fmt(o.fabricado) + "</td>" +
-              "<td>" + plano + "</td>" +
-              '<td class="num">' + (preco(o.codItem) == null ? "sem preço" : moeda(o.valorPlan)) + "</td>" +
-              '<td><span class="maq-badge ' + badge + '">' + o.status + "</span></td>" +
+              '<td class="num">' +
+              esc(o.numOrdem) +
+              ' <span class="maq-tipo">' +
+              esc(o.tipoAtual) +
+              "</span></td>" +
+              '<td class="maq-mono">' +
+              esc(o.codItem) +
+              "</td>" +
+              "<td>" +
+              esc(o.descricao) +
+              "</td>" +
+              '<td class="num">' +
+              fmt(o.qtdePendenteGravacao) +
+              "</td>" +
+              '<td class="num">' +
+              fmt(o.fabricado) +
+              "</td>" +
+              "<td>" +
+              plano +
+              "</td>" +
+              '<td class="num">' +
+              (preco(o.codItem) == null ? "sem preço" : moeda(o.valorPlan)) +
+              "</td>" +
+              '<td><span class="maq-badge ' +
+              badge +
+              '">' +
+              o.status +
+              "</span></td>" +
               "</tr>"
             );
           })
@@ -548,8 +572,18 @@ window.RelatorioMaquinas = (function () {
     return cards
       .map(function (c) {
         return (
-          '<div class="maq-kpi' + (c.cls ? " " + c.cls : "") + '"><div class="maq-kpi-topo"><i class="fa-solid ' + c.ic + '"></i>' + c.nome + "</div>" +
-          '<div class="maq-kpi-valor">' + c.valor + '</div><div class="maq-kpi-sub">' + c.sub + "</div></div>"
+          '<div class="maq-kpi' +
+          (c.cls ? " " + c.cls : "") +
+          '"><div class="maq-kpi-topo"><i class="fa-solid ' +
+          c.ic +
+          '"></i>' +
+          c.nome +
+          "</div>" +
+          '<div class="maq-kpi-valor">' +
+          c.valor +
+          '</div><div class="maq-kpi-sub">' +
+          c.sub +
+          "</div></div>"
         );
       })
       .join("");
@@ -596,7 +630,9 @@ window.RelatorioMaquinas = (function () {
     ]);
     var sem = codigosSemPreco();
     $("maq-fatNota").innerHTML =
-      "Valorização pelo preço unitário da " + esc(notaPreco()) + ". Produção valorizada é uma estimativa de faturamento, não o faturamento emitido." +
+      "Valorização pelo preço unitário da " +
+      esc(notaPreco()) +
+      ". Produção valorizada é uma estimativa de faturamento, não o faturamento emitido." +
       (sem.length ? ' <span class="maq-vencido">Sem preço cadastrado (não entram na soma): ' + esc(sem.join(", ")) + ".</span>" : "");
   }
   function desenharParadas() {
@@ -618,9 +654,22 @@ window.RelatorioMaquinas = (function () {
         .map(function (o) {
           var vencido = o.dtFinal && o.dtFinal < hoje;
           return (
-            '<tr><td class="num">' + esc(o.numOrdem) + '</td><td class="maq-mono">' + esc(o.codItem) + '</td><td class="num">' + fmt(o.qtdePendenteGravacao) + "</td>" +
-            '<td class="num">' + diasEntre(String(o.gravadoEm).slice(0, 10), hoje) + "</td>" +
-            '<td class="' + (vencido ? "maq-vencido" : "") + '">' + dataBR(o.dtFinal) + (vencido ? " · vencido" : "") + "</td></tr>"
+            '<tr><td class="num">' +
+            esc(o.numOrdem) +
+            '</td><td class="maq-mono">' +
+            esc(o.codItem) +
+            '</td><td class="num">' +
+            fmt(o.qtdePendenteGravacao) +
+            "</td>" +
+            '<td class="num">' +
+            diasEntre(String(o.gravadoEm).slice(0, 10), hoje) +
+            "</td>" +
+            '<td class="' +
+            (vencido ? "maq-vencido" : "") +
+            '">' +
+            dataBR(o.dtFinal) +
+            (vencido ? " · vencido" : "") +
+            "</td></tr>"
           );
         })
         .join("") +
@@ -648,23 +697,65 @@ window.RelatorioMaquinas = (function () {
         tot.vFalta += vFalta;
         var sp = preco(c.cod) == null;
         return (
-          '<tr><td class="maq-mono">' + esc(c.cod) + "</td>" +
-          '<td class="num">' + fmt(c.plan) + "</td>" +
-          '<td class="num">' + fmt(c.noPlano) + "</td>" +
-          '<td class="num' + (c.acima ? " maq-vencido" : "") + '">' + (c.acima ? fmt(c.acima) : "") + "</td>" +
-          '<td class="num' + (c.fora ? " maq-vencido" : "") + '">' + (c.fora ? fmt(c.fora) : "") + "</td>" +
-          '<td class="num">' + fmt(c.falta) + "</td>" +
-          '<td class="num">' + (c.plan > 0 ? Math.round((100 * c.noPlano) / c.plan) + "%" : "–") + "</td>" +
-          '<td class="num">' + (sp ? "sem preço" : moeda(vPlan)) + "</td>" +
-          '<td class="num">' + (sp ? "" : moeda(vReal)) + "</td>" +
-          '<td class="num">' + (sp ? "" : moeda(vFalta)) + "</td></tr>"
+          '<tr><td class="maq-mono">' +
+          esc(c.cod) +
+          "</td>" +
+          '<td class="num">' +
+          fmt(c.plan) +
+          "</td>" +
+          '<td class="num">' +
+          fmt(c.noPlano) +
+          "</td>" +
+          '<td class="num' +
+          (c.acima ? " maq-vencido" : "") +
+          '">' +
+          (c.acima ? fmt(c.acima) : "") +
+          "</td>" +
+          '<td class="num' +
+          (c.fora ? " maq-vencido" : "") +
+          '">' +
+          (c.fora ? fmt(c.fora) : "") +
+          "</td>" +
+          '<td class="num">' +
+          fmt(c.falta) +
+          "</td>" +
+          '<td class="num">' +
+          (c.plan > 0 ? Math.round((100 * c.noPlano) / c.plan) + "%" : "–") +
+          "</td>" +
+          '<td class="num">' +
+          (sp ? "sem preço" : moeda(vPlan)) +
+          "</td>" +
+          '<td class="num">' +
+          (sp ? "" : moeda(vReal)) +
+          "</td>" +
+          '<td class="num">' +
+          (sp ? "" : moeda(vFalta)) +
+          "</td></tr>"
         );
       })
       .join("");
     $("maq-aderencia").innerHTML =
       '<div class="maq-tabela-wrap"><table class="maq-tabela"><thead><tr><th>Máquina</th><th class="num">Planejado</th><th class="num">No plano</th><th class="num">Acima da ordem</th><th class="num">Fora do plano</th><th class="num">Falta</th><th class="num">Atend.</th><th class="num">R$ planejado</th><th class="num">R$ realizado</th><th class="num">R$ a produzir</th></tr></thead><tbody>' +
       linhas +
-      '<tr class="maq-total"><td>Total</td><td class="num">' + fmt(tot.plan) + '</td><td class="num">' + fmt(tot.noPlano) + '</td><td class="num">' + fmt(tot.acima) + '</td><td class="num">' + fmt(tot.fora) + '</td><td class="num">' + fmt(tot.falta) + '</td><td class="num">' + (tot.plan > 0 ? Math.round((100 * tot.noPlano) / tot.plan) + "%" : "–") + '</td><td class="num">' + moeda(tot.vPlan) + '</td><td class="num">' + moeda(tot.vReal) + '</td><td class="num">' + moeda(tot.vFalta) + "</td></tr>" +
+      '<tr class="maq-total"><td>Total</td><td class="num">' +
+      fmt(tot.plan) +
+      '</td><td class="num">' +
+      fmt(tot.noPlano) +
+      '</td><td class="num">' +
+      fmt(tot.acima) +
+      '</td><td class="num">' +
+      fmt(tot.fora) +
+      '</td><td class="num">' +
+      fmt(tot.falta) +
+      '</td><td class="num">' +
+      (tot.plan > 0 ? Math.round((100 * tot.noPlano) / tot.plan) + "%" : "–") +
+      '</td><td class="num">' +
+      moeda(tot.vPlan) +
+      '</td><td class="num">' +
+      moeda(tot.vReal) +
+      '</td><td class="num">' +
+      moeda(tot.vFalta) +
+      "</td></tr>" +
       "</tbody></table></div>";
   }
   function motivoFora(f) {
@@ -686,8 +777,26 @@ window.RelatorioMaquinas = (function () {
         .map(function (f) {
           var v = valor(f.codItem, f.qtde);
           return (
-            "<tr><td>" + dataBR(f.data) + '</td><td class="num">' + esc(f.numOrdem) + ' <span class="maq-tipo">' + esc(f.tipoOrdem) + '</span></td><td class="maq-mono">' + esc(f.codItem) + '</td><td class="num">' + fmt(f.qtde) + '</td><td class="num">' + (preco(f.codItem) == null ? "sem preço" : moeda(v)) + "</td>" +
-            '<td><span class="maq-badge ' + (f.final === 1 ? "ok" : "aberta") + '">' + (f.final === 1 ? "Encerrada" : "Em aberto") + "</span></td><td>" + motivoFora(f) + "</td></tr>"
+            "<tr><td>" +
+            dataBR(f.data) +
+            '</td><td class="num">' +
+            esc(f.numOrdem) +
+            ' <span class="maq-tipo">' +
+            esc(f.tipoOrdem) +
+            '</span></td><td class="maq-mono">' +
+            esc(f.codItem) +
+            '</td><td class="num">' +
+            fmt(f.qtde) +
+            '</td><td class="num">' +
+            (preco(f.codItem) == null ? "sem preço" : moeda(v)) +
+            "</td>" +
+            '<td><span class="maq-badge ' +
+            (f.final === 1 ? "ok" : "aberta") +
+            '">' +
+            (f.final === 1 ? "Encerrada" : "Em aberto") +
+            "</span></td><td>" +
+            motivoFora(f) +
+            "</td></tr>"
           );
         })
         .join("") +
@@ -749,12 +858,22 @@ window.RelatorioMaquinas = (function () {
       acPlan.push(somaPlan);
     }
     var o = opcoesBase();
-    var fmtTick = brl ? function (v) { return moedaK(v); } : undefined;
+    var fmtTick = brl
+      ? function (v) {
+          return moedaK(v);
+        }
+      : undefined;
     o.scales.x.stacked = true;
     o.scales.y.stacked = true;
     o.scales.y.title = { display: true, text: "no dia", color: css("--text2") };
     if (fmtTick) o.scales.y.ticks.callback = fmtTick;
-    o.scales.y1 = { position: "right", beginAtZero: true, title: { display: true, text: "acumulado", color: css("--green") }, ticks: { color: css("--green"), callback: fmtTick }, grid: { display: false } };
+    o.scales.y1 = {
+      position: "right",
+      beginAtZero: true,
+      title: { display: true, text: "acumulado", color: css("--green") },
+      ticks: { color: css("--green"), callback: fmtTick },
+      grid: { display: false },
+    };
     grafico("maq-chartMes", {
       data: {
         labels: rotulos,
@@ -762,7 +881,18 @@ window.RelatorioMaquinas = (function () {
           { type: "bar", label: "Fabricado (plano)", data: noPlano, backgroundColor: css("--accent"), borderRadius: 3, yAxisID: "y", stack: "dia", order: 3 },
           { type: "bar", label: "Fora do plano", data: foraP, backgroundColor: css("--red"), borderRadius: 3, yAxisID: "y", stack: "dia", order: 3 },
           { type: "line", label: "Acumulado realizado", data: acReal, borderColor: css("--green"), backgroundColor: css("--green"), pointRadius: 2, tension: 0.2, yAxisID: "y1", order: 1 },
-          { type: "line", label: "Acumulado planejado", data: acPlan, borderColor: css("--yellow"), backgroundColor: css("--yellow"), borderDash: [6, 4], pointRadius: 0, tension: 0.2, yAxisID: "y1", order: 2 },
+          {
+            type: "line",
+            label: "Acumulado planejado",
+            data: acPlan,
+            borderColor: css("--yellow"),
+            backgroundColor: css("--yellow"),
+            borderDash: [6, 4],
+            pointRadius: 0,
+            tension: 0.2,
+            yAxisID: "y1",
+            order: 2,
+          },
         ],
       },
       options: o,
@@ -782,7 +912,10 @@ window.RelatorioMaquinas = (function () {
     o.indexAxis = "y";
     o.scales.x.stacked = true;
     o.scales.y.stacked = true;
-    if (brl) o.scales.x.ticks.callback = function (x) { return moedaK(x); };
+    if (brl)
+      o.scales.x.ticks.callback = function (x) {
+        return moedaK(x);
+      };
     o.scales.y.ticks.font = { family: "'IBM Plex Mono', Consolas, monospace", size: 11 };
     o.layout = { padding: { left: 8 } };
     grafico("maq-chartMaquinas", {
@@ -790,9 +923,30 @@ window.RelatorioMaquinas = (function () {
       data: {
         labels: cods,
         datasets: [
-          { label: "Fabricado (plano)", data: ag.map(function (c) { return v(c.cod, c.noPlano + c.acima); }), backgroundColor: css("--green"), borderRadius: 3 },
-          { label: "Fora do plano", data: ag.map(function (c) { return v(c.cod, c.fora); }), backgroundColor: css("--red"), borderRadius: 3 },
-          { label: "Falta", data: ag.map(function (c) { return v(c.cod, c.falta); }), backgroundColor: css("--border"), borderRadius: 3 },
+          {
+            label: "Fabricado (plano)",
+            data: ag.map(function (c) {
+              return v(c.cod, c.noPlano + c.acima);
+            }),
+            backgroundColor: css("--green"),
+            borderRadius: 3,
+          },
+          {
+            label: "Fora do plano",
+            data: ag.map(function (c) {
+              return v(c.cod, c.fora);
+            }),
+            backgroundColor: css("--red"),
+            borderRadius: 3,
+          },
+          {
+            label: "Falta",
+            data: ag.map(function (c) {
+              return v(c.cod, c.falta);
+            }),
+            backgroundColor: css("--border"),
+            borderRadius: 3,
+          },
         ],
       },
       options: o,
@@ -854,7 +1008,15 @@ window.RelatorioMaquinas = (function () {
     sel.innerHTML = snaps.length
       ? snaps
           .map(function (s) {
-            return '<option value="' + esc(s.id) + '"' + (s.id === snapId ? " selected" : "") + ">" + esc((s.nome || s.id) + " · " + dataBR(String(s.criadoEm || "").slice(0, 10)) + " · " + s.totalOrdens + " ord.") + "</option>";
+            return (
+              '<option value="' +
+              esc(s.id) +
+              '"' +
+              (s.id === snapId ? " selected" : "") +
+              ">" +
+              esc((s.nome || s.id) + " · " + dataBR(String(s.criadoEm || "").slice(0, 10)) + " · " + s.totalOrdens + " ord.") +
+              "</option>"
+            );
           })
           .join("")
       : '<option value="">(nenhum snap)</option>';
@@ -1066,8 +1228,14 @@ window.RelatorioMaquinas = (function () {
       ? itens
           .map(function (i) {
             return (
-              '<div class="maq-cfg-item"><span class="maq-mono">' + esc(i.cod) + '</span><span class="maq-cfg-desc">' + esc(i.descricao || "") + "</span>" +
-              '<button type="button" class="maq-cfg-remover" data-cod="' + esc(i.cod) + '" title="Remover"><i class="fa-solid fa-xmark"></i></button></div>'
+              '<div class="maq-cfg-item"><span class="maq-mono">' +
+              esc(i.cod) +
+              '</span><span class="maq-cfg-desc">' +
+              esc(i.descricao || "") +
+              "</span>" +
+              '<button type="button" class="maq-cfg-remover" data-cod="' +
+              esc(i.cod) +
+              '" title="Remover"><i class="fa-solid fa-xmark"></i></button></div>'
             );
           })
           .join("")
@@ -1203,7 +1371,19 @@ window.RelatorioMaquinas = (function () {
     $("maq-prcContagem").textContent = prc.itens.length + " item(ns)" + (alterado ? " · alterações não salvas" : "");
   }
   function prcInput(i, campo, valorCampo, tipo) {
-    return '<input type="' + (tipo || "text") + '" data-i="' + i + '" data-f="' + campo + '" value="' + esc(valorCampo == null ? "" : valorCampo) + '"' + (tipo === "number" ? ' step="0.01" min="0"' : "") + " />";
+    return (
+      '<input type="' +
+      (tipo || "text") +
+      '" data-i="' +
+      i +
+      '" data-f="' +
+      campo +
+      '" value="' +
+      esc(valorCampo == null ? "" : valorCampo) +
+      '"' +
+      (tipo === "number" ? ' step="0.01" min="0"' : "") +
+      " />"
+    );
   }
   function prcDesenhar() {
     $("maq-prcColuna").value = prc.coluna;
@@ -1213,14 +1393,26 @@ window.RelatorioMaquinas = (function () {
           .map(function (it, i) {
             return (
               "<tr>" +
-              "<td>" + prcInput(i, "cod", it.cod) + "</td>" +
-              "<td>" + prcInput(i, "codErp", it.codErp) + "</td>" +
-              "<td>" + prcInput(i, "descricao", it.descricao) + "</td>" +
+              "<td>" +
+              prcInput(i, "cod", it.cod) +
+              "</td>" +
+              "<td>" +
+              prcInput(i, "codErp", it.codErp) +
+              "</td>" +
+              "<td>" +
+              prcInput(i, "descricao", it.descricao) +
+              "</td>" +
               COLUNAS_PRECO.map(function (c) {
                 return '<td class="num">' + prcInput(i, "precos." + c.k, it.precos[c.k], "number") + "</td>";
               }).join("") +
-              '<td class="maq-prc-centro"><input type="checkbox" data-i="' + i + '" data-f="padrao"' + (it.padrao ? " checked" : "") + ' title="Variante usada na estimativa quando há mais de um item com o mesmo código do ERP" /></td>' +
-              '<td class="maq-prc-centro"><button type="button" class="maq-cfg-remover maq-prc-remover" data-i="' + i + '" title="Remover"><i class="fa-solid fa-xmark"></i></button></td>' +
+              '<td class="maq-prc-centro"><input type="checkbox" data-i="' +
+              i +
+              '" data-f="padrao"' +
+              (it.padrao ? " checked" : "") +
+              ' title="Variante usada na estimativa quando há mais de um item com o mesmo código do ERP" /></td>' +
+              '<td class="maq-prc-centro"><button type="button" class="maq-cfg-remover maq-prc-remover" data-i="' +
+              i +
+              '" title="Remover"><i class="fa-solid fa-xmark"></i></button></td>' +
               "</tr>"
             );
           })

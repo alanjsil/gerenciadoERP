@@ -14,12 +14,10 @@ BLOQUEADOS = {
     "package-lock.json": "gerado pelo npm; use `npm install` em vez de editar à mão.",
 }
 
-
 def motivo(nome: str):
     if nome == ".env" or nome.startswith(".env."):
         return "contém credenciais do Oracle; peça ao usuário para editar."
     return BLOQUEADOS.get(nome)
-
 
 def main() -> int:
     try:
@@ -35,7 +33,6 @@ def main() -> int:
         print(f"[hook] Edição de {nome} bloqueada: {razao}", file=sys.stderr)
         return 2
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

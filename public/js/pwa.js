@@ -2,8 +2,6 @@
 // So funciona em contexto seguro: https:// ou localhost.
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", function () {
-    navigator.serviceWorker
-      .register("/sw.js", { scope: "/" })
-      .catch(function () {});
+    navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(function () {});
   });
 }

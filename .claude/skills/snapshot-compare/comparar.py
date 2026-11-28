@@ -14,7 +14,6 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parents[3]
 BASE = Path(sys.argv[1]) if len(sys.argv) > 1 else RAIZ / "tests" / "__snapshots__"
 
-
 def forma(obj, limite=20):
     """Reduz um JSON ao seu 'esqueleto' de chaves."""
     if isinstance(obj, dict):
@@ -35,7 +34,6 @@ def forma(obj, limite=20):
         return ["valores"]
     return "valor"
 
-
 def diff(a, b, caminho=""):
     """Gera mensagens de diferença entre dois esqueletos."""
     if isinstance(a, dict) and isinstance(b, dict):
@@ -54,10 +52,8 @@ def diff(a, b, caminho=""):
     elif a != b:
         yield f"{caminho or '(raiz)'}: {a!r} -> {b!r}"
 
-
 def carregar(caminho):
     return json.loads(caminho.read_text(encoding="utf-8"))
-
 
 def main() -> int:
     antes, depois = BASE / "before", BASE / "after"
@@ -98,7 +94,6 @@ def main() -> int:
         return 0
     print(f"\n{problemas} endpoint(s) com diferença de formato (de {total} comparados).")
     return 1
-
 
 if __name__ == "__main__":
     sys.exit(main())

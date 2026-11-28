@@ -1,5 +1,3 @@
-//#Editado última vez em 22/10/2026
-
 !(function () {
   // #region Constantes e estado
   var STORES = ["estoque", "estrutura", "ordens", "pedidosCompra", "pedidosVenda", "roteiros", "cargaMaquinaSnapshot", "cargaMaquinaCenarios"];

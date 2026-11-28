@@ -1036,6 +1036,7 @@ def ppcp_ordem_demandas(num_ordem: str, empresa_id: int = 1):
 
         # IND por demanda (o -1 / 0 / 1 / 3 / ID da OF do antigo MAZ_RET_SIT_DEM_ORD_FC).
         inds = []
+        possivel = None  # quantas unidades da ordem o ESTOQUE atual permite (gargalo entre os componentes)
         for r in rows:
             masc_id, qtde_pend = r[1], r[5]
             estoque, d_final, itpl_id, tem_est = r[7], r[n_vis + 1], r[n_vis + 2], r[n_vis + 3]
@@ -1044,6 +1045,11 @@ def ppcp_ordem_demandas(num_ordem: str, empresa_id: int = 1):
             elif not tem_est:
                 inds.append(0)  # a funcao so olhava itens com TITENS_ESTOQUE
             else:
+                if r[3] in ("F", "C") and cab[8]:
+                    # consumo por unidade da ordem = pendente da demanda / pendente da ordem
+                    cap = math.floor((estoque or 0) * cab[8] / qtde_pend + 1e-9)
+                    if possivel is None or cap < possivel[0]:
+                        possivel = (max(cap, 0), r[0])
                 if masc_id is None:
                     cand = ofs_por_itpl.get(itpl_id, [])
                 else:
@@ -1091,7 +1097,184 @@ def ppcp_ordem_demandas(num_ordem: str, empresa_id: int = 1):
         columns = columns[:n_vis] + ["MENSAGEM"]
         rows = [r[:n_vis] + [_mensagem_sit_demanda(ind, num_ordem_por_id, rot_por_id)]
                 for r, ind in zip(rows, inds)]
+        if possivel is not None:
+            cabecalho["possivel"] = min(possivel[0], cab[8])
+            cabecalho["limitante"] = possivel[1]
         return {"cabecalho": cabecalho, "columns": columns, "rows": rows, "count": len(rows)}
+
+# ---- Análise de Ordens Abertas (semáforos F/C por ordem) -------------------------------------------
+# Porte do ramo "por ORDEM" de OTIMIZA.MAZ_RET_SIT_DEM_ORD_FC (lido do banco em 2026-11-27), feito em
+# lote: uma consulta traz todas as demandas pendentes das ordens do filtro, outra traz as OFs abertas
+# por item, e a regra roda em Python (a função original rodava uma consulta por ordem e por demanda).
+#   Para cada demanda pendente (D.FINAL=0, QTDE_PENDENTE>0) de item do tipo pedido (F ou C) que tenha
+#   TITENS_ESTOQUE: saldo do item (+máscara, se houver) cobre -> 1; senão, as OFs abertas do item
+#   (+máscara) cobrem o que falta -> 2; senão -> 3. A ordem recebe o MAIOR valor (0 = nenhuma demanda
+#   pendente desse tipo). Cada demanda é comparada com o saldo inteiro: o saldo NÃO é reservado entre
+#   demandas nem entre ordens (igual ao ERP).
+ANALISE_ORDENS_DIAS_PADRAO = 120  # data fim padrão: hoje + 120 dias (o "H+120" do MKQ original)
+ANALISE_ORDENS_MAX_ORDENS = 300   # teto de números de ordem digitados no filtro
+ANALISE_ORDENS_PLANO_MRP = 10     # plano da mensagem do MRP (o mesmo de /api/ordens-producao/listar)
+
+def _sit_demanda_ordem(pendente, saldo, ofs_pendente):
+    # Situação de UMA demanda aberta no nível da ordem: 1 estoque cobre / 2 OFs cobrem / 3 nada cobre.
+    if saldo >= pendente:
+        return 1
+    return 3 if ofs_pendente < (pendente - saldo) else 2
+
+def _resumir_ordem_fc(demandas, ofs_por_itpl):
+    # demandas: [(tp_item, itpl_id, masc_id, pendente, saldo)] de UMA ordem;
+    # ofs_por_itpl: {itpl_id: {masc_id: soma_pendente_das_OFs_abertas}}.
+    # Devolve {"F": 0-3, "C": 0-3, "pend": n, "estoque": n, "of": n, "falta": n} (contagens só de F e C).
+    res = {"F": 0, "C": 0, "pend": 0, "estoque": 0, "of": 0, "falta": 0}
+    for tp, itpl_id, masc_id, pendente, saldo in demandas:
+        if tp not in ("F", "C"):
+            continue
+        por_masc = ofs_por_itpl.get(itpl_id, {})
+        if masc_id is None:
+            soma_ofs = sum(por_masc.values())      # sem máscara: todas as OFs abertas do item
+        else:
+            soma_ofs = por_masc.get(masc_id, 0)    # com máscara: só as da mesma máscara
+        ind = _sit_demanda_ordem(pendente, saldo, soma_ofs)
+        res[tp] = max(res[tp], ind)
+        res["pend"] += 1
+        res["estoque" if ind == 1 else "of" if ind == 2 else "falta"] += 1
+    return res
+
+@app.get("/api/ppcp/analise-ordens")
+@rota_api
+def ppcp_analise_ordens(empresa_id: int = 1, planejador: str | None = None, data_fim: str | None = None,
+                        ordens: str | None = None, impressa: str | None = None, cod_material: str | None = None):
+    # Ordens abertas (FINAL=0) até data_fim, com os semáforos F (fabricados) e C (comprados) e as
+    # contagens de demandas por situação. Filtros opcionais: planejador (código), lista de números de
+    # ordem, impressa ('S' / 'N') e código de um material que a ordem consome (demanda pendente ou não).
+    try:
+        dt_fim = date.fromisoformat(data_fim) if data_fim else date.today() + timedelta(days=ANALISE_ORDENS_DIAS_PADRAO)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="data_fim inválida (use AAAA-MM-DD).")
+    if impressa not in (None, "", "S", "N"):
+        raise HTTPException(status_code=400, detail="impressa deve ser S ou N.")
+    nums = [t for t in re.split(r"[\s,;]+", ordens or "") if t]
+    if any(not t.isdigit() for t in nums):
+        raise HTTPException(status_code=400, detail="ordens: informe só números, separados por vírgula.")
+    if len(nums) > ANALISE_ORDENS_MAX_ORDENS:
+        raise HTTPException(status_code=400, detail=f"ordens: no máximo {ANALISE_ORDENS_MAX_ORDENS} números.")
+
+    # Filtro das ordens (mesmo texto nas consultas de ordens e de demandas; sem função na coluna do WHERE).
+    filtro = ["O.EMPR_ID = :empresa_id", "O.FINAL = 0", "O.DT_FINAL < :dt_fim_mais1"]
+    binds = {"empresa_id": empresa_id, "dt_fim_mais1": datetime.combine(dt_fim + timedelta(days=1), datetime.min.time())}
+    if planejador:
+        filtro.append("Z.ITPL_COD_FUNC = :planejador")
+        binds["planejador"] = planejador
+    if nums:
+        chaves = []
+        for i, t in enumerate(nums):
+            binds[f"n{i}"] = int(t)
+            chaves.append(f":n{i}")
+        filtro.append("O.NUM_ORDEM IN (" + ",".join(chaves) + ")")
+    if impressa:
+        filtro.append("O.IMPRESSA = :impressa")
+        binds["impressa"] = 1 if impressa == "S" else 0
+    if cod_material:
+        filtro.append("""O.ID IN (SELECT DM.ORDEM_ID
+                                     FROM FOCCO3I.TDEMANDAS DM
+                                     JOIN FOCCO3I.TITENS_PLANEJAMENTO PM ON PM.ID = DM.ITPL_ID
+                                     JOIN FOCCO3I.TITENS_EMPR EM ON EM.ID = PM.ITEMPR_ID
+                                     JOIN FOCCO3I.TITENS IM ON IM.ID = EM.ITEM_ID
+                                    WHERE IM.COD_ITEM LIKE :cod_material ESCAPE '\\')""")
+        # parcial: "0151" acha 40.010.0151 (busca por trecho; % e _ digitados não viram curinga)
+        trecho = cod_material.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        binds["cod_material"] = f"%{trecho}%"
+    where = " AND ".join(filtro)
+
+    with db_cursor() as (conn, cursor):
+        cursor.execute(montar_ctes(f"""
+            SELECT O.ID, O.NUM_ORDEM, O.TIPO_ORDEM, O.DT_INICIAL, O.DT_FINAL, O.DT_LIBERACAO, O.IMPRESSA,
+                   O.QTDE, O.QTDE_PENDENTE, Z.ITPL_COD_FUNC, Z.LLC, Z.ITPL_TEMPO_REP,
+                   Z.COD_ITEM, O.TMASC_ITEM_ID, Z.ITEM_DESC_TECNICA,
+                   (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = O.TMASC_ITEM_ID) MASCARA,
+                   (SELECT E.COD_DESENHO
+                      FROM FOCCO3I.TITENS_ENGENHARIA E
+                      JOIN FOCCO3I.TITENS_PLANEJAMENTO PL ON PL.ITEMPR_ID = E.ITEMPR_ID
+                     WHERE PL.ID = O.ITPL_ID AND ROWNUM = 1) DESENHO,
+                   O.CREATED_BY,
+                   (SELECT REPLACE(P.MENSAGEM, ' para', '')
+                      FROM FOCCO3I.TPERFIL_ITENS P
+                     WHERE P.PLANO_ID = :plano_mrp AND P.EMPR_ID = O.EMPR_ID AND P.ITPL_ID = O.ITPL_ID
+                       AND P.TIPO_ORD_DEM = O.TIPO_ORDEM AND P.REFERENCIA = TO_CHAR(O.NUM_ORDEM)
+                       AND ROWNUM = 1) MENSAGEM_MRP
+              FROM FOCCO3I.TORDENS O
+              JOIN CLI_ITENS_VW Z ON Z.ITPL_ID = O.ITPL_ID
+             WHERE {where}
+             ORDER BY O.DT_INICIAL, O.NUM_ORDEM
+        """), {**binds, "plano_mrp": ANALISE_ORDENS_PLANO_MRP})
+        linhas = cursor.fetchall()
+
+        # Origem (I = interno, T = terceiro): maior ORIGEM entre as operações do roteiro, só das abertas.
+        cursor.execute("""
+            SELECT R.ORDEM_ID, MAX(OP.ORIGEM)
+              FROM FOCCO3I.TORDENS_ROT R
+              JOIN FOCCO3I.TORDENS O ON O.ID = R.ORDEM_ID
+              JOIN FOCCO3I.TOPERACAO OP ON OP.ID = R.OPERACAO_ID
+             WHERE O.EMPR_ID = :empresa_id AND O.FINAL = 0
+             GROUP BY R.ORDEM_ID
+        """, {"empresa_id": empresa_id})
+        origem_por_ordem = {oid: orig for oid, orig in cursor.fetchall()}
+
+        # Demandas pendentes de itens F/C (com TITENS_ESTOQUE) das ordens do filtro, já com o saldo.
+        cursor.execute(montar_ctes(f"""
+            SELECT D.ORDEM_ID, ENG.TP_ITEM, D.ITPL_ID, D.TMASC_ITEM_ID, D.QTDE_PENDENTE,
+                   NVL(CASE WHEN D.TMASC_ITEM_ID IS NULL THEN SLDT.T_QTDE ELSE SLDM.M_QTDE END, 0) SALDO
+              FROM FOCCO3I.TORDENS O
+              JOIN CLI_ITENS_VW Z ON Z.ITPL_ID = O.ITPL_ID
+              JOIN FOCCO3I.TDEMANDAS D ON D.ORDEM_ID = O.ID AND D.FINAL = 0 AND D.QTDE_PENDENTE > 0
+              JOIN FOCCO3I.TITENS_PLANEJAMENTO P ON P.ID = D.ITPL_ID
+              JOIN FOCCO3I.TITENS_EMPR TE ON TE.ID = P.ITEMPR_ID
+              JOIN FOCCO3I.TITENS_ENGENHARIA ENG ON ENG.ITEMPR_ID = P.ITEMPR_ID AND ENG.TP_ITEM IN ('F', 'C')
+              LEFT JOIN SLD_ESTQ_TOT SLDT ON SLDT.T_EMPR_ID = O.EMPR_ID AND SLDT.T_ITEM_ID = TE.ITEM_ID
+              LEFT JOIN SLD_ESTQ_MASC SLDM ON SLDM.M_EMPR_ID = O.EMPR_ID AND SLDM.M_ITEM_ID = TE.ITEM_ID
+                                          AND SLDM.M_TMASC_ITEM_ID = D.TMASC_ITEM_ID
+             WHERE EXISTS (SELECT 1 FROM FOCCO3I.TITENS_ESTOQUE EST WHERE EST.ITEMPR_ID = ENG.ITEMPR_ID)
+               AND {where}
+        """), binds)
+        demandas_por_ordem = {}
+        for ordem_id, tp, itpl_id, masc_id, pendente, saldo in cursor.fetchall():
+            demandas_por_ordem.setdefault(ordem_id, []).append((tp, itpl_id, masc_id, pendente or 0, saldo or 0))
+
+        # OFs abertas por (item, máscara) - a cobertura que a regra considera.
+        cursor.execute("""
+            SELECT O.ITPL_ID, O.TMASC_ITEM_ID, SUM(O.QTDE_PENDENTE)
+              FROM FOCCO3I.TORDENS O
+             WHERE O.EMPR_ID = :empresa_id AND O.FINAL = 0
+             GROUP BY O.ITPL_ID, O.TMASC_ITEM_ID
+        """, {"empresa_id": empresa_id})
+        ofs_por_itpl = {}
+        for itpl_id, masc_id, soma in cursor.fetchall():
+            ofs_por_itpl.setdefault(itpl_id, {})[masc_id] = soma or 0
+
+    hoje = date.today()
+    saida = []
+    vistos = set()  # CLI_ITENS_VW pode repetir a linha do item (um TITENS_ESTOQUE por almoxarifado)
+    for (oid, num, tipo, dt_ini, dt_fin, dt_lib, imp, qtde, qtde_pend, cod_func, llc, tempo_rep,
+         cod_item, masc_id, desc, mascara, desenho, criado_por, msg_mrp) in linhas:
+        if oid in vistos:
+            continue
+        vistos.add(oid)
+        r = _resumir_ordem_fc(demandas_por_ordem.get(oid, []), ofs_por_itpl)
+        saida.append({
+            "id": oid, "numOrdem": num, "tipoOrdem": tipo, "origem": origem_por_ordem.get(oid) or "",
+            "dtInicial": _fmt_data_br(dt_ini), "dtFinal": _fmt_data_br(dt_fin), "dtLiberacao": _fmt_data_br(dt_lib),
+            "dtFinalTs": _ts_ms(dt_fin), "atrasada": bool(dt_fin and dt_fin.date() < hoje),
+            "impressa": "S" if imp == 1 else "N",
+            "qtde": float(qtde or 0), "qtdePendente": float(qtde_pend or 0),
+            "planejador": cod_func or "", "llc": llc, "tempoRep": tempo_rep,
+            "codItem": cod_item, "mascaraId": masc_id, "descricao": desc or "", "mascara": mascara or "",
+            "desenho": desenho or "", "criadoPor": (criado_por or "").split(" (")[0].strip(),
+            "mensagemMrp": (msg_mrp or "").strip(),
+            "sitF": r["F"], "sitC": r["C"],
+            "demPend": r["pend"], "demEstoque": r["estoque"], "demOf": r["of"], "demFalta": r["falta"],
+        })
+    return {"ordens": saida, "count": len(saida), "dataFim": dt_fim.isoformat()}
+
 
 @app.get("/api/ppcp/posicao-estrutura")
 @rota_api

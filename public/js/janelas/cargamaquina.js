@@ -562,7 +562,12 @@ window.Janelas.cargamaquina = (function () {
     }).length;
     el.hidden = !semTempo;
     el.textContent = semTempo
-      ? semTempo + " de " + ops.length + " operações (" + Math.round((semTempo / ops.length) * 100) + "%) estão sem tempo no roteiro e sem tempo padrão. Elas entram só com o preparo ou cerca de 5 minutos, então a carga real é maior que a mostrada. Cadastre na aba Tempo Padrão e calcule de novo."
+      ? semTempo +
+        " de " +
+        ops.length +
+        " operações (" +
+        Math.round((semTempo / ops.length) * 100) +
+        "%) estão sem tempo no roteiro e sem tempo padrão. Elas entram só com o preparo ou cerca de 5 minutos, então a carga real é maior que a mostrada. Cadastre na aba Tempo Padrão e calcule de novo."
       : "";
   }
   function renderTudo() {
@@ -1271,7 +1276,13 @@ window.Janelas.cargamaquina = (function () {
     if (op.agMaterialOk === !1) {
       var itens = (op.agMaterialItensFaltantes || [])
         .map(function (i) {
-          return M.esc(i.codigo) + (i.dataDisponivel ? " (disp. " + fmtDataSimples(i.dataDisponivel) : " (sem previsão") + (i.ordemFornecedora ? " — ordem " + M.esc(i.ordemFornecedora) : "") + avisoCompraVencida(i) + ")";
+          return (
+            M.esc(i.codigo) +
+            (i.dataDisponivel ? " (disp. " + fmtDataSimples(i.dataDisponivel) : " (sem previsão") +
+            (i.ordemFornecedora ? " — ordem " + M.esc(i.ordemFornecedora) : "") +
+            avisoCompraVencida(i) +
+            ")"
+          );
         })
         .join(", ");
       h += '<div class="det-campo"><div class="det-label">Material</div><div class="det-valor" style="color:var(--red)"><i class="fa-solid fa-boxes-packing"></i> Faltando: ' + itens + "</div></div>";

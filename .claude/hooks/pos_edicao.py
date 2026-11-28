@@ -17,7 +17,6 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[2]
 
-
 def comando_para(caminho: Path):
     rel = caminho.relative_to(RAIZ).as_posix()
     if caminho.suffix == ".py":
@@ -29,7 +28,6 @@ def comando_para(caminho: Path):
             return [str(eslint), str(caminho)]
         return ["node", "--check", str(caminho)]
     return None
-
 
 def main() -> int:
     try:
@@ -59,7 +57,6 @@ def main() -> int:
         print(f"[hook] Falha de validação em {caminho.name}:\n{saida}", file=sys.stderr)
         return 2
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())
