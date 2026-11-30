@@ -134,9 +134,11 @@ window.Janelas.analiseordens = (function () {
           .map(function (o) {
             var c = classificar(o);
             return (
-              '<tr class="anord-linha" data-num="' +
+              '<tr class="anord-linha' +
+              (String(o.numOrdem) === selNum ? " anord-linha-sel" : "") +
+              '" data-num="' +
               esc(o.numOrdem) +
-              '" title="Clique para ver as demandas da ordem">' +
+              '" title="Clique para selecionar; clique de novo para ver as demandas da ordem">' +
               '<td class="anord-sems">' +
               bolinha(o.sitF, "F (fabricados)") +
               bolinha(o.sitC, "C (comprados)") +
@@ -202,6 +204,7 @@ window.Janelas.analiseordens = (function () {
   }
 
   // ---- detalhe das demandas -------------------------------------------------------------------------
+  var selNum = null; // ordem selecionada (1º clique); o 2º clique abre o modal
   var det = null; // {cab, columns, rows}
   var detOrd = null; // {i, asc}
   function textoPossivel(cab) {
@@ -238,7 +241,7 @@ window.Janelas.analiseordens = (function () {
       });
     }
     box.innerHTML =
-      '<div class="anord-detalhe-topo"><div><strong>Ordem ' +
+      '<div class="anord-modal-box"><div class="anord-detalhe-topo"><div><strong>Ordem ' +
       esc(cab.num_ordem) +
       " — " +
       esc(cab.cod_item) +
@@ -247,7 +250,7 @@ window.Janelas.analiseordens = (function () {
       "</strong> " +
       textoPossivel(cab) +
       "</div>" +
-      '<button class="btn-secundario" id="anord-fechar" type="button"><i class="fa-solid fa-xmark"></i> Fechar</button></div>' +
+      '<button class="btn-limpar" id="anord-fechar" type="button"><i class="fa-solid fa-xmark"></i> Fechar</button></div>' +
       '<div class="maq-tabela-wrap"><table class="maq-tabela"><thead><tr id="anord-det-thead">' +
       det.columns
         .map(function (c, i) {
@@ -269,10 +272,8 @@ window.Janelas.analiseordens = (function () {
           );
         })
         .join("") +
-      "</tbody></table></div>";
-    $("anord-fechar").addEventListener("click", function () {
-      box.style.display = "none";
-    });
+      "</tbody></table></div></div>";
+    $("anord-fechar").addEventListener("click", fecharDetalhe);
     $("anord-det-thead").addEventListener("click", function (ev) {
       var th = ev.target.closest("th[data-i]");
       if (!th) return;
@@ -283,10 +284,13 @@ window.Janelas.analiseordens = (function () {
       desenharDetalhe();
     });
   }
+  function fecharDetalhe() {
+    $("anord-detalhe").classList.remove("show");
+  }
   async function abrirDetalhe(num) {
     var box = $("anord-detalhe");
-    box.style.display = "block";
-    box.innerHTML = '<div class="maq-info">Carregando demandas da ordem ' + esc(num) + "…</div>";
+    box.classList.add("show");
+    box.innerHTML = '<div class="anord-modal-box"><div class="maq-info">Carregando demandas da ordem ' + esc(num) + "…</div></div>";
     try {
       var res = await M.fetchComTimeout(API_BASE + "/api/ppcp/ordem-demandas?empresa_id=" + M.empresaId() + "&num_ordem=" + encodeURIComponent(num));
       var j = await res.json();
@@ -294,9 +298,12 @@ window.Janelas.analiseordens = (function () {
       det = { cab: j.cabecalho, columns: j.columns || [], rows: j.rows || [] };
       detOrd = null;
       desenharDetalhe();
-      box.scrollIntoView({ behavior: "smooth", block: "nearest" });
     } catch (e) {
-      box.innerHTML = '<div class="maq-info" style="color:var(--red)">Erro ao carregar as demandas: ' + esc(e.message) + "</div>";
+      box.innerHTML =
+        '<div class="anord-modal-box"><div class="anord-detalhe-topo"><div class="maq-info" style="color:var(--red)">Erro ao carregar as demandas: ' +
+        esc(e.message) +
+        '</div><button class="btn-limpar" id="anord-fechar" type="button"><i class="fa-solid fa-xmark"></i> Fechar</button></div></div>';
+      $("anord-fechar").addEventListener("click", fecharDetalhe);
     }
   }
 
@@ -322,7 +329,19 @@ window.Janelas.analiseordens = (function () {
     });
     $("anord-tbody").addEventListener("click", function (ev) {
       var tr = ev.target.closest("tr.anord-linha");
-      if (tr) abrirDetalhe(tr.getAttribute("data-num"));
+      if (!tr) return;
+      var num = tr.getAttribute("data-num");
+      if (num === selNum) return abrirDetalhe(num); // 2º clique na mesma linha
+      selNum = num; // 1º clique: só seleciona
+      var ant = $("anord-tbody").querySelector("tr.anord-linha-sel");
+      if (ant) ant.classList.remove("anord-linha-sel");
+      tr.classList.add("anord-linha-sel");
+    });
+    $("anord-detalhe").addEventListener("click", function (ev) {
+      if (ev.target === this) fecharDetalhe(); // clique no fundo escuro
+    });
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape") fecharDetalhe();
     });
   }
   function ativar() {

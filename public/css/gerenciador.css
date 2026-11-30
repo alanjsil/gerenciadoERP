@@ -4157,12 +4157,21 @@ tbody tr:last-child td {
   color: var(--red);
   font-weight: 600;
 }
-.anord-detalhe {
-  margin-top: 12px;
-  padding: 10px;
+.anord-linha-sel > td {
+  background: rgb(59 130 246 / 0.16);
+}
+.anord-linha-sel > td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.anord-modal-box {
+  background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface-1);
+  border-radius: 12px;
+  padding: 16px;
+  width: min(1100px, 96vw);
+  max-height: 88vh;
+  overflow: auto;
+  box-shadow: 0 20px 50px rgb(0 0 0 / 0.45);
 }
 .anord-detalhe-topo {
   display: flex;

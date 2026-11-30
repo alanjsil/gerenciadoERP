@@ -16,7 +16,6 @@ window.Janelas.ordens = (function () {
   var state = {
     ordens: [],
     ordensFiltradas: [],
-    linhas: [],
     paginaAtual: 1,
     itensPorPagina: 20,
     ordenacao: "recente",
@@ -129,7 +128,6 @@ window.Janelas.ordens = (function () {
     aplicarControle(registros);
     state.ordens = registros;
     popularSelectCentros(registros);
-    state.linhas = ["Empresa: " + window.Mazi.empresaNome(), "Ordens carregadas: " + registros.length, "Escopo: Ordens abertas (exceto OFE)"];
     tsDados = ts;
     $("ordens-uploadScreen").style.display = "none";
     $("ordens-dashboard").style.display = "block";
@@ -1059,26 +1057,6 @@ window.Janelas.ordens = (function () {
       state.filtroCentro = this.value;
       state.paginaAtual = 1;
       filtrar();
-    });
-    $("ordens-btnInfo").addEventListener("click", function () {
-      $("ordens-modalInfoTitulo").innerHTML = '<i class="fa-solid fa-circle-info" style="color:var(--accent)"></i> Informações do Relatório';
-      var linhas = state.linhas || [];
-      if (!linhas.length) {
-        $("ordens-modalBody").innerHTML = "<p>Nenhuma informação disponível.</p>";
-      } else {
-        var html = "";
-        linhas.forEach(function (texto) {
-          html += "<p>" + esc(texto) + "</p>";
-        });
-        $("ordens-modalBody").innerHTML = html;
-      }
-      $("ordens-modalInfo").classList.add("aberto");
-    });
-    $("ordens-fecharModal").addEventListener("click", function () {
-      $("ordens-modalInfo").classList.remove("aberto");
-    });
-    $("ordens-modalInfo").addEventListener("click", function (e) {
-      if (e.target === e.currentTarget) e.currentTarget.classList.remove("aberto");
     });
     document.querySelectorAll("#ordens-modalOrdemTabs .modal-tab").forEach(function (tab) {
       tab.addEventListener("click", function () {

@@ -101,16 +101,6 @@
         <div class="aviso-faixa" id="erpDadosAviso" role="alert" hidden></div>
         <!-- ===================== JANELA: ESTOQUE ===================== -->
         <div id="janela-estoque" class="janela">
-          <div class="modal-overlay" id="estoque-infoModal">
-            <div class="modal-card">
-              <div class="modal-header">
-                <span class="modal-header-titulo"><i class="fa-solid fa-circle-info" style="color: var(--accent)"></i> Informações do Relatório</span>
-                <button id="estoque-btnCloseModal">&times;</button>
-              </div>
-              <div class="modal-body" id="estoque-modalContent"></div>
-            </div>
-          </div>
-
           <div class="modal-overlay" id="estoque-modalItem">
             <div class="modal-card grande">
               <div class="modal-header">
@@ -145,7 +135,7 @@
           <div id="estoque-dashboard" class="tela-dashboard">
             <div class="container">
               <header>
-                <h1>Estoque <span>MAZI</span><i class="fa-solid fa-circle-info info-icon" id="estoque-btnInfo"></i></h1>
+                <h1>Estoque <span>MAZI</span></h1>
                 <div class="header-meta">
                   <span id="estoque-headerDate"></span>
                   <button class="btn-back" id="estoque-btnReset"><i class="fa-solid fa-rotate"></i> Atualizar</button>
@@ -240,7 +230,7 @@
           <div id="ordens-dashboard" class="tela-dashboard">
             <div class="container">
               <header>
-                <h1>Ordens de Produção <span>MAZI</span><i class="fa-solid fa-circle-info info-icon" id="ordens-btnInfo"></i></h1>
+                <h1>Ordens de Produção <span>MAZI</span></h1>
                 <div class="header-meta">
                   <span id="ordens-headerDate"></span>
                   <button class="btn-back" id="ordens-btnReset"><i class="fa-solid fa-rotate"></i> Atualizar</button>
@@ -310,15 +300,6 @@
         </div>
         <!-- ===================== JANELA: ESTRUTURA ==================== -->
         <div id="janela-estrutura" class="janela" style="display: none">
-          <div class="modal-overlay" id="estrutura-modalInfo">
-            <div class="modal-card">
-              <div class="modal-header">
-                <span class="modal-header-titulo"><i class="fa-solid fa-circle-info" style="color: var(--accent)"></i> Informações do Relatório</span>
-                <button id="estrutura-fecharModalInfo">&times;</button>
-              </div>
-              <div class="modal-body" id="estrutura-modalInfoBody"></div>
-            </div>
-          </div>
           <div class="modal-overlay" id="estrutura-modalDetalhe">
             <div class="modal-card" style="max-width: 900px">
               <div class="modal-header">
@@ -369,7 +350,7 @@
           <div id="estrutura-dashboard" class="tela-dashboard">
             <div class="container" style="width: 95%; max-width: 1500px; margin: auto; padding: 20px">
               <header>
-                <h1>Estrutura <span>MAZI</span><i class="fa-solid fa-circle-info info-icon" id="estrutura-btnInfo"></i></h1>
+                <h1>Estrutura <span>MAZI</span></h1>
                 <div class="header-meta">
                   <span id="estrutura-headerDate"></span>
                   <button class="btn-back" id="estrutura-btnReset"><i class="fa-solid fa-rotate"></i> Atualizar</button>
@@ -622,13 +603,7 @@
           <div class="tela-dashboard" style="display: block">
             <div class="container">
               <header>
-                <h1>
-                  Análise de Ordens <span>MAZI</span
-                  ><i
-                    class="fa-solid fa-circle-info info-icon"
-                    title="Lista as ordens abertas com data fim até a data escolhida (em branco: hoje + 120 dias).&#10;Semáforo F (itens fabricados) e C (itens comprados), pela regra do ERP: verde = o estoque cobre a demanda; amarelo = só as OFs abertas cobrem; vermelho = nada cobre; cinza = sem demanda pendente do tipo.&#10;O estoque não é reservado entre demandas nem entre ordens.&#10;Situação: Completa = o estoque cobre tudo; Quase = até 3 demandas sem cobertura de estoque; Incompleta = mais que isso.&#10;Clique numa linha para ver as demandas da ordem."
-                  ></i>
-                </h1>
+                <h1>Análise de Ordens <span>MAZI</span></h1>
               </header>
               <div class="filtros">
                 <div class="filtros-esq">
@@ -646,7 +621,7 @@
                       <i class="fa-solid fa-cubes"></i>
                       <input type="text" id="anord-material" placeholder="Material que a ordem consome" />
                     </div>
-                    <button class="btn-secundario" id="anord-btnAnalisar" type="button"><i class="fa-solid fa-magnifying-glass-chart"></i> Analisar</button>
+                    <button class="btn-limpar" id="anord-btnAnalisar" type="button"><i class="fa-solid fa-magnifying-glass-chart"></i> Analisar</button>
                     <span class="config-feedback" id="anord-feedback"></span>
                   </div>
                   <div class="atalhos-grupo">
@@ -682,7 +657,7 @@
                   <tbody id="anord-tbody"></tbody>
                 </table>
               </div>
-              <div id="anord-detalhe" class="anord-detalhe" style="display: none"></div>
+              <div id="anord-detalhe" class="modal-overlay"></div>
             </div>
           </div>
         </div>
@@ -703,7 +678,7 @@
           <div id="pdvenda-dashboard" class="tela-dashboard" style="display: none">
             <div class="container">
               <header>
-                <h1>Pedidos de venda <span>MAZI</span><i class="fa-solid fa-circle-info info-icon" id="pdvenda-btnInfo"></i></h1>
+                <h1>Pedidos de venda <span>MAZI</span></h1>
                 <div class="header-meta">
                   <span id="pdvenda-headerDate"></span>
                   <button class="btn-back" id="pdvenda-btnReset" type="button"><i class="fa-solid fa-rotate"></i> Atualizar</button>
@@ -764,15 +739,6 @@
               <div class="modal-body" id="pdvenda-modalDetalheBody"></div>
             </div>
           </div>
-          <div class="modal-overlay" id="pdvenda-modalInfo">
-            <div class="modal-card">
-              <div class="modal-header">
-                <span class="modal-header-titulo"><i class="fa-solid fa-circle-info" style="color: var(--accent)"></i> Informações do Relatório</span>
-                <button id="pdvenda-fecharModalInfo">&times;</button>
-              </div>
-              <div class="modal-body" id="pdvenda-modalInfoBody"></div>
-            </div>
-          </div>
         </div>
         <!-- ===================== JANELA: PEDIDOS DE COMPRA ============ -->
         <div id="janela-pdcompra" class="janela" style="display: none">
@@ -801,7 +767,7 @@
           <div id="pdcompra-dashboard" class="tela-dashboard" style="display: none">
             <div class="container">
               <header>
-                <h1>Pedidos de Compra <span>MAZI</span><i class="fa-solid fa-circle-info info-icon" id="pdcompra-btnInfo"></i></h1>
+                <h1>Pedidos de Compra <span>MAZI</span></h1>
                 <div class="header-meta">
                   <span id="pdcompra-headerDate"></span>
                   <button class="btn-back" id="pdcompra-btnReset" type="button"><i class="fa-solid fa-rotate"></i> Atualizar</button>

@@ -11,7 +11,6 @@ window.Janelas.estoque = (function () {
   var state = {
     allItems: [],
     warehouseData: [],
-    reportInfo: [],
     filteredData: [],
     displayRows: [],
     grouped: !0,
@@ -112,9 +111,8 @@ window.Janelas.estoque = (function () {
     if (n >= 902) return "externo";
     return "interno";
   }
-  function aplicarItensCarregados(items, repInfo) {
+  function aplicarItensCarregados(items) {
     state.allItems = items;
-    state.reportInfo = repInfo || [];
     state.warehouseData = agruparPorAlmox(state.allItems);
     buildIndices();
   }
@@ -154,8 +152,7 @@ window.Janelas.estoque = (function () {
     $("estoque-btnTentarNovamente").style.display = erro ? "inline-block" : "none";
   }
   function exibirItens(items, ts) {
-    var repInfo = ["Empresa: " + window.Mazi.empresaNome(), "Itens carregados: " + items.length];
-    aplicarItensCarregados(items, repInfo);
+    aplicarItensCarregados(items);
     tsDados = ts;
     $("estoque-uploadScreen").style.display = "none";
     $("estoque-dashboard").style.display = "block";
@@ -346,22 +343,6 @@ window.Janelas.estoque = (function () {
     $("estoque-btnPagAnterior").disabled = state.currentPage <= 1;
     $("estoque-btnPagProxima").disabled = state.currentPage >= totalPages;
   }
-  function openModal() {
-    var c = $("estoque-modalContent");
-    if (!state.reportInfo.length) {
-      c.innerHTML = "<p>Nenhuma informação disponível. Atualize os dados primeiro.</p>";
-    } else {
-      var h = "";
-      state.reportInfo.forEach(function (line) {
-        h += "<p>" + M.esc(line) + "</p>";
-      });
-      c.innerHTML = h;
-    }
-    $("estoque-infoModal").classList.add("aberto");
-  }
-  function closeModal() {
-    $("estoque-infoModal").classList.remove("aberto");
-  }
   function fecharModalItem() {
     $("estoque-modalItem").classList.remove("aberto");
   }
@@ -453,11 +434,6 @@ window.Janelas.estoque = (function () {
   }
   function montar() {
     M = window.Mazi;
-    $("estoque-infoModal").addEventListener("click", function (e) {
-      if (e.target === this) closeModal();
-    });
-    $("estoque-btnCloseModal").addEventListener("click", closeModal);
-    $("estoque-btnInfo").addEventListener("click", openModal);
     $("estoque-btnReset").addEventListener("click", carregarDoBanco);
     $("estoque-btnTentarNovamente").addEventListener("click", carregarDoBanco);
     $("estoque-searchInput").addEventListener("input", debouncedFilter);
@@ -518,7 +494,6 @@ window.Janelas.estoque = (function () {
     }
   }
   function desativar() {
-    closeModal();
     fecharModalItem();
   }
   return { montar: montar, ativar: ativar, desativar: desativar, recarregar: carregarDoBanco };

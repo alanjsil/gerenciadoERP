@@ -12,7 +12,6 @@ window.Janelas.pdcompra = (function () {
     itens: [],
     itensFiltrados: [],
     gruposPagina: [],
-    linhas: [],
     pedidosPorId: new Map(),
     paginaAtual: 1,
     itensPorPagina: 20,
@@ -70,10 +69,9 @@ window.Janelas.pdcompra = (function () {
     });
     return itens;
   }
-  function aplicarPedidosCarregados(registros, meta) {
+  function aplicarPedidosCarregados(registros) {
     state.pedidos = registros || [];
     state.itens = achatarItens(state.pedidos);
-    state.linhas = meta || [];
     state.pedidosPorId = new Map();
     state.pedidos.forEach(function (p) {
       state.pedidosPorId.set(p.id || p.numPedido, p);
@@ -89,7 +87,7 @@ window.Janelas.pdcompra = (function () {
     $("pdcompra-btnTentarNovamente").style.display = erro ? "inline-block" : "none";
   }
   function exibirPedidos(registros, ts) {
-    aplicarPedidosCarregados(registros, ["Empresa: " + window.Mazi.empresaNome(), "Pedidos carregados: " + registros.length, "Escopo: Somente itens com saldo em aberto (atendidos não aparecem)"]);
+    aplicarPedidosCarregados(registros);
     tsDados = ts;
     $("pdcompra-uploadScreen").style.display = "none";
     $("pdcompra-dashboard").style.display = "block";
@@ -498,26 +496,6 @@ window.Janelas.pdcompra = (function () {
       $("pdcompra-modalDetalhe").classList.remove("aberto");
     });
     $("pdcompra-modalDetalhe").addEventListener("click", function (e) {
-      if (e.target === e.currentTarget) e.currentTarget.classList.remove("aberto");
-    });
-    $("pdcompra-btnInfo").addEventListener("click", function () {
-      $("pdcompra-modalInfoTitulo").innerHTML = '<i class="fa-solid fa-circle-info" style="color:var(--accent)"></i> Informações do Relatório';
-      var linhas = state.linhas || [];
-      if (!linhas.length) {
-        $("pdcompra-modalInfoBody").innerHTML = "<p>Nenhuma informação disponível.</p>";
-      } else {
-        var html = "";
-        linhas.forEach(function (t) {
-          html += "<p>" + esc(t) + "</p>";
-        });
-        $("pdcompra-modalInfoBody").innerHTML = html;
-      }
-      $("pdcompra-modalInfo").classList.add("aberto");
-    });
-    $("pdcompra-fecharModalInfo").addEventListener("click", function () {
-      $("pdcompra-modalInfo").classList.remove("aberto");
-    });
-    $("pdcompra-modalInfo").addEventListener("click", function (e) {
       if (e.target === e.currentTarget) e.currentTarget.classList.remove("aberto");
     });
     carregarDoBanco();

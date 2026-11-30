@@ -13,7 +13,6 @@ window.Janelas.pdvenda = (function () {
     itens: [],
     itensFiltrados: [],
     gruposPagina: [],
-    linhas: [],
     pedidosPorId: new Map(),
     paginaAtual: 1,
     itensPorPagina: 20,
@@ -71,10 +70,9 @@ window.Janelas.pdvenda = (function () {
     });
     return itens;
   }
-  function aplicarPedidosCarregados(registros, meta) {
+  function aplicarPedidosCarregados(registros) {
     state.pedidos = registros || [];
     state.itens = achatarItens(state.pedidos);
-    state.linhas = meta || [];
     state.pedidosPorId = new Map();
     state.pedidos.forEach(function (p) {
       state.pedidosPorId.set(p.id || p.numPedido, p);
@@ -90,7 +88,7 @@ window.Janelas.pdvenda = (function () {
     $("pdvenda-btnTentarNovamente").style.display = erro ? "inline-block" : "none";
   }
   function exibirPedidos(registros, ts) {
-    aplicarPedidosCarregados(registros, ["Empresa: " + window.Mazi.empresaNome(), "Pedidos carregados: " + registros.length, "Escopo: somente pedidos com saldo em aberto (atendidos não aparecem)"]);
+    aplicarPedidosCarregados(registros);
     tsDados = ts;
     $("pdvenda-uploadScreen").style.display = "none";
     $("pdvenda-dashboard").style.display = "block";
@@ -499,32 +497,12 @@ window.Janelas.pdvenda = (function () {
     $("pdvenda-modalDetalhe").addEventListener("click", function (e) {
       if (e.target === e.currentTarget) e.currentTarget.classList.remove("aberto");
     });
-    $("pdvenda-btnInfo").addEventListener("click", function () {
-      var linhas = state.linhas || [];
-      if (!linhas.length) {
-        $("pdvenda-modalInfoBody").innerHTML = "<p>Nenhuma informação disponível.</p>";
-      } else {
-        var html = "";
-        linhas.forEach(function (t) {
-          html += "<p>" + esc(t) + "</p>";
-        });
-        $("pdvenda-modalInfoBody").innerHTML = html;
-      }
-      $("pdvenda-modalInfo").classList.add("aberto");
-    });
-    $("pdvenda-fecharModalInfo").addEventListener("click", function () {
-      $("pdvenda-modalInfo").classList.remove("aberto");
-    });
-    $("pdvenda-modalInfo").addEventListener("click", function (e) {
-      if (e.target === e.currentTarget) e.currentTarget.classList.remove("aberto");
-    });
     carregarDoBanco();
     carregarDoCache();
   }
   function ativar() {}
   function desativar() {
     $("pdvenda-modalDetalhe").classList.remove("aberto");
-    $("pdvenda-modalInfo").classList.remove("aberto");
   }
   return { montar: montar, ativar: ativar, desativar: desativar, recarregar: carregarDoBanco };
 })();

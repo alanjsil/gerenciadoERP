@@ -10,7 +10,6 @@ window.Janelas.estrutura = (function () {
   var state = {
     produtos: [],
     componentes: [],
-    linhas: [],
     produtosFiltrados: [],
     paginaAtual: 1,
     itensPorPagina: 20,
@@ -39,9 +38,8 @@ window.Janelas.estrutura = (function () {
       }, delay);
     };
   }
-  function aplicarDadosCarregados(produtos, reportInfo) {
+  function aplicarDadosCarregados(produtos) {
     state.produtos = produtos;
-    state.linhas = reportInfo || [];
     state.componentes = [];
     produtos.forEach(function (p) {
       p.componentes.forEach(function (c) {
@@ -75,7 +73,7 @@ window.Janelas.estrutura = (function () {
     }
   }
   function exibirProdutos(produtos, ts) {
-    aplicarDadosCarregados(produtos, ["Empresa: " + window.Mazi.empresaNome(), "Produtos carregados: " + produtos.length]);
+    aplicarDadosCarregados(produtos);
     tsDados = ts;
     $("estrutura-uploadScreen").style.display = "none";
     $("estrutura-dashboard").style.display = "block";
@@ -708,25 +706,6 @@ window.Janelas.estrutura = (function () {
         abrirModalProduto(btn.dataset.id);
       }
     });
-    $("estrutura-btnInfo").addEventListener("click", function () {
-      var linhas = state.linhas || [];
-      if (!linhas.length) {
-        $("estrutura-modalInfoBody").innerHTML = "<p>Nenhuma informação disponível.</p>";
-      } else {
-        var html = "";
-        linhas.forEach(function (t) {
-          html += "<p>" + esc(t) + "</p>";
-        });
-        $("estrutura-modalInfoBody").innerHTML = html;
-      }
-      $("estrutura-modalInfo").classList.add("aberto");
-    });
-    $("estrutura-fecharModalInfo").addEventListener("click", function () {
-      $("estrutura-modalInfo").classList.remove("aberto");
-    });
-    $("estrutura-modalInfo").addEventListener("click", function (e) {
-      if (e.target === e.currentTarget) e.currentTarget.classList.remove("aberto");
-    });
     carregarDoBanco();
     carregarDoCache();
   }
@@ -738,7 +717,6 @@ window.Janelas.estrutura = (function () {
   function desativar() {
     $("estrutura-modalDetalhe").classList.remove("aberto");
     $("estrutura-modalOndeUsado").classList.remove("aberto");
-    $("estrutura-modalInfo").classList.remove("aberto");
   }
   return { montar: montar, ativar: ativar, desativar: desativar, recarregar: carregarDoBanco };
 })();
