@@ -22,7 +22,7 @@ from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import HTMLResponse, FileResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from oracle_server import (  # infraestrutura (conexao, logs, app, helpers de rota)
-    app, ao_iniciar, db_cursor, log_evento, log_excecao, rota_api,
+    app, ao_iniciar, db_cursor, log_evento, log_excecao, rota_api, _build_dsn,
     _fmt_data_br, _linhas_com_datas_str, _ts_ms,
 )
 #endregion
@@ -4504,6 +4504,285 @@ def _rotina_limpeza_controle_ordens():
 def iniciar_rotina_limpeza_controle_ordens():
     threading.Thread(target=_rotina_limpeza_controle_ordens, name="limpeza-controle-ordens", daemon=True).start()
 ao_iniciar.append(iniciar_rotina_limpeza_controle_ordens)  # o lifespan (oracle_server.py) chama depois que o pool sobe
+#endregion
+
+#region Rotas: Consumo de componentes da OF
+# Relatorios > PPCP > Consumo de Componentes (espelha a FEST0111 do ERP): consome (requisicao planejada,
+# TMVES_ID 110) componentes de uma OF. E' a UNICA rota que grava no Oracle: usa um usuario proprio de escrita
+# (MAZI_CONSUMO, ver criar_user_consumo_mazi.sql) em um pool pequeno criado sob demanda, e chama os pacotes
+# oficiais do ERP (DB_EST_MOV_ESTQ.DO_INSERT + DB_MAN_DEMANDAS.DO_UPDATE) - as triggers do ERP fazem o resto
+# (saldo/custo, bloqueio de estoque negativo, QTDE_PENDENTE). Estorno continua na FEST0123 do ERP.
+# Config (.env): DB_CONSUMO_USER, DB_CONSUMO_PASSWORD (sem elas a rota de gravar responde 503).
+# Senha: a mesma do Controle de Ordens (header X-Senha-Controle; PCP ou almoxarife).
+CONSUMO_USER = os.environ.get("DB_CONSUMO_USER") or None
+CONSUMO_PASS = os.environ.get("DB_CONSUMO_PASSWORD") or None
+CONSUMO_ORIGEM = "MAZI_CONSUMO"
+_consumo_pool = None
+_consumo_pool_lock = threading.Lock()
+_consumo_tokens = {}  # token -> (instante, resposta); evita duplo clique / reenvio
+_consumo_tokens_lock = threading.Lock()
+CONSUMO_TOKEN_TTL_S = 300
+
+_CONSUMO_PLSQL = """
+DECLARE
+  v_dem    FOCCO3I.TDEMANDAS%ROWTYPE;
+  v_ordem  FOCCO3I.TORDENS%ROWTYPE;
+  v_itestq NUMBER;
+  v_mov    FOCCO3I.TMOV_ESTQ%ROWTYPE;
+  v_lcto   NUMBER;
+BEGIN
+  FOCCO3I.DB_MAN_DEMANDAS.DO_LOCK(:demanda_id);
+  FOCCO3I.DB_MAN_DEMANDAS.LOAD(:demanda_id, v_dem);
+  SELECT * INTO v_ordem FROM FOCCO3I.TORDENS WHERE ID = v_dem.ORDEM_ID;
+  IF v_ordem.EMPR_ID <> :empresa_id THEN
+    RAISE_APPLICATION_ERROR(-20001, 'Ordem de outra empresa.');
+  END IF;
+  IF v_ordem.FINAL = 1 THEN
+    RAISE_APPLICATION_ERROR(-20002, 'OF ' || v_ordem.NUM_ORDEM || ' já encerrada.');
+  END IF;
+  IF v_dem.TIPO_DEMANDA <> 'DD' OR NVL(v_dem.FINAL, 0) = 1 THEN
+    RAISE_APPLICATION_ERROR(-20003, 'Demanda não é um componente aberto.');
+  END IF;
+  IF :qtde <= 0 OR :qtde > NVL(v_dem.QTDE_PENDENTE, 0) THEN
+    RAISE_APPLICATION_ERROR(-20004, 'Quantidade inválida; pendente = ' || v_dem.QTDE_PENDENTE);
+  END IF;
+
+  SELECT e.ID INTO v_itestq
+    FROM FOCCO3I.TITENS_ESTOQUE e
+    JOIN FOCCO3I.TITENS_PLANEJAMENTO pl ON pl.ITEMPR_ID = e.ITEMPR_ID
+   WHERE pl.ID = v_dem.ITPL_ID;
+
+  v_lcto := FOCCO3I.SEQ_LCTO_MOV_ESTQ.NEXTVAL;
+  v_mov.ID             := FOCCO3I.SEQ_ID_TMOV_ESTQ.NEXTVAL;
+  v_mov.DT_SIST        := TRUNC(SYSDATE);
+  v_mov.EMPR_ID        := v_ordem.EMPR_ID;
+  v_mov.ITESTQ_ID      := v_itestq;
+  v_mov.TMASC_ITEM_ID  := v_dem.TMASC_ITEM_ID;
+  v_mov.DT             := TRUNC(SYSDATE);
+  v_mov.TMVES_ID       := 110;
+  v_mov.ENT_SAI        := 'S';
+  v_mov.QTDE           := :qtde;
+  v_mov.ALMOX_ID_ORIG  := v_dem.ALMOX_ID;
+  v_mov.DEMANDA_ID     := v_dem.ID;
+  v_mov.ORDEM_ID       := v_ordem.ID;
+  v_mov.NRO_DOC        := TO_CHAR(v_ordem.NUM_ORDEM);
+  v_mov.LCTO           := v_lcto;
+  v_mov.USUARIO        := :usuario;
+  FOCCO3I.DB_EST_MOV_ESTQ.DO_INSERT(v_mov);
+
+  v_dem.QTDE_REQUIS    := NVL(v_dem.QTDE_REQUIS, 0) + :qtde;
+  v_dem.DT_REQUISICAO  := TRUNC(SYSDATE);
+  v_dem.LCTO           := v_lcto;
+  v_dem.FINAL          := CASE WHEN v_dem.QTDE_REQUIS >= v_dem.QTDE THEN 1 ELSE 0 END;
+  FOCCO3I.DB_MAN_DEMANDAS.DO_UPDATE(v_dem.ID, v_dem, FALSE);
+
+  SELECT QTDE_REQUIS, QTDE_PENDENTE, FINAL INTO :o_requis, :o_pendente, :o_final
+    FROM FOCCO3I.TDEMANDAS WHERE ID = :demanda_id;
+  :o_mov_id := v_mov.ID;
+  :o_lcto := v_lcto;
+END;
+"""
+
+
+def _consumo_pool_obter():
+    # Pool de escrita pequeno, criado na primeira gravacao (a maioria das sessoes nunca grava).
+    global _consumo_pool
+    if not CONSUMO_USER or not CONSUMO_PASS:
+        raise HTTPException(status_code=503, detail="Consumo de componentes desativado: DB_CONSUMO_USER/DB_CONSUMO_PASSWORD não configurados no .env.")
+    with _consumo_pool_lock:
+        if _consumo_pool is None:
+            _consumo_pool = oracledb.create_pool(
+                user=CONSUMO_USER, password=CONSUMO_PASS, dsn=_build_dsn(),
+                min=1, max=3, increment=1,
+                getmode=oracledb.POOL_GETMODE_TIMEDWAIT, wait_timeout=30000,
+                ping_interval=30, timeout=300, max_lifetime_session=3600,
+            )
+            log_evento(f"Pool Oracle de consumo criado (usuario {CONSUMO_USER})", ip="servidor")
+        return _consumo_pool
+
+
+def _consumo_senha_ok(senha) -> str:
+    # Aceita a senha do PCP ou do almoxarife; devolve o papel ou levanta 401.
+    if senha:
+        for papel, s in CONTROLE_ORDENS_SENHAS.items():
+            if secrets.compare_digest(senha.encode("utf-8"), s.encode("utf-8")):
+                return papel
+    raise HTTPException(status_code=401, detail="Senha incorreta.")
+
+
+def _consumo_limpa_msg_erp(msg: str) -> str:
+    # O ERP embrulha o texto da regra entre "¬" dentro de um ORA-20999.
+    m = re.search(r"¬(.*?)¬", msg, re.S)
+    if m:
+        return m.group(1).strip()
+    return re.sub(r"ORA-\d+:\s*", "", msg.split("\n")[0]).strip()
+
+
+def _consumo_traduzir_erro(e: "oracledb.DatabaseError") -> HTTPException:
+    msg = str(e)
+    m = re.search(r"ORA-(\d{5})", msg)
+    cod = int(m.group(1)) if m else 0
+    if 20001 <= cod <= 20004:
+        return HTTPException(status_code=400 if cod in (20001, 20004) else 409, detail=_consumo_limpa_msg_erp(msg))
+    if cod == 20999 or cod in (20000, 20998):
+        return HTTPException(status_code=409, detail=_consumo_limpa_msg_erp(msg))
+    if cod in (54, 30006):  # recurso ocupado: outra sessao (ERP) esta com a demanda travada
+        return HTTPException(status_code=409, detail="A demanda está em uso por outra sessão (ERP). Tente de novo em instantes.")
+    if cod in (942, 1031, 6550):
+        return HTTPException(status_code=500, detail="O usuário de consumo não tem permissão suficiente no Oracle (ver criar_user_consumo_mazi.sql): " + _consumo_limpa_msg_erp(msg))
+    return HTTPException(status_code=500, detail=_consumo_limpa_msg_erp(msg))
+
+
+def _close_conn_seguro(conn):
+    try:
+        conn.close()
+    except Exception:
+        pass
+
+
+@app.get("/api/consumo-componentes/ordem")
+@rota_api
+def consumo_componentes_ordem(num_ordem: str, empresa_id: int = 1):
+    # Componentes (demandas DD) da OF, com o que ja foi requisitado e o que falta.
+    if not _NUM_ORDEM_RE.match(num_ordem or ""):
+        raise HTTPException(status_code=400, detail="Número de ordem inválido.")
+    with db_cursor() as (conn, cursor):
+        cursor.execute(montar_ctes("""
+            SELECT O.ID, O.NUM_ORDEM, O.TIPO_ORDEM, O.FINAL, z.COD_ITEM, z.ITEM_DESC_TECNICA,
+                   (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = O.TMASC_ITEM_ID) MASCARA,
+                   O.QTDE, O.QTDE_PENDENTE
+              FROM FOCCO3I.TORDENS O
+              JOIN CLI_ITENS_VW z ON (O.ITPL_ID = z.ITPL_ID)
+             WHERE O.NUM_ORDEM = :num_ordem AND O.EMPR_ID = :empresa_id
+        """), {"num_ordem": num_ordem, "empresa_id": empresa_id})
+        cab = cursor.fetchone()
+        if not cab:
+            raise HTTPException(status_code=404, detail="Ordem não encontrada para essa empresa/número.")
+        cabecalho = {
+            "ordemId": cab[0], "numOrdem": cab[1], "tipoOrdem": cab[2], "final": cab[3],
+            "codItem": cab[4], "descricao": cab[5], "mascara": cab[6], "qtde": cab[7], "qtdePendente": cab[8],
+        }
+        cursor.execute(montar_ctes("""
+            SELECT D.ID DEMANDA_ID, I.COD_ITEM, I.DESC_TECNICA,
+                   (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = D.TMASC_ITEM_ID) MASCARA,
+                   (SELECT A.COD_ALMOX || ' - ' || A.DESCRICAO FROM FOCCO3I.TALMOXARIFADOS A WHERE A.ID = D.ALMOX_ID) ALMOX,
+                   D.QTDE, NVL(D.QTDE_REQUIS, 0) QTDE_REQUIS, D.QTDE_PENDENTE, D.FINAL,
+                   NVL(CASE WHEN D.TMASC_ITEM_ID IS NULL THEN sldt.T_QTDE ELSE sldm.M_QTDE END, 0) ESTOQUE,
+                   (SELECT tm.COD_UNID_MED
+                      FROM FOCCO3I.TITENS_ESTOQUE te JOIN FOCCO3I.TUNID_MED tm ON (te.UNID_MED_ID = tm.ID)
+                     WHERE te.ITEMPR_ID = P.ITEMPR_ID) UM
+              FROM FOCCO3I.TDEMANDAS D
+              JOIN FOCCO3I.TITENS_PLANEJAMENTO P ON P.ID = D.ITPL_ID
+              JOIN FOCCO3I.TITENS_EMPR IE ON IE.ID = P.ITEMPR_ID
+              JOIN FOCCO3I.TITENS I ON I.ID = IE.ITEM_ID
+              LEFT JOIN SLD_ESTQ_TOT sldt ON sldt.T_EMPR_ID = IE.EMPR_ID AND sldt.T_ITEM_ID = IE.ITEM_ID
+              LEFT JOIN SLD_ESTQ_MASC sldm ON sldm.M_EMPR_ID = IE.EMPR_ID AND sldm.M_ITEM_ID = IE.ITEM_ID
+                                          AND sldm.M_TMASC_ITEM_ID = D.TMASC_ITEM_ID
+             WHERE D.ORDEM_ID = :ordem_id AND D.TIPO_DEMANDA = 'DD'
+             ORDER BY I.COD_ITEM, D.ID
+        """), {"ordem_id": cab[0], "empresa_id": empresa_id})
+        columns, rows = _linhas_com_datas_str(cursor)
+    return {"cabecalho": cabecalho, "columns": columns, "rows": rows, "count": len(rows),
+            "consumoAtivo": bool(CONSUMO_USER and CONSUMO_PASS)}
+
+
+@app.get("/api/consumo-componentes/ordens-sugestao")
+@rota_api
+def consumo_componentes_ordens_sugestao(termo: str, empresa_id: int = 1):
+    # Autocomplete do campo "OF": ordens ABERTAS cujo numero comeca com o que foi digitado (so digitos) ou
+    # cujo codigo de item comeca com o texto. O numero e' NUMBER: em vez de TO_CHAR(NUM_ORDEM) (que
+    # impediria o indice), vira faixa BETWEEN para os tamanhos de numero usuais (6 a 9 digitos).
+    t = (termo or "").strip()
+    if len(t) < 2 or len(t) > 32:
+        return {"itens": []}
+    binds = {"empresa_id": empresa_id}
+    if t.isdigit():
+        partes = []
+        for tam in (6, 7, 8, 9):
+            if len(t) <= tam:
+                k = tam - len(t)
+                lo = int(t) * 10 ** k
+                hi = lo + 10 ** k - 1
+            else:
+                lo, hi = 0, -1  # faixa vazia
+            binds[f"lo{tam}"], binds[f"hi{tam}"] = lo, hi
+            partes.append(f"O.NUM_ORDEM BETWEEN :lo{tam} AND :hi{tam}")
+        filtro = "(" + " OR ".join(partes) + ")"
+    else:
+        binds["cod"] = t + "%"
+        filtro = "z.COD_ITEM LIKE :cod"
+    with db_cursor() as (conn, cursor):
+        cursor.execute(montar_ctes(f"""
+            SELECT * FROM (
+              SELECT O.NUM_ORDEM, O.TIPO_ORDEM, z.COD_ITEM, z.ITEM_DESC_TECNICA
+                FROM FOCCO3I.TORDENS O
+                JOIN CLI_ITENS_VW z ON (O.ITPL_ID = z.ITPL_ID)
+               WHERE O.EMPR_ID = :empresa_id AND O.FINAL = 0 AND {filtro}
+               ORDER BY O.NUM_ORDEM
+            ) WHERE ROWNUM <= 15
+        """), binds)
+        linhas = cursor.fetchall()
+    return {"itens": [
+        {"numOrdem": r[0], "tipoOrdem": r[1], "codItem": r[2], "descricao": (r[3] or "")[:60]} for r in linhas
+    ]}
+
+
+@app.post("/api/consumo-componentes/consumir")
+@rota_api
+def consumo_componentes_consumir(body: dict, empresa_id: int = 1, x_senha_controle: str | None = Header(default=None)):
+    # body = {demandaId, qtde, usuario (quem apontou), token (opcional, evita duplicar)}
+    papel = _consumo_senha_ok(x_senha_controle)
+    try:
+        demanda_id = int(body.get("demandaId"))
+        qtde = float(str(body.get("qtde")).replace(",", "."))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="demandaId e qtde são obrigatórios e numéricos.")
+    if not math.isfinite(qtde) or qtde <= 0:
+        raise HTTPException(status_code=400, detail="Quantidade deve ser maior que zero.")
+    usuario = re.sub(r"[^\w .-]", "", str(body.get("usuario") or papel))[:30] or papel
+    token = str(body.get("token") or "")[:64]
+
+    if token:
+        agora = time.monotonic()
+        with _consumo_tokens_lock:
+            for k in [k for k, v in _consumo_tokens.items() if agora - v[0] > CONSUMO_TOKEN_TTL_S]:
+                del _consumo_tokens[k]
+            if token in _consumo_tokens:
+                resp = dict(_consumo_tokens[token][1])
+                resp["repetido"] = True
+                return resp
+
+    pool = _consumo_pool_obter()
+    conn = pool.acquire()
+    try:
+        conn.call_timeout = 60000
+        cur = conn.cursor()
+        o_requis, o_pend, o_final, o_mov, o_lcto = (cur.var(float), cur.var(float), cur.var(int), cur.var(int), cur.var(int))
+        try:
+            cur.execute(_CONSUMO_PLSQL, {
+                "demanda_id": demanda_id, "empresa_id": empresa_id, "qtde": qtde,
+                # sem "#I#": a trigger de TMOV_ESTQ ja poe esse prefixo na frente do USUARIO
+                "usuario": f"{CONSUMO_ORIGEM}-{usuario}",
+                "o_requis": o_requis, "o_pendente": o_pend, "o_final": o_final, "o_mov_id": o_mov, "o_lcto": o_lcto,
+            })
+            conn.commit()
+        except oracledb.DatabaseError as e:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            log_evento(f"Consumo RECUSADO demanda={demanda_id} qtde={qtde} usuario={usuario}: {str(e)[:300]}", erro=True)
+            raise _consumo_traduzir_erro(e)
+    finally:
+        _close_conn_seguro(conn)
+
+    resp = {"ok": True, "demandaId": demanda_id, "qtde": qtde, "movimentoId": o_mov.getvalue(0), "lcto": o_lcto.getvalue(0),
+            "qtdeRequisitada": o_requis.getvalue(0), "qtdePendente": o_pend.getvalue(0), "final": o_final.getvalue(0)}
+    log_evento(f"Consumo OK demanda={demanda_id} qtde={qtde} usuario={usuario} papel={papel} mov={resp['movimentoId']} lcto={resp['lcto']}", ip="servidor")
+    if token:
+        with _consumo_tokens_lock:
+            _consumo_tokens[token] = (time.monotonic(), resp)
+    return resp
 #endregion
 
 #region Rotas: Carga Máquina

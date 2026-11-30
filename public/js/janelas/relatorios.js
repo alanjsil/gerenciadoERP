@@ -292,10 +292,10 @@ window.Janelas.relatorios = (function () {
       dashboard: "posicaoMaquinas",
     },
     {
-      id: "ppcpAnaliseOrdens",
-      grupo: "PPCP",
-      label: "Análise de Ordens",
-      dashboard: "analiseOrdens",
+      id: "ppcpConsumo",
+      grupo: "PPCP", // provisório: grupo definitivo a decidir
+      label: "Consumo de Componentes",
+      dashboard: "consumo",
     },
     {
       id: "fiscalNotasEntrada",
@@ -505,12 +505,12 @@ window.Janelas.relatorios = (function () {
             ? "fa-calendar-days"
             : rel.dashboard === "posicaoMaquinas"
               ? "fa-warehouse"
-              : rel.dashboard === "analiseOrdens"
-                ? "fa-clipboard-check"
-                : rel.dashboard === "origemMrp"
-                  ? "fa-sitemap"
-                  : rel.dashboard === "recebimento"
-                    ? "fa-truck-ramp-box"
+              : rel.dashboard === "origemMrp"
+                ? "fa-sitemap"
+                : rel.dashboard === "recebimento"
+                  ? "fa-truck-ramp-box"
+                  : rel.dashboard === "consumo"
+                    ? "fa-dolly"
                     : rel.dashboard
                       ? "fa-chart-column"
                       : "fa-table") +
@@ -521,12 +521,12 @@ window.Janelas.relatorios = (function () {
             window.RelatorioMaquinas.abrir();
           } else if (rel.dashboard === "posicaoMaquinas") {
             window.RelatorioPosicaoMaquinas.abrir();
-          } else if (rel.dashboard === "analiseOrdens") {
-            window.RelatorioAnaliseOrdens.abrir();
           } else if (rel.dashboard === "estoqueAnalise") {
             window.RelatorioEstoque.abrir();
           } else if (rel.dashboard === "recebimento") {
             window.RelatorioRecebimento.abrir();
+          } else if (rel.dashboard === "consumo") {
+            window.RelatorioConsumo.abrir();
           } else if (rel.dashboard === "origemMrp") {
             window.RelatorioOrigemMrp.abrir();
           } else if (rel.dashboard) {

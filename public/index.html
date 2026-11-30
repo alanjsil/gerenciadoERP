@@ -70,6 +70,9 @@
             <i class="fa-solid fa-sitemap icone"></i><span class="rotulo">Estrutura</span><span class="sidebar-dot" id="dot-estrutura"></span>
           </button>
           <button class="sidebar-item" data-janela="estoque"><i class="fa-solid fa-warehouse icone"></i><span class="rotulo">Estoque</span><span class="sidebar-dot" id="dot-estoque"></span></button>
+          <button class="sidebar-item" data-janela="analiseordens">
+            <i class="fa-solid fa-clipboard-check icone"></i><span class="rotulo">Análise de Ordens</span><span class="sidebar-dot" id="dot-analiseordens"></span>
+          </button>
           <button class="sidebar-item" data-janela="pdvenda">
             <i class="fa-solid fa-file-invoice icone"></i><span class="rotulo">Pedidos de Venda</span><span class="sidebar-dot" id="dot-pdvenda"></span>
           </button>
@@ -615,6 +618,74 @@
           </div>
         </div>
         <!-- ===================== JANELA: PEDIDOS DE VENDA ============= -->
+        <div id="janela-analiseordens" class="janela" style="display: none">
+          <div class="tela-dashboard" style="display: block">
+            <div class="container">
+              <header>
+                <h1>
+                  Análise de Ordens <span>MAZI</span
+                  ><i
+                    class="fa-solid fa-circle-info info-icon"
+                    title="Lista as ordens abertas com data fim até a data escolhida (em branco: hoje + 120 dias).&#10;Semáforo F (itens fabricados) e C (itens comprados), pela regra do ERP: verde = o estoque cobre a demanda; amarelo = só as OFs abertas cobrem; vermelho = nada cobre; cinza = sem demanda pendente do tipo.&#10;O estoque não é reservado entre demandas nem entre ordens.&#10;Situação: Completa = o estoque cobre tudo; Quase = até 3 demandas sem cobertura de estoque; Incompleta = mais que isso.&#10;Clique numa linha para ver as demandas da ordem."
+                  ></i>
+                </h1>
+              </header>
+              <div class="filtros">
+                <div class="filtros-esq">
+                  <div class="filtros-titulo"><i class="fa-solid fa-filter"></i> Filtros</div>
+                  <div class="atalhos-grupo">
+                    <div class="dataline">
+                      <label>Data fim até</label>
+                      <input type="date" id="anord-datafim" title="Em branco: hoje + 120 dias" />
+                    </div>
+                    <div class="filtros-busca">
+                      <i class="fa-solid fa-hashtag"></i>
+                      <input type="text" id="anord-ordens" placeholder="Nºs de ordem (vírgula)" />
+                    </div>
+                    <div class="filtros-busca">
+                      <i class="fa-solid fa-cubes"></i>
+                      <input type="text" id="anord-material" placeholder="Material que a ordem consome" />
+                    </div>
+                    <button class="btn-secundario" id="anord-btnAnalisar" type="button"><i class="fa-solid fa-magnifying-glass-chart"></i> Analisar</button>
+                    <span class="config-feedback" id="anord-feedback"></span>
+                  </div>
+                  <div class="atalhos-grupo">
+                    <div class="filtros-busca">
+                      <i class="fa-solid fa-magnifying-glass"></i>
+                      <input type="text" id="anord-busca" placeholder="Filtrar na tela (ordem, item, descrição)" />
+                    </div>
+                    <select id="anord-classe" title="Filtrar pela classificação">
+                      <option value="">Todas as classificações</option>
+                      <option value="completa">Completas</option>
+                      <option value="quase">Quase completas</option>
+                      <option value="incompleta">Incompletas</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+              <div class="maq-resumo" id="anord-resumo"></div>
+              <div class="maq-tabela-wrap">
+                <table class="maq-tabela anord-tabela">
+                  <thead>
+                    <tr id="anord-thead">
+                      <th title="F = fabricados, C = comprados">F C</th>
+                      <th data-k="classe">Situação</th>
+                      <th data-k="numOrdem">Ordem</th>
+                      <th data-k="codItem">Item</th>
+                      <th data-k="descricao">Descrição</th>
+                      <th data-k="qtdePendente" class="num">Qtde pend.</th>
+                      <th data-k="dtInicial">Início</th>
+                      <th data-k="dtFinalTs">Fim</th>
+                      <th title="Demandas: coberta pelo estoque / só por OF / sem cobertura">Estoque / OF / Falta</th>
+                    </tr>
+                  </thead>
+                  <tbody id="anord-tbody"></tbody>
+                </table>
+              </div>
+              <div id="anord-detalhe" class="anord-detalhe" style="display: none"></div>
+            </div>
+          </div>
+        </div>
         <div id="janela-pdvenda" class="janela" style="display: none">
           <div id="pdvenda-uploadScreen" class="tela-upload">
             <div class="upload-box">
@@ -998,70 +1069,57 @@
                 grava, pede senha).
               </p>
             </div>
-            <div id="relatorios-analiseordens" style="display: none">
+            <div id="relatorios-consumo" style="display: none">
               <div class="relatorios-toolbar">
-                <button class="btn-secundario" id="anord-btnVoltar" type="button"><i class="fa-solid fa-arrow-left"></i> Voltar</button>
+                <button class="btn-secundario" id="consumo-btnVoltar" type="button"><i class="fa-solid fa-arrow-left"></i> Voltar</button>
                 <h2>
-                  Análise de Ordens
+                  Consumo de Componentes
                   <i
                     class="fa-solid fa-circle-info info-icon"
-                    title="Lista as ordens abertas com data fim até a data escolhida (em branco: hoje + 120 dias).&#10;Semáforo F (itens fabricados) e C (itens comprados), pela regra do ERP: verde = o estoque cobre a demanda; amarelo = só as OFs abertas cobrem; vermelho = nada cobre; cinza = sem demanda pendente do tipo.&#10;O estoque não é reservado entre demandas nem entre ordens.&#10;Situação: Completa = o estoque cobre tudo; Quase = até 3 demandas sem cobertura de estoque; Incompleta = mais que isso.&#10;Clique numa linha para ver as demandas da ordem."
+                    title="Equivale à FEST0111 do ERP: consome (requisição planejada) os componentes da OF que já saíram do almoxarifado. Não baixa produção.&#10;Informe a OF, ajuste a quantidade e clique em Consumir (pede a senha do PCP/almoxarifado).&#10;O ERP bloqueia consumo que deixaria o estoque negativo.&#10;Estorno continua na FEST0123 do ERP."
                   ></i>
                 </h2>
               </div>
               <div class="filtros">
                 <div class="filtros-esq">
-                  <div class="filtros-titulo"><i class="fa-solid fa-filter"></i> Filtros</div>
+                  <div class="filtros-titulo"><i class="fa-solid fa-filter"></i> Ordem</div>
                   <div class="atalhos-grupo">
-                    <div class="dataline">
-                      <label>Data fim até</label>
-                      <input type="date" id="anord-datafim" title="Em branco: hoje + 120 dias" />
-                    </div>
-                    <div class="filtros-busca">
+                    <div class="filtros-busca" style="position: relative">
                       <i class="fa-solid fa-hashtag"></i>
-                      <input type="text" id="anord-ordens" placeholder="Nºs de ordem (vírgula)" />
+                      <input type="text" id="consumo-ordem" placeholder="Nº da OF (digite para sugerir)" autocomplete="off" />
                     </div>
+                    <button class="btn-secundario" id="consumo-btnBuscar" type="button"><i class="fa-solid fa-magnifying-glass"></i> Buscar</button>
                     <div class="filtros-busca">
-                      <i class="fa-solid fa-cubes"></i>
-                      <input type="text" id="anord-material" placeholder="Material que a ordem consome" />
+                      <i class="fa-solid fa-user"></i>
+                      <input type="text" id="consumo-usuario" placeholder="Quem está apontando" maxlength="30" />
                     </div>
-                    <button class="btn-secundario" id="anord-btnAnalisar" type="button"><i class="fa-solid fa-magnifying-glass-chart"></i> Analisar</button>
-                    <span class="config-feedback" id="anord-feedback"></span>
-                  </div>
-                  <div class="atalhos-grupo">
-                    <div class="filtros-busca">
-                      <i class="fa-solid fa-magnifying-glass"></i>
-                      <input type="text" id="anord-busca" placeholder="Filtrar na tela (ordem, item, descrição)" />
-                    </div>
-                    <select id="anord-classe" title="Filtrar pela classificação">
-                      <option value="">Todas as classificações</option>
-                      <option value="completa">Completas</option>
-                      <option value="quase">Quase completas</option>
-                      <option value="incompleta">Incompletas</option>
-                    </select>
+                    <button class="btn-secundario" id="consumo-btnTudo" type="button" disabled title="Consome os componentes marcados, cada um com a quantidade da sua linha">
+                      <i class="fa-solid fa-dolly"></i> Consumir tudo<span id="consumo-btnTudoN"></span>
+                    </button>
+                    <span class="config-feedback" id="consumo-feedback"></span>
                   </div>
                 </div>
               </div>
-              <div class="maq-resumo" id="anord-resumo"></div>
+              <div class="maq-info" id="consumo-cab"></div>
               <div class="maq-tabela-wrap">
-                <table class="maq-tabela anord-tabela">
+                <table class="maq-tabela">
                   <thead>
-                    <tr id="anord-thead">
-                      <th title="F = fabricados, C = comprados">F C</th>
-                      <th data-k="classe">Situação</th>
-                      <th data-k="numOrdem">Ordem</th>
-                      <th data-k="codItem">Item</th>
-                      <th data-k="descricao">Descrição</th>
-                      <th data-k="qtdePendente" class="num">Qtde pend.</th>
-                      <th data-k="dtInicial">Início</th>
-                      <th data-k="dtFinalTs">Fim</th>
-                      <th title="Demandas: coberta pelo estoque / só por OF / sem cobertura">Estoque / OF / Falta</th>
+                    <tr>
+                      <th><input type="checkbox" id="consumo-selTodos" title="Marcar todos os componentes que podem ser consumidos" /></th>
+                      <th>Item</th>
+                      <th>Descrição</th>
+                      <th>Almoxarifado</th>
+                      <th>Qtde</th>
+                      <th>Consumido</th>
+                      <th>Pendente</th>
+                      <th>Estoque</th>
+                      <th>Consumir</th>
+                      <th></th>
                     </tr>
                   </thead>
-                  <tbody id="anord-tbody"></tbody>
+                  <tbody id="consumo-tbody"></tbody>
                 </table>
               </div>
-              <div id="anord-detalhe" class="anord-detalhe" style="display: none"></div>
             </div>
             <div id="relatorios-maquinas" style="display: none">
               <div class="relatorios-toolbar">
@@ -1572,6 +1630,7 @@
     <script src="js/janelas/relatorios-maquinas.js"></script>
     <script src="js/janelas/relatorios-posicao-maquinas.js"></script>
     <script src="js/janelas/relatorios-analise-ordens.js"></script>
+    <script src="js/janelas/relatorios-consumo.js"></script>
     <script src="js/xlsx-simples.js"></script>
     <script src="js/janelas/relatorios-origem-mrp.js"></script>
     <script src="js/init.js"></script>

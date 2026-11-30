@@ -1,13 +1,13 @@
-// Relatórios > PPCP > Análise de Ordens: ordens abertas até uma data, com o semáforo de material dos
+// Janela Análise de Ordens (menu, entre Estoque e Pedidos de Venda): ordens abertas até uma data, com o semáforo de material dos
 // itens fabricados (F) e comprados (C) e a classificação Completa / Quase / Incompleta.
 // Fonte: GET /api/ppcp/analise-ordens (mesma regra de MAZ_RET_SIT_DEM_ORD_FC do ERP, calculada em lote);
 // o detalhe por demanda vem de /api/ppcp/ordem-demandas.
-window.RelatorioAnaliseOrdens = (function () {
+window.Janelas = window.Janelas || {};
+window.Janelas.analiseordens = (function () {
   "use strict";
   var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
   var QUASE_MAX = 3; // até este nº de demandas sem estoque a ordem ainda é "quase completa"
   var M = null;
-  var montado = false;
   var dados = null; // resposta de /analise-ordens
   var token = 0;
   var ordenacao = null; // {k, asc}
@@ -62,6 +62,8 @@ window.RelatorioAnaliseOrdens = (function () {
       if (meu !== token) return;
       if (!res.ok) throw new Error((j && j.detail) || "Erro " + res.status);
       dados = j;
+      var dot = document.getElementById("dot-analiseordens");
+      if (dot) dot.classList.add("carregado");
       if (!$("anord-datafim").value) $("anord-datafim").value = j.dataFim;
       feedback("");
       desenhar();
@@ -301,7 +303,6 @@ window.RelatorioAnaliseOrdens = (function () {
   // ---- ciclo de vida --------------------------------------------------------------------------------
   function montar() {
     M = window.Mazi;
-    $("anord-btnVoltar").addEventListener("click", voltar);
     $("anord-btnAnalisar").addEventListener("click", carregar);
     $("anord-busca").addEventListener("input", desenhar);
     $("anord-classe").addEventListener("change", desenhar);
@@ -323,21 +324,14 @@ window.RelatorioAnaliseOrdens = (function () {
       var tr = ev.target.closest("tr.anord-linha");
       if (tr) abrirDetalhe(tr.getAttribute("data-num"));
     });
-    montado = true;
   }
-  async function abrir() {
-    if (!montado) montar();
-    $("relatorios-hub").style.display = "none";
-    $("relatorios-analiseordens").style.display = "block";
+  function ativar() {
     feedback("");
     if (!dados) carregar();
   }
-  function voltar() {
+  function desativar() {
     token++;
-    feedback("");
     $("anord-btnAnalisar").disabled = false;
-    $("relatorios-analiseordens").style.display = "none";
-    $("relatorios-hub").style.display = "block";
   }
-  return { abrir: abrir, voltar: voltar };
+  return { montar: montar, ativar: ativar, desativar: desativar };
 })();

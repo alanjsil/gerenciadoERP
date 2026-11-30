@@ -2,6 +2,7 @@
   window.Janelas = window.Janelas || {};
   var TITULOS = {
     estoque: "Estoque",
+    analiseordens: "Análise de Ordens",
     ordens: "Ordens de Produção",
     pdcompra: "Pedidos de Compra",
     pdvenda: "Pedidos de Venda",
@@ -54,6 +55,11 @@
       pdcompra: "pedidosCompra",
       cargamaquina: "cargaMaquinaSnapshot",
     };
+    // janelas sem carga de dados: sempre prontas (bolinha verde fixa)
+    ["relatorios", "config"].forEach(function (n) {
+      var d = document.getElementById("dot-" + n);
+      if (d) d.classList.add("carregado");
+    });
     for (var nomeJanela in tipos) {
       var dot = document.getElementById("dot-" + nomeJanela);
       if (!dot) continue;
@@ -207,7 +213,7 @@
     }
   }
   function iniciarShell() {
-    var JANELAS_VALIDAS = ["estoque", "ordens", "estrutura", "cargamaquina", "pdvenda", "pdcompra", "relatorios", "config"];
+    var JANELAS_VALIDAS = ["estoque", "analiseordens", "ordens", "estrutura", "cargamaquina", "pdvenda", "pdcompra", "relatorios", "config"];
     var salva = localStorage.getItem("mazi_janela_atual");
     var inicial = salva && JANELAS_VALIDAS.indexOf(salva) !== -1 ? salva : "estoque";
     WindowManager.ativarJanela(inicial);

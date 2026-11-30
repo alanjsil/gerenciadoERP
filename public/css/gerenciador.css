@@ -4086,8 +4086,11 @@ tbody tr:last-child td {
 }
 
 /* Relatórios > PPCP > Análise de Ordens */
+#janela-analiseordens .container {
+  max-width: none;
+}
 .anord-tabela {
-  min-width: 900px;
+  min-width: 0;
 }
 .anord-tabela th.num {
   text-align: right;

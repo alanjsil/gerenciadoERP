@@ -200,7 +200,7 @@ vai também para `stderr` e para `logs/erros.log`. `_ip_atual`/`_req_id` são `c
 `_req_id` (6 hex por requisição) que permite casar "Conexao Oracle aberta"/"ERRO" com a rota certa
 quando várias abas disparam ao mesmo tempo. `logs/` não é versionado.
 
-**Escrita**: o app é quase todo somente-leitura, com cinco exceções conhecidas — o Controle de Ordens (PCP/Almoxarife: `PUT /api/controle-ordens/{num_ordem}` e `POST /api/controle-ordens/limpar`, protegidos por `X-Senha-Controle`, gravam em `data/controle-ordens/<empresa_id>/ordens.json`; a limpeza semanal das ordens já encerradas roda por `ao_iniciar`), o Calendário de
+**Escrita**: o app é quase todo somente-leitura, com seis exceções conhecidas (a sexta, o Consumo de Componentes, é a única que grava no Oracle — ver o parágrafo próprio abaixo) — o Controle de Ordens (PCP/Almoxarife: `PUT /api/controle-ordens/{num_ordem}` e `POST /api/controle-ordens/limpar`, protegidos por `X-Senha-Controle`, gravam em `data/controle-ordens/<empresa_id>/ordens.json`; a limpeza semanal das ordens já encerradas roda por `ao_iniciar`), o Calendário de
 Máquinas (`POST /api/calendario-maquinas/gerar`, `DELETE /api/calendario-maquinas/snaps/{id}`, `PUT /api/calendario-maquinas/itens` e `PUT /api/calendario-maquinas/precos`, todos com senha,
 gravam só em `data/calendario-maquinas/<empresa_id>/`; ver o parágrafo do Calendário de Máquinas abaixo), `PUT
 /api/carga-maquina/config` (grava `data/carga-maquina/config.json` em disco; até 2026-10-08 ficava no `config.json` da raiz — a migração automática já rodou e foi removida em 2026-10-09; escrita atômica via arquivo temporário +
@@ -279,6 +279,25 @@ a tabela não a grava. Funciona para OFs planejadas (`OFP`, ~99%) mas falha com 
 na coluna do `WHERE`** (`TO_CHAR(NUM_ORDEM)` impedia o índice único `EMPR_ID+NUM_ORDEM` de `TORDENS` e cada lote
 varria a tabela); converta o bind. Detalhes, números medidos e ideias em
 `Claude outputs/funcao-relatorio-origem-mrp.md`.
+
+**Consumo de Componentes da OF (Relatórios > PPCP, provisório; desde 2026-11-30)**: equivale à FEST0111 do ERP — o
+usuário aponta uma OF e consome (requisição planejada, `TMOV_ESTQ.TMVES_ID` 110, saída) componentes que já saíram do
+almoxarifado; não baixa produção. **É a única rota que grava no ERP** (sexta exceção da regra de escrita): usa um usuário
+Oracle próprio, `MAZI_CONSUMO` (`criar_user_consumo_mazi.sql`, também no fim de `criar_user_gerenciador_mazi.sql`), num
+pool pequeno (1–3) criado na primeira gravação, configurado por `DB_CONSUMO_USER`/`DB_CONSUMO_PASSWORD` no `.env` (sem
+elas o `POST` responde 503). Rotas (`main.py`, região `Rotas: Consumo de componentes da OF`): `GET
+/api/consumo-componentes/ordem?num_ordem=` (demandas `TIPO_DEMANDA='DD'` com requisitado/pendente/estoque total) e `POST
+/api/consumo-componentes/consumir` (`{demandaId, qtde, usuario, token}`; senha do PCP **ou** do almoxarife em
+`X-Senha-Controle`). A gravação **não** faz INSERT/UPDATE em tabela: um bloco PL/SQL chama os pacotes oficiais
+`FOCCO3I.DB_MAN_DEMANDAS` (`DO_LOCK`/`LOAD`/`DO_UPDATE`) e `FOCCO3I.DB_EST_MOV_ESTQ.DO_INSERT`; as triggers do ERP fazem
+saldo/custo, `QTDE_PENDENTE` e o bloqueio de estoque negativo (volta ORA-20999 com o texto entre `¬`, que a rota limpa e
+devolve como 409). O pacote não gera `ID`/`DT_SIST`/`LCTO`: o bloco usa `SEQ_ID_TMOV_ESTQ`/`SEQ_LCTO_MOV_ESTQ`. `ITESTQ_ID`
+= `TITENS_ESTOQUE.ID` do `ITEMPR_ID` do `ITPL_ID` da demanda. Token de idempotência em memória (300 s) evita duplo clique.
+Estorno fica na FEST0123 do ERP. Validado **só na homologação** (script equivalente ao ERP, bordas: item configurável,
+saldo insuficiente, qtde > pendente); **não testar gravação contra produção**. Ainda não testado: item que aceita estoque
+negativo, vários almoxarifados na mesma OF, OFE, concorrência com o ERP aberto. Front: `public/js/janelas/relatorios-consumo.js`
+(`window.RelatorioConsumo`). Testes offline: `tests/test_consumo_componentes.py`. Doc completo no projeto:
+`funcao-consumo-componentes.md`.
 
 Coisas importantes que não ficam óbvias lendo um endpoint isolado:
 
