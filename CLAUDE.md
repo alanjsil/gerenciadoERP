@@ -311,8 +311,11 @@ não sai do servidor), `GET /api/consumo-componentes/demanda?qr=` (valida e devo
 `POST /api/consumo-componentes/senha` (o app confere a senha); `/consumir` aceita `qr` e, com ele, usa a demanda e a
 empresa do QR. Testes offline: `tests/test_etiquetas_qr.py`.
 O app `apk-baixa/` (Kotlin, pacote `br.com.getsu.baixa`, nome "MAZI Baixa", leitor `zxing-android-embedded`) tem a
-versão de celular (`/m`) num WebView como tela inicial e a tela nativa de Baixa: digitar a OF -> lista dos
-componentes -> prévia com quantidade editável -> baixa, ou Ler QR (abre a OF da etiqueta já no componente). Token
+versão de celular (`/m`) num WebView como tela inicial (`PainelActivity`, ponte `MaziApp` — ver "Modo app" no
+Frontend mobile), a tela Configurar (servidor, operador, senha, **empresa e tema do app inteiro**) e a tela nativa de
+Baixa (aberta pelo botão Baixa do rodapé da página): digitar a OF -> lista dos componentes -> prévia com quantidade
+editável -> baixa, ou Ler QR (abre a OF da etiqueta já no componente). As telas nativas são montadas em código com a
+mesma paleta do `mobile.css` (`Paleta`/`Ui` em `Ui.kt`; mudou cor lá, mude aqui). Token
 por diálogo de baixa (repetir depois de erro de rede não duplica). Servidor só http: o app troca `https://` por
 `http://` (`usesCleartextTraffic`). Build: Gradle 8.13 + JDK **21** (o Gradle não roda no 25) + build-tools 36:
 `$env:JAVA_HOME="C:\Program Files\Eclipse Adoptium\jdk-21.0.13.10002-hotspot"; & D:\platform-tools\gradle\bin\gradle.bat -p apk-baixa assembleDebug`.
@@ -520,9 +523,10 @@ Não usa IndexedDB nem `MaziIndex` — cada aba guarda o que carregou numa vari�
 Quatro abas na barra de baixo, cada uma seguindo a mesma forma (um objeto de estado com os dados
 crus, `<x>DeApi()` pra normalizar, `filtrar<X>()` pros filtros do topo, `carregar<X>()` pro fetch):
 
-- **OF** (aba inicial do menu, `data-view="ordens"`) — `/api/ordens-producao/listar` + `/api/ordens-producao/detalhe` (roteiro com apontamentos e componentes da ordem); filtro por centro de trabalho. Só leitura.
+- **OF** (aba inicial do menu, `data-view="ordens"`) — `/api/ordens-producao/listar` + `/api/ordens-producao/detalhe` (roteiro com apontamentos e componentes da ordem); só a busca (o filtro de centro de trabalho saiu em 2026-11-30). Só leitura.
 - **Estoque** — `/api/estoque/saldo`, agrupado por código quando nenhum almoxarifado está
-  selecionado (mesma regra do `agruparPorCod` da janela desktop).
+  selecionado (mesma regra do `agruparPorCod` da janela desktop). Só o filtro de almoxarifado (a categoria
+  saiu em 2026-11-30); o escolhido fica no `localStorage` por empresa (`mazi_mobile_almox_<empresa>`).
 - **Compras** — `/api/pedidos-compra/listar`, achatado em uma linha por item de pedido em aberto e
   reagrupado na exibição: "por item" (todo pedido aberto do mesmo código junto) ou "por pedido".
   Ordena pela entrega mais crítica e, em empate, pelo maior valor pendente.
@@ -553,8 +557,14 @@ Outras coisas que não se deduzem lendo um trecho isolado:
 - `font-size: 16px` nos inputs de busca é proposital: abaixo disso o Chrome Android dá zoom ao
   focar o campo.
 - **Sem PWA desde 2026-11-30** (`sw.js`, `manifest.webmanifest` e `pwa.js` removidos): o PWA não instalava
-  sem https. A versão de celular é aberta pelo app Android `apk-baixa/` (ver "App Android" abaixo), num
+  sem https. A versão de celular é aberta pelo app Android `apk-baixa/` (ver o parágrafo das Etiquetas/App), num
   WebView em `<servidor>/m`; no navegador `/m` continua funcionando igual.
+- **Modo app** (`window.MaziApp` existe, injetado pelo `PainelActivity`): o `<head>` põe `html.em-app` e pega o
+  tema de `MaziApp.tema()`; `empresaId()` lê `MaziApp.empresaId()` (empresa e tema são escolhidos na tela
+  Configurar do app, não na página); a linha de título/empresa/atualizar/menu some (`html.em-app .m-topo-linha`)
+  e o título da aba vai para a barra do app (`MaziApp.titulo`); o 5º botão do rodapé, `#m-abaBaixa`, só aparece
+  no app e chama `MaziApp.abrirBaixa()`. O "Atualizar" do menu ⋮ do app chama `window.MaziMobile.atualizar()`.
+  Por isso o clique das abas usa `.m-aba[data-view]` (o botão Baixa não é uma view).
 
 ### Fluxo de dado
 

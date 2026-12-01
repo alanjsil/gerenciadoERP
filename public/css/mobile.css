@@ -86,6 +86,16 @@ button {
   padding: calc(8px + var(--safe-t)) 12px 6px;
   border-bottom: 1px solid var(--border);
 }
+/* No app Android a barra do próprio app faz esse papel (título, Atualizar, Configurar). */
+html.em-app .m-topo-linha {
+  display: none;
+}
+html.em-app .m-topo {
+  padding-top: 8px;
+}
+.m-aba[hidden] {
+  display: none;
+}
 .m-topo-linha {
   display: flex;
   align-items: center;
@@ -225,7 +235,7 @@ button {
 }
 .m-selects {
   display: grid;
-  grid-template-columns: 1fr 1.4fr;
+  grid-template-columns: 1fr; /* só o almoxarifado (a categoria do Estoque saiu em 2026-11-30) */
   gap: 8px;
 }
 .m-selects select {

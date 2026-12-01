@@ -77,8 +77,11 @@
       t = setTimeout(fn, ms);
     };
   }
+  // Ponte com o app Android (PainelActivity.addJavascriptInterface): empresaId(), tema(), titulo(t), abrirBaixa().
+  // No navegador não existe e a página funciona como sempre (empresa/tema no localStorage, barra própria).
+  var APP = window.MaziApp || null;
   function empresaId() {
-    var v = Number(lsGet(EMPRESA_KEY));
+    var v = Number(APP ? APP.empresaId() : lsGet(EMPRESA_KEY));
     return EMPRESAS.some(function (e) {
       return e.id === v;
     })
@@ -227,12 +230,9 @@
     alvo.innerHTML = '<div class="m-skel"></div><div class="m-skel"></div><div class="m-skel"></div><div class="m-skel"></div>';
   }
   var estoque = { itens: null, almoxes: [], exibidos: [], soCodigo: !1, carregando: !1, atualizadoEm: null };
-  function catAlmox(cod) {
-    var n = parseInt(cod, 10);
-    if (isNaN(n)) return "outros";
-    if (n === 900) return "inativo";
-    if (n >= 902) return "externo";
-    return "interno";
+  // Depósito escolhido fica salvo por empresa (o código de almoxarifado é da empresa).
+  function almoxKey() {
+    return "mazi_mobile_almox_" + empresaId();
   }
   function estoqueDeApi(data) {
     var ix = {};
@@ -254,7 +254,6 @@
         almox: r[ix.COD_ALMOX],
         almoxD: r[ix.DES_ALMOX] || "",
         mascara: r[ix.MASCARA] || "",
-        cat: catAlmox(r[ix.COD_ALMOX]),
         _cod: String(cod).toLowerCase(),
         _busca: (cod + " " + desc).toLowerCase(),
       };
@@ -263,7 +262,7 @@
   function montarFiltrosEstoque() {
     var mapa = {};
     estoque.itens.forEach(function (i) {
-      var g = mapa[i.almox] || (mapa[i.almox] = { cod: i.almox, desc: i.almoxD, valor: 0, cat: i.cat });
+      var g = mapa[i.almox] || (mapa[i.almox] = { cod: i.almox, desc: i.almoxD, valor: 0 });
       g.valor += i.valor;
     });
     estoque.almoxes = Object.keys(mapa)
@@ -273,40 +272,17 @@
       .sort(function (a, b) {
         return b.valor - a.valor;
       });
-    var cats = { interno: "Internos", externo: "Externos", inativo: "Inativos" };
-    var selCat = $("e-cat");
-    var catAtual = selCat.value;
-    selCat.innerHTML =
-      '<option value="">Todas categorias</option>' +
-      Object.keys(cats)
-        .filter(function (k) {
-          return estoque.almoxes.some(function (a) {
-            return a.cat === k;
-          });
-        })
-        .map(function (k) {
-          return '<option value="' + k + '">' + cats[k] + "</option>";
-        })
-        .join("");
-    selCat.value = catAtual;
-    montarSelectAlmox();
-  }
-  function montarSelectAlmox() {
-    var cat = $("e-cat").value;
     var sel = $("e-almox");
-    var atual = sel.value;
+    var salvo = lsGet(almoxKey()) || "";
     sel.innerHTML =
       '<option value="">Todos almoxarifados</option>' +
       estoque.almoxes
-        .filter(function (a) {
-          return !cat || a.cat === cat;
-        })
         .map(function (a) {
           return '<option value="' + esc(a.cod) + '">' + esc(a.desc || a.cod) + "</option>";
         })
         .join("");
-    sel.value = atual;
-    if (sel.value !== atual) sel.value = "";
+    sel.value = salvo;
+    if (sel.value !== salvo) sel.value = ""; // depósito salvo sumiu (sem saldo hoje): mostra todos, mas não apaga a escolha
   }
   function agruparPorCod(itens) {
     var g = {},
@@ -338,10 +314,8 @@
   function filtrarEstoque() {
     if (!estoque.itens) return;
     var q = $("e-busca").value.trim().toLowerCase();
-    var cat = $("e-cat").value;
     var almox = $("e-almox").value;
     var fil = estoque.itens.filter(function (i) {
-      if (cat && i.cat !== cat) return !1;
       if (almox && String(i.almox) !== almox) return !1;
       if (q && (estoque.soCodigo ? i._cod : i._busca).indexOf(q) === -1) return !1;
       return !0;
@@ -1240,38 +1214,10 @@
       return o;
     });
   }
-  function montarSelectCentros() {
-    var mapa = {};
-    ordens.itens.forEach(function (o) {
-      o.centros.forEach(function (c) {
-        mapa[c.cod] = c.desc || "";
-      });
-    });
-    var sel = $("o-centro");
-    var atual = sel.value;
-    sel.innerHTML =
-      '<option value="">Todos os centros</option>' +
-      Object.keys(mapa)
-        .sort()
-        .map(function (k) {
-          return '<option value="' + esc(k) + '">' + esc(k + (mapa[k] ? " — " + mapa[k] : "")) + "</option>";
-        })
-        .join("");
-    sel.value = atual;
-    if (sel.value !== atual) sel.value = "";
-  }
   function filtrarOrdens() {
     if (!ordens.itens) return;
     var q = $("o-busca").value.trim().toLowerCase();
-    var centro = $("o-centro").value;
     var base = ordens.itens.filter(function (o) {
-      if (
-        centro &&
-        !o.centros.some(function (c) {
-          return c.cod === centro;
-        })
-      )
-        return !1;
       if (q && (ordens.soCodigo ? o._cod : o._busca).indexOf(q) === -1) return !1;
       return !0;
     });
@@ -1361,7 +1307,6 @@
       var data = await api("/api/ordens-producao/listar?empresa_id=" + empresaId());
       ordens.itens = ordensDeApi(data);
       ordens.atualizadoEm = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-      montarSelectCentros();
       if (view === "ordens") filtrarOrdens();
     } catch (e) {
       if (!ordens.itens) {
@@ -1545,7 +1490,7 @@
   }
   var VIEWS = {
     ordens: {
-      titulo: '<i class="fa-solid fa-industry"></i> OF',
+      titulo: '<i class="fa-solid fa-industry"></i> Ordens de Produção',
       secao: "m-viewOrdens",
       filtros: "m-filtrosOrdens",
       lista: "o-lista",
@@ -1557,7 +1502,6 @@
       },
       limpar: function () {
         ordens.itens = null;
-        $("o-centro").value = "";
       },
     },
     compras: {
@@ -1587,9 +1531,7 @@
         return !!estoque.itens;
       },
       limpar: function () {
-        estoque.itens = null;
-        $("e-cat").value = "";
-        $("e-almox").value = "";
+        estoque.itens = null; // o depósito salvo é por empresa: a troca de empresa já lê a escolha da outra
       },
     },
     estrutura: {
@@ -1634,6 +1576,11 @@
     resetLista();
     var cfg = VIEWS[v];
     $("m-titulo").innerHTML = cfg.titulo;
+    if (APP) {
+      try {
+        APP.titulo(cfg.titulo.replace(/<[^>]*>/g, "").trim()); // título da aba na barra do app
+      } catch (e) {}
+    }
     $("m-resumo").innerHTML = "";
     estado("");
     window.scrollTo(0, 0);
@@ -1681,7 +1628,14 @@
       });
       ativarView(view);
     });
-    document.querySelectorAll(".m-aba").forEach(function (b) {
+    if (APP) {
+      var bBaixa = $("m-abaBaixa");
+      bBaixa.hidden = !1;
+      bBaixa.addEventListener("click", function () {
+        APP.abrirBaixa();
+      });
+    }
+    document.querySelectorAll(".m-aba[data-view]").forEach(function (b) {
       b.addEventListener("click", function () {
         if (b.dataset.view !== view) ativarView(b.dataset.view);
         else window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1696,11 +1650,10 @@
       $("e-busca").placeholder = estoque.soCodigo ? "Buscar só no código..." : "Código ou descrição...";
       filtrarEstoque();
     });
-    $("e-cat").addEventListener("change", function () {
-      montarSelectAlmox();
+    $("e-almox").addEventListener("change", function () {
+      lsSet(almoxKey(), this.value);
       filtrarEstoque();
     });
-    $("e-almox").addEventListener("change", filtrarEstoque);
     $("e-lista").addEventListener("click", function (e) {
       var c = e.target.closest(".m-card");
       if (c) abrirItemEstoque(estoque.exibidos[Number(c.dataset.i)]);
@@ -1747,12 +1700,11 @@
       $("o-busca").placeholder = ordens.soCodigo ? "Buscar só no código do item..." : "Ordem, código ou descrição...";
       filtrarOrdens();
     });
-    $("o-centro").addEventListener("change", filtrarOrdens);
     $("o-lista").addEventListener("click", function (e) {
       var c = e.target.closest(".m-card");
       if (c) abrirOrdem(ordens.exibidos[Number(c.dataset.i)]);
     });
-    ["o-busca", "f-busca", "e-busca", "c-busca", "s-busca"].forEach(function (id) {
+    ["o-busca", "e-busca", "c-busca", "s-busca"].forEach(function (id) {
       $(id).addEventListener("keydown", function (e) {
         if (e.key === "Enter") this.blur();
       });
@@ -1787,5 +1739,11 @@
     });
     ativarView(view);
   }
+  // O app chama window.MaziMobile.atualizar() pelo item "Atualizar" do menu ⋮ (recarrega a aba aberta).
+  window.MaziMobile = {
+    atualizar: function () {
+      recarregarAtual();
+    },
+  };
   iniciar();
 })();

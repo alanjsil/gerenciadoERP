@@ -19,10 +19,17 @@ class Config(ctx: Context) {
     var senha: String
         get() = p.getString("senha", "") ?: ""
         set(v) = p.edit().putString("senha", v).apply()
-    /** Empresa da baixa por número de OF (a leitura do QR usa a empresa gravada na etiqueta). */
+    /** Empresa do app inteiro: versão de celular e baixa por nº de OF (a leitura do QR usa a da etiqueta). */
     var empresaId: Int
         get() = p.getInt("empresa_id", 1)
         set(v) = p.edit().putInt("empresa_id", v).apply()
+    var empresaNome: String
+        get() = p.getString("empresa_nome", "") ?: ""
+        set(v) = p.edit().putString("empresa_nome", v).apply()
+    /** "dark" ou "light" - os mesmos valores de mazi_tema da página. */
+    var tema: String
+        get() = p.getString("tema", "dark") ?: "dark"
+        set(v) = p.edit().putString("tema", v).apply()
     val completa: Boolean get() = servidor.isNotEmpty() && operador.isNotEmpty() && senha.isNotEmpty()
 }
 

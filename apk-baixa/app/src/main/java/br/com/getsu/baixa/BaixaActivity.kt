@@ -1,25 +1,22 @@
 package br.com.getsu.baixa
 
+import android.app.Dialog
 import android.content.Intent
 import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.ColorDrawable
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Bundle
+import android.text.InputType
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputMethodManager
-import android.widget.AdapterView
-import android.widget.ArrayAdapter
-import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
@@ -34,7 +31,9 @@ import kotlin.concurrent.thread
  * Dois caminhos que dão no mesmo diálogo de prévia + quantidade editável + Baixar:
  *  - digitar a OF -> lista dos componentes -> tocar em um -> baixar; a lista recarrega e segue o próximo;
  *  - Ler QR da etiqueta -> carrega a lista da OF da etiqueta e já abre o componente dela.
+ * A empresa da busca por número é a de Configurar; a do QR é a gravada na etiqueta.
  * O token é gerado a cada diálogo aberto: tocar "Baixar" de novo depois de um erro de rede não duplica.
+ * Visual: mesma paleta e cartões da versão de celular (Paleta/Ui em Ui.kt).
  */
 class BaixaActivity : AppCompatActivity() {
 
@@ -44,15 +43,16 @@ class BaixaActivity : AppCompatActivity() {
     )
 
     private lateinit var cfg: Config
-    private lateinit var spEmpresa: Spinner
-    private lateinit var edOrdem: EditText
+    private lateinit var ui: Ui
+    private val p get() = ui.p
+    private lateinit var edOrdem: android.widget.EditText
     private lateinit var txMsg: TextView
-    private lateinit var txCab: TextView
+    private lateinit var cab: LinearLayout
     private lateinit var lista: LinearLayout
+    private lateinit var scroll: ScrollView
 
-    private var empresaIds = listOf<Int>()
-    private var ordemAtual: String? = null     // nº da OF mostrada
-    private var empresaOrdem = 1                // empresa da OF mostrada
+    private var ordemAtual: String? = null
+    private var empresaOrdem = 1
     private var ordemEncerrada = false
     private var consumoAtivo = true
     private var comps = listOf<Comp>()
@@ -66,22 +66,11 @@ class BaixaActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_baixa)
-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
-        title = "Baixa de componentes"
         cfg = Config(this)
-        spEmpresa = findViewById(R.id.spEmpresa)
-        edOrdem = findViewById(R.id.edOrdem)
-        txMsg = findViewById(R.id.txMsg)
-        txCab = findViewById(R.id.txCab)
-        lista = findViewById(R.id.lista)
-
-        findViewById<Button>(R.id.btBuscar).setOnClickListener { buscarDigitada() }
-        findViewById<Button>(R.id.btLer).setOnClickListener { abrirLeitor() }
-        edOrdem.setOnEditorActionListener { _, acao, _ ->
-            if (acao == EditorInfo.IME_ACTION_SEARCH) { buscarDigitada(); true } else false
-        }
-        carregarEmpresas()
+        ui = Ui(this, Paleta.de(this))
+        supportActionBar?.setDisplayHomeAsUpEnabled(true)
+        pintarBarras(p, "Baixa de componentes")
+        montarTela()
     }
 
     override fun onSupportNavigateUp(): Boolean {
@@ -96,49 +85,60 @@ class BaixaActivity : AppCompatActivity() {
 
     private fun api() = Api(cfg.servidor, cfg.senha)
 
+    // ---- tela -----------------------------------------------------------------------------------------
+    private fun montarTela() {
+        val raiz = ui.coluna().apply {
+            setBackgroundColor(p.bg)
+            setPadding(ui.dp(12), ui.dp(12), ui.dp(12), 0)
+        }
+        // busca (como o .m-busca da página) + botões
+        edOrdem = ui.campo("Nº da OF", 20f).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            filters = arrayOf(android.text.InputFilter.LengthFilter(12))
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setOnEditorActionListener { _, acao, _ ->
+                if (acao == EditorInfo.IME_ACTION_SEARCH) { buscarDigitada(); true } else false
+            }
+        }
+        val linha = ui.linha()
+        linha.addView(edOrdem, LinearLayout.LayoutParams(0, -2, 1f))
+        linha.addView(ui.botao("Buscar").apply { setOnClickListener { buscarDigitada() } },
+            LinearLayout.LayoutParams(-2, ui.dp(52)).apply { marginStart = ui.dp(8) })
+        raiz.addView(linha)
+        raiz.addView(ui.botao("▣  Ler QR da etiqueta", primario = true).apply { setOnClickListener { abrirLeitor() } },
+            LinearLayout.LayoutParams(-1, ui.dp(52)).apply { topMargin = ui.dp(8) })
+
+        val emp = cfg.empresaNome.ifEmpty { "Empresa ${cfg.empresaId}" }
+        txMsg = ui.texto("$emp · digite a OF ou leia a etiqueta.", 13.5f, p.text2)
+        raiz.addView(txMsg, ui.lp(topo = 8, baixo = 4))
+
+        lista = ui.coluna().apply { setPadding(0, 0, 0, ui.dp(24)) }
+        cab = ui.coluna().apply { visibility = View.GONE }
+        val conteudo = ui.coluna()
+        conteudo.addView(cab, ui.lp(baixo = 10))
+        conteudo.addView(lista)
+        scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(conteudo)
+        }
+        raiz.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = ui.dp(4) })
+        setContentView(raiz)
+    }
+
     private fun mensagem(texto: String, cor: Int) {
         txMsg.setTextColor(cor)
         txMsg.text = texto
-    }
-
-    // ---- empresa ----------------------------------------------------------------------------------
-    private fun carregarEmpresas() {
-        thread {
-            val nomes = mutableListOf<String>()
-            val ids = mutableListOf<Int>()
-            try {
-                val arr = api().empresas()
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    ids.add(o.getInt("id"))
-                    nomes.add("Empresa ${o.getInt("id")} · ${o.optString("nome")}")
-                }
-            } catch (e: Exception) {
-                ids.add(cfg.empresaId)
-                nomes.add("Empresa ${cfg.empresaId}")
-            }
-            runOnUiThread {
-                empresaIds = ids
-                spEmpresa.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, nomes)
-                spEmpresa.setSelection(ids.indexOf(cfg.empresaId).coerceAtLeast(0))
-                spEmpresa.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                    override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
-                        cfg.empresaId = empresaIds[pos]
-                    }
-                    override fun onNothingSelected(p: AdapterView<*>?) {}
-                }
-            }
-        }
     }
 
     // ---- carga da OF ------------------------------------------------------------------------------
     private fun buscarDigitada() {
         val num = edOrdem.text.toString().filter { it.isDigit() }
         if (num.isEmpty()) {
-            mensagem("Digite o número da OF.", Color.RED)
+            mensagem("Digite o número da OF.", p.redText)
             return
         }
-        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(edOrdem.windowToken, 0)
+        esconderTeclado(edOrdem)
         carregarOrdem(num, cfg.empresaId, null)
     }
 
@@ -146,7 +146,7 @@ class BaixaActivity : AppCompatActivity() {
     private fun carregarOrdem(num: String, empresa: Int, depois: (() -> Unit)?) {
         if (ocupado) return
         ocupado = true
-        mensagem("Carregando OF $num…", Color.DKGRAY)
+        mensagem("Carregando OF $num…", p.text2)
         thread {
             try {
                 val j = api().ordem(num, empresa)
@@ -159,7 +159,7 @@ class BaixaActivity : AppCompatActivity() {
                 runOnUiThread {
                     ocupado = false
                     bipErro()
-                    mensagem(erroTexto(e), Color.RED)
+                    mensagem(erroTexto(e), p.redText)
                 }
             }
         }
@@ -167,19 +167,29 @@ class BaixaActivity : AppCompatActivity() {
 
     private fun mostrarOrdem(num: String, empresa: Int, j: JSONObject) {
         val manterScroll = num == ordemAtual
-        val scroll = findViewById<ScrollView>(R.id.scroll).scrollY
+        val y = scroll.scrollY
         ordemAtual = num
         empresaOrdem = empresa
         edOrdem.setText(num)
         consumoAtivo = j.optBoolean("consumoAtivo", true)
-        val cab = j.getJSONObject("cabecalho")
-        ordemEncerrada = cab.optInt("final") == 1
-        val masc = cab.optString("mascara").takeIf { it.isNotEmpty() && it != "null" }
-        txCab.text = "OF ${cab.optString("numOrdem")} (${cab.optString("tipoOrdem")})" +
-            (if (ordemEncerrada) " · ENCERRADA" else "") +
-            "\n${cab.optString("codItem")} · ${cab.optString("descricao")}" + (masc?.let { "\n$it" } ?: "") +
-            "\nQtde ${fmt.format(cab.optDouble("qtde", 0.0))} · pendente ${fmt.format(cab.optDouble("qtdePendente", 0.0))}"
-        txCab.visibility = View.VISIBLE
+        val c = j.getJSONObject("cabecalho")
+        ordemEncerrada = c.optInt("final") == 1
+        val masc = c.optString("mascara").takeIf { it.isNotEmpty() && it != "null" }
+
+        // cabeçalho da OF (cartão com borda de destaque, como o card da aba OF)
+        cab.removeAllViews()
+        cab.background = ui.fundo(p.card, 14, p.border)
+        cab.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
+        val topo = ui.linha()
+        topo.addView(ui.texto("OF ${c.optString("numOrdem")}", 18f, p.heading, true), LinearLayout.LayoutParams(0, -2, 1f))
+        topo.addView(chip(c.optString("tipoOrdem") + if (ordemEncerrada) " · encerrada" else "",
+            if (ordemEncerrada) p.redText else p.accent, if (ordemEncerrada) p.redSoft else p.accentSoft))
+        cab.addView(topo)
+        cab.addView(ui.texto(c.optString("codItem"), 15f, p.text, true), ui.lp(topo = 4))
+        cab.addView(ui.texto(c.optString("descricao") + (masc?.let { "\n$it" } ?: ""), 13f, p.text2))
+        cab.addView(ui.texto("Qtde ${fmt.format(c.optDouble("qtde", 0.0))} · pendente ${fmt.format(c.optDouble("qtdePendente", 0.0))}",
+            13f, p.text2), ui.lp(topo = 4))
+        cab.visibility = View.VISIBLE
 
         val cols = j.getJSONArray("columns")
         val ix = HashMap<String, Int>()
@@ -188,8 +198,8 @@ class BaixaActivity : AppCompatActivity() {
         val novos = mutableListOf<Comp>()
         for (i in 0 until rows.length()) {
             val r = rows.getJSONArray(i)
-            fun s(c: String) = r.opt(ix[c] ?: -1)?.takeIf { it != JSONObject.NULL }?.toString() ?: ""
-            fun d(c: String) = s(c).toDoubleOrNull() ?: 0.0
+            fun s(k: String) = r.opt(ix[k] ?: -1)?.takeIf { it != JSONObject.NULL }?.toString() ?: ""
+            fun d(k: String) = s(k).toDoubleOrNull() ?: 0.0
             novos.add(
                 Comp(
                     s("DEMANDA_ID").toDouble().toLong(), s("COD_ITEM"), s("DESC_TECNICA"), s("MASCARA"), s("ALMOX"),
@@ -201,55 +211,56 @@ class BaixaActivity : AppCompatActivity() {
         desenharLista()
         val faltam = comps.count { it.pend > 0 && !it.final }
         when {
-            !consumoAtivo -> mensagem("Baixa desativada no servidor (só consulta).", Color.RED)
-            ordemEncerrada -> mensagem("OF encerrada: não aceita baixa.", Color.RED)
-            comps.isEmpty() -> mensagem("A OF não tem componentes.", Color.DKGRAY)
-            faltam == 0 -> mensagem("Todos os componentes já foram baixados.", Color.rgb(0, 120, 0))
-            else -> mensagem("$faltam de ${comps.size} componentes a baixar. Toque em um para baixar.", Color.DKGRAY)
+            !consumoAtivo -> mensagem("Baixa desativada no servidor (só consulta).", p.redText)
+            ordemEncerrada -> mensagem("OF encerrada: não aceita baixa.", p.redText)
+            comps.isEmpty() -> mensagem("A OF não tem componentes.", p.text2)
+            faltam == 0 -> mensagem("Todos os componentes já foram baixados.", p.green)
+            else -> mensagem("$faltam de ${comps.size} componentes a baixar · toque em um para baixar.", p.text2)
         }
-        if (manterScroll) findViewById<ScrollView>(R.id.scroll).post { findViewById<ScrollView>(R.id.scroll).scrollTo(0, scroll) }
+        if (manterScroll) scroll.post { scroll.scrollTo(0, y) }
     }
 
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun chip(t: String, cor: Int, fundo: Int) = ui.texto(t, 12f, cor, true).apply {
+        background = ui.fundo(fundo, 20)
+        setPadding(ui.dp(9), ui.dp(3), ui.dp(9), ui.dp(3))
+    }
 
     private fun desenharLista() {
         lista.removeAllViews()
         for (c in comps) {
             val aberto = c.pend > 0 && !c.final
             val falta = aberto && c.estoque < c.pend
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(12), dp(10), dp(12), dp(10))
-                background = GradientDrawable().apply {
-                    cornerRadius = dp(4).toFloat()
-                    setColor(if (aberto) Color.WHITE else Color.rgb(236, 239, 242))
-                    setStroke(dp(if (aberto) 2 else 1), if (falta) Color.rgb(200, 60, 45) else Color.rgb(203, 211, 218))
+            val card = ui.coluna().apply {
+                setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
+                background = ui.fundo(if (aberto) p.card else p.surface, 14, p.border)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { abrirBaixa(c, null) }
+            }
+            if (falta) {
+                // faixa vermelha à esquerda, como o .m-card.atrasada da página
+                card.background = android.graphics.drawable.LayerDrawable(arrayOf(
+                    ui.fundo(p.red, 14), ui.fundo(p.card, 14, p.border),
+                )).apply { setLayerInset(1, ui.dp(4), 0, 0, 0) }
+            }
+            val topo = ui.linha()
+            topo.addView(ui.texto(c.cod, 16.5f, if (aberto) p.heading else p.text2, true), LinearLayout.LayoutParams(0, -2, 1f))
+            topo.addView(
+                when {
+                    !aberto -> chip("✓ baixado", p.green, p.greenSoft)
+                    falta -> chip("estoque baixo", p.redText, p.redSoft)
+                    else -> chip("a baixar", p.accent, p.accentSoft)
                 }
-                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }
-            }
-            val topo = TextView(this).apply {
-                text = c.cod + if (aberto) "" else "   ✓ baixado"
-                textSize = 18f
-                setTypeface(typeface, Typeface.BOLD)
-                setTextColor(if (aberto) Color.rgb(18, 32, 43) else Color.rgb(31, 122, 58))
-            }
-            val desc = TextView(this).apply {
-                text = c.desc + if (c.masc.isNotEmpty()) "\n${c.masc}" else ""
-                textSize = 13f
-                setTextColor(Color.rgb(91, 107, 120))
-            }
-            val qtds = TextView(this).apply {
-                text = "Pendente ${fmt.format(c.pend)} de ${fmt.format(c.qtde)} ${c.um} · estoque ${fmt.format(c.estoque)}" +
-                    if (falta) "  (estoque insuficiente)" else ""
-                textSize = 14f
-                setTextColor(if (falta) Color.rgb(164, 40, 28) else Color.rgb(18, 32, 43))
-                setPadding(0, dp(4), 0, 0)
-            }
+            )
             card.addView(topo)
-            card.addView(desc)
-            card.addView(qtds)
-            card.setOnClickListener { abrirBaixa(c, null) }
-            lista.addView(card)
+            card.addView(ui.texto(c.desc + if (c.masc.isNotEmpty()) "\n${c.masc}" else "", 13f, p.text2), ui.lp(topo = 2))
+            // linha de números (como .m-est-linha)
+            val nums = ui.linha()
+            nums.addView(ui.texto("${fmt.format(c.pend)} ${c.um}", 19f, if (aberto) p.text else p.text2, true))
+            nums.addView(ui.texto("  pendente de ${fmt.format(c.qtde)}", 13f, p.text2), LinearLayout.LayoutParams(0, -2, 1f))
+            nums.addView(ui.texto("estoque ${fmt.format(c.estoque)}", 13f, if (falta) p.redText else p.text2, falta))
+            card.addView(nums, ui.lp(topo = 6))
+            lista.addView(card, ui.lp(baixo = 8))
         }
     }
 
@@ -271,7 +282,7 @@ class BaixaActivity : AppCompatActivity() {
     private fun lerQr(qr: String) {
         if (ocupado) return
         ocupado = true
-        mensagem("Consultando etiqueta…", Color.DKGRAY)
+        mensagem("Consultando etiqueta…", p.text2)
         thread {
             try {
                 val d = api().demanda(qr) // valida a assinatura e diz de qual OF/empresa é
@@ -282,98 +293,118 @@ class BaixaActivity : AppCompatActivity() {
                     ocupado = false
                     carregarOrdem(num, emp) {
                         val c = comps.firstOrNull { it.demandaId == demId }
-                        if (c != null) abrirBaixa(c, qr) else mensagem("Componente da etiqueta não está mais na OF $num.", Color.RED)
+                        if (c != null) abrirBaixa(c, qr) else mensagem("Componente da etiqueta não está mais na OF $num.", p.redText)
                     }
                 }
             } catch (e: Exception) {
                 runOnUiThread {
                     ocupado = false
                     bipErro()
-                    mensagem(erroTexto(e), Color.RED)
+                    mensagem(erroTexto(e), p.redText)
                 }
             }
         }
     }
 
-    // ---- prévia + baixa -------------------------------------------------------------------------------
+    // ---- prévia + baixa (diálogo no estilo do bottom sheet da página) ---------------------------------
+    private fun novoDialogo(conteudo: View): Dialog = Dialog(this).apply {
+        setContentView(conteudo)
+        window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        window?.setLayout((resources.displayMetrics.widthPixels * 0.92).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+    }
+
+    private fun caixaDialogo() = ui.coluna(18).apply { background = ui.fundo(p.card, 20, p.border) }
+
+    private fun aviso(titulo: String, texto: String) {
+        val box = caixaDialogo()
+        box.addView(ui.texto(titulo, 17f, p.heading, true))
+        box.addView(ui.texto(texto, 15f, p.text), ui.lp(topo = 8))
+        val dlg = novoDialogo(box)
+        box.addView(ui.botao("OK").apply { setOnClickListener { dlg.dismiss() } }, ui.lp(topo = 16))
+        dlg.show()
+    }
+
+    private fun info(rotulo: String, valor: String, cor: Int = p.text) = ui.coluna().apply {
+        background = ui.fundo(p.surface, 10)
+        setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(8))
+        addView(ui.texto(rotulo, 12f, p.text2))
+        addView(ui.texto(valor, 15f, cor, true))
+    }
+
     private fun abrirBaixa(c: Comp, qr: String?) {
         if (!consumoAtivo || ordemEncerrada || c.final || c.pend <= 0) {
-            val motivo = when {
+            bipErro()
+            aviso(c.cod, "Não é possível baixar: " + when {
                 !consumoAtivo -> "a baixa está desativada no servidor."
                 ordemEncerrada -> "a OF está encerrada."
                 else -> "o componente já foi baixado por inteiro."
-            }
-            bipErro()
-            AlertDialog.Builder(this).setTitle(c.cod).setMessage("Não é possível baixar: $motivo").setPositiveButton("OK", null).show()
+            })
             return
         }
         val token = UUID.randomUUID().toString()
-        val caixa = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(8), dp(22), 0)
-        }
-        val info = TextView(this).apply {
-            text = "${c.desc}" + (if (c.masc.isNotEmpty()) "\n${c.masc}" else "") +
-                "\n\nTotal na OF: ${fmt.format(c.qtde)} ${c.um}" +
-                "\nJá baixado: ${fmt.format(c.requis)} ${c.um}" +
-                "\nPendente: ${fmt.format(c.pend)} ${c.um}" +
-                "\nEstoque: ${fmt.format(c.estoque)} ${c.um}" +
-                "\nAlmoxarifado: ${c.almox}" +
-                (if (qr != null) "\n\n(lido pela etiqueta)" else "")
-            textSize = 15f
-            setTextColor(Color.rgb(18, 32, 43))
-        }
-        val rotulo = TextView(this).apply {
-            text = "Quantidade a baixar (máx. ${fmt.format(c.pend)})"
-            setPadding(0, dp(14), 0, 0)
-        }
-        val ed = EditText(this).apply {
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+        val box = caixaDialogo()
+        box.addView(ui.texto("OF $ordemAtual" + if (qr != null) " · lido pela etiqueta" else "", 13f, p.text2))
+        box.addView(ui.texto(c.cod, 20f, p.heading, true), ui.lp(topo = 2))
+        box.addView(ui.texto(c.desc + if (c.masc.isNotEmpty()) "\n${c.masc}" else "", 13.5f, p.text2))
+
+        // grade 2x2 de números (como .m-info da página)
+        val g1 = ui.linha()
+        g1.addView(info("Pendente", "${fmt.format(c.pend)} ${c.um}", p.accent), LinearLayout.LayoutParams(0, -2, 1f))
+        g1.addView(info("Estoque", "${fmt.format(c.estoque)} ${c.um}", if (c.estoque < c.pend) p.redText else p.text),
+            LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = ui.dp(8) })
+        val g2 = ui.linha()
+        g2.addView(info("Total na OF", "${fmt.format(c.qtde)} ${c.um}"), LinearLayout.LayoutParams(0, -2, 1f))
+        g2.addView(info("Já baixado", "${fmt.format(c.requis)} ${c.um}"),
+            LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = ui.dp(8) })
+        box.addView(g1, ui.lp(topo = 12))
+        box.addView(g2, ui.lp(topo = 8))
+        if (c.almox.isNotEmpty()) box.addView(ui.texto("Almoxarifado ${c.almox}", 12.5f, p.text2), ui.lp(topo = 8))
+
+        box.addView(ui.texto("QUANTIDADE A BAIXAR", 12f, p.text2, true), ui.lp(topo = 14, baixo = 6))
+        val ed = ui.campo("0", 24f).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             setText(numeroTexto(c.pend))
-            textSize = 26f
-            setTypeface(typeface, Typeface.BOLD)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
             setSelectAllOnFocus(true)
         }
-        val erro = TextView(this).apply {
-            setTextColor(Color.RED)
-            textSize = 14f
-        }
-        caixa.addView(info)
-        caixa.addView(rotulo)
-        caixa.addView(ed)
-        caixa.addView(erro)
+        box.addView(ed)
+        val erro = ui.texto("", 14f, p.redText)
+        box.addView(erro, ui.lp(topo = 6))
 
-        val dlg = AlertDialog.Builder(this)
-            .setTitle("OF $ordemAtual · ${c.cod}")
-            .setView(caixa)
-            .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Baixar", null) // tratado abaixo para não fechar em caso de erro
-            .create()
-        dlg.setOnShowListener {
-            val btBaixar = dlg.getButton(AlertDialog.BUTTON_POSITIVE)
-            btBaixar.setOnClickListener {
-                val qtde = ed.text.toString().trim().replace(",", ".").toDoubleOrNull()
-                when {
-                    qtde == null || qtde <= 0 -> erro.text = "Informe uma quantidade maior que zero."
-                    qtde > c.pend + 1e-9 -> erro.text = "Maior que o pendente (${fmt.format(c.pend)})."
-                    else -> {
-                        erro.setTextColor(Color.DKGRAY)
-                        erro.text = "Gravando no ERP…"
-                        btBaixar.isEnabled = false
-                        dlg.setCancelable(false)
-                        gravar(c, qtde, qr, token, onOk = { dlg.dismiss() }, onErro = { msg ->
-                            erro.setTextColor(Color.RED)
-                            erro.text = msg
-                            btBaixar.isEnabled = true // mesmo token: tentar de novo não duplica
-                            dlg.setCancelable(true)
-                        })
-                    }
+        val botoes = ui.linha()
+        val btCancelar = ui.botao("Cancelar")
+        val btBaixar = ui.botao("Baixar", cor = p.green)
+        botoes.addView(btCancelar, LinearLayout.LayoutParams(0, ui.dp(52), 1f))
+        botoes.addView(btBaixar, LinearLayout.LayoutParams(0, ui.dp(52), 1.4f).apply { marginStart = ui.dp(10) })
+        box.addView(botoes, ui.lp(topo = 8))
+
+        val dlg = novoDialogo(box)
+        btCancelar.setOnClickListener { dlg.dismiss() }
+        btBaixar.setOnClickListener {
+            val qtde = ed.text.toString().trim().replace(",", ".").toDoubleOrNull()
+            when {
+                qtde == null || qtde <= 0 -> erro.text = "Informe uma quantidade maior que zero."
+                qtde > c.pend + 1e-9 -> erro.text = "Maior que o pendente (${fmt.format(c.pend)})."
+                else -> {
+                    erro.setTextColor(p.text2)
+                    erro.text = "Gravando no ERP…"
+                    btBaixar.isEnabled = false
+                    btCancelar.isEnabled = false
+                    dlg.setCancelable(false)
+                    gravar(c, qtde, qr, token, onOk = { dlg.dismiss() }, onErro = { msg ->
+                        erro.setTextColor(p.redText)
+                        erro.text = msg
+                        btBaixar.isEnabled = true // mesmo token: tentar de novo não duplica
+                        btCancelar.isEnabled = true
+                        dlg.setCancelable(true)
+                    })
                 }
             }
-            ed.requestFocus()
-            dlg.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
         }
+        dlg.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
         dlg.show()
+        ed.requestFocus()
     }
 
     private fun gravar(c: Comp, qtde: Double, qr: String?, token: String, onOk: () -> Unit, onErro: (String) -> Unit) {
@@ -384,11 +415,11 @@ class BaixaActivity : AppCompatActivity() {
                 val r = api().consumir(emp, c.demandaId, qtde, cfg.operador, qr, token)
                 runOnUiThread {
                     onOk()
-                    val txt = "Baixado ${fmt.format(qtde)} ${c.um} de ${c.cod}" +
+                    val txt = "✓ Baixado ${fmt.format(qtde)} ${c.um} de ${c.cod}" +
                         (if (r.optBoolean("repetido")) " (já estava gravado)" else "") +
                         " · lançamento ${r.optString("lcto")}"
                     Toast.makeText(this, txt, Toast.LENGTH_SHORT).show()
-                    carregarOrdem(num, emp) { mensagem(txt, Color.rgb(0, 120, 0)) }
+                    carregarOrdem(num, emp) { mensagem(txt, p.green) }
                 }
             } catch (e: Exception) {
                 runOnUiThread {
