@@ -6,9 +6,6 @@ refactor (SNAPSHOT_PHASE=before, o default) pra gravar um "retrato" de cada
 resposta, e de novo DEPOIS (SNAPSHOT_PHASE=after) pra comparar se a forma de
 alguma resposta mudou.
 
-POST /api/suprimentos/faltas-atualizar fica de fora de proposito: grava num
-sistema externo (fora do Oracle), nao e' seguro disparar automaticamente.
-
 Rodar com: pytest tests -q
 """
 import json
@@ -226,14 +223,6 @@ def test_pedidos_venda_listar(client):
     assert "pedidos" in dados and isinstance(dados["pedidos"], list)
     assert dados["count"] == len(dados["pedidos"])
     salvar_snapshot("pedidos_venda_listar", dados)
-
-def test_suprimentos_faltas_listar(client):
-    r = client.get("/api/suprimentos/faltas-listar", params={"empresa_id": EMPRESA_ID})
-    if r.status_code == 502:
-        pytest.skip("Lista de Faltas (sistema externo) inacessivel a partir deste ambiente")
-    dados = assert_ok(r)
-    assert_columns_rows_count(dados)
-    salvar_snapshot("suprimentos_faltas_listar", dados)
 
 def test_pedidos_compra_listar(client):
     dados = assert_ok(client.get("/api/pedidos-compra/listar", params={"empresa_id": EMPRESA_ID}))

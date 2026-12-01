@@ -225,6 +225,26 @@ window.Janelas.pdvenda = (function () {
       return ehExportacao(it.divisaoVenda);
     });
   }
+  // Chaves (codigo|mascara) em que estoque - soma de TODOS os pedidos < 0.
+  function chavesPendentes() {
+    var estoque = new Map();
+    if (M.MaziIndex && M.MaziIndex.estoquePorChave) {
+      M.MaziIndex.estoquePorChave.forEach(function (e) {
+        var k = e.cod + "|" + (e.mascaraId || "");
+        estoque.set(k, (estoque.get(k) || 0) + Number(e.sld || 0));
+      });
+    }
+    var pedido = new Map();
+    state.itens.forEach(function (it) {
+      var k = it.codigo + "|" + (it.mascaraId || "");
+      pedido.set(k, (pedido.get(k) || 0) + Number(it.qtde || 0));
+    });
+    var pend = new Set();
+    pedido.forEach(function (qtd, k) {
+      if (Math.round(((estoque.get(k) || 0) - qtd) * 10000) / 10000 < 0) pend.add(k);
+    });
+    return pend;
+  }
   function filtrar() {
     if (!state.itens.length) {
       state.gruposPagina = [];
@@ -234,7 +254,9 @@ window.Janelas.pdvenda = (function () {
       return;
     }
     var busca = $("pdvenda-busca").value.trim().toLowerCase();
+    var pendentes = state.filtroStatus === "PEND" ? chavesPendentes() : null;
     var filtrados = state.itens.filter(function (it) {
+      if (pendentes && !pendentes.has(it.codigo + "|" + (it.mascaraId || ""))) return !1;
       if (busca) {
         if (state.buscaSoCodigo) {
           if (String(it.codigo).toLowerCase().indexOf(busca) === -1) return !1;

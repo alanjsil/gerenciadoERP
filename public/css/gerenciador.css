@@ -4168,7 +4168,7 @@ tbody tr:last-child td {
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 16px;
-  width: min(1100px, 96vw);
+  width: min(1700px, 98vw);
   max-height: 88vh;
   overflow: auto;
   box-shadow: 0 20px 50px rgb(0 0 0 / 0.45);
