@@ -249,8 +249,9 @@ window.Janelas.analiseordens = (function () {
       esc(cab.item_desc_tecnica) +
       "</strong> " +
       textoPossivel(cab) +
-      "</div>" +
-      '<button class="btn-limpar" id="anord-fechar" type="button"><i class="fa-solid fa-xmark"></i> Fechar</button></div>' +
+      "</div><div>" +
+      '<button class="btn-limpar" id="anord-det-etiquetas" type="button"><i class="fa-solid fa-qrcode"></i> Imprimir etiquetas</button> ' +
+      '<button class="btn-limpar" id="anord-fechar" type="button"><i class="fa-solid fa-xmark"></i> Fechar</button></div></div>' +
       '<div class="maq-tabela-wrap"><table class="maq-tabela"><thead><tr id="anord-det-thead">' +
       det.columns
         .map(function (c, i) {
@@ -274,6 +275,9 @@ window.Janelas.analiseordens = (function () {
         .join("") +
       "</tbody></table></div></div>";
     $("anord-fechar").addEventListener("click", fecharDetalhe);
+    $("anord-det-etiquetas").addEventListener("click", function () {
+      abrirEtiquetas(cab.num_ordem);
+    });
     $("anord-det-thead").addEventListener("click", function (ev) {
       var th = ev.target.closest("th[data-i]");
       if (!th) return;
@@ -286,6 +290,12 @@ window.Janelas.analiseordens = (function () {
   }
   function fecharDetalhe() {
     $("anord-detalhe").classList.remove("show");
+  }
+  // Etiquetas da OF (uma por componente, com QR para baixa pelo APK): página própria, em outra aba, por causa
+  // do @page/@media print de etiqueta, que não pode valer para o resto do app.
+  function abrirEtiquetas(num) {
+    if (!num) return;
+    window.open(API_BASE + "/etiquetas?ordem=" + encodeURIComponent(num) + "&empresa_id=" + encodeURIComponent(M.empresaId()), "_blank", "noopener");
   }
   async function abrirDetalhe(num) {
     var box = $("anord-detalhe");
@@ -336,6 +346,11 @@ window.Janelas.analiseordens = (function () {
       var ant = $("anord-tbody").querySelector("tr.anord-linha-sel");
       if (ant) ant.classList.remove("anord-linha-sel");
       tr.classList.add("anord-linha-sel");
+      $("anord-btnEtiquetas").disabled = false;
+      $("anord-btnEtiquetas").title = "Etiquetas da OF " + num;
+    });
+    $("anord-btnEtiquetas").addEventListener("click", function () {
+      abrirEtiquetas(selNum);
     });
     $("anord-detalhe").addEventListener("click", function (ev) {
       if (ev.target === this) fecharDetalhe(); // clique no fundo escuro

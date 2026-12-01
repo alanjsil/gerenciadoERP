@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 15 força edge-to-edge com targetSdk 35: sem isto o conteúdo fica atrás da barra de título. -->
+    <style name="Theme.Baixa" parent="Theme.AppCompat.Light.DarkActionBar">
+        <item name="colorPrimary">#12202b</item>
+        <item name="colorPrimaryDark">#12202b</item>
+        <item name="colorAccent">#e0a800</item>
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+    </style>
+</resources>

@@ -3,27 +3,44 @@
 # /api/health) fica em oracle_server.py e e' importada abaixo.
 # Pontos de entrada validos: "python oracle_server.py" ou "python main.py".
 # Ver Claude outputs/plano-modularizar-oracle-server.md.
+#
+# DTZ: datetime "ingenuo" (sem fuso) e' proposital aqui -- o servidor roda na hora local da fabrica
+# e as colunas DATE do Oracle nao tem fuso; misturar datetime com tz quebraria as comparacoes.
+# ruff: noqa: DTZ001, DTZ005, DTZ007, DTZ011
 #region IMPORTS
-import os
-import re
+import contextlib
+import hashlib
+import hmac
 import json
 import math
-import time
+import os
+import re
 import secrets
-import oracledb
 import threading
-from typing import Any
-from pathlib import Path
+import time
 from collections import deque
-from fastapi.staticfiles import StaticFiles
-from datetime import datetime, date, timedelta
-from fastapi import HTTPException, Request, Header, Query
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import oracledb
+from fastapi import Header, HTTPException, Query, Request
 from fastapi.exception_handlers import http_exception_handler
-from fastapi.responses import HTMLResponse, FileResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
+
 from oracle_server import (  # infraestrutura (conexao, logs, app, helpers de rota)
-    app, ao_iniciar, db_cursor, log_evento, log_excecao, rota_api, _build_dsn,
-    _fmt_data_br, _linhas_com_datas_str, _ts_ms,
+    _build_dsn,
+    _fmt_data_br,
+    _linhas_com_datas_str,
+    _ts_ms,
+    ao_iniciar,
+    app,
+    db_cursor,
+    log_evento,
+    log_excecao,
+    rota_api,
 )
 #endregion
 
@@ -765,7 +782,7 @@ def ppcp_mps(empresa_id: int = 1):
     # Formulas e origem de cada coluna: funcao_MPS_calculos.md. Tres camadas porque
     # o Oracle nao deixa um SELECT usar alias definido no proprio SELECT:
     # c (agrega a view) -> d (projecao/necessidade) -> externa (politica de lote).
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute(montar_ctes(f"""
             SELECT COD_ITEM, ITEM_DESC_TECNICA, MASCARA, ESTOQUE, ORDENS, PEDIDOS_VENDA,
                    PREVISAO, MED_VENDA, TR, L_MIN, L_ECON, DIAS_POLITICA, ESTOQUE_POLITICA,
@@ -845,7 +862,7 @@ def ppcp_mps(empresa_id: int = 1):
 @app.get("/api/ppcp/planejadores")
 @rota_api
 def ppcp_planejadores(empresa_id: int = 1):
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute(montar_ctes("""
             SELECT DISTINCT ITPL_COD_FUNC, ITPL_NOME_FUNC
               FROM CLI_ITENS_VW
@@ -868,7 +885,7 @@ def ppcp_item_linhas_planejamento(cod_item: str, tipos: str, empresa_id: int = 1
     tipos_lista = [t.strip() for t in tipos.split(",") if t.strip()]
     if not tipos_lista:
         return {"columns": [], "rows": [], "count": 0}
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         binds = {"empresa_id": empresa_id, "cod_item": cod_item}
         placeholders = []
         for i, tipo in enumerate(tipos_lista):
@@ -894,7 +911,7 @@ def ppcp_item_linhas_planejamento(cod_item: str, tipos: str, empresa_id: int = 1
 @app.get("/api/ppcp/ordens-analise-planejador")
 @rota_api
 def ppcp_ordens_analise_planejador(empresa_id: int = 1, planejador: str | None = None):
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute(montar_ctes("""
             SELECT z.cod_item, z.item_desc_tecnica,
                    (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = o.tmasc_item_id) MASCARA,
@@ -962,7 +979,7 @@ def _mensagem_sit_demanda(ind, num_ordem_por_id, rot_por_id):
 @app.get("/api/ppcp/ordem-demandas")
 @rota_api
 def ppcp_ordem_demandas(num_ordem: str, empresa_id: int = 1):
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute(montar_ctes("""
             SELECT O.ID, O.NUM_ORDEM, z.COD_ITEM, z.ITEM_DESC_TECNICA,
                    (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = O.TMASC_ITEM_ID) MASCARA,
@@ -1186,7 +1203,7 @@ def ppcp_analise_ordens(empresa_id: int = 1, planejador: str | None = None, data
         binds["cod_material"] = f"%{trecho}%"
     where = " AND ".join(filtro)
 
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute(montar_ctes(f"""
             SELECT O.ID, O.NUM_ORDEM, O.TIPO_ORDEM, O.DT_INICIAL, O.DT_FINAL, O.DT_LIBERACAO, O.IMPRESSA,
                    O.QTDE, O.QTDE_PENDENTE, Z.ITPL_COD_FUNC, Z.LLC, Z.ITPL_TEMPO_REP,
@@ -1720,7 +1737,7 @@ def ppcp_relatorio_financeiro(
            AND it.COD_ITEM IN ({placeholders})
     """
 
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         preco_saida = {}
         if qtde_por_raiz:
             for cod, desc, dt_nf, preco_unit in _consultar_em_lotes(
@@ -1833,7 +1850,7 @@ def ppcp_relatorio_financeiro(
 @app.get("/api/ppcp/dados-planejamento")
 @rota_api
 def ppcp_dados_planejamento(empresa_id: int = 1, cod_item:  str | None = None, descricao:  str | None = None):
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute("""
             SELECT COD_ITEM, DESC_TECNICA, COD_UNID_MED, TIPO, CONF, SIT,
                    COD_GRP_ITE, DESCRICAO, TEMPO_REP, COB_SEG, CONS_MEDIO,
@@ -1878,7 +1895,7 @@ def estrutura_itens_sugestao(termo: str, empresa_id: int = 1):
     termo = (termo or "").strip()
     if len(termo) < 2:
         return {"itens": []}
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute(montar_ctes("""
             SELECT DISTINCT civ.COD_ITEM, civ.ITEM_DESC_TECNICA
               FROM CLI_ITENS_VW civ
@@ -1899,7 +1916,7 @@ def estrutura_mascaras_item(cod_item: str, empresa_id: int = 1):
     # antes de explodir a estrutura, se o item raiz e configuravel (tem
     # variacoes de mascara) - se tiver, o front obriga o usuario a escolher
     # uma mascara antes de buscar (o estoque/OF/OC do item variam por config).
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute(montar_ctes("""
             SELECT ITEMPR_ID, ITEM_CONFIGURADO
               FROM CLI_ITENS_VW
@@ -1953,7 +1970,7 @@ def estrutura_listar(empresa_id: int = 1):
     # Filtros (regras em licoes-auditorias-e-correcoes.md):
     #   - vinculo vigente: DT_FIM nulo ou >= hoje (DT_INI nao e filtrado);
     #   - pai e filho ativos: ITEM_SIT = 1 e ITEMPR_ID_SIT = 1 na CLI_ITENS_VW.
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute(montar_ctes("""
             SELECT pai.ITEMPR_ID, pai.COD_ITEM, pai.ITEM_DESC_TECNICA, pai.COD_UNID_MED, pai.ITEM_CONFIGURADO,
                    t.SEQ_ORD, t.QTDE,
@@ -2198,7 +2215,7 @@ def roteiros_listar(empresa_id: int = 1):
     # FOCCO3I.TROTEIRO - ao contrario do nome, cada LINHA da tabela ja e uma
     # operacao do roteiro (ITEMPR_ID + SEQ + OPERACAO_ID), não um cabecalho.
     # Filtros pra pegar so o roteiro "oficial" vigente hoje
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute("""
             SELECT i.COD_ITEM, i.DESC_TECNICA,
                    r.SEQ, op.COD_OPERACAO, op.DESCRICAO,
@@ -2249,7 +2266,7 @@ def roteiros_listar(empresa_id: int = 1):
 @app.get("/api/fiscal/notas-entrada")
 @rota_api
 def fiscal_notas_entrada(empresa_id: int = 1, cod_item: str | None = None, descricao:  str | None = None, dt_ini:  str | None = None, dt_fim:  str | None = None, num_nf: str | None = None, fornecedor: str | None = None):
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute("""
             SELECT it.COD_ITEM, it.DESC_TECNICA ITEM_DESC,
                    te.DT_ENT, te.NUM_NF, f.DESCRICAO FORNECEDOR,
@@ -2284,7 +2301,7 @@ def fiscal_notas_entrada(empresa_id: int = 1, cod_item: str | None = None, descr
 @app.get("/api/fiscal/notas-saida")
 @rota_api
 def fiscal_notas_saida(empresa_id: int = 1, cod_item:  str | None = None, descricao:  str | None = None, dt_ini:  str | None = None, dt_fim:  str | None = None, num_nf: str | None = None, cliente: str | None = None):
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute("""
             SELECT t4.COD_ITEM, t4.DESC_TECNICA ITEM_DESC, mt.MASCARA,
                    ts.DT_EMIS, ts.NUM_NF, cli.DESCRICAO CLIENTE,
@@ -2363,7 +2380,7 @@ def _exigir_senha_faturamento_mensal(senha: str | None):
 @rota_api
 def fiscal_faturamento_mensal(empresa_id: int = 1, x_senha_faturamento: str | None = Header(default=None)):
     _exigir_senha_faturamento_mensal(x_senha_faturamento)
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute(f"""
             SELECT TO_CHAR(ts.DT_EMIS, 'YYYY-MM') MES, SUM({FATURAMENTO_TOTAL_SQL}) VLR_TOTAL
               FROM FOCCO3I.TNFS_SAIDA ts
@@ -2391,7 +2408,7 @@ def fiscal_faturamento_resumo_mes(empresa_id: int = 1, dt_ini: str | None = None
     _exigir_senha_faturamento_mensal(x_senha_faturamento)
     dt_ini_efetivo = dt_ini or datetime.now().strftime("%Y-%m-01")
     dt_fim_efetivo = dt_fim or datetime.now().strftime("%Y-%m-%d")
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute(f"""
             SELECT SUM({FATURAMENTO_VALOR_SQL}) PRODUTOS,
                    SUM(NVL(tn.VLR_IPI, 0)) IPI,
@@ -2433,7 +2450,7 @@ def fiscal_faturamento_por_produto(empresa_id: int = 1, dt_ini:  str | None = No
     dt_ini_efetivo = dt_ini or primeiro_dia_meses_atras(11)
     dt_fim_efetivo = dt_fim or datetime.now().strftime("%Y-%m-%d")
     order_col = "VLR_TOTAL" if order_by == "valor" else "QTDE_TOTAL"
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute(f"""
             SELECT COD_ITEM, ITEM_DESC, VLR_TOTAL, QTDE_TOTAL FROM (
               SELECT t4.COD_ITEM, t4.DESC_TECNICA ITEM_DESC,
@@ -2471,7 +2488,7 @@ def fiscal_faturamento_por_mascara(empresa_id: int = 1, dt_ini:  str | None = No
     dt_ini_efetivo = dt_ini or primeiro_dia_meses_atras(11)
     dt_fim_efetivo = dt_fim or datetime.now().strftime("%Y-%m-%d")
     order_col = "VLR_TOTAL" if order_by == "valor" else "QTDE_TOTAL"
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute(f"""
             SELECT LABEL, VLR_TOTAL, QTDE_TOTAL FROM (
               SELECT t4.COD_ITEM || ' - ' || NVL(mt.MASCARA, '(Sem máscara)') LABEL,
@@ -2507,7 +2524,7 @@ def fiscal_faturamento_por_mascara(empresa_id: int = 1, dt_ini:  str | None = No
 def fiscal_faturamento_detalhado(empresa_id: int = 1, dt_ini:  str | None = None, dt_fim:  str | None = None):
     dt_ini_efetivo = dt_ini or primeiro_dia_meses_atras(11)
     dt_fim_efetivo = dt_fim or datetime.now().strftime("%Y-%m-%d")
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute(f"""
             SELECT ts.NUM_NF, ts.DT_EMIS,
                    cli.COD_CLI, cli.DESCRICAO CLIENTE,
@@ -2551,7 +2568,7 @@ def perfil_item_planos(empresa_id: int = 1):
 
     Entrada: empresa_id (query, default 1).
     """
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute("""
             SELECT ID, COD_PLANO, DESCRICAO
               FROM FOCCO3I.TPLANOS
@@ -2585,7 +2602,7 @@ def perfil_item_listar(
     # So' existe o ramo "Do calculo" (posicao=0), o unico que o front usa.
     if posicao != 0:
         raise HTTPException(status_code=400, detail="posicao diferente de 0 não é mais suportada.")
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         _executar_perfil(cursor, """
             SELECT X.LLC, X.COD_ITEM, X.DESC_ITEM,
                    (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = X.TMASC_ITEM_ID) MASCARA,
@@ -2625,7 +2642,7 @@ def perfil_item_detalhe(
     """
     if posicao != 0:
         raise HTTPException(status_code=400, detail="posicao diferente de 0 não é mais suportada.")
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         masc = tmasc_item_id or 0
         binds = {
             "empresa_id": empresa_id, "plano": plano, "tipo_item": "X", "llc": -1, "descricao": "",
@@ -2747,7 +2764,7 @@ def perfil_item_origem_demandas(refs: str, plano: int, empresa_id: int = 1):
         return {"itens": {}}
     nums = sorted({n for _, n in pares})
     resultado = {}
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         for tabela, sql in (
             ("ordens", """
                 SELECT o.TIPO_ORDEM, TO_CHAR(o.NUM_ORDEM), z.ITEMPR_ID, z.COD_ITEM, z.ITEM_DESC_TECNICA, o.TMASC_ITEM_ID
@@ -2794,7 +2811,7 @@ def estoque_itens_sugestao(termo: str, empresa_id: int = 1):
     termo = (termo or "").strip()
     if len(termo) < 2:
         return {"itens": []}
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute(montar_ctes("""
             SELECT DISTINCT COD_ITEM, ITEM_DESC_TECNICA
               FROM CLI_ITENS_VW
@@ -2812,7 +2829,7 @@ def estoque_almoxarifados(empresa_id: int = 1, cod_item: str | None = None):
     # Com cod_item, so os depositos em que aquele item teve movimento (mesma regra de
     # deposito do extrato: entrada = ALMOX_ID_DEST, saida = ALMOX_ID_ORIG).
     cod = (cod_item or "").strip() or None
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute("""
             SELECT a.ID, a.COD_ALMOX, a.DESCRICAO
               FROM FOCCO3I.TALMOXARIFADOS a
@@ -2842,7 +2859,7 @@ def estoque_extrato_item(cod_item: str, empresa_id: int = 1, dt_ini: str | None 
     cod = (cod_item or "").strip()
     if not cod:
         raise HTTPException(status_code=400, detail="Informe o codigo do item.")
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute("""
             WITH mov AS (
                 SELECT c.DT, c.LCTO, c.MOV_ESTQ_ID, c.ENT_SAI, c.QTDE, c.VALOR_MOVTO,
@@ -2908,7 +2925,7 @@ def estoque_extrato_item_movimento(mov_estq_id: int, empresa_id: int = 1):
     # Demais especies (REP, EPP, TRA, ...): ainda NAO conferido contra o ERP - origem/destino saem
     # dos depositos (ALMOX_ID_ORIG/DEST) e, quando ha ordem de producao, ela entra no lado oposto
     # ao deposito (EPP: origem; REP: destino).
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute("""
             SELECT m.DT, m.DT_SIST, m.USUARIO, m.EMPR_ID, m.LCTO, t.SIGLA ESP, t.DESCRICAO ESP_DESC,
                    m.ENT_SAI, c.QTDE, c.VALOR_MOVTO / NULLIF(c.QTDE, 0) CUSTO_MOVTO, c.CUSTO_MED,
@@ -2979,7 +2996,7 @@ def estoque_saldo(empresa_id: int = 1):
     # Custo: custo corrente = ultimo movimento de FOCCO3I.TCUSTO_ESTQ, arredondado em 2 casas. Na falta
     # dele, o ultimo fechamento de FOCCO3I.TCUSTO_MEDIO e, por fim, TESTQ.CUSTO_MED
     # (que vem zerado em boa parte dos itens fabricados).
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         # Performance: antes eram 3 subqueries correlacionadas (uma por linha de TESTQ),
         # ~9,9 s; agora cada tabela e' lida uma vez (analitica/GROUP BY), ~1,3 s, com
         # resultado identico (testado: mesmas 1792 linhas, mesmos totais e hash).
@@ -3175,12 +3192,12 @@ EST_COLS_ITENS = ["cat", "grp", "grp_desc", "cod_item", "dsc", "itestq_id", "mas
                   "vaval90", "vevit90", "vaval180", "vevit180"]
 
 def _est_buscar_ultimo_lancamento(empresa_id):
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute("SELECT MAX(dt) FROM FOCCO3I.TCUSTO_ESTQ WHERE empr_id = :emp", {"emp": empresa_id})
         return _est_d(cursor.fetchone()[0])
 
 def _est_buscar_itens_brutos(empresa_id, d0, d1):
-    with db_cursor(call_timeout_ms=ESTOQUE_ANALISE_CALL_TIMEOUT_MS) as (conn, cursor):
+    with db_cursor(call_timeout_ms=ESTOQUE_ANALISE_CALL_TIMEOUT_MS) as (_conn, cursor):
         cursor.arraysize = 1000
         cursor.execute(EST_SQL_ITENS, {"emp": empresa_id, "d0": d0, "d1": d1})
         itens = []
@@ -3216,7 +3233,7 @@ def _est_buscar_item_movimentos(empresa_id, itestq_id, masc, d1):
           WHERE e.empr_id = :emp AND e.itestq_id = :it AND NVL(e.tmasc_item_id,0) = :masc AND e.ano_mes <= TRUNC(:d1,'MM'))
         WHERE rn = 1 GROUP BY cod_almox, descricao HAVING SUM(sld_atual) <> 0 ORDER BY 1"""
     b = {"emp": empresa_id, "it": itestq_id, "masc": masc}
-    with db_cursor(call_timeout_ms=ESTOQUE_ANALISE_CALL_TIMEOUT_MS) as (conn, cursor):
+    with db_cursor(call_timeout_ms=ESTOQUE_ANALISE_CALL_TIMEOUT_MS) as (_conn, cursor):
         cursor.execute(sql_mov, {**b, "ini": ini, "d1": d1})
         mov = [{"dt": _est_iso(_est_d(r[0])), "sigla": r[1], "es": r[2], "qtde": _est_f(r[3]), "v": _est_f(r[4]),
                 "sq": _est_f(r[5]), "sv": _est_f(r[6])} for r in cursor.fetchall()]
@@ -3298,8 +3315,8 @@ def _est_enriquecer(itens, d0, d1, cobertura, limite):
     return out
 
 def _est_somar(itens):
-    s: dict[str, Any] = dict(n=0, est0=0.0, est1=0.0, ef_q=0.0, ef_p=0.0, compras=0.0, saida=0.0, parado=0.0, parado0=0.0,
-             excesso=0.0, evit90=0.0, evit180=0.0, aval90=0.0, dep900=0.0)
+    s: dict[str, Any] = {"n": 0, "est0": 0.0, "est1": 0.0, "ef_q": 0.0, "ef_p": 0.0, "compras": 0.0, "saida": 0.0, "parado": 0.0, "parado0": 0.0,
+             "excesso": 0.0, "evit90": 0.0, "evit180": 0.0, "aval90": 0.0, "dep900": 0.0}
     idade: dict[str, dict[Any, float]] = {"ini": {f: 0.0 for f in EST_FAIXAS}, "fim": {f: 0.0 for f in EST_FAIXAS}}
     for e in itens:
         s["n"] += 1 if e["q1"] > 0 else 0
@@ -3441,7 +3458,7 @@ def estoque_analise_grupos(cat: str, empresa_id: int = 1, dt_ini: str = "", dt_f
     cats = _est_cats_param(cat)
     if len(cats) != 1:
         raise HTTPException(status_code=400, detail="Informe uma classe em cat.")
-    d0, d1, c, itens = _est_contexto(empresa_id, dt_ini, dt_fim, cobertura, limite)
+    _d0, _d1, _c, itens = _est_contexto(empresa_id, dt_ini, dt_fim, cobertura, limite)
     return _est_linhas_grupos(itens, cats[0])
 
 @app.get("/api/estoque-analise/itens")
@@ -3450,7 +3467,7 @@ def estoque_analise_itens(empresa_id: int = 1, cat: str = "", grp: str = "", fai
                           dt_fim: str = "", cobertura: float = 3, limite: int = 180, ordem: str = "v1",
                           max_linhas: int = Query(300, alias="max")):
     cats = _est_cats_param(cat)
-    d0, d1, c, itens = _est_contexto(empresa_id, dt_ini, dt_fim, cobertura, limite)
+    _d0, _d1, _c, itens = _est_contexto(empresa_id, dt_ini, dt_fim, cobertura, limite)
     sel = _est_selecionar_itens(itens, cats, grp, faixa, ref, ordem)
     rows = [_est_item_linha(e) for e in sel[:max(1, min(max_linhas, 5000))]]
     return {"columns": EST_COLS_ITENS_API, "rows": rows, "count": len(rows), "total": len(sel)}
@@ -3458,9 +3475,9 @@ def estoque_analise_itens(empresa_id: int = 1, cat: str = "", grp: str = "", fai
 @app.get("/api/estoque-analise/item")
 @rota_api
 def estoque_analise_item(itestq_id: int, empresa_id: int = 1, masc: int = 0, dt_ini: str = "", dt_fim: str = "", cobertura: float = 3, limite: int = 180):
-    d0, d1, c, itens = _est_contexto(empresa_id, dt_ini, dt_fim, cobertura, limite)
+    _d0, d1, _c, itens = _est_contexto(empresa_id, dt_ini, dt_fim, cobertura, limite)
     base = next((e for e in itens if e["itestq_id"] == itestq_id and e["masc"] == masc), None)
-    mov, (q_ant, v_ant), deps = _est_buscar_item_movimentos(empresa_id, itestq_id, masc, d1)
+    mov, (q_ant, _v_ant), deps = _est_buscar_item_movimentos(empresa_id, itestq_id, masc, d1)
     lanc = [[x["dt"], x["sigla"], x["es"], round(x["qtde"], 3), round(x["v"], 2), round(x["sq"], 3), round(x["sv"], 2)]
             for x in list(reversed(mov))[:150]]
     return {
@@ -3476,7 +3493,7 @@ def estoque_analise_item(itestq_id: int, empresa_id: int = 1, masc: int = 0, dt_
 def estoque_analise_compras_mensal(empresa_id: int = 1, meses: int = 12):
     n = max(1, min(meses, 36))
     expr = _est_cat_sql("NVL(g.cod_grp_ite,'-')")
-    with db_cursor(call_timeout_ms=ESTOQUE_ANALISE_CALL_TIMEOUT_MS) as (conn, cursor):
+    with db_cursor(call_timeout_ms=ESTOQUE_ANALISE_CALL_TIMEOUT_MS) as (_conn, cursor):
         cursor.execute(f"""
             SELECT TO_CHAR(TRUNC(c.dt,'MM'),'YYYY-MM') mes, {expr} cat, SUM(i.vlr_total) v
               FROM FOCCO3I.TCUSTO_ESTQ c
@@ -3501,7 +3518,7 @@ def estoque_analise_compras_mensal(empresa_id: int = 1, meses: int = 12):
 @rota_api
 def estoque_analise_compras_mes(mes: str, empresa_id: int = 1):
     m0, m1 = _est_parse_mes(mes)
-    with db_cursor(call_timeout_ms=ESTOQUE_ANALISE_CALL_TIMEOUT_MS) as (conn, cursor):
+    with db_cursor(call_timeout_ms=ESTOQUE_ANALISE_CALL_TIMEOUT_MS) as (_conn, cursor):
         cursor.execute("""
             SELECT NVL(g.cod_grp_ite,'-') grp, g.descricao grp_desc, it.cod_item, SUBSTR(it.desc_tecnica,1,80) dsc,
                    SUM(c.qtde) qtde, SUM(i.vlr_total) v, COUNT(*) lanc
@@ -3526,7 +3543,7 @@ def estoque_analise_compras_mes(mes: str, empresa_id: int = 1):
 def estoque_analise_faturado_mes(mes: str, empresa_id: int = 1):
     # Aberta (sem senha) por decisao do usuario: so esta secao; /api/fiscal/* continua protegido.
     m0, m1 = _est_parse_mes(mes)
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute(f"""
             SELECT cli.COD_CLI, cli.DESCRICAO CLIENTE, ts.NUM_NF, ts.DT_EMIS, SUM({FATURAMENTO_TOTAL_SQL}) VALOR
               FROM FOCCO3I.TNFS_SAIDA ts
@@ -3545,7 +3562,7 @@ def estoque_analise_faturado_mes(mes: str, empresa_id: int = 1):
 def estoque_analise_faturado_mensal(empresa_id: int = 1, meses: int = 12):
     # Faturado (VLR_CONTABIL, mesmo criterio do dashboard de Faturamento) por mes; mesma janela de compras-mensal.
     n = max(1, min(meses, 36))
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute(f"""
             SELECT TO_CHAR(ts.DT_EMIS, 'YYYY-MM') MES, SUM({FATURAMENTO_TOTAL_SQL}) VALOR
               FROM FOCCO3I.TNFS_SAIDA ts
@@ -3576,7 +3593,7 @@ def pedidos_venda_listar(empresa_id: int = 1):
     # SIT_PDV na tabela so guarda 'LIB'/'BLQ'. Como aqui so entram pedidos com
     # saldo pendente, o status "Atendido" que a tela sabe filtrar nunca deve
     # aparecer nesse conjunto - mantido o SIT_PDV cru, sem decode.
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute("""
             SELECT pv.ID, pv.NUM_PEDIDO, pv.DT_EMIS,
                    cli.DESCRICAO CLIENTE, pv.OBS, cli.OBS OBS_CLI,
@@ -3613,7 +3630,7 @@ def pedidos_venda_listar(empresa_id: int = 1):
         ordem = []
         for row in rows:
             (pv_id, num_pedido, dt_emis, cliente, obs, obs_cli, sit_pdv, pos_pdv, sit_pdv_com, sit_pdv_fin,
-             qtde_sldo, divisao_venda, cidade, uf, vlr_bruto, vlr_liq, vlr_liq_ipi, vlr_ipi,
+             _qtde_sldo, divisao_venda, cidade, uf, vlr_bruto, vlr_liq, vlr_liq_ipi, vlr_ipi,
              vlr_desc_pdv, vlr_acres_pdv,
              num_item, cod_item, desc_tecnica, cod_unid_med, tmasc_item_id, mascara,
              it_qtde, it_dt_entrega, it_preco_unit, it_vlr_bruto, it_vlr_ipi, it_vlr_liq_ipi) = row
@@ -3718,7 +3735,7 @@ def pedidos_compra_listar(empresa_id: int = 1):
     # mesma fonte e mesmo plano fixo de /api/ordens-producao/listar
     # TODO: Implementar futuramente nas configurações a seleção de plano por empresa.
     plano_mrp_id = 10
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute("""
             SELECT pc.ID, pc.COD_PEDC, pc.DT_EMIS, pc.OBSERVACAO,
                    f.DESCRICAO, f.ENDERECO, f.BAIRRO, cid.CIDADE, ufs.UF,
@@ -4050,7 +4067,7 @@ def ordens_producao_listar(empresa_id: int = 1):
     # TIPO_ORDEM + ITPL_ID (REFERENCIA_ID vem nulo nessas linhas, nao serve).
     # TODO: Implementar futuramente nas configurações a seleção de plano por empresa.
     plano_mrp_id = 10
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute(montar_ctes("""
             SELECT o.ID, o.NUM_ORDEM, o.TIPO_ORDEM, o.SITUACAO,
                    z.COD_ITEM, z.ITEM_DESC_TECNICA, z.COD_UNID_MED,
@@ -4132,7 +4149,7 @@ def ordens_producao_abertas_emissao(empresa_id: int = 1):
     # 2026-11-04: nas 469 ordens abertas OFA/OFM TRUNC(CREATED_ON) = DT_EMISSAO.
     # Datas/horas saem como texto do proprio Oracle (TO_CHAR) para nao depender de
     # fuso do cliente. Sem filtro por funcao em coluna do WHERE.
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute(montar_ctes("""
             SELECT o.NUM_ORDEM, o.TIPO_ORDEM, z.COD_ITEM, z.ITEM_DESC_TECNICA,
                    TO_CHAR(o.DT_EMISSAO, 'DD/MM/YYYY') DT_EMIS,
@@ -4435,7 +4452,7 @@ def controle_ordens_marcar(num_ordem: str, body: dict, papel: str, empresa_id: i
 
 def _numeros_ordens_abertas(empresa_id: int) -> set:
     # Mesmo escopo de /api/ordens-producao/listar: abertas (FINAL=0) e fora as OFE.
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute("""
             SELECT o.NUM_ORDEM FROM FOCCO3I.TORDENS o
              WHERE o.EMPR_ID = :empresa_id AND o.FINAL = 0 AND o.TIPO_ORDEM <> 'OFE'
@@ -4497,7 +4514,7 @@ def _rotina_limpeza_controle_ordens():
                         ultima = _ler_controle_ordens(emp).get("ultimaLimpeza")
                     if _limpeza_controle_vencida(ultima):
                         limpar_controle_ordens(emp)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 -- thread de fundo: qualquer erro e' logado e o laco segue
             log_excecao("na limpeza semanal do controle de ordens", e)
         time.sleep(CONTROLE_LIMPEZA_VERIFICA_A_CADA_S)
 
@@ -4612,7 +4629,7 @@ def _consumo_senha_ok(senha) -> str:
 
 def _consumo_limpa_msg_erp(msg: str) -> str:
     # O ERP embrulha o texto da regra entre "¬" dentro de um ORA-20999.
-    m = re.search(r"¬(.*?)¬", msg, re.S)
+    m = re.search(r"¬(.*?)¬", msg, re.DOTALL)
     if m:
         return m.group(1).strip()
     return re.sub(r"ORA-\d+:\s*", "", msg.split("\n")[0]).strip()
@@ -4634,20 +4651,14 @@ def _consumo_traduzir_erro(e: "oracledb.DatabaseError") -> HTTPException:
 
 
 def _close_conn_seguro(conn):
-    try:
+    with contextlib.suppress(oracledb.Error):
         conn.close()
-    except Exception:
-        pass
 
 
-@app.get("/api/consumo-componentes/ordem")
-@rota_api
-def consumo_componentes_ordem(num_ordem: str, empresa_id: int = 1):
-    # Componentes (demandas DD) da OF, com o que ja foi requisitado e o que falta.
-    if not _NUM_ORDEM_RE.match(num_ordem or ""):
-        raise HTTPException(status_code=400, detail="Número de ordem inválido.")
-    with db_cursor() as (conn, cursor):
-        cursor.execute(montar_ctes("""
+def _consumo_ler_ordem(cursor, num_ordem: str, empresa_id: int):
+    # Cabecalho da OF + demandas DD (componentes) com requisitado/pendente/estoque.
+    # Usada pelo Consumo de Componentes e pelas Etiquetas da OF. Levanta 404 se a ordem nao existir.
+    cursor.execute(montar_ctes("""
             SELECT O.ID, O.NUM_ORDEM, O.TIPO_ORDEM, O.FINAL, z.COD_ITEM, z.ITEM_DESC_TECNICA,
                    (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = O.TMASC_ITEM_ID) MASCARA,
                    O.QTDE, O.QTDE_PENDENTE
@@ -4655,14 +4666,14 @@ def consumo_componentes_ordem(num_ordem: str, empresa_id: int = 1):
               JOIN CLI_ITENS_VW z ON (O.ITPL_ID = z.ITPL_ID)
              WHERE O.NUM_ORDEM = :num_ordem AND O.EMPR_ID = :empresa_id
         """), {"num_ordem": num_ordem, "empresa_id": empresa_id})
-        cab = cursor.fetchone()
-        if not cab:
-            raise HTTPException(status_code=404, detail="Ordem não encontrada para essa empresa/número.")
-        cabecalho = {
-            "ordemId": cab[0], "numOrdem": cab[1], "tipoOrdem": cab[2], "final": cab[3],
-            "codItem": cab[4], "descricao": cab[5], "mascara": cab[6], "qtde": cab[7], "qtdePendente": cab[8],
-        }
-        cursor.execute(montar_ctes("""
+    cab = cursor.fetchone()
+    if not cab:
+        raise HTTPException(status_code=404, detail="Ordem não encontrada para essa empresa/número.")
+    cabecalho = {
+        "ordemId": cab[0], "numOrdem": cab[1], "tipoOrdem": cab[2], "final": cab[3],
+        "codItem": cab[4], "descricao": cab[5], "mascara": cab[6], "qtde": cab[7], "qtdePendente": cab[8],
+    }
+    cursor.execute(montar_ctes("""
             SELECT D.ID DEMANDA_ID, I.COD_ITEM, I.DESC_TECNICA,
                    (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = D.TMASC_ITEM_ID) MASCARA,
                    (SELECT A.COD_ALMOX || ' - ' || A.DESCRICAO FROM FOCCO3I.TALMOXARIFADOS A WHERE A.ID = D.ALMOX_ID) ALMOX,
@@ -4681,7 +4692,18 @@ def consumo_componentes_ordem(num_ordem: str, empresa_id: int = 1):
              WHERE D.ORDEM_ID = :ordem_id AND D.TIPO_DEMANDA = 'DD'
              ORDER BY I.COD_ITEM, D.ID
         """), {"ordem_id": cab[0], "empresa_id": empresa_id})
-        columns, rows = _linhas_com_datas_str(cursor)
+    columns, rows = _linhas_com_datas_str(cursor)
+    return cabecalho, columns, rows
+
+
+@app.get("/api/consumo-componentes/ordem")
+@rota_api
+def consumo_componentes_ordem(num_ordem: str, empresa_id: int = 1):
+    # Componentes (demandas DD) da OF, com o que ja foi requisitado e o que falta.
+    if not _NUM_ORDEM_RE.match(num_ordem or ""):
+        raise HTTPException(status_code=400, detail="Número de ordem inválido.")
+    with db_cursor() as (_conn, cursor):
+        cabecalho, columns, rows = _consumo_ler_ordem(cursor, num_ordem, empresa_id)
     return {"cabecalho": cabecalho, "columns": columns, "rows": rows, "count": len(rows),
             "consumoAtivo": bool(CONSUMO_USER and CONSUMO_PASS)}
 
@@ -4711,7 +4733,7 @@ def consumo_componentes_ordens_sugestao(termo: str, empresa_id: int = 1):
     else:
         binds["cod"] = t + "%"
         filtro = "z.COD_ITEM LIKE :cod"
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute(montar_ctes(f"""
             SELECT * FROM (
               SELECT O.NUM_ORDEM, O.TIPO_ORDEM, z.COD_ITEM, z.ITEM_DESC_TECNICA
@@ -4741,6 +4763,14 @@ def consumo_componentes_consumir(body: dict, empresa_id: int = 1, x_senha_contro
         raise HTTPException(status_code=400, detail="Quantidade deve ser maior que zero.")
     usuario = re.sub(r"[^\w .-]", "", str(body.get("usuario") or papel))[:30] or papel
     token = str(body.get("token") or "")[:64]
+    via = "tela"
+    if body.get("qr"):
+        # Baixa pelo APK (etiqueta da OF): a demanda e a empresa vem do QR assinado, nao do corpo/URL.
+        q = _etq_qr_ler(body.get("qr"))
+        if q["demandaId"] != demanda_id:
+            raise HTTPException(status_code=400, detail="demandaId não confere com o QR da etiqueta.")
+        empresa_id = q["empresaId"]
+        via = "qr"
 
     if token:
         agora = time.monotonic()
@@ -4767,10 +4797,8 @@ def consumo_componentes_consumir(body: dict, empresa_id: int = 1, x_senha_contro
             })
             conn.commit()
         except oracledb.DatabaseError as e:
-            try:
+            with contextlib.suppress(oracledb.Error):
                 conn.rollback()
-            except Exception:
-                pass
             log_evento(f"Consumo RECUSADO demanda={demanda_id} qtde={qtde} usuario={usuario}: {str(e)[:300]}", erro=True)
             raise _consumo_traduzir_erro(e)
     finally:
@@ -4778,11 +4806,146 @@ def consumo_componentes_consumir(body: dict, empresa_id: int = 1, x_senha_contro
 
     resp = {"ok": True, "demandaId": demanda_id, "qtde": qtde, "movimentoId": o_mov.getvalue(0), "lcto": o_lcto.getvalue(0),
             "qtdeRequisitada": o_requis.getvalue(0), "qtdePendente": o_pend.getvalue(0), "final": o_final.getvalue(0)}
-    log_evento(f"Consumo OK demanda={demanda_id} qtde={qtde} usuario={usuario} papel={papel} mov={resp['movimentoId']} lcto={resp['lcto']}", ip="servidor")
+    log_evento(f"Consumo OK demanda={demanda_id} qtde={qtde} usuario={usuario} papel={papel} via={via} mov={resp['movimentoId']} lcto={resp['lcto']}", ip="servidor")
     if token:
         with _consumo_tokens_lock:
             _consumo_tokens[token] = (time.monotonic(), resp)
     return resp
+
+
+@app.post("/api/consumo-componentes/senha")
+@rota_api
+def consumo_componentes_senha(x_senha_controle: str | None = Header(default=None)):
+    # Usada pelo APK na tela de configuracao: confere a senha (PCP ou almoxarife) sem gravar nada.
+    return {"ok": True, "papel": _consumo_senha_ok(x_senha_controle), "consumoAtivo": bool(CONSUMO_USER and CONSUMO_PASS)}
+#endregion
+
+#region Rotas: Etiquetas da OF (QR assinado para baixa pelo APK)
+# Analise de Ordens > Imprimir etiquetas: uma etiqueta por demanda DD da OF (todas, tambem servem de
+# identificacao). O QR leva so "MZ1|E<empresa>|D<demanda>|O<num_ordem>|S<assinatura>": nenhuma senha e
+# nenhuma quantidade (o APK busca o pendente ATUAL no servidor). A assinatura e' um HMAC-SHA256 (16 hex)
+# com o segredo ETIQUETA_QR_SEGREDO do .env; sem ele, um segredo aleatorio e' gerado uma vez e guardado
+# em data/etiquetas/qr_segredo.txt. Trocar o segredo invalida todas as etiquetas ja impressas.
+ETIQUETA_QR_DIR = Path(__file__).resolve().parent / "data" / "etiquetas"
+_ETQ_QR_RE = re.compile(r"^MZ1\|E(\d{1,4})\|D(\d{1,15})\|O([A-Za-z0-9_-]{1,32})\|S([0-9A-F]{16})$")
+_etq_segredo = None
+_etq_segredo_lock = threading.Lock()
+
+
+def _etq_segredo_obter() -> bytes:
+    global _etq_segredo
+    with _etq_segredo_lock:
+        if _etq_segredo is None:
+            s = (os.environ.get("ETIQUETA_QR_SEGREDO") or "").strip()
+            if not s:
+                arq = ETIQUETA_QR_DIR / "qr_segredo.txt"
+                if arq.exists():
+                    s = arq.read_text(encoding="utf-8").strip()
+                if not s:
+                    ETIQUETA_QR_DIR.mkdir(parents=True, exist_ok=True)
+                    s = secrets.token_hex(32)
+                    arq.write_text(s, encoding="utf-8")
+                    log_evento(f"Segredo das etiquetas (QR) gerado em {arq}", ip="servidor")
+            _etq_segredo = s.encode("utf-8")
+        return _etq_segredo
+
+
+def _etq_assinar(corpo: str) -> str:
+    return hmac.new(_etq_segredo_obter(), corpo.encode("utf-8"), hashlib.sha256).hexdigest()[:16].upper()
+
+
+def _etq_qr_montar(empresa_id, demanda_id, num_ordem) -> str:
+    corpo = f"MZ1|E{int(empresa_id)}|D{int(demanda_id)}|O{num_ordem}"
+    return f"{corpo}|S{_etq_assinar(corpo)}"
+
+
+def _etq_qr_ler(qr) -> dict:
+    # Valida o texto lido do QR; levanta 400 se nao for etiqueta nossa ou se a assinatura nao bater.
+    texto = str(qr or "").strip()
+    m = _ETQ_QR_RE.match(texto)
+    if not m:
+        raise HTTPException(status_code=400, detail="Este QR não é uma etiqueta de OF do Gerenciador MAZI.")
+    corpo = texto.rsplit("|S", 1)[0]
+    if not hmac.compare_digest(m.group(4), _etq_assinar(corpo)):
+        raise HTTPException(status_code=400, detail="Etiqueta com assinatura inválida (QR alterado ou de outro servidor).")
+    return {"empresaId": int(m.group(1)), "demandaId": int(m.group(2)), "numOrdem": m.group(3)}
+
+
+@app.get("/etiquetas", response_class=HTMLResponse)
+def pagina_etiquetas():
+    # Pagina de impressao (aberta pela Analise de Ordens): /etiquetas?ordem=<num>&empresa_id=<id>
+    return _pagina("public/etiquetas.html")
+
+
+@app.get("/api/etiquetas/ordem")
+@rota_api
+def etiquetas_ordem(num_ordem: str, empresa_id: int = 1):
+    # Uma linha por demanda DD da OF, ja com o texto do QR assinado (o segredo nao sai do servidor).
+    if not _NUM_ORDEM_RE.match(num_ordem or ""):
+        raise HTTPException(status_code=400, detail="Número de ordem inválido.")
+    with db_cursor() as (_conn, cursor):
+        cabecalho, columns, rows = _consumo_ler_ordem(cursor, num_ordem, empresa_id)
+    ix = {c: i for i, c in enumerate(columns)}
+    itens = []
+    for r in rows:
+        itens.append({
+            "demandaId": r[ix["DEMANDA_ID"]], "codItem": r[ix["COD_ITEM"]], "descricao": r[ix["DESC_TECNICA"]] or "",
+            "mascara": r[ix["MASCARA"]] or "", "almox": r[ix["ALMOX"]] or "", "um": r[ix["UM"]] or "",
+            "qtde": float(r[ix["QTDE"]] or 0), "qtdeRequisitada": float(r[ix["QTDE_REQUIS"]] or 0),
+            "qtdePendente": float(r[ix["QTDE_PENDENTE"]] or 0), "final": int(r[ix["FINAL"]] or 0),
+            "qr": _etq_qr_montar(empresa_id, r[ix["DEMANDA_ID"]], cabecalho["numOrdem"]),
+        })
+    return {"cabecalho": cabecalho, "itens": itens, "count": len(itens)}
+
+
+@app.get("/api/consumo-componentes/demanda")
+@rota_api
+def consumo_componentes_demanda(qr: str):
+    # Leitura do APK: valida o QR e devolve a situacao ATUAL da demanda (para a previa antes da baixa).
+    q = _etq_qr_ler(qr)
+    with db_cursor() as (_conn, cursor):
+        cursor.execute(montar_ctes("""
+            SELECT D.ID, D.TIPO_DEMANDA, D.QTDE, NVL(D.QTDE_REQUIS, 0), NVL(D.QTDE_PENDENTE, 0), NVL(D.FINAL, 0),
+                   I.COD_ITEM, I.DESC_TECNICA,
+                   (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = D.TMASC_ITEM_ID) MASCARA,
+                   (SELECT A.COD_ALMOX || ' - ' || A.DESCRICAO FROM FOCCO3I.TALMOXARIFADOS A WHERE A.ID = D.ALMOX_ID) ALMOX,
+                   (SELECT tm.COD_UNID_MED
+                      FROM FOCCO3I.TITENS_ESTOQUE te JOIN FOCCO3I.TUNID_MED tm ON (te.UNID_MED_ID = tm.ID)
+                     WHERE te.ITEMPR_ID = P.ITEMPR_ID) UM,
+                   NVL(CASE WHEN D.TMASC_ITEM_ID IS NULL THEN sldt.T_QTDE ELSE sldm.M_QTDE END, 0) ESTOQUE,
+                   O.NUM_ORDEM, O.TIPO_ORDEM, NVL(O.FINAL, 0), O.QTDE_PENDENTE, IO.COD_ITEM, IO.DESC_TECNICA
+              FROM FOCCO3I.TDEMANDAS D
+              JOIN FOCCO3I.TORDENS O ON O.ID = D.ORDEM_ID
+              JOIN FOCCO3I.TITENS_PLANEJAMENTO P ON P.ID = D.ITPL_ID
+              JOIN FOCCO3I.TITENS_EMPR IE ON IE.ID = P.ITEMPR_ID
+              JOIN FOCCO3I.TITENS I ON I.ID = IE.ITEM_ID
+              JOIN FOCCO3I.TITENS_PLANEJAMENTO PO ON PO.ID = O.ITPL_ID
+              JOIN FOCCO3I.TITENS_EMPR EO ON EO.ID = PO.ITEMPR_ID
+              JOIN FOCCO3I.TITENS IO ON IO.ID = EO.ITEM_ID
+              LEFT JOIN SLD_ESTQ_TOT sldt ON sldt.T_EMPR_ID = IE.EMPR_ID AND sldt.T_ITEM_ID = IE.ITEM_ID
+              LEFT JOIN SLD_ESTQ_MASC sldm ON sldm.M_EMPR_ID = IE.EMPR_ID AND sldm.M_ITEM_ID = IE.ITEM_ID
+                                          AND sldm.M_TMASC_ITEM_ID = D.TMASC_ITEM_ID
+             WHERE D.ID = :demanda_id AND O.EMPR_ID = :empresa_id
+        """), {"demanda_id": q["demandaId"], "empresa_id": q["empresaId"]})
+        r = cursor.fetchone()
+    if not r:
+        raise HTTPException(status_code=404, detail="Demanda da etiqueta não existe mais no ERP.")
+    (dem_id, tipo_dem, qtde, requis, pend, final, cod, desc, masc, almox, um, estoque,
+     num_ordem, tipo_ordem, ordem_final, ordem_pend, cod_prod, desc_prod) = r
+    if str(num_ordem) != q["numOrdem"]:
+        raise HTTPException(status_code=409, detail=f"A demanda agora pertence à OF {num_ordem}, não à {q['numOrdem']} da etiqueta.")
+    aberta = tipo_dem == "DD" and not final and not ordem_final and (pend or 0) > 0
+    motivo = ("" if aberta else "OF encerrada." if ordem_final else
+              "Componente já consumido por inteiro." if (final or (pend or 0) <= 0) else "Demanda não é um componente.")
+    return {
+        "empresaId": q["empresaId"], "demandaId": dem_id,
+        "ordem": {"numOrdem": num_ordem, "tipoOrdem": tipo_ordem, "final": int(ordem_final),
+                  "qtdePendente": float(ordem_pend or 0), "codItem": cod_prod, "descricao": desc_prod or ""},
+        "codItem": cod, "descricao": desc or "", "mascara": masc or "", "almox": almox or "", "um": um or "",
+        "qtde": float(qtde or 0), "qtdeRequisitada": float(requis or 0), "qtdePendente": float(pend or 0),
+        "estoque": float(estoque or 0), "final": int(final),
+        "podeConsumir": bool(aberta), "motivo": motivo, "consumoAtivo": bool(CONSUMO_USER and CONSUMO_PASS),
+    }
 #endregion
 
 #region Rotas: Carga Máquina
@@ -4806,7 +4969,7 @@ def carga_maquina_ordens(empresa_id: int = 1, x_senha_faturamento: str | None = 
     # TORDENS_CON.TORDEN_ROT_ID e a FK que amarra um componente a operacao
     # especifica que o consome (join com TORDENS_ROT.ID) - ao contrario do
     # endpoint de detalhe, que usa TDEMANDAS "achatado" sem essa quebra.
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute(montar_ctes("""
             SELECT o.ID, o.NUM_ORDEM, o.TIPO_ORDEM, o.SITUACAO,
                    z.COD_ITEM, z.ITEM_DESC_TECNICA, z.COD_UNID_MED,
@@ -5183,7 +5346,7 @@ def _descricoes_itens(cursor, empresa_id: int, codigos: list[str]) -> dict:
 def calendario_maquinas_itens(empresa_id: int = 1):
     # Lista configurada (com descrição). Sem itens.json ainda, devolve a semente da empresa.
     codigos = _codigos_maquinas(empresa_id)
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         descricoes = _descricoes_itens(cursor, empresa_id, codigos)
     return {"itens": [{"cod": c, "descricao": descricoes.get(c)} for c in codigos]}
 
@@ -5202,7 +5365,7 @@ def calendario_maquinas_itens_salvar(body: dict, empresa_id: int = 1,
             codigos.append(c)
     if len(codigos) > MAX_ITENS_MAQUINAS:
         raise HTTPException(status_code=400, detail=f"No máximo {MAX_ITENS_MAQUINAS} itens.")
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         descricoes = _descricoes_itens(cursor, empresa_id, codigos)
     invalidos = [c for c in codigos if c not in descricoes]
     if invalidos:
@@ -5374,7 +5537,7 @@ def calendario_maquinas_gerar(empresa_id: int = 1, nome: str | None = None, snap
         raise HTTPException(status_code=400, detail="Nenhuma máquina configurada (Configurações > Calendário de Máquinas).")
     if snap_id:
         _validar_id_snap(snap_id)
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         rows = _ordens_abertas_maquinas(cursor, empresa_id, codigos)
 
     agora_dt = datetime.now()
@@ -5483,7 +5646,7 @@ def calendario_maquinas_dados(empresa_id: int = 1, snap_id: str | None = None):
     producao = []
     ids = [o["id"] for o in ordens]
     codigos = _codigos_maquinas(empresa_id)
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         for i in range(0, len(ids), 1000):
             in_ids, binds = _binds_lista("o", ids[i:i + 1000])
             cursor.execute(f"""
@@ -5599,7 +5762,7 @@ def calendario_maquinas_posicao(almox_id: int, empresa_id: int = 1):
         return {"almoxId": almox_id, "maquinas": []}
     in_itens, binds = _binds_lista("c", codigos)
     binds["empresa_id"] = empresa_id
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute(montar_ctes(f"""
             SELECT civ.COD_ITEM, x.TMASC_ITEM_ID, MAX(mi.MASCARA),
                    SUM(CASE WHEN x.TIPO = 'ORD' THEN x.QTDE END),
@@ -5659,7 +5822,7 @@ def calendario_maquinas_posicao(almox_id: int, empresa_id: int = 1):
 @app.get("/api/empresas")
 @rota_api
 def listar_empresas():
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.execute("""
             SELECT COD_EMP AS id,
                   COALESCE(NOME_FAN, RAZAO_SOCIAL) AS nome
@@ -5680,7 +5843,7 @@ ERP_DADOS_ALERTA_DIAS = 4
 @app.get("/api/erp/ultimo-dado")
 @rota_api
 def erp_ultimo_dado(empresa_id: int = 1):
-    with db_cursor(call_timeout_ms=30000) as (conn, cursor):
+    with db_cursor(call_timeout_ms=30000) as (_conn, cursor):
         cursor.execute("""
             SELECT TRUNC(SYSDATE),
                    (SELECT MAX(DT) FROM FOCCO3I.TMOV_ESTQ WHERE EMPR_ID = :empresa_id AND DT <= SYSDATE),
@@ -5837,7 +6000,7 @@ def _omrp_montar(linhas, extras=None, tipo="OCP"):
     return itens, ofs, pendentes
 
 def _omrp_consultar(plano, empresa_id, tipo="OCP"):
-    with db_cursor() as (conn, cursor):
+    with db_cursor() as (_conn, cursor):
         cursor.arraysize = 5000
         cursor.execute("""
             SELECT p.ID, p.TIPO_ORD_DEM, p.REFERENCIA, p.DT_INICIO, p.DT_FIM, p.QTDE, p.ESTQ_PROJETADO,
@@ -5868,7 +6031,7 @@ def _omrp_consultar(plano, empresa_id, tipo="OCP"):
                   JOIN FOCCO3I.TITENS_PLANEJAMENTO t ON t.ID = o.ITPL_ID
                   LEFT JOIN FOCCO3I.TITENS_EMPR te ON te.ID = t.ITEMPR_ID
                   LEFT JOIN FOCCO3I.TITENS ti ON ti.ID = te.ITEM_ID
-                 WHERE o.EMPR_ID = :empresa_id AND o.NUM_ORDEM IN ({",".join(':n%d' % j for j in range(len(lote)))})
+                 WHERE o.EMPR_ID = :empresa_id AND o.NUM_ORDEM IN ({",".join(f':n{j}' for j in range(len(lote)))})
             """, binds)
             for tp, num, cod, desc, qtde, dt in cursor.fetchall():
                 extras[str(int(num))] = {"tipo": tp, "cod": cod, "desc": desc, "qtde": qtde, "dt_fim": dt}

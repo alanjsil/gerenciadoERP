@@ -19,6 +19,7 @@ node_modules/
 
 # Pastas
 src/
+!apk-baixa/app/src/
 OTM/
 _Pica/
 backups/
