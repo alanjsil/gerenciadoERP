@@ -80,19 +80,8 @@ def _save_config(config):
 _config_cache = _load_config()
 #endregion
 
-#region Arquivos estáticos e PWA
-@app.get("/manifest.webmanifest")
-def pwa_manifest():
-    return FileResponse("public/manifest.webmanifest", media_type="application/manifest+json")
-
-@app.get("/sw.js")
-def pwa_service_worker():
-    return FileResponse(
-        "public/sw.js",
-        media_type="application/javascript",
-        headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"},
-    )
-
+#region Arquivos estáticos
+# (O PWA - manifest + service worker - foi removido em 2026-11-30: a versao de celular vive no app Android apk-baixa/.)
 @app.get("/favicon.png")
 def favicon():
     return FileResponse("public/favicon.png")

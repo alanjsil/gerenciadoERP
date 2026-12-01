@@ -23,6 +23,12 @@ class ConfigActivity : AppCompatActivity() {
         edServidor.setText(cfg.servidor)
         edOperador.setText(cfg.operador)
         edSenha.setText(cfg.senha)
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            // sem configuração não há o que mostrar: voltar sai do app em vez de reabrir esta tela em loop
+            override fun handleOnBackPressed() {
+                if (cfg.completa) finish() else finishAffinity()
+            }
+        })
 
         btSalvar.setOnClickListener {
             // O Gerenciador roda só em http (sem certificado): https:// daria "Unable to parse TLS packet header".

@@ -14,16 +14,24 @@
         android:theme="@style/Theme.Baixa"
         android:usesCleartextTraffic="true">
 
+        <!-- tela inicial: versão de celular do Gerenciador (/m) num WebView; substitui o antigo PWA -->
         <activity
-            android:name=".MainActivity"
-            android:exported="true"
-            android:screenOrientation="portrait"
-            tools:ignore="LockedOrientationActivity">
+            android:name=".PainelActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".BaixaActivity"
+            android:exported="false"
+            android:parentActivityName=".PainelActivity"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize"
+            tools:ignore="LockedOrientationActivity" />
 
         <activity
             android:name=".ConfigActivity"

@@ -1,6 +1,7 @@
 package br.com.getsu.baixa
 
 import android.content.Context
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -18,6 +19,10 @@ class Config(ctx: Context) {
     var senha: String
         get() = p.getString("senha", "") ?: ""
         set(v) = p.edit().putString("senha", v).apply()
+    /** Empresa da baixa por número de OF (a leitura do QR usa a empresa gravada na etiqueta). */
+    var empresaId: Int
+        get() = p.getInt("empresa_id", 1)
+        set(v) = p.edit().putInt("empresa_id", v).apply()
     val completa: Boolean get() = servidor.isNotEmpty() && operador.isNotEmpty() && senha.isNotEmpty()
 }
 
@@ -26,27 +31,37 @@ class ApiErro(val status: Int, msg: String) : Exception(msg)
 /**
  * Cliente das rotas do Gerenciador MAZI usadas pelo app (sempre chamar fora da thread de UI):
  *  - POST /api/consumo-componentes/senha      confere a senha (PCP ou almoxarife)
- *  - GET  /api/consumo-componentes/demanda    situação atual da demanda do QR (prévia)
+ *  - GET  /api/empresas                       empresas para o seletor da tela de baixa
+ *  - GET  /api/consumo-componentes/ordem      componentes (demandas DD) de uma OF
+ *  - GET  /api/consumo-componentes/demanda    situação atual da demanda de um QR
  *  - POST /api/consumo-componentes/consumir   grava a baixa (requisição 110) no ERP
  */
 class Api(private val servidor: String, private val senha: String) {
 
-    fun conferirSenha(): JSONObject = chamar("POST", "/api/consumo-componentes/senha", null)
+    fun conferirSenha(): JSONObject = JSONObject(chamar("POST", "/api/consumo-componentes/senha", null))
 
-    fun demanda(qr: String): JSONObject =
-        chamar("GET", "/api/consumo-componentes/demanda?qr=" + URLEncoder.encode(qr, "UTF-8"), null)
+    fun empresas(): JSONArray = JSONArray(chamar("GET", "/api/empresas", null))
 
-    fun consumir(empresaId: Int, demandaId: Long, qtde: Double, operador: String, qr: String, token: String): JSONObject {
+    fun ordem(numOrdem: String, empresaId: Int): JSONObject = JSONObject(
+        chamar("GET", "/api/consumo-componentes/ordem?num_ordem=" + enc(numOrdem) + "&empresa_id=$empresaId", null)
+    )
+
+    fun demanda(qr: String): JSONObject = JSONObject(chamar("GET", "/api/consumo-componentes/demanda?qr=" + enc(qr), null))
+
+    /** qr != null: baixa pela etiqueta (o servidor confere a assinatura e usa a empresa do QR). */
+    fun consumir(empresaId: Int, demandaId: Long, qtde: Double, operador: String, qr: String?, token: String): JSONObject {
         val corpo = JSONObject()
             .put("demandaId", demandaId)
             .put("qtde", qtde)
             .put("usuario", operador)
-            .put("qr", qr)
             .put("token", token)
-        return chamar("POST", "/api/consumo-componentes/consumir?empresa_id=$empresaId", corpo)
+        if (qr != null) corpo.put("qr", qr)
+        return JSONObject(chamar("POST", "/api/consumo-componentes/consumir?empresa_id=$empresaId", corpo))
     }
 
-    private fun chamar(metodo: String, caminho: String, corpo: JSONObject?): JSONObject {
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+
+    private fun chamar(metodo: String, caminho: String, corpo: JSONObject?): String {
         val con = URL(servidor + caminho).openConnection() as HttpURLConnection
         try {
             con.requestMethod = metodo
@@ -66,12 +81,11 @@ class Api(private val servidor: String, private val senha: String) {
             val status = con.responseCode
             val fluxo = if (status in 200..299) con.inputStream else con.errorStream
             val texto = fluxo?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
-            val json = try { JSONObject(texto) } catch (e: Exception) { JSONObject() }
             if (status !in 200..299) {
-                val detalhe = json.optString("detail").ifEmpty { "Erro $status do servidor." }
-                throw ApiErro(status, detalhe)
+                val detalhe = try { JSONObject(texto).optString("detail") } catch (e: Exception) { "" }
+                throw ApiErro(status, detalhe.ifEmpty { "Erro $status do servidor." })
             }
-            return json
+            return texto
         } finally {
             con.disconnect()
         }

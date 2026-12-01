@@ -299,6 +299,25 @@ negativo, vários almoxarifados na mesma OF, OFE, concorrência com o ERP aberto
 (`window.RelatorioConsumo`). Testes offline: `tests/test_consumo_componentes.py`. Doc completo no projeto:
 `funcao-consumo-componentes.md`.
 
+**Etiquetas da OF com QR + App Android de baixa (desde 2026-11-30)**: substitui o antigo projeto `Etiquetas/`
+(servidor próprio na porta 1667, já apagado). Análise de Ordens > "Imprimir etiquetas" (barra ou modal) abre
+`/etiquetas?ordem=&empresa_id=` (`public/etiquetas.html` + `js/etiquetas.js`, QR com `public/vendor/qrcode-generator-1.4.4/`):
+uma etiqueta por demanda DD da OF (**todas**, também servem de identificação), quantidade editável só no texto.
+O QR é `MZ1|E<empresa>|D<demanda>|O<num_ordem>|S<hmac>` — sem senha nem quantidade; `S` = HMAC-SHA256 (16 hex)
+com `ETIQUETA_QR_SEGREDO` do `.env` (sem ele, gera e guarda em `data/etiquetas/qr_segredo.txt`). **O segredo tem
+de ser o mesmo em toda máquina que imprime ou confere etiqueta, e trocá-lo invalida as já impressas.** Rotas
+(região `Rotas: Etiquetas da OF` do `main.py`): `GET /api/etiquetas/ordem` (itens já com o QR assinado — o segredo
+não sai do servidor), `GET /api/consumo-componentes/demanda?qr=` (valida e devolve a situação ATUAL da demanda) e
+`POST /api/consumo-componentes/senha` (o app confere a senha); `/consumir` aceita `qr` e, com ele, usa a demanda e a
+empresa do QR. Testes offline: `tests/test_etiquetas_qr.py`.
+O app `apk-baixa/` (Kotlin, pacote `br.com.getsu.baixa`, nome "MAZI Baixa", leitor `zxing-android-embedded`) tem a
+versão de celular (`/m`) num WebView como tela inicial e a tela nativa de Baixa: digitar a OF -> lista dos
+componentes -> prévia com quantidade editável -> baixa, ou Ler QR (abre a OF da etiqueta já no componente). Token
+por diálogo de baixa (repetir depois de erro de rede não duplica). Servidor só http: o app troca `https://` por
+`http://` (`usesCleartextTraffic`). Build: Gradle 8.13 + JDK **21** (o Gradle não roda no 25) + build-tools 36:
+`$env:JAVA_HOME="C:\Program Files\Eclipse Adoptium\jdk-21.0.13.10002-hotspot"; & D:\platform-tools\gradle\bin\gradle.bat -p apk-baixa assembleDebug`.
+O `.gitignore` da raiz ignora qualquer `src/`, com exceção para `apk-baixa/app/src/`.
+
 Coisas importantes que não ficam óbvias lendo um endpoint isolado:
 
 - **`CLI_ITENS_VW`** é uma view Oracle grande, pré-existente, com dado cadastral/de planejamento do
@@ -533,9 +552,9 @@ Outras coisas que não se deduzem lendo um trecho isolado:
   filtro que nunca casa só atrapalha em tela pequena.
 - `font-size: 16px` nos inputs de busca é proposital: abaixo disso o Chrome Android dá zoom ao
   focar o campo.
-- PWA: `public/sw.js` + `manifest.webmanifest` tornam a página instalável. O service worker é
-  **rede primeiro** e nunca cacheia `/api/` (dado sempre ao vivo); ele só guarda a casca
-  (HTML/CSS/JS). Ao mudar `sw.js` **ou a lista `CASCA` dentro dele**, incremente `VERSAO`.
+- **Sem PWA desde 2026-11-30** (`sw.js`, `manifest.webmanifest` e `pwa.js` removidos): o PWA não instalava
+  sem https. A versão de celular é aberta pelo app Android `apk-baixa/` (ver "App Android" abaixo), num
+  WebView em `<servidor>/m`; no navegador `/m` continua funcionando igual.
 
 ### Fluxo de dado
 
