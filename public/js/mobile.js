@@ -428,7 +428,7 @@
   }
   var POSICAO_COMPRA = { P: "Pendente", A: "Atendido", C: "Cancelado", E: "Encerrado" };
   var TIPO_COMPRA = { OCL: "Ordem de compra", OCS: "Ordem de serviço" };
-  var compras = { linhas: null, exibidos: [], agrupar: "item", soCodigo: !1, carregando: !1, atualizadoEm: null };
+  var compras = { linhas: null, exibidos: [], soCodigo: !1, carregando: !1, atualizadoEm: null };
   function comprasDeApi(data) {
     var H = hoje0().getTime();
     var linhas = [];
@@ -514,36 +514,12 @@
       return x;
     });
   }
-  function agruparComprasPorPedido(linhas) {
-    var g = new Map();
-    var ordem = [];
-    linhas.forEach(function (l) {
-      var x = g.get(l.ped);
-      if (!x) {
-        x = { tipo: "pedido", ped: l.ped, linhas: [], pend: 0, valor: 0 };
-        g.set(l.ped, x);
-        ordem.push(x);
-      }
-      x.linhas.push(l);
-      x.pend += l.pend;
-      x.valor += l.valorPend;
-    });
-    ordem.forEach(function (x) {
-      x.pend = arred(x.pend, 4);
-      x.valor = arred(x.valor, 2);
-      x.critica = maisCritica(x.linhas);
-      x.atrasados = x.linhas.filter(function (l) {
-        return l.atrasado;
-      }).length;
-    });
-    return ordem;
-  }
   function ordenarPorCritica(grupos) {
     return grupos.sort(function (a, b) {
       var ta = a.critica ? a.critica.ts : Infinity;
       var tb = b.critica ? b.critica.ts : Infinity;
       if (ta !== tb) return ta - tb;
-      return b.valor - a.valor;
+      return b.pend - a.pend; // Compras não mostra valor (2026-11-30): desempate pela maior qtde pendente
     });
   }
   function filtrarCompras() {
@@ -554,21 +530,15 @@
           return (compras.soCodigo ? l._cod : l._busca).indexOf(q) !== -1;
         })
       : compras.linhas;
-    compras.exibidos = ordenarPorCritica(compras.agrupar === "pedido" ? agruparComprasPorPedido(linhas) : agruparComprasPorCod(linhas));
-    var valor = linhas.reduce(function (t, l) {
-      return t + l.valorPend;
-    }, 0);
+    // Só a visão por item (o seletor Por item/Por pedido saiu em 2026-11-30); o pedido abre pelo detalhe do item.
+    compras.exibidos = ordenarPorCritica(agruparComprasPorCod(linhas));
     var atrasados = compras.exibidos.filter(function (x) {
       return x.atrasados > 0;
     }).length;
     $("m-resumo").innerHTML =
       "<b>" +
       compras.exibidos.length.toLocaleString("pt-BR") +
-      "</b> " +
-      (compras.agrupar === "pedido" ? "pedidos" : "itens") +
-      " · <b>" +
-      fmtBRL(valor) +
-      "</b> em aberto" +
+      "</b> itens em aberto" +
       (atrasados ? ' · <b style="color:var(--red-text)">' + atrasados + "</b> atrasados" : "") +
       (compras.atualizadoEm ? " · " + compras.atualizadoEm : "");
     estado(compras.exibidos.length ? "" : '<i class="fa-regular fa-face-smile" style="font-size:1.6rem;display:block;margin-bottom:8px"></i>Nenhum item de compra em aberto com esses filtros.');
@@ -586,9 +556,6 @@
     return critica.dias !== null && critica.dias <= 7 ? " proximo" : "";
   }
   function cardCompra(x, i) {
-    return x.tipo === "pedido" ? cardCompraPedido(x, i) : cardCompraItem(x, i);
-  }
-  function cardCompraItem(x, i) {
     var nPed = x.linhas.length;
     return (
       '<button class="m-card' +
@@ -614,9 +581,7 @@
       "<small>" +
       esc(x.unid) +
       "</small></div>" +
-      '<div class="m-valor"><b>' +
-      fmtBRL(x.valor) +
-      "</b>" +
+      '<div class="m-valor">' +
       htmlEntrega(x.critica, x.atrasados) +
       "</div>" +
       "</div>" +
@@ -624,41 +589,6 @@
       esc(x.fornecedores.length > 1 ? x.fornecedores.length + " fornecedores" : x.fornecedores[0] || "-") +
       "</span></div>" +
       "</button>"
-    );
-  }
-  function cardCompraPedido(x, i) {
-    var p = x.ped;
-    var local = [p.cidade, p.uf].filter(Boolean).join("/");
-    return (
-      '<button class="m-card' +
-      classeUrgencia(x.critica) +
-      '" data-i="' +
-      i +
-      '">' +
-      '<div class="m-card-topo"><span class="m-cod">' +
-      esc(p.num) +
-      "</span>" +
-      (p.tipo ? '<span class="m-badge neutro">' + esc(p.tipo) + "</span>" : "") +
-      "</div>" +
-      '<div class="m-desc">' +
-      esc(p.forn) +
-      "</div>" +
-      '<div class="m-sub">' +
-      esc(local || "—") +
-      (p.dtEmis ? " · emitido " + esc(brCurto(p.dtEmis)) : "") +
-      "</div>" +
-      '<div class="m-est-linha">' +
-      '<div class="m-saldo" style="font-size:1.05rem">' +
-      x.linhas.length +
-      "<small>" +
-      (x.linhas.length > 1 ? "itens" : "item") +
-      "</small></div>" +
-      '<div class="m-valor"><b>' +
-      fmtBRL(x.valor) +
-      "</b>" +
-      htmlEntrega(x.critica, x.atrasados) +
-      "</div>" +
-      "</div></button>"
     );
   }
   async function carregarCompras() {
@@ -700,8 +630,10 @@
       " " +
       esc(x.unid) +
       "</b></div>" +
-      '<div class="m-info"><span>Valor pendente</span><b>' +
-      fmtBRL(x.valor) +
+      '<div class="m-info"><span>Fornecedor' +
+      (x.fornecedores.length > 1 ? "es" : "") +
+      "</span><b>" +
+      esc(x.fornecedores.length > 1 ? x.fornecedores.length + " fornecedores" : x.fornecedores[0] || "—") +
       "</b></div>" +
       '<div class="m-info"><span>Entrega + próxima</span><b' +
       (x.critica && x.critica.atrasado ? ' style="color:var(--red-text)"' : "") +
@@ -759,12 +691,6 @@
     var linhas = ped.linhas.slice().sort(function (a, b) {
       return Number(a.seq || 0) - Number(b.seq || 0);
     });
-    var pendTotal = arred(
-      linhas.reduce(function (t, l) {
-        return t + l.valorPend;
-      }, 0),
-      2,
-    );
     var local = [ped.cidade, ped.uf].filter(Boolean).join("/");
     var corpo =
       htmlVoltar() +
@@ -783,12 +709,6 @@
       "</b></div>" +
       '<div class="m-info"><span>Tipo</span><b>' +
       esc(TIPO_COMPRA[ped.tipo] || ped.tipo || "—") +
-      "</b></div>" +
-      '<div class="m-info"><span>Total líquido</span><b>' +
-      fmtBRL(ped.vlrLiquido) +
-      "</b></div>" +
-      '<div class="m-info"><span>Em aberto</span><b>' +
-      fmtBRL(pendTotal) +
       "</b></div>" +
       "</div>" +
       (ped.obs ? '<div class="m-obs"><i class="fa-regular fa-comment"></i> ' + esc(ped.obs) + "</div>" : "") +
@@ -815,16 +735,11 @@
             (l.atrasado ? ' class="alerta"' : "") +
             ">" +
             esc(l.dtEntrega ? brCurto(l.dtEntrega) : "sem data") +
-            "</small><small>" +
-            fmtBRL(l.preco) +
-            "/un</small></div></div>"
+            "</small></div></div>"
           );
         })
         .join("") +
-      "</div></div>" +
-      '<div class="m-total"><span>Valor em aberto</span><b>' +
-      fmtBRL(pendTotal) +
-      "</b></div>";
+      "</div></div>";
     abrirSheet('<i class="fa-solid fa-file-invoice" style="color:var(--accent)"></i> ' + esc(ped.num), corpo, "");
   }
   var EXP_MAX_LINHAS = 1500;
@@ -1665,22 +1580,9 @@
       $("c-busca").placeholder = compras.soCodigo ? "Buscar só no código do item..." : "Item, pedido, fornecedor...";
       filtrarCompras();
     });
-    $("c-seg").addEventListener("click", function (e) {
-      var b = e.target.closest(".m-seg-btn");
-      if (!b || b.dataset.agrupar === compras.agrupar) return;
-      compras.agrupar = b.dataset.agrupar;
-      this.querySelectorAll(".m-seg-btn").forEach(function (c) {
-        c.classList.toggle("ativo", c === b);
-      });
-      window.scrollTo(0, 0);
-      filtrarCompras();
-    });
     $("c-lista").addEventListener("click", function (e) {
       var c = e.target.closest(".m-card");
-      if (!c) return;
-      var x = compras.exibidos[Number(c.dataset.i)];
-      if (x.tipo === "pedido") abrirPedidoCompra(x.ped, null, null);
-      else abrirItemCompra(x, null);
+      if (c) abrirItemCompra(compras.exibidos[Number(c.dataset.i)], null);
     });
     $("s-busca").addEventListener("input", debounce(filtrarEstrutura, 300));
     $("s-soCodigo").addEventListener("click", function () {

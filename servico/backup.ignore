@@ -18,6 +18,7 @@ servico
 *package*
 *.mcp.json
 __pycache__
+.ruff_cache
 *config.json
 *iniciar.bat
 node_modules

@@ -314,7 +314,10 @@ O app `apk-baixa/` (Kotlin, pacote `br.com.getsu.baixa`, nome "MAZI Baixa", leit
 versão de celular (`/m`) num WebView como tela inicial (`PainelActivity`, ponte `MaziApp` — ver "Modo app" no
 Frontend mobile), a tela Configurar (servidor, operador, senha, **empresa e tema do app inteiro**) e a tela nativa de
 Baixa (aberta pelo botão Baixa do rodapé da página): digitar a OF -> lista dos componentes -> prévia com quantidade
-editável -> baixa, ou Ler QR (abre a OF da etiqueta já no componente). As telas nativas são montadas em código com a
+editável -> baixa, ou Ler QR (abre a OF da etiqueta já no componente; depois de baixar, a câmera reabre sozinha).
+"Baixar" não espera o ERP: entra numa fila em segundo plano (uma gravação por vez, como o site com várias
+marcadas) e o cartão mostra na fila/gravando/baixado/erro; modo "Vários" marca componentes e baixa o pendente de
+cada um; a lupa no cartão da OF filtra os componentes. As telas nativas são montadas em código com a
 mesma paleta do `mobile.css` (`Paleta`/`Ui` em `Ui.kt`; mudou cor lá, mude aqui). Token
 por diálogo de baixa (repetir depois de erro de rede não duplica). Servidor só http: o app troca `https://` por
 `http://` (`usesCleartextTraffic`). Build: Gradle 8.13 + JDK **21** (o Gradle não roda no 25) + build-tools 36:
@@ -528,8 +531,9 @@ crus, `<x>DeApi()` pra normalizar, `filtrar<X>()` pros filtros do topo, `carrega
   selecionado (mesma regra do `agruparPorCod` da janela desktop). Só o filtro de almoxarifado (a categoria
   saiu em 2026-11-30); o escolhido fica no `localStorage` por empresa (`mazi_mobile_almox_<empresa>`).
 - **Compras** — `/api/pedidos-compra/listar`, achatado em uma linha por item de pedido em aberto e
-  reagrupado na exibição: "por item" (todo pedido aberto do mesmo código junto) ou "por pedido".
-  Ordena pela entrega mais crítica e, em empate, pelo maior valor pendente.
+  agrupado por item (todo pedido aberto do mesmo código junto; o pedido abre pelo detalhe do item). **Sem
+  valores (R$) e sem o seletor Por item/Por pedido desde 2026-11-30**: só se há pedido, quantidade, entrega e
+  fornecedor. Ordena pela entrega mais crítica e, em empate, pela maior quantidade pendente.
 - **Estrutura** — `/api/estrutura/listar`. A busca casa também **dentro dos componentes** (o card
   mostra qual componente casou), e o sheet tem Componentes / Explosão / Onde é usado. A explosão
   multinível é calculada **no cliente**, descendo componente a componente pela própria lista (mesma

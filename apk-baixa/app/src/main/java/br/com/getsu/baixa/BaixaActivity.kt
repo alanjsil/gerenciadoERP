@@ -77,6 +77,11 @@ class BaixaActivity : AppCompatActivity() {
     private val jobs = LinkedHashMap<Long, Job>() // última baixa de cada demanda (só mexer na thread de UI)
     private var destruida = false
 
+    // busca dentro da OF (lupa no cartão da OF): filtra os cartões por código/descrição/máscara
+    private lateinit var boxFiltro: LinearLayout
+    private lateinit var edFiltro: android.widget.EditText
+    private var filtro = ""
+
     private var modoSel = false
     private val selecionados = LinkedHashSet<Long>()
     private var modoQr = false // a última ação foi uma leitura de QR: depois de baixar, reabre a câmera
@@ -164,7 +169,26 @@ class BaixaActivity : AppCompatActivity() {
 
         lista = ui.coluna().apply { setPadding(0, 0, 0, ui.dp(24)) }
         cab = ui.coluna().apply { visibility = View.GONE }
+        edFiltro = ui.campo("Filtrar: código ou descrição").apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    filtro = normalizar(s?.toString() ?: "")
+                    desenharLista()
+                }
+            })
+            setOnEditorActionListener { v, _, _ -> esconderTeclado(v); true }
+        }
+        boxFiltro = ui.linha().apply { visibility = View.GONE }
+        boxFiltro.addView(edFiltro, LinearLayout.LayoutParams(0, -2, 1f))
+        boxFiltro.addView(ui.botao("✕").apply { setOnClickListener { fecharFiltro() } },
+            LinearLayout.LayoutParams(ui.dp(52), ui.dp(52)).apply { marginStart = ui.dp(8) })
+
         val conteudo = ui.coluna()
+        conteudo.addView(boxFiltro, ui.lp(baixo = 10))
         conteudo.addView(cab, ui.lp(baixo = 10))
         conteudo.addView(lista)
         scroll = ScrollView(this).apply {
@@ -258,6 +282,7 @@ class BaixaActivity : AppCompatActivity() {
         if (!mesma) {
             selecionados.clear()
             if (modoSel) sairSelecao()
+            fecharFiltro() // OF nova: começa sem filtro
         }
         ordemAtual = num
         empresaOrdem = empresa
@@ -272,6 +297,15 @@ class BaixaActivity : AppCompatActivity() {
         cab.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
         val topo = ui.linha()
         topo.addView(ui.texto("OF ${c.optString("numOrdem")}", 18f, p.heading, true), LinearLayout.LayoutParams(0, -2, 1f))
+        // lupa: abre/fecha a busca de componente (ocupa só um ícone até ser usada)
+        topo.addView(android.widget.ImageView(this).apply {
+            setImageResource(android.R.drawable.ic_menu_search)
+            setColorFilter(p.text2)
+            contentDescription = "Buscar componente"
+            setPadding(ui.dp(8), ui.dp(4), ui.dp(8), ui.dp(4))
+            background = ui.fundo(p.surface, 20)
+            setOnClickListener { if (boxFiltro.visibility == View.VISIBLE) fecharFiltro() else abrirFiltro() }
+        }, LinearLayout.LayoutParams(ui.dp(44), ui.dp(34)).apply { marginEnd = ui.dp(8) })
         topo.addView(chip(c.optString("tipoOrdem") + if (ordemEncerrada) " · encerrada" else "",
             if (ordemEncerrada) p.redText else p.accent, if (ordemEncerrada) p.redSoft else p.accentSoft))
         cab.addView(topo)
@@ -279,7 +313,7 @@ class BaixaActivity : AppCompatActivity() {
         cab.addView(ui.texto(c.optString("descricao") + (masc?.let { "\n$it" } ?: ""), 13f, p.text2))
         cab.addView(ui.texto("Qtde ${fmt.format(c.optDouble("qtde", 0.0))} · pendente ${fmt.format(c.optDouble("qtdePendente", 0.0))}",
             13f, p.text2), ui.lp(topo = 4))
-        cab.visibility = View.VISIBLE
+        cab.visibility = if (boxFiltro.visibility == View.VISIBLE) View.GONE else View.VISIBLE // busca aberta: fica escondido
 
         val cols = j.getJSONArray("columns")
         val ix = HashMap<String, Int>()
@@ -312,9 +346,43 @@ class BaixaActivity : AppCompatActivity() {
 
     private fun aberto(c: Comp) = c.pend > 0 && !c.final
 
+    // ---- busca na OF ----------------------------------------------------------------------------------
+    private fun normalizar(s: String) = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "").uppercase(Locale.ROOT).trim()
+
+    private fun casa(c: Comp) = filtro.isEmpty() || normalizar("${c.cod} ${c.desc} ${c.masc}").contains(filtro)
+
+    private fun visiveis() = comps.filter { casa(it) }
+
+    // com a busca aberta o cartão da OF some: assim os resultados ficam visíveis mesmo com o teclado aberto
+    private fun abrirFiltro() {
+        boxFiltro.visibility = View.VISIBLE
+        cab.visibility = View.GONE
+        scroll.scrollTo(0, 0)
+        edFiltro.requestFocus()
+        (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+            .showSoftInput(edFiltro, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    private fun fecharFiltro() {
+        if (!::boxFiltro.isInitialized) return
+        if (edFiltro.text.isNotEmpty()) edFiltro.setText("") // dispara o redesenho sem filtro
+        filtro = ""
+        boxFiltro.visibility = View.GONE
+        if (ordemAtual != null) cab.visibility = View.VISIBLE
+        esconderTeclado(edFiltro)
+    }
+
     private fun desenharLista() {
         lista.removeAllViews()
-        for (c in comps) {
+        val mostrar = visiveis()
+        if (filtro.isNotEmpty() && mostrar.isEmpty()) {
+            lista.addView(ui.texto("Nenhum componente com \"${edFiltro.text}\" nesta OF.", 14f, p.text2).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, ui.dp(24), 0, ui.dp(24))
+            })
+        }
+        for (c in mostrar) {
             val job = jobs[c.demandaId]?.takeIf { it.ordem == ordemAtual }
             val ocupado = job != null && (job.estado == "fila" || job.estado == "gravando")
             val baixadoAgora = job?.estado == "ok"
@@ -381,7 +449,8 @@ class BaixaActivity : AppCompatActivity() {
     }
 
     // ---- modo "Vários" --------------------------------------------------------------------------------
-    private fun selecionaveis() = comps.filter { c ->
+    // "Todos" respeita a busca: com filtro ativo, marca só os componentes que aparecem
+    private fun selecionaveis() = visiveis().filter { c ->
         val e = jobs[c.demandaId]?.takeIf { it.ordem == ordemAtual }?.estado
         aberto(c) && e != "fila" && e != "gravando" && e != "ok"
     }

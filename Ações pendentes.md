@@ -76,11 +76,3 @@ offline em `tests/test_origem_mrp.py` (a parte ao vivo, no plano 10, ainda não 
 | 10.4 | **Rodar a parte ao vivo de `tests/test_origem_mrp.py`** (`pytest tests/test_origem_mrp.py -q`; usa o plano 10, com OCP e OFP) e medir o tempo da rota no plano 25 (166 mil linhas) antes e depois da correção de `TORDENS`.                                                                         | Baixa                          | Baixo   |
 
 ---
-
-## 11. Versão de celular / App MAZI Baixa
-
-Origem: pedidos do PCP em 2026-11-30 (app Android `apk-baixa/` + `public/mobile.html`/`js/mobile.js`).
-
-| #    | Ação                                                                                                                                                                                                                                                                                                              | Severidade | Esforço |
-| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ------- |
-| 11.1 | **Tirar os valores (R$) da aba Compras** da versão de celular. Lá só interessa saber se há pedido, a quantidade (pedida/atendida/pendente), a data de entrega, o fornecedor etc. — **nenhum valor**: nem no cartão, nem no total do topo (`m-resumo`), nem no detalhe do pedido/item. A ordenação de desempate hoje é "maior valor pendente" (`filtrarCompras`): trocar por outra (ex.: maior qtde pendente). | Média      | Baixo   |
