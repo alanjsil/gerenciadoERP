@@ -4937,6 +4937,464 @@ def consumo_componentes_demanda(qr: str):
     }
 #endregion
 
+#region Rotas: Apontamento de ordens
+# Relatorios > PPCP > Apontamento de Ordens (equivale a FPRD0201 do ERP): aponta a producao de uma operacao do
+# roteiro da OF. Segunda rota que grava no Oracle (a outra e' o Consumo de Componentes) e usa o MESMO usuario de
+# escrita (MAZI_CONSUMO, pool pequeno) - grants extras em criar_grants_apontamento_mazi.sql.
+# Receita VALIDADA em experimentos na base de desenvolvimento (doc: Claude outputs/funcao-apontamento-ordens.md):
+#   1) DB_MAN_ORDENS_MOVTO.DO_INSERT(TORDENS_MOVTO, LCTO nulo) grava o apontamento e o gatilho soma QTDE_ULT_OPER;
+#   2) (refugo) INSERT em TORDENS_MOVTO_REF com motivo/causa;
+#   3) FOCCO3I_PRODUCAO.INCLUI_BAIXA_AUTOMATICA_APONT(movto_id) baixa os componentes (TMOV_ESTQ 110, proporcional),
+#      da entrada do produto (103, so as boas), atualiza TORDENS.QTDE_ENTREGUE/PENDENTE e TDEMANDAS, e preenche o LCTO.
+# Estorno: FOCCO3I_PRODUCAO.EXCLUI_BAIXA_AUTOMATICA(movto_id) desfaz tudo E apaga o apontamento.
+# NAO usar nesta base: ESTORNA_APONTAMENTO_OPER (trava) e apontamento FINAL com quantidade menor que o saldo, nem
+# data futura (travam no DO_INSERT) - por isso a validacao abaixo bloqueia (APONT_PERMITE_FINAL_PARCIAL=1 libera p/ testar).
+# Config opcional (.env): APONT_MAX_DIAS_RETRO (31), APONT_PERMITE_FINAL_PARCIAL (0), APONT_ESTORNO_QUALQUER (0).
+APONT_ORIGEM = "MAZI_APONT"
+APONT_CALL_TIMEOUT_MS = 45000
+APONT_TIPOS_ORDEM = ("OFA", "OFM")
+APONT_MAX_DIAS_RETRO = int(os.environ.get("APONT_MAX_DIAS_RETRO") or 31)
+APONT_PERMITE_FINAL_PARCIAL = (os.environ.get("APONT_PERMITE_FINAL_PARCIAL") or "") == "1"
+APONT_ESTORNO_QUALQUER = (os.environ.get("APONT_ESTORNO_QUALQUER") or "") == "1"
+_apont_tokens = {}  # token -> (instante, resposta); evita duplo clique / reenvio
+_apont_tokens_lock = threading.Lock()
+
+_APONT_PLSQL = """
+DECLARE
+  v          FOCCO3I.TORDENS_MOVTO%ROWTYPE;
+  v_ord_id   NUMBER;  v_ord_final NUMBER;  v_tipo VARCHAR2(3);  v_empr NUMBER;
+  v_rot_fin  NUMBER;  v_apont NUMBER;  v_origem VARCHAR2(1);  v_tempo_pad NUMBER;  v_homens NUMBER;
+  v_atu      NUMBER;  v_erro VARCHAR2(4000);  v_lcto NUMBER;
+BEGIN
+  -- confere de novo, dentro da transacao, o que o front viu (a tela pode estar desatualizada)
+  SELECT O.ID, O.FINAL, O.TIPO_ORDEM, O.EMPR_ID, R.FINAL, R.APONTAMENTO, OP.ORIGEM, NVL(R.TEMPO, 0), R.QTDE_HOMENS
+    INTO v_ord_id, v_ord_final, v_tipo, v_empr, v_rot_fin, v_apont, v_origem, v_tempo_pad, v_homens
+    FROM FOCCO3I.TORDENS_ROT R
+    JOIN FOCCO3I.TORDENS O   ON O.ID  = R.ORDEM_ID
+    JOIN FOCCO3I.TOPERACAO OP ON OP.ID = R.OPERACAO_ID
+   WHERE R.ID = :rot_id;
+  IF v_empr <> :empresa_id THEN RAISE_APPLICATION_ERROR(-20011, 'Operação de outra empresa.'); END IF;
+  IF v_ord_final = 1 THEN RAISE_APPLICATION_ERROR(-20012, 'A OF já foi encerrada.'); END IF;
+  IF v_tipo NOT IN ('OFA', 'OFM') THEN RAISE_APPLICATION_ERROR(-20013, 'Ordem ' || v_tipo || ': só OFA/OFM aceitam apontamento.'); END IF;
+  IF v_rot_fin = 1 THEN RAISE_APPLICATION_ERROR(-20014, 'A operação já foi finalizada.'); END IF;
+  IF v_origem = 'T' THEN RAISE_APPLICATION_ERROR(-20015, 'Operação de terceiro: o apontamento vem da entrada do serviço no ERP.'); END IF;
+  IF v_apont <> 1 THEN RAISE_APPLICATION_ERROR(-20016, 'A operação não permite apontamento.'); END IF;
+
+  v.ID            := FOCCO3I.SEQ_ID_TORDENS_MOVTO.NEXTVAL;
+  v.QUANTIDADE    := :qtde;
+  v.QTDE_REFUGO   := NULL;  -- NAO preencher: o INSERT em TORDENS_MOVTO_REF abaixo SOMA o refugo no apontamento (preencher dobrava)
+  v.TIPO_APONT    := 'TP';
+  v.FINAL         := :eh_final;
+  v.DT_APONT      := :dt;
+  v.TORDEN_ROT_ID := :rot_id;
+  v.USUARIO       := :usuario;
+  v.ORIGEM        := 'A';
+  v.FUNC_ID       := :func_id;
+  v.QTDE_HOMENS   := v_homens;
+  v.TEMPO         := v_tempo_pad * :qtde * NVL(v_homens, 1);   -- regra observada em ~91% dos apontamentos do ERP
+  v.LCTO          := NULL;                                      -- o pacote preenche com o LCTO da entrada 103
+  FOCCO3I.DB_MAN_ORDENS_MOVTO.DO_INSERT(v);
+
+  IF :refugo > 0 THEN
+    INSERT INTO FOCCO3I.TORDENS_MOVTO_REF (ID, QTDE, ORDEM_MOVT_ID, TMOTIV_REF_ID, TCAUSA_REF_ID)
+    VALUES (FOCCO3I.SEQ_ID_TORDENS_MOVTO_REF.NEXTVAL, :refugo, v.ID, :motivo_id, :causa_id);
+  END IF;
+
+  FOCCO3I.FOCCO3I_PRODUCAO.INCLUI_BAIXA_AUTOMATICA_APONT(v.ID, v_atu, v_erro);
+  IF v_erro IS NOT NULL THEN RAISE_APPLICATION_ERROR(-20017, v_erro); END IF;
+
+  SELECT LCTO INTO v_lcto FROM FOCCO3I.TORDENS_MOVTO WHERE ID = v.ID;
+  :o_movto_id := v.ID;
+  :o_lcto     := v_lcto;
+END;
+"""
+
+_APONT_ESTORNO_PLSQL = """
+DECLARE
+  v_alert   FOCCO3I.FOCCO3I_PRODUCAO.TP_ALERT;
+  v_erro    VARCHAR2(4000);
+  v_usuario VARCHAR2(70);
+  v_empr    NUMBER;
+BEGIN
+  SELECT M.USUARIO, O.EMPR_ID
+    INTO v_usuario, v_empr
+    FROM FOCCO3I.TORDENS_MOVTO M
+    JOIN FOCCO3I.TORDENS_ROT R ON R.ID = M.TORDEN_ROT_ID
+    JOIN FOCCO3I.TORDENS O     ON O.ID = R.ORDEM_ID
+   WHERE M.ID = :movto_id;
+  IF v_empr <> :empresa_id THEN RAISE_APPLICATION_ERROR(-20011, 'Apontamento de outra empresa.'); END IF;
+  IF :so_da_tela = 1 AND SUBSTR(v_usuario, 1, LENGTH(:prefixo)) <> :prefixo THEN
+    RAISE_APPLICATION_ERROR(-20018, 'Este apontamento não foi feito por esta tela: estorne pela FPRD0201 do ERP.');
+  END IF;
+  FOCCO3I.FOCCO3I_PRODUCAO.EXCLUI_BAIXA_AUTOMATICA(:movto_id, v_alert, v_erro);
+  IF v_erro IS NOT NULL THEN RAISE_APPLICATION_ERROR(-20019, v_erro); END IF;
+END;
+"""
+
+
+def _apont_num(valor, nome):
+    try:
+        n = float(str(valor).replace(",", "."))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail=f"{nome} deve ser numérico.")
+    if not math.isfinite(n) or n < 0:
+        raise HTTPException(status_code=400, detail=f"{nome} inválido.")
+    return n
+
+
+def _apont_fmt(n) -> str:
+    return f"{float(n):.4f}".rstrip("0").rstrip(".") or "0"
+
+
+def _apont_parse(body: dict, hoje: date | None = None) -> dict:
+    # Normaliza e valida a ENTRADA (sem banco). O ERP aceita quantidade 0/negativa, apontamento sem funcionario e data
+    # absurda (nos experimentos) e trava com data futura: a validacao e' nossa.
+    hoje = hoje or date.today()
+    try:
+        rot_id = int(body.get("rotId"))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="rotId (operação) é obrigatório.")
+    qtde = _apont_num(body.get("qtde") or 0, "Quantidade")
+    refugo = _apont_num(body.get("refugo") or 0, "Refugo")
+    if qtde + refugo <= 0:
+        raise HTTPException(status_code=400, detail="Informe a quantidade produzida (ou o refugo).")
+    try:
+        func_id = int(body.get("funcionarioId"))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Informe o funcionário que apontou.")
+    try:
+        dt = date.fromisoformat(str(body.get("data") or "")[:10])
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Data inválida (use AAAA-MM-DD).")
+    if dt > hoje:
+        raise HTTPException(status_code=400, detail="A data do apontamento não pode ser futura.")
+    if dt < hoje - timedelta(days=APONT_MAX_DIAS_RETRO):
+        raise HTTPException(status_code=400, detail=f"Data com mais de {APONT_MAX_DIAS_RETRO} dias no passado (o mês pode estar fechado no ERP).")
+    motivo_id = causa_id = None
+    if refugo > 0:
+        try:
+            motivo_id = int(body.get("motivoId"))
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="Informe o motivo do refugo.")
+        if body.get("causaId") not in (None, "", 0, "0"):
+            try:
+                causa_id = int(body.get("causaId"))
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=400, detail="Causa do refugo inválida.")
+    usuario = re.sub(r"[^\w .-]", "", str(body.get("usuario") or ""))[:30].strip()
+    return {
+        "rotId": rot_id, "qtde": qtde, "refugo": refugo, "funcionarioId": func_id, "data": dt,
+        "final": bool(body.get("final")), "motivoId": motivo_id, "causaId": causa_id,
+        "usuario": usuario, "token": str(body.get("token") or "")[:64],
+    }
+
+
+def _apont_bloqueio(ordem: dict, rot: dict) -> str:
+    # Motivo pelo qual a operacao NAO aceita apontamento ("" = aceita). Mesma regra da tela e da gravacao.
+    if ordem["final"] == 1:
+        return "OF encerrada."
+    if ordem["tipo"] not in APONT_TIPOS_ORDEM:
+        return f"Ordem {ordem['tipo']}: só OFA/OFM aceitam apontamento."
+    if rot["final"] == 1:
+        return "Operação já finalizada."
+    if rot["origem"] == "T":
+        return "Operação de terceiro: o apontamento vem da entrada do serviço no ERP."
+    if rot["apontamento"] != 1:
+        return "Operação sem apontamento no roteiro."
+    if rot["saldo"] <= 1e-9:
+        return "Sem saldo a apontar nesta operação."
+    return ""
+
+
+def _apont_validar_contexto(ordem: dict, rot: dict, p: dict) -> None:
+    motivo = _apont_bloqueio(ordem, rot)
+    if motivo:
+        raise HTTPException(status_code=409, detail=motivo)
+    total = p["qtde"] + p["refugo"]
+    if total > rot["saldo"] + 1e-9:
+        raise HTTPException(status_code=400, detail=f"Quantidade (boa + refugo = {_apont_fmt(total)}) maior que o saldo da operação ({_apont_fmt(rot['saldo'])}).")
+    if p["final"] and total < rot["saldo"] - 1e-9 and not APONT_PERMITE_FINAL_PARCIAL:
+        raise HTTPException(status_code=400, detail=(
+            "Apontamento FINAL com quantidade menor que o saldo travou o ERP na base de desenvolvimento (laço em DO_INSERT). "
+            f"Aponte sem 'Final' ou informe o saldo todo ({_apont_fmt(rot['saldo'])}). Para liberar nos testes: APONT_PERMITE_FINAL_PARCIAL=1 no .env."))
+
+
+def _apont_ler_contexto(cursor, rot_id: int, empresa_id: int):
+    cursor.execute("""
+        SELECT O.ID, O.NUM_ORDEM, O.TIPO_ORDEM, O.FINAL, O.QTDE, O.QTDE_PENDENTE,
+               R.SEQ, R.FINAL, R.APONTAMENTO, OP.ORIGEM, OP.DESCRICAO,
+               (SELECT NVL(SUM(NVL(M.QUANTIDADE, 0) + NVL(M.QTDE_REFUGO, 0)), 0)
+                  FROM FOCCO3I.TORDENS_MOVTO M WHERE M.TORDEN_ROT_ID = R.ID)
+          FROM FOCCO3I.TORDENS_ROT R
+          JOIN FOCCO3I.TORDENS O    ON O.ID  = R.ORDEM_ID
+          JOIN FOCCO3I.TOPERACAO OP ON OP.ID = R.OPERACAO_ID
+         WHERE R.ID = :rot_id AND O.EMPR_ID = :empresa_id
+    """, {"rot_id": rot_id, "empresa_id": empresa_id})
+    r = cursor.fetchone()
+    if not r:
+        raise HTTPException(status_code=404, detail="Operação não encontrada para essa empresa.")
+    (oid, num, tipo, ofinal, oqtde, opend, seq, rfinal, rapont, origem, desc, apontado) = r
+    ordem = {"id": oid, "numOrdem": num, "tipo": tipo, "final": int(ofinal or 0), "qtde": float(oqtde or 0), "pendente": float(opend or 0)}
+    rot = {"seq": seq, "final": int(rfinal or 0), "apontamento": int(rapont or 0), "origem": origem or "", "descricao": desc or "",
+           "saldo": max(float(oqtde or 0) - float(apontado or 0), 0.0)}
+    return ordem, rot
+
+
+def _apont_traduzir_erro(e) -> HTTPException:
+    msg = str(e)
+    m = re.search(r"ORA-(\d{5})", msg)
+    cod = int(m.group(1)) if m else 0
+    if "DPY-4024" in msg or cod == 3156 or "call timeout" in msg.lower():
+        return HTTPException(status_code=504, detail=(
+            f"O ERP não respondeu em {APONT_CALL_TIMEOUT_MS // 1000} s e a gravação foi cancelada (nada foi gravado). "
+            "Na base de desenvolvimento isso acontece com apontamento final parcial ou data atípica."))
+    if cod == 1403:
+        return HTTPException(status_code=404, detail="Apontamento/operação não encontrado (talvez já tenha sido estornado).")
+    if 20011 <= cod <= 20019:
+        return HTTPException(status_code=400 if cod == 20011 else 409, detail=_consumo_limpa_msg_erp(msg))
+    if cod in (942, 1031, 6550) or "PLS-00201" in msg:
+        return HTTPException(status_code=500, detail="O usuário de escrita não tem permissão suficiente no Oracle (rodar criar_grants_apontamento_mazi.sql): " + _consumo_limpa_msg_erp(msg))
+    return _consumo_traduzir_erro(e)
+
+
+@app.get("/api/apontamento/ordem")
+@rota_api
+def apontamento_ordem(num_ordem: str, empresa_id: int = 1):
+    # OF + roteiro (com o que ja foi apontado e o saldo de cada operacao) + componentes + historico de apontamentos.
+    if not _NUM_ORDEM_RE.match(num_ordem or ""):
+        raise HTTPException(status_code=400, detail="Número de ordem inválido.")
+    with db_cursor() as (_conn, cursor):
+        cursor.execute(montar_ctes("""
+            SELECT O.ID, O.NUM_ORDEM, O.TIPO_ORDEM, O.SITUACAO, O.FINAL, Z.COD_ITEM, Z.ITEM_DESC_TECNICA, Z.COD_UNID_MED,
+                   (SELECT MASCARA FROM FOCCO3I.TMASC_ITEM WHERE ID = O.TMASC_ITEM_ID) MASCARA,
+                   O.QTDE, O.QTDE_ENTREGUE, O.QTDE_PENDENTE, O.QTDE_REFUGO, O.DT_INICIAL, O.DT_FINAL,
+                   (SELECT A.COD_ALMOX || ' - ' || A.DESCRICAO FROM FOCCO3I.TALMOXARIFADOS A WHERE A.ID = O.ALMOX_ID) ALMOX
+              FROM FOCCO3I.TORDENS O
+              JOIN CLI_ITENS_VW Z ON Z.ITPL_ID = O.ITPL_ID
+             WHERE O.NUM_ORDEM = :num_ordem AND O.EMPR_ID = :empresa_id
+        """), {"num_ordem": num_ordem, "empresa_id": empresa_id})
+        c = cursor.fetchone()
+        if not c:
+            raise HTTPException(status_code=404, detail="Ordem não encontrada para essa empresa/número.")
+        (ordem_id, num, tipo, situacao, ofinal, cod_item, desc, um, masc, qtde, entregue, pendente, refugo, dt_ini, dt_fin, almox) = c
+        ordem = {"id": ordem_id, "numOrdem": num, "tipo": tipo, "final": int(ofinal or 0), "qtde": float(qtde or 0), "pendente": float(pendente or 0)}
+
+        cursor.execute("""
+            SELECT R.ID, R.SEQ, OP.COD_OPERACAO, OP.DESCRICAO, CT.COD_CENTRO, CT.DESCRICAO, OP.ORIGEM, R.OBRIGATORIO, R.APONTAMENTO, R.FINAL,
+                   NVL(S.BOAS, 0), NVL(S.REF, 0), NVL(S.N, 0), R.TEMPO, R.QTDE_HOMENS
+              FROM FOCCO3I.TORDENS_ROT R
+              JOIN FOCCO3I.TOPERACAO OP ON OP.ID = R.OPERACAO_ID
+              LEFT JOIN FOCCO3I.TCENTROS_TRAB CT ON CT.ID = R.CENTR_TRAB_ID
+              LEFT JOIN (SELECT TORDEN_ROT_ID, SUM(NVL(QUANTIDADE, 0)) BOAS, SUM(NVL(QTDE_REFUGO, 0)) REF, COUNT(*) N
+                           FROM FOCCO3I.TORDENS_MOVTO
+                          WHERE TORDEN_ROT_ID IN (SELECT ID FROM FOCCO3I.TORDENS_ROT WHERE ORDEM_ID = :ordem_id)
+                          GROUP BY TORDEN_ROT_ID) S ON S.TORDEN_ROT_ID = R.ID
+             WHERE R.ORDEM_ID = :ordem_id
+             ORDER BY R.SEQ
+        """, {"ordem_id": ordem_id})
+        operacoes = []
+        for (rot_id, seq, cod_op, desc_op, cod_ct, desc_ct, origem, obrig, apont, rfinal, boas, ref, n, tempo, homens) in cursor.fetchall():
+            rot = {"seq": seq, "final": int(rfinal or 0), "apontamento": int(apont or 0), "origem": origem or "",
+                   "saldo": max(float(qtde or 0) - float(boas or 0) - float(ref or 0), 0.0)}
+            bloqueio = _apont_bloqueio(ordem, rot)
+            operacoes.append({
+                "rotId": rot_id, "seq": seq, "codOperacao": cod_op, "descOperacao": desc_op, "codCentro": cod_ct or "", "descCentro": desc_ct or "",
+                "origem": origem or "", "obrigatorio": int(obrig or 0), "apontamento": int(apont or 0), "final": int(rfinal or 0),
+                "apontado": float(boas or 0), "refugo": float(ref or 0), "saldo": rot["saldo"], "nApont": int(n or 0),
+                "tempoPadrao": float(tempo or 0), "homens": float(homens) if homens is not None else None,
+                "bloqueio": bloqueio, "apontavel": not bloqueio,
+            })
+
+        cursor.execute("""
+            SELECT M.ID, M.TORDEN_ROT_ID, R.SEQ, OP.DESCRICAO, M.DT_APONT, M.QUANTIDADE, M.QTDE_REFUGO, M.FINAL, M.USUARIO, M.LCTO,
+                   F.COD_FUNC, F.NOME,
+                   (SELECT LISTAGG(REF.QTDE || ' ' || MR.DESCRICAO, '; ') WITHIN GROUP (ORDER BY REF.ID)
+                      FROM FOCCO3I.TORDENS_MOVTO_REF REF
+                      JOIN FOCCO3I.TMOTIVOS_REF MR ON MR.ID = REF.TMOTIV_REF_ID
+                     WHERE REF.ORDEM_MOVT_ID = M.ID)
+              FROM FOCCO3I.TORDENS_MOVTO M
+              JOIN FOCCO3I.TORDENS_ROT R ON R.ID = M.TORDEN_ROT_ID
+              JOIN FOCCO3I.TOPERACAO OP  ON OP.ID = R.OPERACAO_ID
+              LEFT JOIN FOCCO3I.TFUNCIONARIOS F ON F.ID = M.FUNC_ID
+             WHERE R.ORDEM_ID = :ordem_id
+             ORDER BY M.DT_APONT DESC, M.ID DESC
+             FETCH FIRST 60 ROWS ONLY
+        """, {"ordem_id": ordem_id})
+        historico = []
+        for (mid, rot_id, seq, desc_op, dt_apont, q, qref, mfinal, usuario, lcto, cod_func, nome_func, refs) in cursor.fetchall():
+            historico.append({
+                "movtoId": mid, "rotId": rot_id, "seq": seq, "operacao": desc_op, "data": _fmt_data_br(dt_apont), "dataTs": _ts_ms(dt_apont),
+                "qtde": float(q or 0), "refugo": float(qref or 0), "refugoMotivos": refs or "", "final": int(mfinal or 0),
+                "usuario": usuario or "", "lcto": lcto, "codFunc": cod_func or "", "funcionario": nome_func or "",
+                "estornavel": bool(APONT_ESTORNO_QUALQUER or (usuario or "").startswith(APONT_ORIGEM + "-")),
+            })
+
+        _cab, colunas, linhas = _consumo_ler_ordem(cursor, num_ordem, empresa_id)
+    ix = {n: i for i, n in enumerate(colunas)}
+    q_ordem = float(qtde or 0) or 1.0
+    componentes = [{
+        "demandaId": r[ix["DEMANDA_ID"]], "codItem": r[ix["COD_ITEM"]], "descricao": r[ix["DESC_TECNICA"]] or "", "mascara": r[ix["MASCARA"]] or "",
+        "almox": r[ix["ALMOX"]] or "", "um": r[ix["UM"]] or "", "qtde": float(r[ix["QTDE"]] or 0), "requisitado": float(r[ix["QTDE_REQUIS"]] or 0),
+        "pendente": float(r[ix["QTDE_PENDENTE"]] or 0), "estoque": float(r[ix["ESTOQUE"]] or 0), "final": int(r[ix["FINAL"]] or 0),
+        "porUnidade": float(r[ix["QTDE"]] or 0) / q_ordem,
+    } for r in linhas]
+    return {
+        "cabecalho": {
+            "ordemId": ordem_id, "numOrdem": num, "tipoOrdem": tipo, "situacao": situacao, "final": int(ofinal or 0),
+            "codItem": cod_item, "descricao": desc or "", "mascara": masc or "", "um": um or "", "almoxEntrada": almox or "",
+            "qtde": float(qtde or 0), "qtdeEntregue": float(entregue or 0), "qtdePendente": float(pendente or 0), "qtdeRefugo": float(refugo or 0),
+            "dtInicial": _fmt_data_br(dt_ini), "dtFinal": _fmt_data_br(dt_fin),
+        },
+        "operacoes": operacoes, "componentes": componentes, "historico": historico,
+        "apontamentoAtivo": bool(CONSUMO_USER and CONSUMO_PASS),
+        "regras": {"maxDiasRetro": APONT_MAX_DIAS_RETRO, "permiteFinalParcial": APONT_PERMITE_FINAL_PARCIAL, "estornoQualquer": APONT_ESTORNO_QUALQUER},
+    }
+
+
+@app.get("/api/apontamento/funcionarios")
+@rota_api
+def apontamento_funcionarios(empresa_id: int = 1):
+    # Funcionarios ativos (SIT=1) da empresa, para o seletor "quem apontou" (TORDENS_MOVTO.FUNC_ID = TFUNCIONARIOS.ID).
+    with db_cursor() as (_conn, cursor):
+        cursor.execute("""
+            SELECT ID, COD_FUNC, NOME FROM FOCCO3I.TFUNCIONARIOS
+             WHERE EMPR_ID = :empresa_id AND SIT = 1
+             ORDER BY CASE WHEN NOME LIKE 'PLANEJADOR%' THEN 1 ELSE 0 END, NOME  -- cadastros "PLANEJADOR ..." (nao sao operadores) por ultimo
+        """, {"empresa_id": empresa_id})
+        itens = [{"id": r[0], "cod": r[1], "nome": r[2]} for r in cursor.fetchall()]
+    return {"itens": itens}
+
+
+@app.get("/api/apontamento/refugo-opcoes")
+@rota_api
+def apontamento_refugo_opcoes(empresa_id: int = 1):
+    # Motivos (TMOTIVOS_REF) e causas (TCAUSAS_REFUGO) de refugo da empresa.
+    with db_cursor() as (_conn, cursor):
+        cursor.execute("""
+            SELECT ID, COD_MOT_DEF, DESCRICAO FROM FOCCO3I.TMOTIVOS_REF
+             WHERE EMPR_ID = :empresa_id AND NVL(IND_ATIVO, 1) = 1 ORDER BY DESCRICAO
+        """, {"empresa_id": empresa_id})
+        motivos = [{"id": r[0], "cod": r[1], "descricao": r[2]} for r in cursor.fetchall()]
+        cursor.execute("""
+            SELECT ID, COD_CAUSA, DES_CAUSA FROM FOCCO3I.TCAUSAS_REFUGO WHERE EMPR_ID = :empresa_id ORDER BY DES_CAUSA
+        """, {"empresa_id": empresa_id})
+        causas = [{"id": r[0], "cod": r[1], "descricao": r[2]} for r in cursor.fetchall()]
+    return {"motivos": motivos, "causas": causas}
+
+
+@app.post("/api/apontamento/apontar")
+@rota_api
+def apontamento_apontar(body: dict, empresa_id: int = 1, x_senha_controle: str | None = Header(default=None)):
+    # body = {rotId, qtde, refugo, motivoId, causaId, funcionarioId, data (AAAA-MM-DD), final, usuario, token}
+    papel = _consumo_senha_ok(x_senha_controle)
+    p = _apont_parse(body)
+    token = p["token"]
+    if token:
+        agora = time.monotonic()
+        with _apont_tokens_lock:
+            for k in [k for k, v in _apont_tokens.items() if agora - v[0] > CONSUMO_TOKEN_TTL_S]:
+                del _apont_tokens[k]
+            if token in _apont_tokens:
+                resp = dict(_apont_tokens[token][1])
+                resp["repetido"] = True
+                return resp
+    with db_cursor() as (_conn, cursor):
+        ordem, rot = _apont_ler_contexto(cursor, p["rotId"], empresa_id)
+    _apont_validar_contexto(ordem, rot, p)
+
+    pool = _consumo_pool_obter()
+    conn = pool.acquire()
+    try:
+        conn.call_timeout = APONT_CALL_TIMEOUT_MS
+        cur = conn.cursor()
+        o_movto, o_lcto = cur.var(int), cur.var(int)
+        try:
+            cur.execute(_APONT_PLSQL, {
+                "rot_id": p["rotId"], "empresa_id": empresa_id, "qtde": p["qtde"], "refugo": p["refugo"], "eh_final": 1 if p["final"] else 0,
+                "dt": datetime.combine(p["data"], datetime.min.time()), "usuario": f"{APONT_ORIGEM}-{p['usuario'] or papel}"[:70],
+                "func_id": p["funcionarioId"], "motivo_id": p["motivoId"], "causa_id": p["causaId"],
+                "o_movto_id": o_movto, "o_lcto": o_lcto,
+            })
+            movto_id, lcto = o_movto.getvalue(0), o_lcto.getvalue(0)
+            conn.commit()
+            cur.execute("SELECT QTDE_ENTREGUE, QTDE_PENDENTE, FINAL FROM FOCCO3I.TORDENS WHERE ID = :id", {"id": ordem["id"]})
+            entregue, pend, final_ordem = cur.fetchone()
+        except oracledb.DatabaseError as e:
+            erro_txt = str(e)
+            timeout = "DPY-4024" in erro_txt or "ORA-03156" in erro_txt
+            if timeout:  # conexao no meio de uma chamada cancelada: nao devolve ao pool
+                try:
+                    pool.drop(conn)
+                except Exception:
+                    pass
+                conn = None
+            else:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+            log_evento(f"Apontamento RECUSADO rot={p['rotId']} qtde={p['qtde']} refugo={p['refugo']} final={p['final']} usuario={p['usuario']}: {erro_txt[:300]}", erro=True)
+            raise _apont_traduzir_erro(e)
+    finally:
+        if conn is not None:
+            _close_conn_seguro(conn)
+
+    resp = {"ok": True, "movtoId": movto_id, "lcto": lcto, "qtde": p["qtde"], "refugo": p["refugo"], "final": p["final"],
+            "ordem": {"qtdeEntregue": float(entregue or 0), "qtdePendente": float(pend or 0), "final": int(final_ordem or 0)}}
+    log_evento(f"Apontamento OK rot={p['rotId']} ordem={ordem['numOrdem']} qtde={p['qtde']} refugo={p['refugo']} final={p['final']} usuario={p['usuario']} papel={papel} movto={movto_id} lcto={lcto}", ip="servidor")
+    if token:
+        with _apont_tokens_lock:
+            _apont_tokens[token] = (time.monotonic(), resp)
+    return resp
+
+
+@app.post("/api/apontamento/estornar")
+@rota_api
+def apontamento_estornar(body: dict, empresa_id: int = 1, x_senha_controle: str | None = Header(default=None)):
+    # body = {movtoId, usuario}. Desfaz o apontamento inteiro (movimentos de estoque + o proprio apontamento) pelo
+    # EXCLUI_BAIXA_AUTOMATICA. Por padrao so' os feitos por esta tela (usuario MAZI_APONT-...).
+    papel = _consumo_senha_ok(x_senha_controle)
+    try:
+        movto_id = int(body.get("movtoId"))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="movtoId é obrigatório.")
+    usuario = re.sub(r"[^\w .-]", "", str(body.get("usuario") or papel))[:30] or papel
+    pool = _consumo_pool_obter()
+    conn = pool.acquire()
+    try:
+        conn.call_timeout = APONT_CALL_TIMEOUT_MS
+        cur = conn.cursor()
+        try:
+            cur.execute(_APONT_ESTORNO_PLSQL, {
+                "movto_id": movto_id, "empresa_id": empresa_id, "so_da_tela": 0 if APONT_ESTORNO_QUALQUER else 1, "prefixo": APONT_ORIGEM + "-",
+            })
+            conn.commit()
+            cur.execute("SELECT COUNT(*) FROM FOCCO3I.TORDENS_MOVTO WHERE ID = :id", {"id": movto_id})
+            ainda = cur.fetchone()[0]
+        except oracledb.DatabaseError as e:
+            erro_txt = str(e)
+            if "DPY-4024" in erro_txt or "ORA-03156" in erro_txt:
+                try:
+                    pool.drop(conn)
+                except Exception:
+                    pass
+                conn = None
+            else:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+            log_evento(f"Estorno de apontamento RECUSADO movto={movto_id} usuario={usuario}: {erro_txt[:300]}", erro=True)
+            raise _apont_traduzir_erro(e)
+    finally:
+        if conn is not None:
+            _close_conn_seguro(conn)
+    if ainda:
+        raise HTTPException(status_code=409, detail="O ERP não removeu o apontamento (confira na FPRD0201).")
+    log_evento(f"Estorno de apontamento OK movto={movto_id} usuario={usuario} papel={papel}", ip="servidor")
+    return {"ok": True, "movtoId": movto_id}
+#endregion
+
 #region Rotas: Carga Máquina
 ORIGEM_OPERACAO_MAP = {"I": "Interno", "T": "Terceiro"}
 

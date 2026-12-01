@@ -299,6 +299,17 @@ negativo, vários almoxarifados na mesma OF, OFE, concorrência com o ERP aberto
 (`window.RelatorioConsumo`). Testes offline: `tests/test_consumo_componentes.py`. Doc completo no projeto:
 `funcao-consumo-componentes.md`.
 
+**Apontamento de Ordens (Relatórios > PPCP, desde 2026-12-01; ainda NÃO validado na homologação)**: equivale à FPRD0201.
+Segunda rota que grava no ERP, no mesmo pool/usuário `MAZI_CONSUMO` (grants extras em `criar_grants_apontamento_mazi.sql`;
+a causa de refugo exige `GRANT SELECT ON TCAUSAS_REFUGO` ao usuário de **leitura**). Receita validada em experimentos na base de
+desenvolvimento: `DB_MAN_ORDENS_MOVTO.DO_INSERT` (LCTO nulo; **não** preencher `QTDE_REFUGO`, o INSERT em `TORDENS_MOVTO_REF`
+soma) + `FOCCO3I_PRODUCAO.INCLUI_BAIXA_AUTOMATICA_APONT` (o ERP **baixa os componentes, proporcional a boas+refugo, e dá entrada no
+produto** sozinho). Estorno = `EXCLUI_BAIXA_AUTOMATICA` (apaga movimentos e apontamento). **Não usar `ESTORNA_APONTAMENTO_OPER` nem
+apontar final parcial/data futura: travam o ERP nesta base** (a tela bloqueia; `APONT_PERMITE_FINAL_PARCIAL=1` libera p/ testar). O
+ERP aceita quantidade 0/negativa e apontamento sem funcionário: a validação é da tela. Rotas `/api/apontamento/*`, front
+`relatorios-apontamento.js` + `css/apontamento.css`, testes `tests/test_apontamento_ordens.py`. **Doc completo, experimentos e roteiro de
+teste na homologação: `funcao-apontamento-ordens.md`.**
+
 **Etiquetas da OF com QR + App Android de baixa (desde 2026-11-30)**: substitui o antigo projeto `Etiquetas/`
 (servidor próprio na porta 1667, já apagado). Análise de Ordens > "Imprimir etiquetas" (barra ou modal) abre
 `/etiquetas?ordem=&empresa_id=` (`public/etiquetas.html` + `js/etiquetas.js`, QR com `public/vendor/qrcode-generator-1.4.4/`):

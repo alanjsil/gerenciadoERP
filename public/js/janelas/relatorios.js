@@ -298,6 +298,12 @@ window.Janelas.relatorios = (function () {
       dashboard: "consumo",
     },
     {
+      id: "ppcpApontamento",
+      grupo: "PPCP", // provisório: junto do Consumo de Componentes
+      label: "Apontamento de Ordens",
+      dashboard: "apontamento",
+    },
+    {
       id: "fiscalNotasEntrada",
       grupo: "Fiscal",
       label: "Notas Fiscais de Entrada",
@@ -511,9 +517,11 @@ window.Janelas.relatorios = (function () {
                   ? "fa-truck-ramp-box"
                   : rel.dashboard === "consumo"
                     ? "fa-dolly"
-                    : rel.dashboard
-                      ? "fa-chart-column"
-                      : "fa-table") +
+                    : rel.dashboard === "apontamento"
+                      ? "fa-clipboard-check"
+                      : rel.dashboard
+                        ? "fa-chart-column"
+                        : "fa-table") +
           '"></i> ' +
           rel.label;
         btn.addEventListener("click", function () {
@@ -527,6 +535,8 @@ window.Janelas.relatorios = (function () {
             window.RelatorioRecebimento.abrir();
           } else if (rel.dashboard === "consumo") {
             window.RelatorioConsumo.abrir();
+          } else if (rel.dashboard === "apontamento") {
+            window.RelatorioApontamento.abrir();
           } else if (rel.dashboard === "origemMrp") {
             window.RelatorioOrigemMrp.abrir();
           } else if (rel.dashboard) {

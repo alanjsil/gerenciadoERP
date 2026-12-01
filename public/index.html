@@ -20,6 +20,7 @@
 
     <link rel="stylesheet" href="/vendor/fontawesome-6.5.1/css/all.min.css" />
     <link rel="stylesheet" href="css/gerenciador.css" />
+    <link rel="stylesheet" href="css/apontamento.css" />
     <link rel="icon" type="image/png" href="favicon.png" />
     <meta name="theme-color" content="#0f1117" />
   </head>
@@ -1089,6 +1090,93 @@
                 </table>
               </div>
             </div>
+            <div id="relatorios-apontamento" style="display: none">
+              <div class="relatorios-toolbar">
+                <button class="btn-secundario" id="apont-btnVoltar" type="button"><i class="fa-solid fa-arrow-left"></i> Voltar</button>
+                <h2>
+                  Apontamento de Ordens
+                  <i
+                    class="fa-solid fa-circle-info info-icon"
+                    title="Equivale à FPRD0201 do ERP: aponta a produção de uma operação do roteiro da OF.&#10;Ao apontar, o ERP também BAIXA os componentes (proporcional ao produzido) e DÁ ENTRADA no produto: veja a prévia antes de gravar.&#10;Pede a senha do PCP/almoxarifado. O ERP recusa estoque negativo e mês fechado.&#10;Estorno: botão no histórico (só dos apontamentos feitos por esta tela)."
+                  ></i>
+                </h2>
+              </div>
+              <div class="filtros">
+                <div class="filtros-esq">
+                  <div class="filtros-titulo"><i class="fa-solid fa-filter"></i> Ordem</div>
+                  <div class="atalhos-grupo">
+                    <div class="filtros-busca" style="position: relative">
+                      <i class="fa-solid fa-hashtag"></i>
+                      <input type="text" id="apont-ordem" placeholder="Nº da OF (digite para sugerir)" autocomplete="off" />
+                    </div>
+                    <button class="btn-secundario" id="apont-btnBuscar" type="button"><i class="fa-solid fa-magnifying-glass"></i> Buscar</button>
+                    <div class="filtros-busca">
+                      <i class="fa-solid fa-user"></i>
+                      <input type="text" id="apont-usuario" placeholder="Quem está usando a tela" maxlength="30" />
+                    </div>
+                    <span class="config-feedback" id="apont-feedback"></span>
+                  </div>
+                </div>
+              </div>
+              <div id="apont-area" style="display: none">
+                <div class="maq-info" id="apont-cab"></div>
+                <div class="apont-secao"><i class="fa-solid fa-route"></i> Operações <small>(escolha a operação para apontar)</small></div>
+                <div class="maq-tabela-wrap">
+                  <table class="maq-tabela">
+                    <thead>
+                      <tr>
+                        <th>Seq</th>
+                        <th>Operação</th>
+                        <th>Centro</th>
+                        <th>Origem</th>
+                        <th>Apontado</th>
+                        <th>Refugo</th>
+                        <th>Saldo</th>
+                        <th></th>
+                      </tr>
+                    </thead>
+                    <tbody id="apont-tbOper"></tbody>
+                  </table>
+                </div>
+                <div class="apont-painel" id="apont-painel" style="display: none"></div>
+                <div class="apont-secao"><i class="fa-solid fa-dolly"></i> Componentes <small>(o ERP baixa sozinho, proporcional ao produzido)</small></div>
+                <div class="maq-tabela-wrap">
+                  <table class="maq-tabela">
+                    <thead>
+                      <tr>
+                        <th>Item</th>
+                        <th>Descrição</th>
+                        <th>Almoxarifado</th>
+                        <th>Por unidade</th>
+                        <th>Baixado / Total</th>
+                        <th>Estoque</th>
+                        <th id="apont-thBaixa" style="display: none">Baixa estimada</th>
+                      </tr>
+                    </thead>
+                    <tbody id="apont-tbComp"></tbody>
+                  </table>
+                </div>
+                <div class="apont-secao"><i class="fa-solid fa-clock-rotate-left"></i> Histórico de apontamentos <small>(últimos 60)</small></div>
+                <div class="maq-tabela-wrap">
+                  <table class="maq-tabela">
+                    <thead>
+                      <tr>
+                        <th>Data</th>
+                        <th>Operação</th>
+                        <th>Boas</th>
+                        <th>Refugo</th>
+                        <th>Final</th>
+                        <th>Funcionário</th>
+                        <th>Usuário</th>
+                        <th>Lcto</th>
+                        <th></th>
+                      </tr>
+                    </thead>
+                    <tbody id="apont-tbHist"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
             <div id="relatorios-maquinas" style="display: none">
               <div class="relatorios-toolbar">
                 <button class="btn-secundario" id="maq-btnVoltar" type="button"><i class="fa-solid fa-arrow-left"></i> Voltar</button>
@@ -1599,6 +1687,7 @@
     <script src="js/janelas/relatorios-posicao-maquinas.js"></script>
     <script src="js/janelas/relatorios-analise-ordens.js"></script>
     <script src="js/janelas/relatorios-consumo.js"></script>
+    <script src="js/janelas/relatorios-apontamento.js"></script>
     <script src="js/xlsx-simples.js"></script>
     <script src="js/janelas/relatorios-origem-mrp.js"></script>
     <script src="js/init.js"></script>
