@@ -74,3 +74,13 @@ offline em `tests/test_origem_mrp.py` (a parte ao vivo, no plano 10, ainda não 
 | 10.2 | **Ligação direta OFM → pedido** por `FOCCO3I.TORDENS.ITPDV_ID`, em vez de depender de uma linha `DC` na mesma data. Validar antes quantas OFMs do plano têm `ITPDV_ID` e se bate com a inferência.                                                                                                  | Baixa                          | Baixo   |
 | 10.3 | **Comparar a inferência com o pegging oficial** (`CLI_PERFIL_PR`, ~1,1 s por item) numa amostra, para dar um percentual de acerto real à regra. Hoje só se sabe quantas OFs casam, não se casam com o pai certo.                                                                                    | Baixa                          | Médio   |
 | 10.4 | **Rodar a parte ao vivo de `tests/test_origem_mrp.py`** (`pytest tests/test_origem_mrp.py -q`; usa o plano 10, com OCP e OFP) e medir o tempo da rota no plano 25 (166 mil linhas) antes e depois da correção de `TORDENS`.                                                                         | Baixa                          | Baixo   |
+
+---
+
+## 11. Versão de celular / App MAZI Baixa
+
+Origem: pedidos do PCP em 2026-11-30 (app Android `apk-baixa/` + `public/mobile.html`/`js/mobile.js`).
+
+| #    | Ação                                                                                                                                                                                                                                                                                                              | Severidade | Esforço |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ------- |
+| 11.1 | **Tirar os valores (R$) da aba Compras** da versão de celular. Lá só interessa saber se há pedido, a quantidade (pedida/atendida/pendente), a data de entrega, o fornecedor etc. — **nenhum valor**: nem no cartão, nem no total do topo (`m-resumo`), nem no detalhe do pedido/item. A ordenação de desempate hoje é "maior valor pendente" (`filtrarCompras`): trocar por outra (ex.: maior qtde pendente). | Média      | Baixo   |
