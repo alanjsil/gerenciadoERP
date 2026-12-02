@@ -200,7 +200,7 @@ vai também para `stderr` e para `logs/erros.log`. `_ip_atual`/`_req_id` são `c
 `_req_id` (6 hex por requisição) que permite casar "Conexao Oracle aberta"/"ERRO" com a rota certa
 quando várias abas disparam ao mesmo tempo. `logs/` não é versionado.
 
-**Escrita**: o app é quase todo somente-leitura, com seis exceções conhecidas (a sexta, o Consumo de Componentes, é a única que grava no Oracle — ver o parágrafo próprio abaixo) — o Controle de Ordens (PCP/Almoxarife: `PUT /api/controle-ordens/{num_ordem}` e `POST /api/controle-ordens/limpar`, protegidos por `X-Senha-Controle`, gravam em `data/controle-ordens/<empresa_id>/ordens.json`; a limpeza semanal das ordens já encerradas roda por `ao_iniciar`), o Calendário de
+**Escrita**: o app é quase todo somente-leitura, com seis exceções conhecidas (a sexta, o Consumo de Componentes, grava no Oracle, e o Apontamento de Ordens, de 2026-12-01, também — ver os parágrafos próprios abaixo) — o Controle de Ordens (PCP/Almoxarife: `PUT /api/controle-ordens/{num_ordem}` e `POST /api/controle-ordens/limpar`, protegidos por `X-Senha-Controle`, gravam em `data/controle-ordens/<empresa_id>/ordens.json`; a limpeza semanal das ordens já encerradas roda por `ao_iniciar`), o Calendário de
 Máquinas (`POST /api/calendario-maquinas/gerar`, `DELETE /api/calendario-maquinas/snaps/{id}`, `PUT /api/calendario-maquinas/itens` e `PUT /api/calendario-maquinas/precos`, todos com senha,
 gravam só em `data/calendario-maquinas/<empresa_id>/`; ver o parágrafo do Calendário de Máquinas abaixo), `PUT
 /api/carga-maquina/config` (grava `data/carga-maquina/config.json` em disco; até 2026-10-08 ficava no `config.json` da raiz — a migração automática já rodou e foi removida em 2026-10-09; escrita atômica via arquivo temporário +
@@ -282,8 +282,8 @@ varria a tabela); converta o bind. Detalhes, números medidos e ideias em
 
 **Consumo de Componentes da OF (Relatórios > PPCP, provisório; desde 2026-11-30)**: equivale à FEST0111 do ERP — o
 usuário aponta uma OF e consome (requisição planejada, `TMOV_ESTQ.TMVES_ID` 110, saída) componentes que já saíram do
-almoxarifado; não baixa produção. **É a única rota que grava no ERP** (sexta exceção da regra de escrita): usa um usuário
-Oracle próprio, `MAZI_CONSUMO` (`criar_user_consumo_mazi.sql`, também no fim de `criar_user_gerenciador_mazi.sql`), num
+almoxarifado; não baixa produção. **É a primeira rota que grava no ERP** (sexta exceção da regra de escrita; a segunda é o Apontamento de Ordens, abaixo): usa um usuário
+Oracle próprio, `MAZI_CONSUMO` (`schema.sql`, script único de usuários e grants), num
 pool pequeno (1–3) criado na primeira gravação, configurado por `DB_CONSUMO_USER`/`DB_CONSUMO_PASSWORD` no `.env` (sem
 elas o `POST` responde 503). Rotas (`main.py`, região `Rotas: Consumo de componentes da OF`): `GET
 /api/consumo-componentes/ordem?num_ordem=` (demandas `TIPO_DEMANDA='DD'` com requisitado/pendente/estoque total) e `POST
@@ -293,22 +293,34 @@ elas o `POST` responde 503). Rotas (`main.py`, região `Rotas: Consumo de compon
 saldo/custo, `QTDE_PENDENTE` e o bloqueio de estoque negativo (volta ORA-20999 com o texto entre `¬`, que a rota limpa e
 devolve como 409). O pacote não gera `ID`/`DT_SIST`/`LCTO`: o bloco usa `SEQ_ID_TMOV_ESTQ`/`SEQ_LCTO_MOV_ESTQ`. `ITESTQ_ID`
 = `TITENS_ESTOQUE.ID` do `ITEMPR_ID` do `ITPL_ID` da demanda. Token de idempotência em memória (300 s) evita duplo clique.
-Estorno fica na FEST0123 do ERP. Validado **só na homologação** (script equivalente ao ERP, bordas: item configurável,
+Estorno fica na FEST0123 do ERP. **Nome do programa no estoque (2026-12-01)**: a trigger `TMOV_ESTQ_BEFINSUPD` grava
+`SUBSTR(FF_SESSION.OBJECT || '#I#' || USUARIO, 1, 70)`; o bloco chama `FOCCO3I.FF_SESSION.SET_FORM('COLETOR')` (dentro de
+`BEGIN … EXCEPTION WHEN OTHERS THEN NULL; END`, então falhar nunca bloqueia a baixa) e o `USUARIO` sai `COLETOR#I#…`, como a
+FEST0111 sai `FEST0111#I#…`. Exige `GRANT EXECUTE ON FOCCO3I.FF_SESSION` ao `MAZI_CONSUMO` (já em `schema.sql`); sem o grant o
+campo fica só `#I#…`. Vale também para o Apontamento de Ordens. Validado **só na homologação** (script equivalente ao ERP, bordas: item configurável,
 saldo insuficiente, qtde > pendente); **não testar gravação contra produção**. Ainda não testado: item que aceita estoque
 negativo, vários almoxarifados na mesma OF, OFE, concorrência com o ERP aberto. Front: `public/js/janelas/relatorios-consumo.js`
 (`window.RelatorioConsumo`). Testes offline: `tests/test_consumo_componentes.py`. Doc completo no projeto:
 `funcao-consumo-componentes.md`.
 
-**Apontamento de Ordens (Relatórios > PPCP, desde 2026-12-01; ainda NÃO validado na homologação)**: equivale à FPRD0201.
-Segunda rota que grava no ERP, no mesmo pool/usuário `MAZI_CONSUMO` (grants extras em `criar_grants_apontamento_mazi.sql`;
-a causa de refugo exige `GRANT SELECT ON TCAUSAS_REFUGO` ao usuário de **leitura**). Receita validada em experimentos na base de
-desenvolvimento: `DB_MAN_ORDENS_MOVTO.DO_INSERT` (LCTO nulo; **não** preencher `QTDE_REFUGO`, o INSERT em `TORDENS_MOVTO_REF`
+**Apontamento de Ordens (Relatórios > PPCP, desde 2026-12-01; validado na homologação em 2026-12-01)**: equivale à FPRD0201.
+Segunda rota que grava no ERP, no mesmo pool/usuário `MAZI_CONSUMO` (grants extras já em `schema.sql`;
+a causa de refugo exige `GRANT SELECT ON TCAUSAS_REFUGO` ao usuário de **leitura**). Receita (achada em experimentos na base de
+desenvolvimento): `DB_MAN_ORDENS_MOVTO.DO_INSERT` (LCTO nulo; **não** preencher `QTDE_REFUGO`, o INSERT em `TORDENS_MOVTO_REF`
 soma) + `FOCCO3I_PRODUCAO.INCLUI_BAIXA_AUTOMATICA_APONT` (o ERP **baixa os componentes, proporcional a boas+refugo, e dá entrada no
-produto** sozinho). Estorno = `EXCLUI_BAIXA_AUTOMATICA` (apaga movimentos e apontamento). **Não usar `ESTORNA_APONTAMENTO_OPER` nem
-apontar final parcial/data futura: travam o ERP nesta base** (a tela bloqueia; `APONT_PERMITE_FINAL_PARCIAL=1` libera p/ testar). O
-ERP aceita quantidade 0/negativa e apontamento sem funcionário: a validação é da tela. Rotas `/api/apontamento/*`, front
-`relatorios-apontamento.js` + `css/apontamento.css`, testes `tests/test_apontamento_ordens.py`. **Doc completo, experimentos e roteiro de
-teste na homologação: `funcao-apontamento-ordens.md`.**
+produto** sozinho). Estorno = `EXCLUI_BAIXA_AUTOMATICA` (apaga movimentos e apontamento). **Homologação:** apontamento parcial, total,
+com refugo e estorno pela FPRD0201 conferem linha a linha com o que a própria FPRD0201 grava (`TORDENS_MOVTO`, `TMOV_ESTQ` 110/103);
+a única diferença era o `USUARIO` do estoque (ver `COLETOR` no parágrafo do Consumo). **Saldo da operação desconta o refugo das
+operações anteriores** (`QTDE` − Σ refugo das SEQ menores − Σ(boas+refugo) da própria operação; sem isso a OF com refugo nunca
+fecha). **Não usar `ESTORNA_APONTAMENTO_OPER`; final com quantidade menor que o saldo e data futura travaram a base de
+desenvolvimento e continuam SEM teste na homologação** (a tela bloqueia os dois; `APONT_PERMITE_FINAL_PARCIAL=1` libera p/ testar;
+liberar só depois de decidir como tratar sessão travada/`KILL SESSION`, ver seção 4 do doc). O ERP aceita quantidade 0/negativa e
+apontamento sem funcionário: a validação é da tela. **A tela não tem campo de hora de início/fim:** grava sempre `TIPO_APONT='TP'`
+(tempo padrão do roteiro); a FPRD0201, quando se informam início e fim, grava `'IH'` com `DT_INICIO/DT_FIM/HORA_INICIO/HORA_FIM` e
+`TEMPO` em horas — registrado na seção 6 do doc para implementar depois. Rotas `/api/apontamento/*`, front
+`relatorios-apontamento.js` + `css/apontamento.css`, testes `tests/test_apontamento_ordens.py` (esse arquivo não estava na pasta do
+repositório em 2026-12-01; está na máquina de desenvolvimento). **Doc completo, resultados dos testes e pendências:
+`funcao-apontamento-ordens.md`.**
 
 **Etiquetas da OF com QR + App Android de baixa (desde 2026-11-30)**: substitui o antigo projeto `Etiquetas/`
 (servidor próprio na porta 1667, já apagado). Análise de Ordens > "Imprimir etiquetas" (barra ou modal) abre
@@ -418,7 +430,7 @@ TABLE` (sem grant option), então o `GRANT SELECT` nelas falha com ORA-01720 —
   `mascaraIdFilho` do filho configurável (a única máscara do filho cujas respostas estão contidas
   nas do pai — bateu com o ERP nos 17 vínculos configurável→configurável), para a explosão
   multinível descer na variante certa. Sem `SELECT` nessas três tabelas (ver
-  `criar_user_gerenciador_mazi.sql`) a rota devolve `regrasMascara: false` e a lista crua.
+  `schema.sql`) a rota devolve `regrasMascara: false` e a lista crua.
   Na exibição, a posição dos componentes é consolidada por `(COD_ITEM, TMASC_ITEM_ID)` — não por
   código só; documentos antigos que dizem "consolidado por código" estão defasados.
 - **GTT + pool de conexões (armadilha)**: as Global Temporary Tables que o app usa
@@ -648,7 +660,7 @@ sobe um nível (`../main.py`).
 - `Ações pendentes.md` (raiz) é o inventário consolidado do que está em aberto em todos esses
   documentos, com severidade e esforço — é o melhor ponto de partida para "o que falta fazer".
 - `Claude outputs/Outros Docs/` guarda o que não é documentação narrativa: `requirements.txt`,
-  `criar_user_gerenciador_mazi.sql` (script de criação/grants do usuário de aplicação no Oracle) e
+  `schema.sql` (script de criação/grants do usuário de aplicação no Oracle) e
   `criar_indice_tcusto_estq_teste.sql` (índice de teste em `TCUSTO_ESTQ`).
 - `Claude outputs/plano-modularizar-oracle-server.md` documenta a divisão de 2026-10-27 em `oracle_server.py` (infra) e `main.py` (Gerenciador), o estado real dos dois arquivos e as pendências pós-divisão.
 - `.mcp.json` (local, não versionado) registra os servidores MCP deste projeto (`oracle`, `playwright`); o servidor do Oracle fica em `C:\oracle-mcp-server`, fora do repositório (ver Comandos).

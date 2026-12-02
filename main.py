@@ -160,6 +160,27 @@ def root_mobile():
     resp.delete_cookie("mazi_forcar_desktop")
     return resp
 
+# Service worker "kill switch" (2026-12-01): o PWA foi removido em 2026-11-30, mas aparelhos
+# que o instalaram continuam buscando /sw.js. Este script se desregistra, limpa os caches e
+# recarrega as abas abertas. Pode ser removido depois de alguns dias sem GET /sw.js no log.
+_SW_KILL = """self.addEventListener('install', function () { self.skipWaiting(); });
+self.addEventListener('activate', function (e) {
+  e.waitUntil((async function () {
+    try { var ks = await caches.keys(); await Promise.all(ks.map(function (k) { return caches.delete(k); })); } catch (x) {}
+    try { await self.registration.unregister(); } catch (x) {}
+    try {
+      var cs = await self.clients.matchAll({ type: 'window' });
+      cs.forEach(function (c) { try { c.navigate(c.url); } catch (x) {} });
+    } catch (x) {}
+  })());
+});
+"""
+
+@app.get("/sw.js", include_in_schema=False)
+def sw_kill():
+    return Response(_SW_KILL, media_type="application/javascript",
+                    headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+
 @app.get("/ordens", response_class=HTMLResponse)
 def pagina_ordens_abertas():
     # Pagina extra (HTML unico, CSS/JS inline): lista de OFA/OFM em aberto com
@@ -1998,7 +2019,7 @@ def estrutura_listar(empresa_id: int = 1):
 
         # Regras de configuracao dos vinculos + respostas de cada mascara. Exige
         # SELECT em TEST_CONF_VAR, TVARS_EST_CONF e TCONFIG_ITENS (ver
-        # criar_user_gerenciador_mazi.sql); sem o grant, cai no comportamento antigo
+        # schema.sql); sem o grant, cai no comportamento antigo
         # (lista crua em todas as mascaras) em vez de derrubar a janela.
         regras_por_vinculo, respostas_por_mascara, regras_ok = _carregar_regras_configuracao(cursor, empresa_id)
         cursor.close()
@@ -2109,7 +2130,7 @@ def _carregar_regras_configuracao(cursor, empresa_id):
         log_evento(
             "AVISO estrutura_listar: regras de configuracao por mascara indisponiveis "
             f"({exc}). Lista sai crua em todas as mascaras; conferir os grants de "
-            "TEST_CONF_VAR/TVARS_EST_CONF/TCONFIG_ITENS em criar_user_gerenciador_mazi.sql.",
+            "TEST_CONF_VAR/TVARS_EST_CONF/TCONFIG_ITENS em schema.sql.",
             erro=True)
         return {}, {}, False
 
@@ -3673,7 +3694,7 @@ def _carregar_terceiros_pedidos_compra(cursor, empresa_id):
     # Vinculo pedido de compra (industrializacao) -> ordem de terceiro -> OF.
     # Cadeia: TPEDC_ITEM.TORDENS_TERC_ID -> TORDENS_TERC.ID; TORDENS_TERC.ORDEM_ID -> TORDENS.ID.
     # Devolve ({TPEDC_ITEM.ID: {...}}, ok). ok=False quando o usuario do app nao tem
-    # SELECT em TORDENS_TERC (ver criar_user_gerenciador_mazi.sql): a lista de pedidos sai
+    # SELECT em TORDENS_TERC (ver schema.sql): a lista de pedidos sai
     # sem o vinculo em vez de derrubar a janela. Consulta separada (e nao JOIN na principal)
     # justamente para que a falta do grant nao quebre o carregamento dos pedidos.
     try:
@@ -3694,7 +3715,7 @@ def _carregar_terceiros_pedidos_compra(cursor, empresa_id):
         log_evento(
             "AVISO pedidos_compra_listar: vinculo com ordem de terceiro indisponivel "
             f"({exc}). Pedidos saem sem o vinculo; conferir o grant de TORDENS_TERC em "
-            "criar_user_gerenciador_mazi.sql.",
+            "schema.sql.",
             erro=True)
         return {}, False
     return {
@@ -4272,7 +4293,7 @@ def ordens_producao_detalhe(num_ordem: str, empresa_id: int = 1):
         # gerado(s) a partir delas. O vinculo e por OPERACAO do roteiro
         # (TORDENS_TERC.TORDEN_ROT_ID = TORDENS_ROT.ID); uma ordem de terceiro pode ter
         # 0 ou varios itens de pedido. Sem SELECT em TORDENS_TERC (ver
-        # criar_user_gerenciador_mazi.sql) a lista sai vazia em vez de derrubar o modal.
+        # schema.sql) a lista sai vazia em vez de derrubar o modal.
         terc_rows = []
         try:
             cursor.execute("""
@@ -4291,7 +4312,7 @@ def ordens_producao_detalhe(num_ordem: str, empresa_id: int = 1):
             log_evento(
                 "AVISO ordens_producao_detalhe: vinculo com ordem de terceiro indisponivel "
                 f"({exc}). Modal sai sem o bloco de industrializacao; conferir o grant de "
-                "TORDENS_TERC em criar_user_gerenciador_mazi.sql.",
+                "TORDENS_TERC em schema.sql.",
                 erro=True)
         cursor.close()
         conn.close()
@@ -4515,7 +4536,7 @@ ao_iniciar.append(iniciar_rotina_limpeza_controle_ordens)  # o lifespan (oracle_
 #region Rotas: Consumo de componentes da OF
 # Relatorios > PPCP > Consumo de Componentes (espelha a FEST0111 do ERP): consome (requisicao planejada,
 # TMVES_ID 110) componentes de uma OF. E' a UNICA rota que grava no Oracle: usa um usuario proprio de escrita
-# (MAZI_CONSUMO, ver criar_user_consumo_mazi.sql) em um pool pequeno criado sob demanda, e chama os pacotes
+# (MAZI_CONSUMO, ver schema.sql) em um pool pequeno criado sob demanda, e chama os pacotes
 # oficiais do ERP (DB_EST_MOV_ESTQ.DO_INSERT + DB_MAN_DEMANDAS.DO_UPDATE) - as triggers do ERP fazem o resto
 # (saldo/custo, bloqueio de estoque negativo, QTDE_PENDENTE). Estorno continua na FEST0123 do ERP.
 # Config (.env): DB_CONSUMO_USER, DB_CONSUMO_PASSWORD (sem elas a rota de gravar responde 503).
@@ -4537,6 +4558,8 @@ DECLARE
   v_mov    FOCCO3I.TMOV_ESTQ%ROWTYPE;
   v_lcto   NUMBER;
 BEGIN
+  -- programa que aparece no USUARIO do estoque (ver _APONT_PLSQL)
+  BEGIN FOCCO3I.FF_SESSION.SET_FORM('COLETOR'); EXCEPTION WHEN OTHERS THEN NULL; END;
   FOCCO3I.DB_MAN_DEMANDAS.DO_LOCK(:demanda_id);
   FOCCO3I.DB_MAN_DEMANDAS.LOAD(:demanda_id, v_dem);
   SELECT * INTO v_ordem FROM FOCCO3I.TORDENS WHERE ID = v_dem.ORDEM_ID;
@@ -4635,7 +4658,7 @@ def _consumo_traduzir_erro(e: "oracledb.DatabaseError") -> HTTPException:
     if cod in (54, 30006):  # recurso ocupado: outra sessao (ERP) esta com a demanda travada
         return HTTPException(status_code=409, detail="A demanda está em uso por outra sessão (ERP). Tente de novo em instantes.")
     if cod in (942, 1031, 6550):
-        return HTTPException(status_code=500, detail="O usuário de consumo não tem permissão suficiente no Oracle (ver criar_user_consumo_mazi.sql): " + _consumo_limpa_msg_erp(msg))
+        return HTTPException(status_code=500, detail="O usuário de consumo não tem permissão suficiente no Oracle (ver schema.sql): " + _consumo_limpa_msg_erp(msg))
     return HTTPException(status_code=500, detail=_consumo_limpa_msg_erp(msg))
 
 
@@ -4940,7 +4963,7 @@ def consumo_componentes_demanda(qr: str):
 #region Rotas: Apontamento de ordens
 # Relatorios > PPCP > Apontamento de Ordens (equivale a FPRD0201 do ERP): aponta a producao de uma operacao do
 # roteiro da OF. Segunda rota que grava no Oracle (a outra e' o Consumo de Componentes) e usa o MESMO usuario de
-# escrita (MAZI_CONSUMO, pool pequeno) - grants extras em criar_grants_apontamento_mazi.sql.
+# escrita (MAZI_CONSUMO, pool pequeno) - grants extras em schema.sql.
 # Receita VALIDADA em experimentos na base de desenvolvimento (doc: Claude outputs/funcao-apontamento-ordens.md):
 #   1) DB_MAN_ORDENS_MOVTO.DO_INSERT(TORDENS_MOVTO, LCTO nulo) grava o apontamento e o gatilho soma QTDE_ULT_OPER;
 #   2) (refugo) INSERT em TORDENS_MOVTO_REF com motivo/causa;
@@ -4966,6 +4989,9 @@ DECLARE
   v_rot_fin  NUMBER;  v_apont NUMBER;  v_origem VARCHAR2(1);  v_tempo_pad NUMBER;  v_homens NUMBER;
   v_atu      NUMBER;  v_erro VARCHAR2(4000);  v_lcto NUMBER;
 BEGIN
+  -- programa que aparece no USUARIO do estoque (a trigger TMOV_ESTQ_BEFINSUPD grava FF_SESSION.OBJECT || '#I#' || USUARIO);
+  -- se falhar (ex.: sem EXECUTE em FF_SESSION) a gravacao segue, so' sem o nome do programa
+  BEGIN FOCCO3I.FF_SESSION.SET_FORM('COLETOR'); EXCEPTION WHEN OTHERS THEN NULL; END;
   -- confere de novo, dentro da transacao, o que o front viu (a tela pode estar desatualizada)
   SELECT O.ID, O.FINAL, O.TIPO_ORDEM, O.EMPR_ID, R.FINAL, R.APONTAMENTO, OP.ORIGEM, NVL(R.TEMPO, 0), R.QTDE_HOMENS
     INTO v_ord_id, v_ord_final, v_tipo, v_empr, v_rot_fin, v_apont, v_origem, v_tempo_pad, v_homens
@@ -5016,6 +5042,7 @@ DECLARE
   v_usuario VARCHAR2(70);
   v_empr    NUMBER;
 BEGIN
+  BEGIN FOCCO3I.FF_SESSION.SET_FORM('COLETOR'); EXCEPTION WHEN OTHERS THEN NULL; END;
   SELECT M.USUARIO, O.EMPR_ID
     INTO v_usuario, v_empr
     FROM FOCCO3I.TORDENS_MOVTO M
@@ -5124,7 +5151,11 @@ def _apont_ler_contexto(cursor, rot_id: int, empresa_id: int):
         SELECT O.ID, O.NUM_ORDEM, O.TIPO_ORDEM, O.FINAL, O.QTDE, O.QTDE_PENDENTE,
                R.SEQ, R.FINAL, R.APONTAMENTO, OP.ORIGEM, OP.DESCRICAO,
                (SELECT NVL(SUM(NVL(M.QUANTIDADE, 0) + NVL(M.QTDE_REFUGO, 0)), 0)
-                  FROM FOCCO3I.TORDENS_MOVTO M WHERE M.TORDEN_ROT_ID = R.ID)
+                  FROM FOCCO3I.TORDENS_MOVTO M WHERE M.TORDEN_ROT_ID = R.ID),
+               (SELECT NVL(SUM(NVL(M2.QTDE_REFUGO, 0)), 0)
+                  FROM FOCCO3I.TORDENS_MOVTO M2
+                  JOIN FOCCO3I.TORDENS_ROT R2 ON R2.ID = M2.TORDEN_ROT_ID
+                 WHERE R2.ORDEM_ID = O.ID AND R2.SEQ < R.SEQ)
           FROM FOCCO3I.TORDENS_ROT R
           JOIN FOCCO3I.TORDENS O    ON O.ID  = R.ORDEM_ID
           JOIN FOCCO3I.TOPERACAO OP ON OP.ID = R.OPERACAO_ID
@@ -5133,10 +5164,12 @@ def _apont_ler_contexto(cursor, rot_id: int, empresa_id: int):
     r = cursor.fetchone()
     if not r:
         raise HTTPException(status_code=404, detail="Operação não encontrada para essa empresa.")
-    (oid, num, tipo, ofinal, oqtde, opend, seq, rfinal, rapont, origem, desc, apontado) = r
+    (oid, num, tipo, ofinal, oqtde, opend, seq, rfinal, rapont, origem, desc, apontado, ref_ant) = r
     ordem = {"id": oid, "numOrdem": num, "tipo": tipo, "final": int(ofinal or 0), "qtde": float(oqtde or 0), "pendente": float(opend or 0)}
     rot = {"seq": seq, "final": int(rfinal or 0), "apontamento": int(rapont or 0), "origem": origem or "", "descricao": desc or "",
-           "saldo": max(float(oqtde or 0) - float(apontado or 0), 0.0)}
+           # o refugo das operacoes anteriores ja saiu do lote: a operacao seguinte so' enxerga o que sobrou (como a FPRD0201)
+           "refugoAnterior": float(ref_ant or 0),
+           "saldo": max(float(oqtde or 0) - float(ref_ant or 0) - float(apontado or 0), 0.0)}
     return ordem, rot
 
 
@@ -5153,7 +5186,7 @@ def _apont_traduzir_erro(e) -> HTTPException:
     if 20011 <= cod <= 20019:
         return HTTPException(status_code=400 if cod == 20011 else 409, detail=_consumo_limpa_msg_erp(msg))
     if cod in (942, 1031, 6550) or "PLS-00201" in msg:
-        return HTTPException(status_code=500, detail="O usuário de escrita não tem permissão suficiente no Oracle (rodar criar_grants_apontamento_mazi.sql): " + _consumo_limpa_msg_erp(msg))
+        return HTTPException(status_code=500, detail="O usuário de escrita não tem permissão suficiente no Oracle (rodar schema.sql): " + _consumo_limpa_msg_erp(msg))
     return _consumo_traduzir_erro(e)
 
 
@@ -5193,14 +5226,17 @@ def apontamento_ordem(num_ordem: str, empresa_id: int = 1):
              ORDER BY R.SEQ
         """, {"ordem_id": ordem_id})
         operacoes = []
+        ref_acum = 0.0  # refugo acumulado das operacoes anteriores (ordenadas por SEQ)
         for (rot_id, seq, cod_op, desc_op, cod_ct, desc_ct, origem, obrig, apont, rfinal, boas, ref, n, tempo, homens) in cursor.fetchall():
+            ref_anterior = ref_acum
+            ref_acum += float(ref or 0)
             rot = {"seq": seq, "final": int(rfinal or 0), "apontamento": int(apont or 0), "origem": origem or "",
-                   "saldo": max(float(qtde or 0) - float(boas or 0) - float(ref or 0), 0.0)}
+                   "saldo": max(float(qtde or 0) - ref_anterior - float(boas or 0) - float(ref or 0), 0.0)}
             bloqueio = _apont_bloqueio(ordem, rot)
             operacoes.append({
                 "rotId": rot_id, "seq": seq, "codOperacao": cod_op, "descOperacao": desc_op, "codCentro": cod_ct or "", "descCentro": desc_ct or "",
                 "origem": origem or "", "obrigatorio": int(obrig or 0), "apontamento": int(apont or 0), "final": int(rfinal or 0),
-                "apontado": float(boas or 0), "refugo": float(ref or 0), "saldo": rot["saldo"], "nApont": int(n or 0),
+                "apontado": float(boas or 0), "refugo": float(ref or 0), "refugoAnterior": ref_anterior, "saldo": rot["saldo"], "nApont": int(n or 0),
                 "tempoPadrao": float(tempo or 0), "homens": float(homens) if homens is not None else None,
                 "bloqueio": bloqueio, "apontavel": not bloqueio,
             })

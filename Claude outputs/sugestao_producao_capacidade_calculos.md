@@ -28,7 +28,7 @@
 >   usadas na §5 — `TMOV_ESTQ.DT/QTDE/ENT_SAI/TMVES_ID/EMPR_ID/ITESTQ_ID` e
 >   `TTP_MOV_ESTQ.SIGLA/DESCRICAO` — reconferidas em 29/10/2026) e o usuário restrito da aplicação
 >   **já tem `GRANT SELECT` em `FOCCO3I.TMOV_ESTQ` e `FOCCO3I.TTP_MOV_ESTQ`** (ver
->   `Outros Docs/criar_user_gerenciador_mazi.sql`; o usuário atual é `MAZI_CONSULTA`), então a
+>   `Outros Docs/schema.sql`; o usuário atual é `MAZI_CONSULTA`), então a
 >   consulta da §5 é executável como está — só nunca foi transformada em endpoint.
 > - O inventário de pendências está em `../Ações pendentes.md` §8 (itens 8.1 a 8.3 em diante).
 > - Os entregáveis da §8 (`sugestao_producao.xlsx`, `producao_x_capacidade.xlsx`, o calendário em

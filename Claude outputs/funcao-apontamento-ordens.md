@@ -2,31 +2,36 @@
 
 Tela que equivale à **FPRD0201** do ERP: aponta a produção de uma operação do roteiro de uma OF. É a **segunda rota que grava
 no Oracle** do projeto (a primeira é o [Consumo de Componentes](../CLAUDE.md)) e usa o **mesmo usuário de escrita**
-(`MAZI_CONSUMO`, pool pequeno), com grants extras em `Claude outputs/Outros Docs/criar_grants_apontamento_mazi.sql`.
+(`MAZI_CONSUMO`, pool pequeno), com grants extras em `Claude outputs/Outros Docs/schema.sql`.
 
 Criada em 2026-11-30/12-01 a partir de **experimentos reais na base de desenvolvimento** (Oracle XE `XEPDB1`, host
-`desktop-p88bopv`). **Ainda não foi validada na homologação da empresa** — o roteiro de teste está na seção 8.
+`desktop-p88bopv`) e **validada na homologação em 2026-12-01** (resultados na seção 10). **Ainda não testado na homologação:**
+final com quantidade menor que o saldo e data futura (seção 4), e a entrada de hora de início/fim (seção 6, que a tela não tem).
+**Não testar gravação contra produção** antes de fechar a seção 4.
 
 - Código: `main.py` (região `Rotas: Apontamento de ordens`), `public/js/janelas/relatorios-apontamento.js`,
   `public/css/apontamento.css`, `public/index.html` (seção `#relatorios-apontamento`), entrada `ppcpApontamento` em `relatorios.js`.
-- Testes offline: `tests/test_apontamento_ordens.py` (36 testes; pool/cursor falsos). Gravação real só em homologação.
+- Testes offline: `tests/test_apontamento_ordens.py` (36 testes; pool/cursor falsos). **Em 2026-12-01 esse arquivo não estava na pasta do
+  repositório** (está na máquina de desenvolvimento): trazer para o repositório e rodar de novo, porque o cálculo do saldo mudou
+  (`_apont_ler_contexto` devolve uma coluna a mais, o refugo das operações anteriores). Gravação real só em homologação.
 
 ## 1. O que é um apontamento no ERP
 
 Um registro em **`TORDENS_MOVTO`** ligado a **uma operação do roteiro** (`TORDEN_ROT_ID` → `TORDENS_ROT`). Campos que importam:
 
-| Campo | Observação (medido no dado real) |
-|---|---|
-| `QUANTIDADE` | peças boas |
-| `QTDE_REFUGO` | **não preencher à mão**: o INSERT em `TORDENS_MOVTO_REF` soma o refugo aqui (preencher dobrava) |
-| `TIPO_APONT` | só existe `'TP'` nos últimos 3 meses; o ERP aceita qualquer valor (testei `'XX'`) |
-| `ORIGEM` | `'A'` |
-| `FINAL` | 1 = apontamento final (fecha a operação e, se for a última, a OF). 3.603 finais × 485 parciais em 3 meses |
-| `DT_APONT` | data do apontamento (sem hora; `DT_INICIO/FIM/HORA_*` ficam nulos) |
-| `FUNC_ID` | `TFUNCIONARIOS.ID` (todo apontamento real tem; o ERP **aceita nulo**, a tela exige) |
-| `TEMPO` / `QTDE_HOMENS` | `TEMPO = TORDENS_ROT.TEMPO × QUANTIDADE × NVL(TORDENS_ROT.QTDE_HOMENS,1)` em ~91% dos reais (3.716 de 4.088); o resto foi ajustado à mão. `QTDE_HOMENS` = o do roteiro |
-| `USUARIO` | formato `NOME (PC) / login / DOMÍNIO\PC`; a tela grava `MAZI_APONT-<usuário>` |
-| `LCTO` | o **mesmo** lançamento da entrada 103 (o pacote preenche se for passado nulo) |
+| Campo                                                                 | Observação (medido no dado real)                                                                                                                                                                                                                                                                                                          |
+| --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `QUANTIDADE`                                                          | peças boas                                                                                                                                                                                                                                                                                                                                |
+| `QTDE_REFUGO`                                                         | **não preencher à mão**: o INSERT em `TORDENS_MOVTO_REF` soma o refugo aqui (preencher dobrava)                                                                                                                                                                                                                                           |
+| `TIPO_APONT`                                                          | `'TP'` (tempo padrão, o normal) e `'IH'` (horas informadas: só quando se digita início/fim na FPRD0201, ver seção 6). O ERP aceita qualquer valor (testei `'XX'`)                                                                                                                                                                         |
+| `ORIGEM`                                                              | `'A'`                                                                                                                                                                                                                                                                                                                                     |
+| `FINAL`                                                               | 1 = apontamento final (fecha a operação e, se for a última, a OF). 3.603 finais × 485 parciais em 3 meses                                                                                                                                                                                                                                 |
+| `DT_APONT`                                                            | data do apontamento (sem hora). `DT_INICIO`, `DT_FIM`, `HORA_INICIO`, `HORA_FIM` e `INTERVALO` ficam **nulos** no `TP` e são preenchidos no `IH` (seção 6)                                                                                                                                                                                |
+| `FUNC_ID`                                                             | `TFUNCIONARIOS.ID` (todo apontamento real tem; o ERP **aceita nulo**, a tela exige)                                                                                                                                                                                                                                                       |
+| `TEMPO` / `QTDE_HOMENS`                                               | no `TP`: `TEMPO = TORDENS_ROT.TEMPO × QUANTIDADE × NVL(TORDENS_ROT.QTDE_HOMENS,1)` em ~91% dos reais (3.716 de 4.088); o resto foi ajustado à mão. Usa **só as boas** (OF 27679610: 135 × 200 = 27.000; com o refugo seria 40.500) e **não** soma `TEMPO_PREPAR`. `QTDE_HOMENS` = o do roteiro. No `IH` o `TEMPO` está em horas (seção 6) |
+| `USUARIO`                                                             | formato `NOME (PC) / login / DOMÍNIO\PC`; a tela grava `MAZI_APONT-<usuário>` (o estorno só aceita esse prefixo, seção 3). **Não confundir** com o `USUARIO` do estoque (`TMOV_ESTQ`), que o ERP monta como `programa#I#usuário` (seção 9)                                                                                                |
+| `LCTO`                                                                | o **mesmo** lançamento da entrada 103 (o pacote preenche se for passado nulo)                                                                                                                                                                                                                                                             |
+| `TFUNC_APONT_ID`, `TFUN_APONT_ID`, `ORIGEM_APONT`, `TEMPO_PARADA_MAQ` | nulos (ou `TEMPO_PARADA_MAQ = 0`) **tanto na FPRD0201 quanto na tela**: nada a preencher (conferido em 2026-12-01)                                                                                                                                                                                                                        |
 
 Refugo = linha em `TORDENS_MOVTO_REF(QTDE, ORDEM_MOVT_ID, TMOTIV_REF_ID, TCAUSA_REF_ID)`. Cadastros: `TMOTIVOS_REF`
 (`COD_MOT_DEF`, `DESCRICAO`, `IND_ATIVO`) e `TCAUSAS_REFUGO` (`COD_CAUSA`, `DES_CAUSA`). Funcionários: `TFUNCIONARIOS`
@@ -47,12 +52,18 @@ O corpo de `DB_MAN_ORDENS_MOVTO` é **ofuscado**; o que se sabe vem de `ALL_DEPE
    - preenche `TORDENS_MOVTO.LCTO` com o da entrada 103;
    - aplica a regra de **estoque negativo** (`ORA-20999 ¬Erro de estoque NEGATIVO: O item … ficará com o estoque negativo de -N…¬`).
    - com refugo, os dados reais mostram também uma entrada tipo **154 (E)** do refugo em outro almoxarifado ligada a uma
-     demanda de sucata (não apareceu na OF de teste, que não tem demanda de sucata).
+     demanda de sucata (não apareceu nas OFs de teste, que não têm demanda de sucata).
 4. `POST_SAVE` e `VALIDA_PROPORCAO_APONT` não tiveram efeito visível (a segunda devolveu 0 = ok).
 
 Exemplo medido (OF 24235674, 44 un, 35 entregues, componente 1:1): apontar 1 → `110 S q1` + `103 E q1`; entregue 36, pendente 8,
 demanda 36/8. Apontar 1 boa + 1 refugo → `110 S q2` + `103 E q1`; entregue 36, pendente 7, refugo 1. Final com o saldo todo (9):
 entregue 44, pendente 0, `ordem.final=1`, `rot.final=1` (a `SITUACAO` continua `L`).
+
+Exemplo na homologação (OF 27679610, 300 un, duas operações): op 10 = 200 boas + 100 refugo, final → a tela respondeu "lançamento
+null" (ainda **sem** entrada 103 e `QTDE_ENTREGUE` 0, pendente 200); op 20 = 200 final → entrada **103 de 200**, `QTDE_ENTREGUE` 200,
+`QTDE_PENDENTE` 0, refugo 100, **a OF fecha** (`FINAL=1`, operações `10:1 20:1`), exatamente como a FPRD0201. A OF teve uma única baixa
+de componente (110 de 7,74, calculada sobre as 300 do lote). Ao apontar a op 20 o `LCTO` do apontamento da op 10 também passou a ser o
+da entrada.
 
 ## 3. Estorno
 
@@ -61,19 +72,38 @@ movimentações de estoque **e o próprio apontamento**; a OF volta ao estado an
 com `ORA-01403` porque o apontamento já não existe). A tela só estorna apontamentos com `USUARIO` começando por `MAZI_APONT-`
 (`APONT_ESTORNO_QUALQUER=1` libera qualquer um).
 
-## 4. O que TRAVA na base de desenvolvimento (e a tela bloqueia)
+Na homologação: apontamento feito **na tela** (OF 27677422) e estornado **pela FPRD0201** funcionou, e a OF voltou a
+`QTDE_ENTREGUE`/`QTDE_ULT_OPER`/`QTDE_PRI_OPER` zerados. O caminho inverso (apontamento da FPRD0201 estornado pela tela, com
+`APONT_ESTORNO_QUALQUER=1`) **não foi testado**.
+
+## 4. O que TRAVA na base de desenvolvimento (e a tela bloqueia) — decisão pendente
 
 Os três casos prenderam a sessão por mais de 30 s (laço/lentidão dentro do pacote; `V$SESSION` mostrava
 `SELECT ROT.* FROM TORDENS_ROT WHERE ID=:B1`, depois `db file scattered read`). Foi preciso `ALTER SYSTEM KILL SESSION`.
 
-| Caso | Tratamento na tela |
-|---|---|
+| Caso                                                                                 | Tratamento na tela                                            |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
 | Apontamento **final com quantidade menor que o saldo** (trava dentro do `DO_INSERT`) | bloqueado; `APONT_PERMITE_FINAL_PARCIAL=1` libera para testar |
-| **Data futura** | bloqueada (validação nossa) |
-| `FOCCO3I_PRODUCAO.ESTORNA_APONTAMENTO_OPER` (a função "oficial" de estorno) | **não usada**; usa `EXCLUI_BAIXA_AUTOMATICA` |
+| **Data futura**                                                                      | bloqueada (validação nossa)                                   |
+| `FOCCO3I_PRODUCAO.ESTORNA_APONTAMENTO_OPER` (a função "oficial" de estorno)          | **não usada**; usa `EXCLUI_BAIXA_AUTOMATICA`                  |
 
-Pode ser peculiaridade desta base (clone sem calendário/parâmetros). **Testar na homologação** — se lá funcionar, dá para liberar o final parcial.
 Toda gravação roda com `call_timeout` de 45 s e, se estourar, a conexão é descartada do pool (`pool.drop`) e a rota devolve 504.
+
+**Situação em 2026-12-01 (nada disso foi resolvido; o Alan deixou para o fim):**
+
+- **Não houve teste do caso perigoso na homologação.** O "apontamento parcial" da OF 27668542 foi **sem** `Final` (`FINAL=0`, 150 de 300),
+  que já funcionava na base de desenvolvimento. Final com quantidade menor que o saldo e data futura continuam sem teste lá.
+- **A proteção da tela nunca foi exercitada contra uma trava real.** As travas aconteceram nos experimentos pelo MCP, sem timeout.
+  Não se sabe se, ao descartar a conexão (`pool.drop`), o Oracle devolve rápido os bloqueios da sessão (o que travaria a OF para o
+  ERP). Também **não se sabe a causa**: "peculiaridade da base clonada (sem calendário/parâmetros)" é só hipótese.
+- Ideias, em ordem: (1) testar o mecanismo sem risco: uma chamada inofensiva (`DBMS_SESSION.SLEEP(120)`) pelo mesmo caminho de
+  gravação, com timeout curto, e conferir no `v$session`/`v$transaction` que a sessão some em segundos e não sobra lock;
+  (2) pedir ao DBA um **profile** para o `MAZI_CONSUMO` com `CPU_PER_CALL` e `LOGICAL_READS_PER_CALL` (o banco aborta a chamada
+  descontrolada sozinho; medir antes o consumo de um apontamento normal para escolher os limites); (3) manter bloqueados em produção
+  o final parcial e a data futura, e testá-los na homologação só depois de (1) e (2), com o DBA por perto; (4) um passo a passo de
+  emergência para o DBA: `SELECT sid, serial#, status, event, seconds_in_wait, sql_id FROM v$session WHERE username = 'MAZI_CONSUMO'`.
+  O próprio ERP tem `FF_SESSION.KILL_SESSION(pi_sid, pi_serial#, pi_inst_id)` (só a assinatura é conhecida; permissões não
+  verificadas). O usuário do app **nunca** deve ter `ALTER SYSTEM`.
 
 ## 5. O que o ERP NÃO valida (a validação é da tela)
 
@@ -84,51 +114,116 @@ funcionário, data não futura e não mais antiga que `APONT_MAX_DIAS_RETRO` (31
 Recusas do ERP (viram 409 com a mensagem do ERP): estoque negativo; **`O mês 10/2025 está fechado para movimentações`**;
 **`O funcionário informado não existe!`**.
 
-## 6. Regras da tela (`_apont_bloqueio`)
+## 6. Hora de início e fim: o campo que a tela NÃO tem (para implementar depois)
+
+A tela **não permite informar hora de início e fim** do apontamento: grava sempre `TIPO_APONT = 'TP'` (tempo padrão do roteiro) e
+deixa `DT_INICIO`, `DT_FIM`, `HORA_INICIO`, `HORA_FIM` e `INTERVALO` nulos. A FPRD0201 tem esse campo. Medido na homologação em
+2026-12-01, com os mesmos dados feitos pela FPRD0201 sem e com horas:
+
+| Apontamento                                | `TIPO_APONT` | `DT_INICIO` / `DT_FIM` | `HORA_INICIO` → `HORA_FIM` | `TEMPO`  | `QTDE_HOMENS` |
+| ------------------------------------------ | ------------ | ---------------------- | -------------------------- | -------- | ------------- |
+| 686392 (OF 27686918, op 10, **sem** horas) | `TP`         | nulos                  | nulos                      | 1215     | 1             |
+| 686394 (OF 27686919, op 10, **com** horas) | `IH`         | 01/12/2026             | 07:20 → 08:00              | 0,666667 | 1             |
+| 686395 (OF 27686919, op 20, **com** horas) | `IH`         | 01/12/2026             | 08:00 → 08:45              | 0,75     | nulo          |
+
+- `HORA_INICIO`/`HORA_FIM` são `DATE` com o dia do apontamento mais a hora (ex.: `2026-12-01 07:20`); `DT_INICIO` e `DT_FIM`
+  só têm o dia (iguais a `DT_APONT` nos casos vistos).
+- No `IH`, `TEMPO` = **(fim − início) em horas decimais** (40 min = 0,666667; 45 min = 0,75). No `TP` a escala é outra (milhares:
+  `TEMPO` do roteiro × quantidade, na unidade do roteiro, `UNID_MED_ID` 208; **não confirmei qual unidade é**). Não misturar as
+  duas escalas numa soma de horas.
+- `INTERVALO` ficou nulo nos dois exemplos: **não sei como a FPRD0201 o usa**.
+- Nos 3 meses analisados antes só existia `TP`: informar horas é raro no ERP, então a prioridade é baixa. Mas **nossos apontamentos
+  nunca terão tempo real**; quem usa o tempo apontado em relatório ou custo veria o tempo padrão.
+- Para implementar: dois campos opcionais (início/fim) no formulário; se preenchidos, `TIPO_APONT='IH'`,
+  `DT_INICIO`/`DT_FIM` = dia, `HORA_INICIO`/`HORA_FIM` = data+hora, `TEMPO` = (fim − início) em horas; validar fim > início e que
+  caiba no dia do apontamento. `QTDE_HOMENS` continua o do roteiro.
+- **Confirmar antes na FPRD0201:** (a) se o `INTERVALO` desconta do `TEMPO`; (b) se com 2 ou mais homens o `TEMPO` é multiplicado
+  (nos exemplos só havia 1 homem ou nulo); (c) intervalo que atravessa a meia-noite e `DT_INICIO` diferente de `DT_APONT`;
+  (d) a função `CALCULA_TEMPO_APONTAMENTO` (existe no pacote; não chamei, risco de laço de calendário); (e) quem consome o `TEMPO`
+  (relatórios/custo), para saber se misturar `TP` e `IH` quebra algo.
+
+## 7. Regras da tela (`_apont_bloqueio`)
 
 Só aceita apontar se: OF aberta (`FINAL=0`), tipo **OFA/OFM**, operação não finalizada, **origem interna** (operação de terceiro
 `'T'` é apontada pela entrada do serviço/NF — `TORDENS_MOVTO_EXCLUI_APONT` mexe em `TORDENS_TERC`), `APONTAMENTO=1` no roteiro
-e saldo > 0. **Saldo da operação = `TORDENS.QTDE` − Σ(boas + refugo) dos apontamentos da operação.**
+e saldo > 0.
 
-## 7. Rotas (todas `def`; a gravação exige `X-Senha-Controle`, PCP **ou** almoxarife)
+**Saldo da operação (corrigido em 2026-12-01) = `TORDENS.QTDE` − Σ refugo das operações **anteriores** (`SEQ` menor) − Σ(boas + refugo)
+da **própria** operação.** O refugo de uma operação já saiu do lote, então a seguinte só enxerga o que sobrou, como a FPRD0201. Antes
+o saldo ignorava o refugo anterior: na OF 27679610 (300 un; op 10 = 200 boas + 100 refugo) a op 20 mostrava 300 em vez de 200, o
+`Final` com 200 virava "final parcial" (bloqueado) e a OF nunca fechava. Validado na mesma OF depois da correção: a op 20 passa a 200 e
+a OF fecha. O `GET /api/apontamento/ordem` devolve o `refugoAnterior` de cada operação. **Não confirmado:** se a FPRD0201 também limita a
+operação N pelas **boas** da N−1 quando esta ainda está parcial (hoje a tela só desconta o refugo).
 
-| Rota | O que faz |
-|---|---|
-| `GET /api/apontamento/ordem?num_ordem=&empresa_id=` | cabeçalho, operações (apontado/refugo/saldo/bloqueio), componentes (com `porUnidade` e estoque), histórico (60) com `estornavel` |
-| `GET /api/apontamento/funcionarios` | ativos da empresa; "PLANEJADOR …" por último |
-| `GET /api/apontamento/refugo-opcoes` | motivos e causas |
-| `POST /api/apontamento/apontar` | `{rotId, qtde, refugo, motivoId, causaId, funcionarioId, data, final, usuario, token}`; token de idempotência 300 s |
-| `POST /api/apontamento/estornar` | `{movtoId, usuario}` |
+## 8. Rotas (todas `def`; a gravação exige `X-Senha-Controle`, PCP **ou** almoxarife)
+
+| Rota                                                | O que faz                                                                                                                                         |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/apontamento/ordem?num_ordem=&empresa_id=` | cabeçalho, operações (apontado/refugo/`refugoAnterior`/saldo/bloqueio), componentes (com `porUnidade` e estoque), histórico (60) com `estornavel` |
+| `GET /api/apontamento/funcionarios`                 | ativos da empresa; "PLANEJADOR …" por último                                                                                                      |
+| `GET /api/apontamento/refugo-opcoes`                | motivos e causas                                                                                                                                  |
+| `POST /api/apontamento/apontar`                     | `{rotId, qtde, refugo, motivoId, causaId, funcionarioId, data, final, usuario, token}`; token de idempotência 300 s                               |
+| `POST /api/apontamento/estornar`                    | `{movtoId, usuario}`                                                                                                                              |
 
 Config opcional no `.env`: `APONT_MAX_DIAS_RETRO` (31), `APONT_PERMITE_FINAL_PARCIAL` (0), `APONT_ESTORNO_QUALQUER` (0).
 O frontend reaproveita `GET /api/consumo-componentes/ordens-sugestao` para o autocomplete da OF.
 
-## 8. Roteiro de teste na homologação (comparar com a FPRD0201)
+## 9. Nome do programa no estoque (`COLETOR`)
 
-0. Rodar `criar_grants_apontamento_mazi.sql` (inclui `GRANT SELECT ON TCAUSAS_REFUGO` para o usuário de leitura) e reiniciar o serviço.
-1. Apontar **parcial** (1 un) numa OFA de operação única, interna e obrigatória, com estoque de componente. Conferir no ERP: 110 + 103, `QTDE_ENTREGUE`, `LCTO`.
-2. Fazer o **mesmo apontamento pela FPRD0201** em outra OF igual e comparar linha a linha: `TORDENS_MOVTO` (**`TEMPO`, `QTDE_HOMENS`, `TFUNC_APONT_ID`, `ORIGEM_APONT`**), `TMOV_ESTQ`, `TDEMANDAS`.
-3. **Final com o saldo todo**: OF e operação encerram? (`SITUACAO`, `FINAL`).
-4. **Final com saldo menor** com `APONT_PERMITE_FINAL_PARCIAL=1`: trava aí também? O que a FPRD0201 faz (pergunta, encerra com sobra)?
-5. **Refugo**: conferir a baixa de componentes (aqui: 1 boa + 1 refugo baixou 2) e se aparece a entrada **154** de sucata quando o item tem demanda de sucata.
-6. **OF com várias operações**: o ERP exige ordem entre as operações? Mensagem? O saldo da operação 20 deve considerar o apontado na 10?
-7. **Estorno** de apontamento da tela e (com `APONT_ESTORNO_QUALQUER=1`) de um feito na FPRD0201.
-8. **Data futura** e **mês fechado**: mensagens. Testar `ESTORNA_APONTAMENTO_OPER` só se quiser comparar (trava aqui).
-9. Operação de **terceiro**: confirmar como o ERP faz e se vale deixar bloqueada.
-10. Apontar com o **ERP aberto** na mesma OF (concorrência/lock).
+A trigger `FOCCO3I.TMOV_ESTQ_BEFINSUPD` grava `:NEW.USUARIO := SUBSTR(FF_SESSION.OBJECT || '#I#' || :NEW.USUARIO, 1, 70)`. A
+FPRD0201 aparece como `FPRD0201#I#ALAN (MAZI27) / pcp2 / MAZI\MAZI27`; antes da correção a tela aparecia como `#I#MAZI_APONT-Alan`
+(programa vazio). `FF_SESSION.OBJECT` devolve o programa da sessão e `FF_SESSION.SET_FORM('<código>')` o define (a especificação
+diz que também altera o `CLIENT_IDENTIFIER` da sessão; o corpo é ofuscado).
 
-## 9. Pendências conhecidas
+- O bloco PL/SQL do **apontamento**, do **estorno** e do **consumo de componentes** chama `FOCCO3I.FF_SESSION.SET_FORM('COLETOR')`
+  logo no início, dentro de `BEGIN … EXCEPTION WHEN OTHERS THEN NULL; END`: se falhar, a gravação segue, só sem o nome. Nome curto de
+  propósito (a primeira tentativa, `MAZI_APONT APONTAMENTO DE OF`, ficou longa no campo de 70 caracteres).
+- Exige `GRANT EXECUTE ON FOCCO3I.FF_SESSION TO MAZI_CONSUMO` (em `schema.sql`, script único;
+  os três arquivos antigos foram unificados). Sem o grant a chamada é ignorada.
+- O pool de escrita (`MAZI_CONSUMO`) só é usado para gravar, então o `SET_FORM` não contamina as rotas de leitura.
+- O filtro do estorno olha o `USUARIO` do **apontamento** (`TORDENS_MOVTO`, `MAZI_APONT-…`), não o do estoque.
 
+## 10. Resultados na homologação (2026-12-01, Alan)
+
+| Teste | O que foi feito                                                                                                         | Resultado                                                                                                                                                                                                                                       |
+| ----- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 01    | Mesmo apontamento pela tela e pela FPRD0201: OFs 26404767 (tela), 27686918 e 27686919 (FPRD0201; esta última com horas) | **Idêntico** em `TORDENS_MOVTO` (`TEMPO`, `QTDE_HOMENS`, funcionário, origem, `LCTO`) e em `TMOV_ESTQ` (110 = 2,204 e 103 = 10 nos dois). Única diferença: `USUARIO` do estoque (resolvida, seção 9). A FPRD0201 com horas grava `IH` (seção 6) |
+| 02    | OF 27668542: apontamento parcial sem `Final` (150 de 300)                                                               | O ERP aceitou e mostra como parcial. **Não** é o caso "final com quantidade menor que o saldo" (seção 4)                                                                                                                                        |
+| 03    | OF 27679610: refugo (op 10 = 200 + 100 de refugo; op 20)                                                                | Bateu, **exceto o saldo da operação seguinte** (a FPRD0201 desconta o refugo; a tela não, e a OF não fechava). Corrigido (seção 7); depois da correção a OF fechou igual à FPRD0201                                                             |
+| 04    | "Validado" (registrado como o Alan informou, sem detalhe)                                                               | —                                                                                                                                                                                                                                               |
+| 05    | OF 27677422: apontada na tela e estornada pela FPRD0201                                                                 | Funcionou (seção 3)                                                                                                                                                                                                                             |
+
+Ainda por testar na homologação: final com quantidade menor que o saldo e data futura (seção 4, depende da decisão sobre sessão
+travada); mensagens de **data futura** e **mês fechado**; OF com várias operações na ordem inversa (op 20 antes da op 10) e op N
+com a N−1 parcial; apontamento **só de refugo** (boas = 0); entrada **154** de sucata (item com demanda de sucata); operação de
+**terceiro**; apontar com o **ERP aberto** na mesma OF (concorrência/lock); estorno, na tela, de apontamento feito na FPRD0201
+(`APONT_ESTORNO_QUALQUER=1`); `ESTORNA_APONTAMENTO_OPER` só se quiser comparar (trava na base de desenvolvimento).
+
+## 11. Pendências conhecidas
+
+- **Hora de início e fim** (seção 6): a tela não tem; implementar depois de confirmar `INTERVALO`, multiplicação por homens e meia-noite.
+- **Final parcial / data futura / sessão travada** (seção 4): decisão adiada. Enquanto isso, mantê-los bloqueados.
+- **`QTDE_ULT_OPER` fica 400** na OF 27679610 (300 un; esperado 200). Reproduziu nos **dois** ciclos apontar → estornar → apontar de novo,
+  então não parece resíduo de estorno; a causa é desconhecida (só aparece com refugo na op anterior; as OFs sem refugo
+  ficam certas). Comparar com a mesma OF feita 100% pela FPRD0201, com refugo: se o ERP também grava 400, é comportamento do
+  gatilho; se não, é bug nosso. `QTDE_PRI_OPER` = 200 (certo).
+- **Rótulo "opcional"**: na tela a operação 20 da OF 27679610 aparece como "Interno (opcional)", mas `TORDENS_ROT.OBRIGATORIO = 1` nas duas
+  operações no banco. Conferir de onde sai o rótulo.
+- **Saldo × boas da operação anterior** (seção 7): confirmar na FPRD0201.
 - `TEMPO`/`QTDE_HOMENS` usam a regra observada (~91%); a FPRD0201 pode ter `CALCULA_TEMPO_APONTAMENTO` (existe, não chamei: risco de laço de calendário).
 - Apontamento só de refugo (boas = 0) é aceito pela tela, **não testado**.
 - Sem tela de apontamento no celular/app (por enquanto só o desktop).
 - Lotes/rastreabilidade (`TLOTES`, `TLEITURAS_ETIQ`, `TORDENS_MOVTO_FUNC`), paradas de máquina, inspeção e retrabalho **não** cobertos.
 - Quem pode apontar: hoje a senha do PCP **ou** do almoxarife (mesma do Consumo). Se só o PCP deve, trocar `_consumo_senha_ok`.
+- Trazer `tests/test_apontamento_ordens.py` da máquina de desenvolvimento para o repositório e ajustá-lo ao novo saldo.
 
-## 10. Como foram feitos os experimentos (para repetir)
+## 12. Como foram feitos os experimentos (para repetir)
 
 Base de desenvolvimento, usuário `SYSTEM` pelo MCP `oracle` (`execute_sql`). Padrão usado: bloco PL/SQL com `SAVEPOINT`/`ROLLBACK`
 e uma procedure local com `PRAGMA AUTONOMOUS_TRANSACTION` que grava em uma tabela de log (para ver o efeito mesmo desfazendo),
 sempre com `ROLLBACK` no fim; os que precisavam de commit foram desfeitos com `EXCLUI_BAIXA_AUTOMATICA`. Chamadas que podem
 travar devem rodar em job (`DBMS_SCHEDULER`) ou com timeout, e a sessão derrubada com `ALTER SYSTEM KILL SESSION`. A tabela de log
 (`SYSTEM.ZZ_EXP_LOG`) foi apagada ao final. Resultado final de cada experimento: base de volta ao estado original (OF 24235674 = 35/9).
+
+Na homologação os testes foram feitos pela própria tela e pela FPRD0201, e conferidos por consultas **somente leitura** em
+`TORDENS_MOVTO`, `TORDENS_ROT`, `TORDENS` e `TMOV_ESTQ` (comparar linha a linha as OFs feitas de cada lado).

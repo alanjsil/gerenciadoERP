@@ -6,6 +6,9 @@ refactor (SNAPSHOT_PHASE=before, o default) pra gravar um "retrato" de cada
 resposta, e de novo DEPOIS (SNAPSHOT_PHASE=after) pra comparar se a forma de
 alguma resposta mudou.
 
+Rotas de escrita (PUT/POST) ficam de fora de proposito: nao e' seguro disparar
+automaticamente.
+
 Rodar com: pytest tests -q
 """
 import json
@@ -39,6 +42,25 @@ def test_ppcp_ordens_analise_planejador(client):
     ))
     assert_columns_rows_count(dados)
     salvar_snapshot("ppcp_ordens_analise_planejador", dados)
+
+def test_ppcp_analise_ordens(client):
+    # janela curta (30 dias) para nao varrer todas as ordens abertas
+    from datetime import date, timedelta
+    fim = (date.today() + timedelta(days=30)).isoformat()
+    dados = assert_ok(client.get("/api/ppcp/analise-ordens", params={"empresa_id": EMPRESA_ID, "data_fim": fim}))
+    assert set(dados) == {"ordens", "count", "dataFim"}
+    assert dados["count"] == len(dados["ordens"])
+    ids = [o["id"] for o in dados["ordens"]]
+    assert len(ids) == len(set(ids))  # sem ordem duplicada
+    for o in dados["ordens"][:50]:
+        assert o["sitF"] in (0, 1, 2, 3) and o["sitC"] in (0, 1, 2, 3)
+        assert o["demPend"] == o["demEstoque"] + o["demOf"] + o["demFalta"]
+    salvar_snapshot("ppcp_analise_ordens", {"count": dados["count"], "primeira": (dados["ordens"] or [{}])[0]})
+
+def test_ppcp_analise_ordens_parametro_invalido(client):
+    assert client.get("/api/ppcp/analise-ordens", params={"data_fim": "31/12/2030"}).status_code == 400
+    assert client.get("/api/ppcp/analise-ordens", params={"impressa": "X"}).status_code == 400
+    assert client.get("/api/ppcp/analise-ordens", params={"ordens": "12;abc"}).status_code == 400
 
 def test_ppcp_ordem_demandas(client, amostra):
     if "num_ordem_aberta" not in amostra:
@@ -269,7 +291,7 @@ def test_carga_maquina_ordens(client):
 
 def test_carga_maquina_config(client):
     # So' o GET: e' leitura pura (nao bate no Oracle, le config.json em disco).
-    # O PUT fica de fora de proposito, como o POST de faltas-atualizar - rodar
+    # O PUT fica de fora de proposito, como as demais rotas de escrita - rodar
     # a suite gravaria dado de teste por cima da config real compartilhada
     # que o time usa na Carga Maquina.
     dados = assert_ok(client.get("/api/carga-maquina/config"))
@@ -326,8 +348,8 @@ def test_roteiros_listar(client):
     salvar_snapshot("roteiros_listar", dados)
 
 def test_calendario_maquinas_dados(client):
-    # So leitura: o POST /gerar fica de fora porque grava em data/ (mesma regra do
-    # faltas-atualizar). Sem gravacao ainda, a rota devolve null.
+    # So leitura: o POST /gerar fica de fora porque grava em data/ (mesma regra das
+    # demais rotas de escrita). Sem gravacao ainda, a rota devolve null.
     dados = assert_ok(client.get("/api/calendario-maquinas/dados", params={"empresa_id": EMPRESA_ID}))
     if dados is None:
         pytest.skip("Calendario de Maquinas ainda sem ordens gravadas.")

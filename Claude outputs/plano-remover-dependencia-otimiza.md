@@ -23,12 +23,12 @@ trazem a data. O estado do banco (grants/sinônimos) **não** foi relido nesta r
 | 3    | Situação da demanda (`OTIMIZA.MAZ_RET_SIT_DEM_ORD_FC`)              | **CONCLUÍDA** em 2026-11-08 — regra portada para Python em `ppcp_ordem_demandas` (`_sit_demanda_ind`/`_ind_com_roteiro`/`_mensagem_sit_demanda`); A/B contra a função: 116 ordens, 847 demandas, 0 divergência (`tests/test_sit_demanda.py`); suíte inteira verde. Não há mais chamada da função em `main.py`                                                                                                                                                                                                                                                                                                                                                                   |
 | 4    | Perfil do item (`CLI_PERFIL_PR` + GTT `CLI_PERFIL_WK`)              | **CONCLUÍDA** em 2026-11-08 — `perfil_item_listar`/`perfil_item_detalhe` leem direto do FOCCO3I pelas CTEs `PRF_ITENS`/`PRF_EVT`/`PRF_WK`; sem escrita em `OTM_MENSAGEM`, sem `conn.commit()`, sem SQL dinâmico (bind em `descricao`/`tipo_item`). A/B contra a procedure: listar 16.841 linhas e detalhe 132 itens, 0 divergência (`tests/test_perfil_item_sem_otimiza.py`); suíte inteira verde (204). Tempo (mediana de 3): listar plano 25 0,23 s × 0,98 s da procedure; detalhe 0,7 s × 0,93 s. Cuidado ao mexer nas CTEs `PRF_*`: a 1ª versão (EXISTS correlacionado por item sobre ~85 mil eventos) levava 15 s no plano 25; o agrupamento único `PRF_EVT_KEYS` resolveu |
 | 5    | Estrutura (`CLI_AUX_EP_PR` + GTT `CLI_AUX_EP_WK`)                   | **IGNORADA em 2026-10-01 (sem vantagem)** — `_montar_estrutura_via_ep` intacta, segue usando `CLI_AUX_EP_PR`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| 6    | Limpeza de permissões e documentação                                | **CONCLUÍDA** em 2026-11-08 — aplicados no banco (como SYSTEM): `DROP SYNONYM` dos 6 órfãos da Fase 1 (`CLI_IPDV_VW`, `CLI_IPDC_VW`, `CLI_CONF_ITENS_VW`, `TORDENS`, `TDEMANDAS`, `TPREV_VENDAS`) e de `CLI_PERFIL_PR`/`CLI_PERFIL_WK`; `REVOKE` de `CLI_PERFIL_PR`, `CLI_PERFIL_WK`, `MAZ_RET_SIT_DEM_ORD_FC`, `MAZ_RET_SLD_ESTQ_FC` e `CLI_INFS_VW`. Sobram só `CLI_AUX_EP_PR`/`CLI_AUX_EP_WK` (grant + sinônimo), porque a Fase 5 foi ignorada. `criar_user_gerenciador_mazi.sql`, `CLAUDE.md` e a skill `novo-endpoint` atualizados. Suíte: 201 passed, 4 skipped (3 A/B das Fases 3/4, que pulam sozinhos sem o objeto OTIMIZA, e a Lista de Faltas)                       |
+| 6    | Limpeza de permissões e documentação                                | **CONCLUÍDA** em 2026-11-08 — aplicados no banco (como SYSTEM): `DROP SYNONYM` dos 6 órfãos da Fase 1 (`CLI_IPDV_VW`, `CLI_IPDC_VW`, `CLI_CONF_ITENS_VW`, `TORDENS`, `TDEMANDAS`, `TPREV_VENDAS`) e de `CLI_PERFIL_PR`/`CLI_PERFIL_WK`; `REVOKE` de `CLI_PERFIL_PR`, `CLI_PERFIL_WK`, `MAZ_RET_SIT_DEM_ORD_FC`, `MAZ_RET_SLD_ESTQ_FC` e `CLI_INFS_VW`. Sobram só `CLI_AUX_EP_PR`/`CLI_AUX_EP_WK` (grant + sinônimo), porque a Fase 5 foi ignorada. `schema.sql`, `CLAUDE.md` e a skill `novo-endpoint` atualizados. Suíte: 201 passed, 4 skipped (3 A/B das Fases 3/4, que pulam sozinhos sem o objeto OTIMIZA, e a Lista de Faltas)                                            |
 
 ## Contexto
 
 Hoje o usuário do app é o **`MAZI_CONSULTA`** (ver
-[Outros Docs/criar_user_gerenciador_mazi.sql](Outros%20Docs/criar_user_gerenciador_mazi.sql)) — é
+[Outros Docs/schema.sql](Outros%20Docs/schema.sql)) — é
 esse o `DB_USER` do `.env`. O nome `MAZI_APP`, usado na primeira versão deste plano, ficou só no
 histórico (commit `867d230`); o usuário atual veio dos commits `251eb96`/`987ad3c`. Ele só funciona
 porque recebe grant em objetos do schema OTIMIZA + sinônimos no próprio schema. Situação lida no
@@ -167,7 +167,7 @@ lida 6 vezes (1 no listar, 5 no detalhe), e os 2 `SYS_CONTEXT('USERENV','SESSION
 `conn.commit()` continuam no lugar. **Pré-requisito de banco**: em 2026-09-30 o `MAZI_CONSULTA`
 **não** tinha `SELECT` em `FOCCO3I.TMRP_PAR_ITENS`, `FOCCO3I.TCONFIG_ITENS` nem `FOCCO3I.TVARIAVEIS`
 (tinha em `TPERFIL_ITENS` e `TPLANOS`) — sem esses grants a fase não roda. Em 2026-10-29 o script
-`criar_user_gerenciador_mazi.sql` já concede `SELECT` em `TCONFIG_ITENS` (veio com a regra de máscara
+`schema.sql` já concede `SELECT` em `TCONFIG_ITENS` (veio com a regra de máscara
 do vínculo, 2026-10-22); `TMRP_PAR_ITENS` e `TVARIAVEIS` continuam sem grant no script.
 
 O front ([relatorios.js](../public/js/janelas/relatorios.js), relatório "Perfil do Item (por Plano)" e modal de detalhe) nunca manda `posicao`, então
@@ -227,7 +227,7 @@ retorno `(adjacencia, no_para_cod)`:
 - Exige `GRANT EXECUTE ON FOCCO3I.MAN_PLA_SELECIONA_FILHOS_ITEM TO MAZI_CONSULTA` (grant, não
   criação de objeto). Conferido em 2026-09-30: a função existe e está `VALID` em FOCCO3I, mas o
   `MAZI_CONSULTA` só tem `EXECUTE` em `FOCCO3I.TP_DB_TAB_FILHOS` — o grant ainda não foi feito (o
-  script `criar_user_gerenciador_mazi.sql` de 2026-10-29 também só concede o `TP_DB_TAB_FILHOS`).
+  script `schema.sql` de 2026-10-29 também só concede o `TP_DB_TAB_FILHOS`).
   Se nem isso for aceitável, plano B: voltar à BFS sobre `FOCCO3I.TCAD_EST_ITE` (motor antigo,
   ver `migracao-cli-aux-ep-pr-concluida.md`), aceitando perder a resolução de máscara nos filhos
   configuráveis.
@@ -235,7 +235,7 @@ retorno `(adjacencia, no_para_cod)`:
 ### Fase 6 — Limpeza de permissões e documentação — **CONCLUÍDA em 2026-11-08** (texto abaixo = plano original, mantido por histórico)
 
 Não existe nenhum script novo de grants no repositório: o único `.sql` é
-[Outros Docs/criar_user_gerenciador_mazi.sql](Outros%20Docs/criar_user_gerenciador_mazi.sql) (79
+[Outros Docs/schema.sql](Outros%20Docs/schema.sql) (79
 linhas em 2026-10-29, sem numeração de seções — os grants em OTIMIZA estão nas linhas 73-79: 7 grants,
 os 6 do Contexto mais `SELECT ON OTIMIZA.CLI_INFS_VW`, resíduo que a Fase 1 tornou desnecessário; **o
 script não tem mais nenhum `CREATE SYNONYM`**, ao contrário de 2026-09-30, quando os tinha nas linhas

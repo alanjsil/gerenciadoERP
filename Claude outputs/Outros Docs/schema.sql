@@ -1,3 +1,11 @@
+-- =====================================================================================
+-- schema.sql — UNICO script de usuarios/grants do Gerenciador MAZI no Oracle (rodar como DBA/dono do FOCCO3I).
+--   1) MAZI_CONSULTA: leitura (DB_USER do .env) — SELECT nas tabelas FOCCO3I + CLI_AUX_EP_PR/WK.
+--   2) MAZI_CONSUMO : escrita (DB_CONSUMO_USER do .env) — Consumo de Componentes, Apontamento de Ordens e FF_SESSION.
+-- Substitui criar_user_gerenciador_mazi.sql, criar_user_consumo_mazi.sql e criar_grants_apontamento_mazi.sql.
+-- Usuario ja existente: rode so os GRANTs novos (CREATE USER falha se ja existir).
+-- =====================================================================================
+
 CREATE USER MAZI_CONSULTA IDENTIFIED BY "***SENHA-REMOVIDA***" DEFAULT TABLESPACE OTIMIZA TEMPORARY TABLESPACE TEMP QUOTA 0 ON OTIMIZA;
 GRANT CREATE SESSION TO MAZI_CONSULTA;
 GRANT SELECT  ON FOCCO3I.TUFS           TO MAZI_CONSULTA;
@@ -52,6 +60,7 @@ GRANT SELECT  ON FOCCO3I.TORDENS_MOVTO  TO MAZI_CONSULTA;
 GRANT SELECT  ON FOCCO3I.TPEDIDOS_VENDA TO MAZI_CONSULTA;
 GRANT SELECT  ON FOCCO3I.TPERFIL_ITENS  TO MAZI_CONSULTA;
 GRANT SELECT  ON FOCCO3I.TTIPOS_NF_ENT  TO MAZI_CONSULTA;
+GRANT SELECT  ON FOCCO3I.TCAUSAS_REFUGO      TO MAZI_CONSULTA;
 GRANT SELECT  ON FOCCO3I.TITENS_CONTABIL     TO MAZI_CONSULTA;
 GRANT SELECT  ON FOCCO3I.TVARS_EST_CONF      TO MAZI_CONSULTA;
 GRANT SELECT  ON FOCCO3I.TDIVISOES_VENDAS    TO MAZI_CONSULTA;
@@ -97,3 +106,29 @@ GRANT SELECT ON FOCCO3I.TITENS_PLANEJAMENTO TO MAZI_CONSUMO;
 GRANT SELECT ON FOCCO3I.TMOV_ESTQ           TO MAZI_CONSUMO;
 GRANT SELECT ON FOCCO3I.TCUSTO_ESTQ         TO MAZI_CONSUMO;
 GRANT SELECT ON FOCCO3I.TESTQ               TO MAZI_CONSUMO;
+
+-- =====================================================================================
+-- Apontamento de Ordens (Relatorios > PPCP > Apontamento de Ordens): grants extras do MESMO usuario de escrita.
+-- Chama os pacotes oficiais DB_MAN_ORDENS_MOVTO.DO_INSERT (grava o apontamento), FOCCO3I_PRODUCAO.INCLUI_BAIXA_AUTOMATICA_APONT
+-- (baixa os componentes e da entrada no produto) e FOCCO3I_PRODUCAO.EXCLUI_BAIXA_AUTOMATICA (estorno). O unico INSERT direto
+-- e' em TORDENS_MOVTO_REF (motivo/causa do refugo). Detalhes: Claude outputs/funcao-apontamento-ordens.md
+-- =====================================================================================
+GRANT EXECUTE ON FOCCO3I.DB_MAN_ORDENS_MOVTO TO MAZI_CONSUMO;
+GRANT EXECUTE ON FOCCO3I.FOCCO3I_PRODUCAO    TO MAZI_CONSUMO;
+
+-- Sequences do bloco (o DO_INSERT nao gera o ID do apontamento nem o do refugo)
+GRANT SELECT ON FOCCO3I.SEQ_ID_TORDENS_MOVTO     TO MAZI_CONSUMO;
+GRANT SELECT ON FOCCO3I.SEQ_ID_TORDENS_MOVTO_REF TO MAZI_CONSUMO;
+
+-- TORDENS_MOVTO%ROWTYPE + validacoes do bloco + estorno
+GRANT SELECT ON FOCCO3I.TORDENS_MOVTO TO MAZI_CONSUMO;
+GRANT SELECT ON FOCCO3I.TORDENS_ROT   TO MAZI_CONSUMO;
+GRANT SELECT ON FOCCO3I.TOPERACAO     TO MAZI_CONSUMO;
+GRANT SELECT ON FOCCO3I.TFUNCIONARIOS TO MAZI_CONSUMO;
+
+-- Motivo e causa do refugo
+GRANT SELECT, INSERT ON FOCCO3I.TORDENS_MOVTO_REF TO MAZI_CONSUMO;
+
+-- Nome do programa ("COLETOR") no USUARIO das movimentacoes de estoque (consumo e apontamento): o bloco chama
+-- FF_SESSION.SET_FORM('COLETOR'). Sem este grant a chamada e' ignorada (a gravacao nao falha) e o campo fica "#I#...".
+GRANT EXECUTE ON FOCCO3I.FF_SESSION TO MAZI_CONSUMO;

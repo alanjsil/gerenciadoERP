@@ -250,3 +250,86 @@ def test_precos_so_uma_variante_padrao_por_codigo_erp():
         {"cod": "DEHM32T 500", "codErp": "DEHM32T", "padrao": True, "precos": {"avista": 2}},
     ]})
     assert [i["padrao"] for i in dado["itens"]] == [True, False]
+
+
+# --------------------------------------------------------------------------
+# Posicao das maquinas (grade Estoque / OF / Vendas / Desejado / Projecao, por mascara)
+# --------------------------------------------------------------------------
+RESP_MOV = "GROUP BY civ.COD_ITEM, x.TMASC_ITEM_ID"
+RESP_EST = "AND s.S_ALMOX_ID = :almox_id"
+RESP_DESC = "SELECT DISTINCT COD_ITEM, ITEM_DESC_TECNICA"
+
+
+def _posicao(client, monkeypatch, codigos, mov, est, desc):
+    monkeypatch.setattr(srv, "_codigos_maquinas", lambda e: codigos)
+    cur = _usar_cursor(monkeypatch, [(RESP_MOV, mov), (RESP_EST, est), (RESP_DESC, desc)])
+    r = client.get("/api/calendario-maquinas/posicao", params={"empresa_id": EMPRESA, "almox_id": 3120})
+    return r.json(), cur
+
+
+def test_posicao_por_mascara_e_projecao(client, monkeypatch):
+    j, cur = _posicao(
+        client, monkeypatch, ["APOLO", "ESTM24", "FANTASMA"],
+        mov=[("APOLO", None, None, 5.0, 2.0), ("ESTM24", 10, "INT", 4.0, 1.0), ("ESTM24", 11, "EXT", None, 3.0)],
+        est=[("APOLO", None, None, 3.0), ("ESTM24", 10, "INT", 6.0)],
+        desc=[("APOLO", "Sacador"), ("ESTM24", "Sacador de Tambor")])
+    assert j["almoxId"] == 3120
+    apolo, estm, fant = j["maquinas"]
+    # item sem mascara: uma linha so (tmascId 0); projecao = 3 + 5 - 2 - 0
+    assert apolo["mascaras"] == [{"tmascId": 0, "mascara": None, "estoque": 3.0, "ofAberta": 5.0, "vendas": 2.0,
+                                  "desejado": 0.0, "projecao": 6.0}]
+    assert apolo["projecao"] == 6.0 and apolo["descricao"] == "Sacador"
+    # configuravel: uma linha por mascara e o total da maquina e a soma delas
+    assert [m["mascara"] for m in estm["mascaras"]] == ["EXT", "INT"]
+    ext, intr = estm["mascaras"]
+    assert (ext["estoque"], ext["ofAberta"], ext["vendas"], ext["projecao"]) == (0.0, 0.0, 3.0, -3.0)
+    assert (intr["estoque"], intr["ofAberta"], intr["vendas"], intr["projecao"]) == (6.0, 4.0, 1.0, 9.0)
+    assert estm["estoque"] == 6.0 and estm["vendas"] == 4.0 and estm["projecao"] == 6.0
+    # nao existe no ERP: zerado e sem descricao
+    assert fant["descricao"] is None and fant["projecao"] == 0.0
+    # o deposito entra como bind so na consulta de estoque
+    sql_est, binds_est = [(s_, b) for (s_, b) in cur.consultas if RESP_EST in s_][0]
+    assert binds_est["almox_id"] == 3120
+
+
+def test_posicao_sem_maquinas(client, monkeypatch):
+    j, _ = _posicao(client, monkeypatch, [], [], [], [])
+    assert j["maquinas"] == []
+
+
+def test_posicao_exige_deposito(client):
+    assert client.get("/api/calendario-maquinas/posicao", params={"empresa_id": EMPRESA}).status_code == 422
+
+
+def test_desejado_exige_senha_e_valida(client, monkeypatch):
+    monkeypatch.setattr(srv, "_codigos_maquinas", lambda e: ["APOLO"])
+    corpo = {"itens": [{"cod": "APOLO", "tmascId": 0, "qtde": 5}]}
+    url = "/api/calendario-maquinas/desejado"
+    assert client.put(url, params={"empresa_id": EMPRESA}, json=corpo).status_code == 401
+    for ruim in ({"cod": "OUTRA", "qtde": 1}, {"cod": "APOLO", "qtde": -1}, {"cod": "APOLO", "qtde": "abc"}):
+        r = client.put(url, params={"empresa_id": EMPRESA}, headers=H, json={"itens": [ruim]})
+        assert r.status_code == 400, ruim
+    # infinito (o cliente de teste nao serializa; vai como JSON cru)
+    r = client.put(url, params={"empresa_id": EMPRESA}, headers={**H, "Content-Type": "application/json"},
+                   content='{"itens": [{"cod": "APOLO", "qtde": Infinity}]}')
+    assert r.status_code == 400
+    assert client.put(url, params={"empresa_id": EMPRESA}, headers=H, json={"itens": []}).status_code == 400
+
+
+def test_desejado_grava_entra_na_projecao_e_zerar_remove(client, monkeypatch):
+    url = "/api/calendario-maquinas/desejado"
+    monkeypatch.setattr(srv, "_codigos_maquinas", lambda e: ["ESTM24"])
+    r = client.put(url, params={"empresa_id": EMPRESA}, headers=H,
+                   json={"itens": [{"cod": "ESTM24", "tmascId": 10, "mascara": "INT", "qtde": 8}]})
+    assert r.status_code == 200
+    mov = [("ESTM24", 10, "INT", 4.0, 1.0)]
+    est = [("ESTM24", 10, "INT", 6.0)]
+    j, _ = _posicao(client, monkeypatch, ["ESTM24"], mov, est, [("ESTM24", "X")])
+    l = j["maquinas"][0]["mascaras"][0]
+    assert l["desejado"] == 8.0 and l["projecao"] == 6 + 4 - 1 - 8      # 1.0 = dentro do planejado
+    # qtde vazia remove a linha
+    r = client.put(url, params={"empresa_id": EMPRESA}, headers=H,
+                   json={"itens": [{"cod": "ESTM24", "tmascId": 10, "qtde": None}]})
+    assert r.status_code == 200
+    j, _ = _posicao(client, monkeypatch, ["ESTM24"], mov, est, [("ESTM24", "X")])
+    assert j["maquinas"][0]["mascaras"][0]["desejado"] == 0.0
