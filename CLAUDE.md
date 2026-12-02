@@ -84,11 +84,23 @@ pytest tests -q
   voltaram a ser testes normais (sem `xfail`; o terceiro foi removido junto com o Plano-Alvo). Se algum desses voltar a falhar depois de um
   restore/clone de banco, suspeite de objetos `INVALID` de novo antes de investigar o código.
 
+**Cobertura de testes (2026-12-02): `pytest tests -q` = 408 passam, 4 pulam, 0 `xfail`.** Testes de contrato/offline por área:
+`test_controle_ordens.py` (senha por papel, marcar/desmarcar, limpeza semanal; JSON em diretório temporário),
+`test_recebimento.py`, `test_apontamento_ordens.py`, `test_consumo_componentes.py`, `test_etiquetas_qr.py`,
+`test_calendario_maquinas.py`, `test_carga_maquina_json.py` e **`test_rotas_complementares.py`**, que cobre o que antes não tinha
+teste: `/api/health` (200 e 503), `/api/empresas`, `/api/ppcp/relatorio-financeiro` (lote mínimo/múltiplo, item sem preço),
+`/api/perfil-item/origem-demandas`, `/api/ordens-producao/abertas-emissao`, `/api/apontamento/funcionarios` e `/refugo-opcoes`,
+`/api/etiquetas/ordem` e `/api/etiqueta-pcp/item`. **Ainda sem teste:** o roteamento de `/`, `/m` e `/sw.js` (`_eh_celular`,
+`_html_versionado`, `_StaticComCache`), a página 404 e todo o front (só `node --check`/ESLint). Os 3 testes A/B que comparam com objetos do
+OTIMIZA (`CLI_PERFIL_PR`, `MAZ_RET_SIT_DEM_ORD_FC`) pulam sempre porque esses objetos não existem mais. **`/api/etiqueta-comercial/item`
+(Etiqueta Loja do Mecânico) não é deste projeto** — é do portal de etiquetas/Metas e o usuário da aplicação não tem `SELECT` em
+`FOCCO3I.TCAD_COD_BARRA` (ORA-00942 ao vivo); por isso **não é testada aqui**, e isso não é pendência.
+
 **Testes dos relatórios de estoque (2026-10-19):** `tests/test_extrato_item.py` (Extrato de Item) e
 `tests/test_estoque_analise.py` (Análise de Estoque: parte offline com `monkeypatch` + rotas ao vivo
 sempre com janela de 7 dias, para não varrer o razão inteiro). A fixture `amostra` ganhou
-`cod_item_extrato`, `itestq_id`, `itestq_masc`, `almox_id`, `est_dt_ini`/`est_dt_fim`. Um teste do
-Extrato está `xfail(strict)` por bug real: data inválida volta 500 em vez de 400. Não há teste de front
+`cod_item_extrato`, `itestq_id`, `itestq_masc`, `almox_id`, `est_dt_ini`/`est_dt_fim`. O bug do Extrato
+(data inválida voltava 500) foi corrigido em 2026-12-02: agora é 400 via `_est_parse_data`, e o `xfail` saiu. Não há teste de front
 nem da janela padrão de 365 d da Análise de Estoque (pendência 9.3).
 
 **Testes da Origem das Demandas do MRP (2026-11-04):** `tests/test_origem_mrp.py`. Offline: `_omrp_parse_of`,
@@ -256,6 +268,11 @@ codErp, descricao, ipi, ncm, padrao, precos:{avista,p3,p6,p9,p12}}]}`; sem arqui
 `PRECOS_PADRAO_MAQUINAS` (tabela Mazi de 13/08/2026, PJ contribuinte, sem frete nem IPI). Itens com o mesmo `codErp`
 (DEHM32T/DEHPM32T 400/500/600) usam a variante `padrao` (500); MP60 MAXX 360 e TITAN KLL não têm código no ERP.
 Editável em Configurações > Calendário de Máquinas > Tabela de preços (também baixa o JSON).
+**Posição das máquinas** (`GET /api/calendario-maquinas/posicao?almox_id=`, front `relatorios-posicao-maquinas.js`): uma linha por
+máquina da lista e por máscara com Estoque (só o depósito escolhido, via `SLD_ESTQ`), OF aberta (`ORD`), Vendas (`PDV_LIB`+`PDV_BLQ`),
+**Desejado** e Projeção = estoque + OF − vendas − desejado. O Desejado é editado por `PUT /api/calendario-maquinas/desejado`
+(upsert por `(cod, tmascId)`; quantidade vazia remove; exige `X-Senha-Faturamento`) e fica em
+`data/calendario-maquinas/<empresa_id>/desejado.json`.
 Frontend em `public/js/janelas/relatorios-maquinas.js` (`window.RelatorioMaquinas`): seletor de snap, modos
 **Planejado / Realizado / Comparar** (a escolha fica em `localStorage`, `mazi_maq_modo`), chip por cor (no dia planejado,
 antes, depois, **fora do plano**, antes da gravação — esmaecido e fora do "Fabricado"), cartões de resumo e de
@@ -300,8 +317,8 @@ FEST0111 sai `FEST0111#I#…`. Exige `GRANT EXECUTE ON FOCCO3I.FF_SESSION` ao `M
 campo fica só `#I#…`. Vale também para o Apontamento de Ordens. Validado **só na homologação** (script equivalente ao ERP, bordas: item configurável,
 saldo insuficiente, qtde > pendente); **não testar gravação contra produção**. Ainda não testado: item que aceita estoque
 negativo, vários almoxarifados na mesma OF, OFE, concorrência com o ERP aberto. Front: `public/js/janelas/relatorios-consumo.js`
-(`window.RelatorioConsumo`). Testes offline: `tests/test_consumo_componentes.py`. Doc completo no projeto:
-`funcao-consumo-componentes.md`.
+(`window.RelatorioConsumo`). Testes offline: `tests/test_consumo_componentes.py`. O doc `funcao-consumo-componentes.md` é citado
+aqui, mas **não está** em `Claude outputs/` (conferido em 2026-12-02).
 
 **Apontamento de Ordens (Relatórios > PPCP, desde 2026-12-01; validado na homologação em 2026-12-01)**: equivale à FPRD0201.
 Segunda rota que grava no ERP, no mesmo pool/usuário `MAZI_CONSUMO` (grants extras já em `schema.sql`;
@@ -318,9 +335,16 @@ liberar só depois de decidir como tratar sessão travada/`KILL SESSION`, ver se
 apontamento sem funcionário: a validação é da tela. **A tela não tem campo de hora de início/fim:** grava sempre `TIPO_APONT='TP'`
 (tempo padrão do roteiro); a FPRD0201, quando se informam início e fim, grava `'IH'` com `DT_INICIO/DT_FIM/HORA_INICIO/HORA_FIM` e
 `TEMPO` em horas — registrado na seção 6 do doc para implementar depois. Rotas `/api/apontamento/*`, front
-`relatorios-apontamento.js` + `css/apontamento.css`, testes `tests/test_apontamento_ordens.py` (esse arquivo não estava na pasta do
-repositório em 2026-12-01; está na máquina de desenvolvimento). **Doc completo, resultados dos testes e pendências:
+`relatorios-apontamento.js` + `css/apontamento.css`, testes `tests/test_apontamento_ordens.py` (offline; ajustado em 2026-12-02 ao saldo
+com refugo anterior — `_apont_ler_contexto` devolve 13 colunas). **Doc completo, resultados dos testes e pendências:
 `funcao-apontamento-ordens.md`.**
+
+**Recebimento de Material (Relatórios, front `relatorios-recebimento.js`)**: registra chegadas (parciais somam, não sobrescrevem) por
+item de pedido de compra, **sem gravar no Oracle** — só em `data/recebimento/<empresa_id>/marcacoes.json` (`RECEB_DIR`), com lock e
+escrita atômica. Rotas (`main.py`, região do Recebimento): `GET /api/recebimento/login` e `/marcacoes`, `PUT` e `DELETE
+/api/recebimento/recebimento`, `POST /api/recebimento/marcar-enviado`. Escrita exige `X-Senha-Recebimento`, que identifica o usuário
+(`RECEB_USUARIOS`, provisório). O envio do e-mail é um `mailto:` aberto no front; o servidor só marca `enviadoEm` (corrigir uma chegada zera
+esse campo). Destinatários: `RECEB_EMAIL_PARA` no `.env` ou o padrão do código. Testes offline: `tests/test_recebimento.py`.
 
 **Etiquetas da OF com QR + App Android de baixa (desde 2026-11-30)**: substitui o antigo projeto `Etiquetas/`
 (servidor próprio na porta 1667, já apagado). Análise de Ordens > "Imprimir etiquetas" (barra ou modal) abre
@@ -583,7 +607,9 @@ Outras coisas que não se deduzem lendo um trecho isolado:
   filtro que nunca casa só atrapalha em tela pequena.
 - `font-size: 16px` nos inputs de busca é proposital: abaixo disso o Chrome Android dá zoom ao
   focar o campo.
-- **Sem PWA desde 2026-11-30** (`sw.js`, `manifest.webmanifest` e `pwa.js` removidos): o PWA não instalava
+- **Sem PWA desde 2026-11-30** (`manifest.webmanifest` e `pwa.js` removidos; `sw.js` virou uma rota `GET /sw.js` em `main.py` que
+  serve um service worker "kill switch": desregistra-se, limpa caches e recarrega as abas de aparelhos que instalaram o PWA — pode
+  ser removida depois de alguns dias sem `GET /sw.js` no log): o PWA não instalava
   sem https. A versão de celular é aberta pelo app Android `apk-baixa/` (ver o parágrafo das Etiquetas/App), num
   WebView em `<servidor>/m`; no navegador `/m` continua funcionando igual.
 - **Modo app** (`window.MaziApp` existe, injetado pelo `PainelActivity`): o `<head>` põe `html.em-app` e pega o
@@ -647,7 +673,7 @@ sobe um nível (`../main.py`).
   (Relatórios > Perfil do Item): a regra de inferência da cadeia de OFs, o que a `TPERFIL_ITENS` grava e não
   grava (`NUM_ORD_PAI`, `ID_ORD_GERACAO`), a confiabilidade medida nos planos 10 e 25, o contrato da rota, a
   lição de desempenho em `TORDENS` e o que falta (seção 10 de `Ações pendentes.md`).
-- `Claude outputs/avaliacao-ppcp-2026-11-06.md` é a avaliação do sistema pelo olhar de um PPCP: o que é bom, o
+- `Claude outputs/avaliacao-ppcp-2026-11-06.md` (**arquivo ausente do repositório em 2026-12-02**) é a avaliação do sistema pelo olhar de um PPCP: o que é bom, o
   que é ruim e a ordem sugerida de melhorias, com números medidos no banco naquele dia (meça de novo antes de citar).
 - `Claude outputs/plano-estabilidade-servidor-24x7.md` documenta o diagnóstico de "o servidor para
   de responder depois de ficar ocioso" e as mudanças feitas em 2026-09-30 (rotas `def`, pool com

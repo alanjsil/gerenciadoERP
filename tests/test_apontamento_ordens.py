@@ -125,7 +125,7 @@ class ErroOra(Exception):
     ("ORA-20011: Operação de outra empresa.", 400, "outra empresa"),
     ("ORA-20017: Erro ao baixar", 409, "Erro ao baixar"),
     ("ORA-01403: dados não encontrados", 404, "já tenha sido estornado"),
-    ("ORA-06550: line 1\nPLS-00201: identifier 'FOCCO3I.X' must be declared", 500, "criar_grants_apontamento_mazi.sql"),
+    ("ORA-06550: line 1\nPLS-00201: identifier 'FOCCO3I.X' must be declared", 500, "schema.sql"),
     ("ORA-20999: ¬Erro de estoque NEGATIVO: O item 30.010.1473 ficará com o estoque negativo de -1,00000.¬", 409, "estoque NEGATIVO"),
     ("ORA-20999: ¬O mês 10/2025 está fechado para movimentações.¬", 409, "fechado"),
 ])
@@ -227,8 +227,9 @@ class FakeCursorLeitura:
         pass
 
     def fetchone(self):
-        # O.ID, NUM_ORDEM, TIPO, FINAL, QTDE, QTDE_PENDENTE, R.SEQ, R.FINAL, R.APONTAMENTO, ORIGEM, DESCRICAO, APONTADO
-        return (1, 670943, "OFA", 0, 44, 9, 10, 0, 1, "I", "ACABAMENTO", 35)
+        # O.ID, NUM_ORDEM, TIPO, FINAL, QTDE, QTDE_PENDENTE, R.SEQ, R.FINAL, R.APONTAMENTO, ORIGEM, DESCRICAO, APONTADO,
+        # REFUGO DAS OPERACOES ANTERIORES (0 aqui: saldo = 44 - 0 - 35 = 9)
+        return (1, 670943, "OFA", 0, 44, 9, 10, 0, 1, "I", "ACABAMENTO", 35, 0)
 
 
 @contextmanager
@@ -270,6 +271,50 @@ def test_apontar_recusa_acima_do_saldo_sem_gravar(client, cab_senha, monkeypatch
     r = client.post("/api/apontamento/apontar", json=corpo(qtde=10, data=date.today().isoformat()), headers=cab_senha)  # saldo = 44-35 = 9
     assert r.status_code == 400 and "saldo" in r.json()["detail"]
     assert pool.log == []
+
+
+@pytest.mark.parametrize("qtde,ref_ant,apontado,saldo", [
+    (44, 0, 35, 9),      # sem refugo
+    (44, 4, 35, 5),      # o refugo das operacoes anteriores sai do lote (sem isso a OF com refugo nunca fecha)
+    (44, 0, 50, 0),      # nunca negativo
+])
+def test_saldo_da_operacao_desconta_refugo_anterior(qtde, ref_ant, apontado, saldo):
+    class Cur:
+        def execute(self, sql, binds=None):
+            pass
+
+        def fetchone(self):
+            return (1, 670943, "OFA", 0, qtde, 9, 20, 0, 1, "I", "ACABAMENTO", apontado, ref_ant)
+
+    ordem, rot = srv._apont_ler_contexto(Cur(), 1, 1)
+    assert rot["saldo"] == saldo and rot["refugoAnterior"] == ref_ant
+
+
+def test_apontar_final_parcial_e_bloqueado_por_padrao(monkeypatch):
+    ordem = {"final": 0, "tipo": "OFA"}
+    rot = {"final": 0, "origem": "I", "apontamento": 1, "saldo": 9.0}
+    monkeypatch.setattr(srv, "APONT_PERMITE_FINAL_PARCIAL", False)
+    with pytest.raises(srv.HTTPException) as e:
+        srv._apont_validar_contexto(ordem, rot, {"qtde": 5, "refugo": 0, "final": True})
+    assert e.value.status_code == 400 and "travou" in e.value.detail
+    srv._apont_validar_contexto(ordem, rot, {"qtde": 9, "refugo": 0, "final": True})          # total: passa
+    srv._apont_validar_contexto(ordem, rot, {"qtde": 5, "refugo": 0, "final": False})         # parcial sem Final: passa
+    monkeypatch.setattr(srv, "APONT_PERMITE_FINAL_PARCIAL", True)
+    srv._apont_validar_contexto(ordem, rot, {"qtde": 5, "refugo": 0, "final": True})          # liberado pelo .env
+
+
+@pytest.mark.parametrize("ordem,rot", [
+    ({"final": 1, "tipo": "OFA"}, {"final": 0, "origem": "I", "apontamento": 1, "saldo": 9}),
+    ({"final": 0, "tipo": "OFE"}, {"final": 0, "origem": "I", "apontamento": 1, "saldo": 9}),
+    ({"final": 0, "tipo": "OFA"}, {"final": 1, "origem": "I", "apontamento": 1, "saldo": 9}),
+    ({"final": 0, "tipo": "OFA"}, {"final": 0, "origem": "T", "apontamento": 1, "saldo": 9}),
+    ({"final": 0, "tipo": "OFA"}, {"final": 0, "origem": "I", "apontamento": 0, "saldo": 9}),
+    ({"final": 0, "tipo": "OFA"}, {"final": 0, "origem": "I", "apontamento": 1, "saldo": 0}),
+])
+def test_bloqueios_de_apontamento_devolvem_409(ordem, rot):
+    with pytest.raises(srv.HTTPException) as e:
+        srv._apont_validar_contexto(ordem, rot, {"qtde": 1, "refugo": 0, "final": False})
+    assert e.value.status_code == 409
 
 
 def test_estornar_so_da_tela_por_padrao_e_confere_remocao(client, cab_senha, monkeypatch):

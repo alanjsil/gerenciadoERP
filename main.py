@@ -2869,6 +2869,9 @@ def estoque_extrato_item(cod_item: str, empresa_id: int = 1, dt_ini: str | None 
     cod = (cod_item or "").strip()
     if not cod:
         raise HTTPException(status_code=400, detail="Informe o codigo do item.")
+    # data invalida = 400 (antes chegava ao Oracle e virava 500 por ORA-01830/01843)
+    d_ini = _est_parse_data(dt_ini, None)
+    d_fim = _est_parse_data(dt_fim, None)
     with db_cursor() as (_conn, cursor):
         cursor.execute("""
             WITH mov AS (
@@ -2907,8 +2910,8 @@ def estoque_extrato_item(cod_item: str, empresa_id: int = 1, dt_ini: str | None 
             "empresa_id": empresa_id,
             "tmasc": _int_ou_none(tmasc_item_id),
             "almox": _int_ou_none(almox_id),
-            "dt_ini": dt_ini or None,
-            "dt_fim": dt_fim or None,
+            "dt_ini": d_ini.isoformat() if d_ini else None,
+            "dt_fim": d_fim.isoformat() if d_fim else None,
         })
         columns, rows = _linhas_com_datas_str(cursor)
         return {"columns": columns, "rows": rows, "count": len(rows)}

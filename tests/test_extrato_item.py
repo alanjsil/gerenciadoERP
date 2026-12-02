@@ -104,8 +104,6 @@ def test_extrato_filtro_de_datas(client, cod_item, base):
     assert ate["count"] == sum(1 for d in datas if d <= dia)
 
 
-@pytest.mark.xfail(strict=True, reason="BUG conhecido: data invalida chega ao Oracle e vira 500 (ORA-01830/01843); "
-                                       "deveria ser 400 como em /api/estoque-analise (_est_parse_data)")
 @pytest.mark.parametrize("campo", ["dt_ini", "dt_fim"])
 def test_extrato_data_invalida_devolve_400(client, cod_item, campo):
     r = client.get("/api/estoque/extrato-item",
