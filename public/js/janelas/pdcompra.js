@@ -43,6 +43,25 @@ window.Janelas.pdcompra = (function () {
   function fmtBRL(v) {
     return "R$ " + Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
+  // Bolinha amarela "?" quando a quantidade do pedido (ex.: KG) difere da de estoque (ex.: UN).
+  // `it` precisa de qtde/qtdeEstq/unidade/unidadeEstq (e, se houver, qtdePendente ou qtdAtendida/qtdCancelada).
+  function marcadorConversaoHtml(it) {
+    var q = Number(it.qtde);
+    if (it.qtdeEstq === null || it.qtdeEstq === undefined || !q) return "";
+    var estq = Number(it.qtdeEstq);
+    if (Math.abs(estq - q) < 0.0005) return "";
+    var fator = estq / q;
+    var fmt = function (n) {
+      return n.toLocaleString("pt-BR", { maximumFractionDigits: 4 });
+    };
+    var uPed = it.unidade || "";
+    var uEst = it.unidadeEstq || "";
+    var pend = it.qtdePendente != null ? Number(it.qtdePendente) : Math.max(0, q - Number(it.qtdAtendida || 0) - Number(it.qtdCancelada || 0));
+    var dica = ["Quantidade do pedido em unidade diferente do estoque.", "No pedido: " + fmt(q) + " " + uPed, "Em estoque: " + fmt(estq) + " " + uEst];
+    if (pend > 0 && pend !== q) dica.push("Pendente: " + fmt(pend) + " " + uPed + " ≈ " + fmt(pend * fator) + " " + uEst);
+    if (uPed && uEst) dica.push("Fator: 1 " + uPed + " = " + fmt(fator) + " " + uEst + " (1 " + uEst + " ≈ " + fmt(1 / fator) + " " + uPed + ")");
+    return M.marcadorInfoHtml(dica.join("\n"));
+  }
   function achatarItens(pedidos) {
     var itens = [];
     pedidos.forEach(function (p) {
@@ -58,6 +77,9 @@ window.Janelas.pdcompra = (function () {
           codigo: it.codigo,
           descricao: it.descricao,
           qtde: it.qtde,
+          qtdeEstq: it.qtdeEstq,
+          unidade: it.unidade,
+          unidadeEstq: it.unidadeEstq,
           qtdAtendida: it.qtdAtendida,
           qtdePendente: pendente,
           dtEntrega: it.dtEntrega,
@@ -277,6 +299,7 @@ window.Janelas.pdcompra = (function () {
         "</span>" +
         '<span class="drill-total">' +
         it.qtde +
+        marcadorConversaoHtml(it) +
         "</span>" +
         '<span class="drill-total" style="color:var(--red);font-weight:700">' +
         it.qtdePendente +
@@ -371,6 +394,7 @@ window.Janelas.pdcompra = (function () {
           "</td>" +
           "<td>" +
           it.qtde +
+          marcadorConversaoHtml(it) +
           "</td>" +
           "<td>" +
           it.qtdAtendida +

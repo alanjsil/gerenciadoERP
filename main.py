@@ -1366,13 +1366,16 @@ def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_item_id: 
         # aparecendo normalmente; só para de descer se ele reaparecer no
         # MESMO ramo (ciclo real).
         resultado = []  # [(nivel, no, cod), ...] em ordem de explosao
-        def explodir(no, cod, nivel, caminho):
+        pai_da_linha = []  # indice (em resultado) da linha-pai de cada ocorrencia; None na raiz
+        def explodir(no, cod, nivel, caminho, idx_pai=None):
+            idx_atual = len(resultado)
             resultado.append((nivel, no, cod))
+            pai_da_linha.append(idx_pai)
             if no in caminho:
                 return
             novo_caminho = caminho | {no}
             for filho_no, filho_cod, _qtde_unit in adjacencia.get(no, []):
-                explodir(filho_no, filho_cod, nivel + 1, novo_caminho)
+                explodir(filho_no, filho_cod, nivel + 1, novo_caminho, idx_atual)
         explodir(root_no, cod_item, 0, frozenset())
 
         codigos = list({cod for _nivel, _no, cod in resultado})
@@ -1419,10 +1422,16 @@ def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_item_id: 
             mascara = mascara_por_no.get(no, "-")
             return [nivel_exibido, cod, descricao, mascara, necessidade, estoque, of_qtd, oc_qtd, saldo, tipo_item]
 
-        rows = [montar_linha(no, nivel, cod) for nivel, no, cod in resultado]
+        # Colunas extras no FIM (o front localiza por nome): NUM_NIVEL = profundidade real da
+        # ocorrencia neste ramo (o NUM_LLC e' o nivel global do item no ERP e pode divergir dela);
+        # ID_LINHA/ID_PAI = posicao da linha e da linha-pai, para o modo "Classificar" (arvore).
+        rows = [
+            montar_linha(no, nivel, cod) + [nivel, i, pai_da_linha[i]]
+            for i, (nivel, no, cod) in enumerate(resultado)
+        ]
 
         return {
-            "columns": ["NUM_LLC", "COD_ITEM", "DESCRICAO", "MASCARA", "NECESSIDADE", "ESTOQUE", "OF", "OC", "SALDO", "TIPO_ITEM"],
+            "columns": ["NUM_LLC", "COD_ITEM", "DESCRICAO", "MASCARA", "NECESSIDADE", "ESTOQUE", "OF", "OC", "SALDO", "TIPO_ITEM", "NUM_NIVEL", "ID_LINHA", "ID_PAI"],
             "rows": rows,
             "count": len(rows),
         }
@@ -2280,7 +2289,16 @@ def fiscal_notas_entrada(empresa_id: int = 1, cod_item: str | None = None, descr
         cursor.execute("""
             SELECT it.COD_ITEM, it.DESC_TECNICA ITEM_DESC,
                    te.DT_ENT, te.NUM_NF, f.DESCRICAO FORNECEDOR,
-                   tn.QTDE, te.DT_EMIS, tn.VLR_TOTAL
+                   tn.QTDE, te.DT_EMIS, tn.VLR_TOTAL,
+                   -- Conversão de unidade na entrada: QTDE está na unidade da NF (ex.: KG) e
+                   -- QTDE_CORRIGIDA na unidade de estoque (ex.: UN), via FATOR_CONVERSAO.
+                   -- É a quantidade que o ERP mostra; o front sinaliza quando diferem.
+                   tn.QTDE_CORRIGIDA QTDE_ESTQ, tn.FATOR_CONVERSAO,
+                   (SELECT um.COD_UNID_MED FROM FOCCO3I.TUNID_MED um WHERE um.ID = tn.UNID_MED_ID) UNID_NF,
+                   (SELECT MAX(um2.COD_UNID_MED)
+                      FROM FOCCO3I.TITENS_ESTOQUE ies
+                      JOIN FOCCO3I.TUNID_MED um2 ON um2.ID = ies.UNID_MED_ID
+                     WHERE ies.ITEMPR_ID = ite2.ID) UNID_ESTQ
               FROM FOCCO3I.TNFS_ENTRADA te
               JOIN FOCCO3I.TITENS_NFE tn ON tn.NFE_ID = te.ID
               JOIN FOCCO3I.TFORNECEDORES f ON te.TFOR_ID = f.ID
@@ -2876,11 +2894,17 @@ def estoque_extrato_item(cod_item: str, empresa_id: int = 1, dt_ini: str | None 
         cursor.execute("""
             WITH mov AS (
                 SELECT c.DT, c.LCTO, c.MOV_ESTQ_ID, c.ENT_SAI, c.QTDE, c.VALOR_MOVTO,
-                       c.CUSTO_MED, c.SALDO_QTDE, c.SALDO_VLR, t.SIGLA ESP, m.NRO_DOC,
-                       CASE WHEN c.ENT_SAI = 'E' THEN m.ALMOX_ID_DEST ELSE m.ALMOX_ID_ORIG END ALMOX_ID
+                       c.CUSTO_MED, c.SALDO_QTDE, c.SALDO_VLR, t.SIGLA ESP, t.DESCRICAO ESP_DESC, m.NRO_DOC,
+                       CASE WHEN c.ENT_SAI = 'E' THEN m.ALMOX_ID_DEST ELSE m.ALMOX_ID_ORIG END ALMOX_ID,
+                       -- Conversao de unidade na NF de origem (TMOV_ESTQ.ITNFE_ID -> TITENS_NFE.ID):
+                       -- o extrato mostra a unidade do sistema (estoque); estas colunas dizem o que veio na NF.
+                       inf.QTDE NF_QTDE, inf.QTDE_CORRIGIDA NF_QTDE_ESTQ, inf.FATOR_CONVERSAO NF_FATOR,
+                       (SELECT u.COD_UNID_MED FROM FOCCO3I.TUNID_MED u WHERE u.ID = inf.UNID_MED_ID) UNID_NF,
+                       (SELECT u.COD_UNID_MED FROM FOCCO3I.TUNID_MED u WHERE u.ID = te.UNID_MED_ID) UNID_ESTQ
                   FROM FOCCO3I.TCUSTO_ESTQ c
                   JOIN FOCCO3I.TITENS_ESTOQUE te ON te.ID = c.ITESTQ_ID
                   JOIN FOCCO3I.TMOV_ESTQ m ON m.ID = c.MOV_ESTQ_ID
+                  LEFT JOIN FOCCO3I.TITENS_NFE inf ON inf.ID = m.ITNFE_ID
                   LEFT JOIN FOCCO3I.TTP_MOV_ESTQ t ON t.ID = c.TMVES_ID
                  WHERE UPPER(te.COD_ITEM) = UPPER(:cod_item)
                    AND c.EMPR_ID = :empresa_id
@@ -2900,7 +2924,8 @@ def estoque_extrato_item(cod_item: str, empresa_id: int = 1, dt_ini: str | None 
                    ROUND(CUSTO_MED, 2) CUSTO_MED,
                    CASE WHEN :almox IS NULL THEN SALDO_QTDE ELSE SLD_ALMOX END SALDO_QTDE,
                    CASE WHEN :almox IS NULL THEN ROUND(SALDO_VLR, 2) ELSE ROUND(SLD_ALMOX * CUSTO_MED, 2) END SALDO_VLR,
-                   MOV_ESTQ_ID
+                   MOV_ESTQ_ID,
+                   NF_QTDE, NF_QTDE_ESTQ, NF_FATOR, UNID_NF, UNID_ESTQ, ESP_DESC
               FROM calc
              WHERE (:dt_ini IS NULL OR DT >= TO_DATE(:dt_ini, 'YYYY-MM-DD'))
                AND (:dt_fim IS NULL OR DT <= TO_DATE(:dt_fim, 'YYYY-MM-DD'))
@@ -3764,7 +3789,14 @@ def pedidos_compra_listar(empresa_id: int = 1):
                        AND p.EMPR_ID = pc.EMPR_ID
                        AND p.REFERENCIA_ID = ip.ID
                        AND p.TIPO_ORD_DEM LIKE 'OC%') MENSAGEM_MRP,
-                   ip.ID
+                   ip.ID,
+                   -- Conversao de unidade: ip.QTDE esta na unidade do pedido (ex.: KG) e
+                   -- ip.QTDE_CORRIGIDA na unidade de estoque (ex.: UN). O front sinaliza quando diferem.
+                   ip.QTDE_CORRIGIDA,
+                   (SELECT MAX(um2.COD_UNID_MED)
+                      FROM FOCCO3I.TITENS_ESTOQUE ies
+                      JOIN FOCCO3I.TUNID_MED um2 ON um2.ID = ies.UNID_MED_ID
+                     WHERE ies.ITEMPR_ID = iempr.ID) UNID_ESTQ
               FROM FOCCO3I.TPED_COMPRA pc
               JOIN FOCCO3I.TFORNECEDORES f ON f.ID = pc.TFOR_ID
               LEFT JOIN FOCCO3I.TCIDADES cid ON cid.ID = f.CID_ID
@@ -3789,7 +3821,7 @@ def pedidos_compra_listar(empresa_id: int = 1):
              seq_it, cod_item, desc_tecnica, cod_unid_med,
              it_obs, it_qtde, it_qtde_atend, it_qtde_canc,
              it_dt_entrega, it_preco_unit, it_vlr_bruto, it_vlr_liquido, it_vlr_liquido_ipi, it_posicao,
-             it_mensagem_mrp, it_id) = row
+             it_mensagem_mrp, it_id, it_qtde_estq, it_unid_estq) = row
             ped = pedidos.get(pc_id)
             if ped is None:
                 ped = {
@@ -3822,6 +3854,8 @@ def pedidos_compra_listar(empresa_id: int = 1):
                 "descricao": desc_tecnica,
                 "obs": it_obs or "",
                 "qtde": float(it_qtde or 0),
+                "qtdeEstq": float(it_qtde_estq) if it_qtde_estq is not None else None,
+                "unidadeEstq": it_unid_estq or "",
                 "dtEntrega": _fmt_data_br(it_dt_entrega),
                 "dtEntregaTs": _ts_ms(it_dt_entrega),
                 "precoUnit": float(it_preco_unit or 0),

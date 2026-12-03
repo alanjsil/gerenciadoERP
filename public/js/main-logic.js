@@ -94,6 +94,24 @@
     return div.innerHTML;
   }
 
+  // Bolinha amarela com "?" que mostra `dica` ao passar o mouse (title nativo, aceita \n).
+  // Usada para sinalizar conversão de unidade (NF/pedido em KG, estoque em UN etc.).
+  function marcadorInfo(dica) {
+    var m = document.createElement("span");
+    m.textContent = "?";
+    m.title = dica;
+    m.setAttribute("aria-label", dica);
+    m.style.cssText =
+      "display:inline-block;width:16px;height:16px;line-height:16px;margin-left:6px;border-radius:50%;" +
+      "background:#f5c518;color:#5a4500;font-size:11px;font-weight:bold;text-align:center;cursor:help;vertical-align:middle";
+    return m;
+  }
+  // Mesma bolinha como string HTML, para telas que montam o HTML por concatenação.
+  // Serializa pelo DOM, então aspas e < > da dica saem escapadas.
+  function marcadorInfoHtml(dica) {
+    return marcadorInfo(dica).outerHTML;
+  }
+
   function exportarCSV(nome, colunas, linhas) {
     var out = [
       colunas
@@ -624,6 +642,8 @@
     wDataBRparaTs: wDataBRparaTs,
     construirIndices: construirIndices,
     esc: esc,
+    marcadorInfo: marcadorInfo,
+    marcadorInfoHtml: marcadorInfoHtml,
     exportarCSV: exportarCSV,
     showLoading: showLoading,
     hideLoading: hideLoading,

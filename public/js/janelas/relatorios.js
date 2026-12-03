@@ -7,9 +7,13 @@ window.Janelas.relatorios = (function () {
   var itemOrigemToken = 0;
   var modalDemandasToken = 0;
   var ordenacao = { col: -1, asc: !0 };
+  // "Classificar" (Posição por Estrutura): árvore com expandir/recolher por linha (ID_LINHA) e limite de nível.
+  var arvoreRecolhidos = {};
+  var arvoreSoAncestral = {};
   var relatorioAtual = null;
   var buscaSoCodigo = !1;
   var filtrosClienteValores = {};
+  var filtrosInline = [];
   var mascaraEstado = { obrigatoria: !1, itemVerificado: null, token: 0 };
   var itensAcumulados = [];
   var graficoMensal = null;
@@ -197,6 +201,7 @@ window.Janelas.relatorios = (function () {
       imprimivelComoEstrutura: !0,
       relatorioFinanceiro: !0,
       colunaIndentacao: "NUM_LLC",
+      arvoreEstrutura: !0,
       permiteMultiplosItens: !0,
       endpointMultiplosItens: "/api/ppcp/posicao-itens",
       colunasLabels: {
@@ -210,10 +215,39 @@ window.Janelas.relatorios = (function () {
         OC: "OC",
         SALDO: "Saldo",
       },
-      colunasOcultas: ["TIPO_ITEM"],
+      colunasOcultas: ["TIPO_ITEM", "NUM_NIVEL", "ID_LINHA", "ID_PAI"],
       statusFn: statusPosicaoEstrutura,
       statusColunas: { critico: ["SALDO"], atencao: ["ESTOQUE", "OF", "OC"] },
       filtrosCliente: [
+        {
+          nome: "classificar",
+          tipo: "toggle",
+          label: "Classificar",
+          titulo: "Mostra a estrutura em árvore: ▸/▾ recolhe ou expande cada item; use 'Níveis' para abrir até um nível.",
+          aplicar: function () {
+            return !0;
+          },
+        },
+        {
+          nome: "nivelMax",
+          tipo: "select",
+          label: "Níveis",
+          opcoes: [{ value: "", label: "Todos" }],
+          opcoesDosDados: function (linhas, colunas) {
+            var i = colunas.indexOf("NUM_NIVEL");
+            if (i === -1) return [];
+            var max = 0;
+            (linhas || []).forEach(function (l) {
+              if (Number(l[i]) > max) max = Number(l[i]);
+            });
+            var ops = [];
+            for (var n = 0; n < max; n++) ops.push({ value: String(n), label: "Até nível " + n });
+            return ops;
+          },
+          aplicar: function () {
+            return !0;
+          },
+        },
         {
           nome: "faltas",
           tipo: "select",
@@ -325,6 +359,25 @@ window.Janelas.relatorios = (function () {
       ],
       buscarAoAbrir: !1,
       ocultarBuscaGeral: !0,
+      // Colunas de apoio ao marcador de conversão: vêm da rota, mas não aparecem na tabela.
+      colunasOcultas: ["QTDE_ESTQ", "FATOR_CONVERSAO", "UNID_NF", "UNID_ESTQ"],
+      marcadorCelulaFn: function (linha, colunas, col) {
+        if (col !== "QTDE") return null;
+        var qtde = valorNumericoBruto(linha[colunas.indexOf("QTDE")]);
+        var estq = valorNumericoBruto(linha[colunas.indexOf("QTDE_ESTQ")]);
+        if (qtde === null || estq === null || Math.abs(estq - qtde) < 0.0005) return null;
+        var fator = valorNumericoBruto(linha[colunas.indexOf("FATOR_CONVERSAO")]);
+        var uNf = linha[colunas.indexOf("UNID_NF")] || "";
+        var uEst = linha[colunas.indexOf("UNID_ESTQ")] || "";
+        var fmt = function (n) {
+          return n.toLocaleString("pt-BR", { maximumFractionDigits: 4 });
+        };
+        var linhasDica = ["Houve conversão de unidade na entrada.", "Na NF: " + fmt(qtde) + " " + uNf, "No estoque (o que o ERP mostra): " + fmt(estq) + " " + uEst];
+        if (fator && uNf && uEst) {
+          linhasDica.push("Fator: 1 " + uNf + " = " + fmt(fator) + " " + uEst + " (1 " + uEst + " ≈ " + fmt(1 / fator) + " " + uNf + ")");
+        }
+        return linhasDica.join("\n");
+      },
       colunasLabels: {
         COD_ITEM: "Código",
         ITEM_DESC: "Descrição",
@@ -440,7 +493,53 @@ window.Janelas.relatorios = (function () {
         SALDO_QTDE: "Saldo Qtde.",
         SALDO_VLR: "Saldo Valor",
       },
-      colunasOcultas: ["TIPO_MOV", "MOV_ESTQ_ID"],
+      colunasOcultas: ["TIPO_MOV", "MOV_ESTQ_ID", "NF_QTDE", "NF_QTDE_ESTQ", "NF_FATOR", "UNID_NF", "UNID_ESTQ", "ESP_DESC"],
+      // Filtro do lado do cliente, ao lado do Depósito: as opções vêm dos tipos de movimento (ESP) que
+      // existem no resultado carregado (o saldo já vem calculado do servidor, então filtrar aqui não o altera).
+      filtrosCliente: [
+        {
+          nome: "esp",
+          tipo: "select",
+          label: "Movimento",
+          depoisDe: "almox_id",
+          opcoes: [{ value: "", label: "Todos os movimentos" }],
+          opcoesDosDados: function (linhas, colunas) {
+            var iEsp = colunas.indexOf("ESP");
+            var iDesc = colunas.indexOf("ESP_DESC");
+            var vistos = {};
+            linhas.forEach(function (l) {
+              var esp = l[iEsp];
+              if (esp == null || esp === "" || vistos[esp]) return;
+              vistos[esp] = l[iDesc] ? esp + " - " + l[iDesc] : String(esp);
+            });
+            return Object.keys(vistos)
+              .sort()
+              .map(function (k) {
+                return { value: k, label: vistos[k] };
+              });
+          },
+          aplicar: function (linha, colunas, valor) {
+            return !valor || linha[colunas.indexOf("ESP")] === valor;
+          },
+        },
+      ],
+      // Entrada vinda de NF em outra unidade: o extrato mostra a unidade do sistema (estoque),
+      // então a dica diz o que veio na NF.
+      marcadorCelulaFn: function (linha, colunas, col) {
+        if (col !== "QTDE") return null;
+        var nf = valorNumericoBruto(linha[colunas.indexOf("NF_QTDE")]);
+        var estq = valorNumericoBruto(linha[colunas.indexOf("NF_QTDE_ESTQ")]);
+        if (nf === null || estq === null || Math.abs(estq - nf) < 0.0005) return null;
+        var fator = valorNumericoBruto(linha[colunas.indexOf("NF_FATOR")]);
+        var uNf = linha[colunas.indexOf("UNID_NF")] || "";
+        var uEst = linha[colunas.indexOf("UNID_ESTQ")] || "";
+        var fmt = function (n) {
+          return n.toLocaleString("pt-BR", { maximumFractionDigits: 4 });
+        };
+        var dica = ["Entrada com conversão de unidade.", "No estoque (o que o extrato mostra): " + fmt(estq) + " " + uEst, "Na NF: " + fmt(nf) + " " + uNf];
+        if (fator && uNf && uEst) dica.push("Fator: 1 " + uNf + " = " + fmt(fator) + " " + uEst + " (1 " + uEst + " ≈ " + fmt(1 / fator) + " " + uNf + ")");
+        return dica.join("\n");
+      },
       colunasTexto: ["DOCUMENTO"],
       colunasMoeda: ["CUSTO_MED", "SALDO_VLR"],
       linhaDuploCliqueDica: "Duplo clique para ver os dados do movimento",
@@ -564,6 +663,10 @@ window.Janelas.relatorios = (function () {
     var texto = String(val).trim();
     if (!/^-?\d+([.,]\d+)?$/.test(texto)) return null;
     return Number(texto.replace(",", "."));
+  }
+  // Bolinha amarela com "?" (helper compartilhado em Mazi.marcadorInfo, main-logic.js).
+  function criarMarcadorInfo(dica) {
+    return M.marcadorInfo(dica);
   }
   function formatarValor(val, nomeCol) {
     if (val === null || val === undefined) return "";
@@ -715,8 +818,21 @@ window.Janelas.relatorios = (function () {
       });
     var statusFn = relatorioAtual && relatorioAtual.statusFn;
     var statusColunasMap = (relatorioAtual && relatorioAtual.statusColunas) || {};
+    var arvoreCtx = null;
+    if (modoArvore(colunasOriginais)) {
+      arvoreCtx = {
+        iNiv: colunasOriginais.indexOf("NUM_NIVEL"),
+        iId: colunasOriginais.indexOf("ID_LINHA"),
+        pais: {},
+      };
+      var iPaiCtx = colunasOriginais.indexOf("ID_PAI");
+      (dadosAtuais.linhas || []).forEach(function (l) {
+        if (l[iPaiCtx] !== null && l[iPaiCtx] !== undefined) arvoreCtx.pais[l[iPaiCtx]] = !0;
+      });
+    }
     (linhas || []).forEach(function (linha) {
       var tr = document.createElement("tr");
+      if (arvoreCtx && arvoreSoAncestral[linha[arvoreCtx.iId]]) tr.style.opacity = "0.55";
       var classeLinha = relatorioAtual && typeof relatorioAtual.linhaClasseFn === "function" ? relatorioAtual.linhaClasseFn(linha, colunasOriginais) : null;
       if (classeLinha) tr.classList.add(classeLinha);
       if (relatorioAtual && typeof relatorioAtual.linhaDuploClique === "function") {
@@ -747,11 +863,32 @@ window.Janelas.relatorios = (function () {
         } else {
           td.textContent = formatarValor(val, col);
         }
+        if (arvoreCtx && idxOriginal === idxCodItem) {
+          var idLinha = linha[arvoreCtx.iId];
+          var seta = document.createElement("span");
+          seta.style.cssText = "display:inline-block;width:16px;cursor:pointer;user-select:none";
+          if (arvoreCtx.pais[idLinha]) {
+            seta.textContent = arvoreRecolhidos[idLinha] ? "▸" : "▾";
+            seta.title = "Recolher/expandir";
+            seta.addEventListener("click", function () {
+              arvoreRecolhidos[idLinha] = !arvoreRecolhidos[idLinha];
+              renderizarComFiltroEOrdenacao();
+            });
+          }
+          td.textContent = "";
+          td.style.paddingLeft = 8 + 16 * (Number(linha[arvoreCtx.iNiv]) || 0) + "px";
+          td.appendChild(seta);
+          td.appendChild(document.createTextNode(String(val)));
+        }
         var numBruto = valorNumericoBruto(val);
         if (numBruto !== null && numBruto < 0 && !ehColunaIdentificadora(col)) {
           td.classList.add("valor-negativo");
         }
         if (colunasDestaque.indexOf(col) !== -1) td.classList.add("celula-status-" + status);
+        if (relatorioAtual && typeof relatorioAtual.marcadorCelulaFn === "function") {
+          var dicaMarcador = relatorioAtual.marcadorCelulaFn(linha, colunasOriginais, col);
+          if (dicaMarcador) td.appendChild(criarMarcadorInfo(dicaMarcador));
+        }
         if (divisores.indexOf(idx) !== -1) td.classList.add("grupo-divisor");
         if (colunasDrillOrigem.indexOf(col) !== -1 && idxCodItem !== -1) {
           td.classList.add("celula-clicavel");
@@ -1201,6 +1338,52 @@ window.Janelas.relatorios = (function () {
     }
     return base;
   }
+  function modoArvore(colunas) {
+    return !!(relatorioAtual && relatorioAtual.arvoreEstrutura && filtrosClienteValores.classificar && (colunas || []).indexOf("ID_LINHA") !== -1);
+  }
+  // Árvore: mantém a ordem da explosão, acrescenta os ancestrais das linhas filtradas (esmaecidos)
+  // e esconde descendentes de nós recolhidos e níveis acima do limite escolhido.
+  function linhasDaArvore(filtradas) {
+    var cols = dadosAtuais.colunas;
+    var iId = cols.indexOf("ID_LINHA");
+    var iPai = cols.indexOf("ID_PAI");
+    var iNiv = cols.indexOf("NUM_NIVEL");
+    var todas = dadosAtuais.linhas;
+    var porId = {};
+    todas.forEach(function (l) {
+      porId[l[iId]] = l;
+    });
+    var casados = {};
+    filtradas.forEach(function (l) {
+      casados[l[iId]] = !0;
+    });
+    var manter = {};
+    var visitado = {};
+    arvoreSoAncestral = {};
+    filtradas.forEach(function (l) {
+      manter[l[iId]] = !0;
+      var p = l[iPai];
+      while (p !== null && p !== undefined && !visitado[p]) {
+        visitado[p] = !0;
+        manter[p] = !0;
+        if (!casados[p]) arvoreSoAncestral[p] = !0;
+        p = porId[p] ? porId[p][iPai] : null;
+      }
+    });
+    var limite = filtrosClienteValores.nivelMax;
+    var max = limite === "" || limite === undefined ? null : Number(limite);
+    return todas.filter(function (l) {
+      if (!manter[l[iId]]) return !1;
+      if (max !== null && Number(l[iNiv]) > max) return !1;
+      var p = l[iPai];
+      var guarda = 0;
+      while (p !== null && p !== undefined && guarda++ < 200) {
+        if (arvoreRecolhidos[p]) return !1;
+        p = porId[p] ? porId[p][iPai] : null;
+      }
+      return !0;
+    });
+  }
   function linhasOrdenadas(linhas) {
     if (ordenacao.col === -1) return linhas;
     var col = ordenacao.col;
@@ -1218,13 +1401,14 @@ window.Janelas.relatorios = (function () {
   }
   function renderizarComFiltroEOrdenacao() {
     var filtradas = linhasFiltradas();
-    renderTabela(dadosAtuais.colunas, linhasOrdenadas(filtradas));
+    renderTabela(dadosAtuais.colunas, modoArvore(dadosAtuais.colunas) ? linhasDaArvore(filtradas) : linhasOrdenadas(filtradas));
     if (!dadosAtuais.linhas.length) feedback("Nenhum registro encontrado.");
     else if (filtradas.length !== dadosAtuais.linhas.length) feedback(filtradas.length + " de " + dadosAtuais.linhas.length + " registro(s).");
     else feedback(dadosAtuais.linhas.length + " registro(s).");
     atualizarVisibilidadeFinanceiro();
   }
   function alternarOrdenacao(col) {
+    if (modoArvore(dadosAtuais.colunas)) return; // na árvore a ordem é a da estrutura
     if (ordenacao.col === col) {
       ordenacao.asc = !ordenacao.asc;
     } else {
@@ -1250,10 +1434,55 @@ window.Janelas.relatorios = (function () {
     });
     return valores;
   }
+  // Filtros de cliente com `depoisDe` não ficam na linha própria: são encaixados logo depois do
+  // parâmetro indicado (chamado depois de montarParametros, que recria os campos).
+  function posicionarFiltrosInline() {
+    var wrap = $("relatorios-filtrosCliente");
+    filtrosInline.forEach(function (f) {
+      var ref = $("relatorios-param-" + f.depoisDe);
+      if (ref && ref.parentNode) {
+        ref.after(f.label, f.sel);
+      } else {
+        wrap.appendChild(f.label);
+        wrap.appendChild(f.sel);
+      }
+    });
+    wrap.style.display = wrap.children.length ? "" : "none";
+  }
+  // Refaz as opções dos filtros de cliente que dependem do resultado carregado (`opcoesDosDados`),
+  // mantendo a escolha atual quando ela ainda existe.
+  function atualizarOpcoesFiltrosCliente() {
+    var rel = relatorioAtual;
+    if (!rel || !rel.filtrosCliente) return;
+    rel.filtrosCliente.forEach(function (f) {
+      if (typeof f.opcoesDosDados !== "function") return;
+      var sel = $("relatorios-filtroCliente-" + f.nome);
+      if (!sel) return;
+      var ops = (f.opcoes || []).concat(f.opcoesDosDados(dadosAtuais.linhas, dadosAtuais.colunas));
+      var atual = filtrosClienteValores[f.nome] || "";
+      if (
+        !ops.some(function (op) {
+          return op.value === atual;
+        })
+      ) {
+        atual = "";
+        filtrosClienteValores[f.nome] = "";
+      }
+      sel.innerHTML = "";
+      ops.forEach(function (op) {
+        var opt = document.createElement("option");
+        opt.value = op.value;
+        opt.textContent = op.label;
+        sel.appendChild(opt);
+      });
+      sel.value = atual;
+    });
+  }
   function montarFiltrosCliente(rel) {
     var wrap = $("relatorios-filtrosCliente");
     wrap.innerHTML = "";
     filtrosClienteValores = {};
+    filtrosInline = [];
     var filtros = rel.filtrosCliente || [];
     if (!filtros.length) {
       wrap.style.display = "none";
@@ -1278,8 +1507,14 @@ window.Janelas.relatorios = (function () {
         filtrosClienteValores[f.nome] = "";
         var label = document.createElement("label");
         label.textContent = f.label;
-        wrap.appendChild(label);
         var sel = document.createElement("select");
+        sel.id = "relatorios-filtroCliente-" + f.nome;
+        if (f.depoisDe) {
+          label.htmlFor = sel.id;
+          filtrosInline.push({ depoisDe: f.depoisDe, label: label, sel: sel });
+        } else {
+          wrap.appendChild(label);
+        }
         (f.opcoes || []).forEach(function (op) {
           var opt = document.createElement("option");
           opt.value = op.value;
@@ -1290,7 +1525,7 @@ window.Janelas.relatorios = (function () {
           filtrosClienteValores[f.nome] = sel.value;
           aplicarFiltroBusca();
         });
-        wrap.appendChild(sel);
+        if (!f.depoisDe) wrap.appendChild(sel);
       } else if (f.tipo === "number") {
         filtrosClienteValores[f.nome] = "";
         var label2 = document.createElement("label");
@@ -1668,6 +1903,7 @@ window.Janelas.relatorios = (function () {
       if (minhaBusca !== buscaToken) return;
       dadosAtuais = { colunas: data.columns, linhas: data.rows };
       ordenacao = { col: -1, asc: !0 };
+      arvoreRecolhidos = {};
       renderizarComFiltroEOrdenacao();
       if (data.avisos && data.avisos.length) {
         feedback($("relatorios-feedback").textContent + " " + data.avisos.join(" "));
@@ -1709,7 +1945,9 @@ window.Janelas.relatorios = (function () {
       if (minhaBusca !== buscaToken) return;
       dadosAtuais = { colunas: data.columns, linhas: data.rows };
       ordenacao = { col: -1, asc: !0 };
+      arvoreRecolhidos = {};
       $("relatorios-busca").value = "";
+      atualizarOpcoesFiltrosCliente();
       renderizarComFiltroEOrdenacao();
     } catch (e) {
       if (minhaBusca !== buscaToken) return;
@@ -1725,6 +1963,7 @@ window.Janelas.relatorios = (function () {
     relatorioAtual = rel;
     dadosAtuais = { colunas: [], linhas: [] };
     ordenacao = { col: -1, asc: !0 };
+    arvoreRecolhidos = {};
     mascaraEstado = { obrigatoria: !1, itemVerificado: null, token: 0 };
     itensAcumulados = [];
     $("relatorios-busca").value = "";
@@ -1757,6 +1996,7 @@ window.Janelas.relatorios = (function () {
     atualizarVisibilidadeFinanceiro();
     montarFiltrosCliente(rel);
     await montarParametros(rel);
+    posicionarFiltrosInline();
     if (rel.buscarAoAbrir === !1) {
       feedback("Informe os filtros desejados e clique em Buscar.");
     } else {
@@ -2012,9 +2252,11 @@ window.Janelas.relatorios = (function () {
     var colunas = colunasOriginais.filter(function (c) {
       return escondidas.indexOf(c) === -1;
     });
-    var linhas = linhasOrdenadas(linhasFiltradas());
+    var linhas = modoArvore(colunasOriginais) ? linhasDaArvore(linhasFiltradas()) : linhasOrdenadas(linhasFiltradas());
     var labels = relatorioAtual.colunasLabels || {};
     var idxIndentacao = relatorioAtual.colunaIndentacao ? colunasOriginais.indexOf(relatorioAtual.colunaIndentacao) : -1;
+    // Recuo pela profundidade real da ocorrência (NUM_NIVEL), não pelo LLC global do item.
+    if (idxIndentacao !== -1 && colunasOriginais.indexOf("NUM_NIVEL") !== -1) idxIndentacao = colunasOriginais.indexOf("NUM_NIVEL");
     var idxCodigo = colunasOriginais.indexOf("COD_ITEM");
     var theadHtml =
       "<tr>" +
@@ -2333,9 +2575,71 @@ window.Janelas.relatorios = (function () {
       M.hideLoading();
     }
   }
+  // Cabeçalho compacto: quando um relatório (qualquer painel filho do container, exceto o hub) fica
+  // visível, move o conteúdo da sua .relatorios-toolbar para a linha do H1:
+  // [Voltar] Relatório <h2 do relatório> ... [demais botões]. Ao voltar ao hub, devolve tudo à
+  // toolbar. Os elementos são movidos, não clonados: ids e listeners continuam valendo, e cada
+  // módulo segue só alternando style.display do próprio painel.
+  function ligarCabecalhoCompacto() {
+    var container = $("relatorios-container");
+    var header = $("relatorios-header");
+    if (!container || !header || !window.MutationObserver) return;
+    var h1 = header.querySelector("h1");
+    var tituloH1 = h1.querySelector("span");
+    var movido = null;
+    function paineis() {
+      return Array.prototype.filter.call(container.children, function (el) {
+        return el.tagName === "DIV" && el.id && el.id !== "relatorios-hub";
+      });
+    }
+    function descer() {
+      if (!movido) return;
+      movido.itens.forEach(function (el) {
+        el.classList.remove("rel-acao-1");
+        movido.toolbar.appendChild(el);
+      });
+      tituloH1.textContent = "Relatórios";
+      header.classList.remove("com-relatorio");
+      movido = null;
+    }
+    function subir(painel) {
+      var toolbar = painel.querySelector(":scope > .relatorios-toolbar");
+      if (!toolbar) return;
+      var itens = Array.prototype.slice.call(toolbar.children);
+      var primeiraAcao = true;
+      itens.forEach(function (el) {
+        if (el.tagName === "H2") {
+          h1.after(el);
+        } else if (el.tagName === "BUTTON" && /btnVoltar$/.test(el.id)) {
+          header.insertBefore(el, h1);
+        } else {
+          if (primeiraAcao) el.classList.add("rel-acao-1");
+          primeiraAcao = false;
+          header.appendChild(el);
+        }
+      });
+      tituloH1.textContent = "Relatório";
+      header.classList.add("com-relatorio");
+      movido = { toolbar: toolbar, painel: painel, itens: itens };
+    }
+    function sincronizar() {
+      var aberto = paineis().filter(function (p) {
+        return p.style.display !== "none";
+      })[0];
+      if (movido && aberto === movido.painel) return;
+      descer();
+      if (aberto) subir(aberto);
+    }
+    var obs = new MutationObserver(sincronizar);
+    paineis().forEach(function (p) {
+      obs.observe(p, { attributes: true, attributeFilter: ["style"] });
+    });
+    sincronizar();
+  }
   function montar() {
     M = window.Mazi;
     montarHub();
+    ligarCabecalhoCompacto();
     $("relatorios-btnVoltar").addEventListener("click", voltar);
     $("relatorios-busca").addEventListener("input", aplicarFiltroBusca);
     $("relatorios-btnLimpar").addEventListener("click", function () {

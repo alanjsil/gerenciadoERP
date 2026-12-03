@@ -2004,6 +2004,25 @@ tbody tr:last-child td {
   font-weight: 700;
   color: var(--heading);
 }
+/* Cabeçalho compacto: com um relatório aberto, o Voltar, o título e os botões da toolbar
+   sobem para a linha do H1 ("[Voltar] Relatório Título ... [ações]") — ver
+   ligarCabecalhoCompacto() em relatorios.js. */
+#relatorios-header.com-relatorio {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  gap: 14px;
+  padding: 10px 0;
+  margin-bottom: 14px;
+}
+#relatorios-header h2 {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--heading);
+  min-width: 0;
+}
+#relatorios-header .rel-acao-1 {
+  margin-left: auto;
+}
 #relatorios-notaPanel {
   display: flex;
   align-items: flex-start;

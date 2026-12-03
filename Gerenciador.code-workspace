@@ -11,7 +11,7 @@
     // =========================================================
     "files.exclude": {
       // Arquivos
-      //".env": true,
+      ".env": true,
       "data": true,
       "logs": true,
       "*.git*": true,
@@ -19,11 +19,8 @@
       ".claude": true,
       ".vscode": true,
       "backups": true,
-      "servico": true,
       ".mcp.json": true,
-      "CLAUDE.md": true,
-      "config.json": true,
-      "node_modules": true,
+      // "CLAUDE.md": true,
       "opencode.json": true,
       ".playwright-mcp/": true,
       "eslint.config.js": true,
