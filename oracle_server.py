@@ -1,8 +1,3 @@
-# Infraestrutura do Gerenciador MAZI: conexao Oracle (pool, db_cursor), logs, app FastAPI,
-# middlewares, rota_api e /api/health. Estavel e reutilizavel: nao tem regra de negocio.
-# As rotas e consultas do Gerenciador moram em main.py (que importa este arquivo).
-# Funcoes externas (ex.: painel de metas) recebem db_cursor/log_evento por parametro.
-# Ver Claude outputs/plano-modularizar-oracle-server.md.
 #region IMPORTS
 import os
 import re
@@ -16,7 +11,6 @@ import threading
 import traceback
 import contextvars
 import urllib.parse
-import urllib.request
 import zipfile as _et_zip
 import xml.etree.ElementTree as _et_xml
 from pathlib import Path
@@ -28,12 +22,8 @@ from fastapi.middleware.gzip import GZipMiddleware
 from contextlib import contextmanager, asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
-#endregion
 
 def load_env(filename=".env"):
-    # Parser minimo de .env (evita depender do pacote python-dotenv).
-    # Usa setdefault: variaveis ja definidas no ambiente do processo tem prioridade
-    # sobre o que estiver no arquivo .env.
     env_path = Path(__file__).resolve().parent / filename
     if not env_path.exists():
         return
@@ -44,8 +34,9 @@ def load_env(filename=".env"):
         key, value = line.split("=", 1)
         os.environ.setdefault(key.strip(), value.strip())
 
-os.system("") # Habilitar as cores ANSI no terminal do Windows
+os.system("")
 load_env()
+#endregion
 
 #region Variáveis globais
 DB_HOST = os.environ["DB_HOST"]
@@ -56,12 +47,6 @@ DB_PORT = int(os.environ.get("DB_PORT", "1521"))
 ORACLE_LIB_DIR = os.environ.get("ORACLE_LIB_DIR")
 DB_SERVICE_NAME = os.environ.get("DB_SERVICE_NAME")
 SERVER_PORT = int(os.environ.get("SERVER_PORT", "8000"))
-
-# Resiliencia do pool Oracle (ver lifespan/get_connection e
-# Claude outputs/plano-estabilidade-servidor-24x7.md). Todos ajustaveis pelo
-# .env sem editar o codigo; os defaults são pensados pra um servidor que fica
-# ocioso por horas (noite/fim de semana) e precisa responder de novo sem ser
-# reiniciado.
 DB_POOL_MIN = int(os.environ.get("DB_POOL_MIN", "1"))
 DB_POOL_MAX = int(os.environ.get("DB_POOL_MAX", "20"))
 DB_EXPIRE_TIME_MIN = int(os.environ.get("DB_EXPIRE_TIME_MIN", "1"))
@@ -94,8 +79,6 @@ def _lock_do_log(ip_seguro):
         return lock
 
 def _sanitizar_ip(ip):
-    # Nomes de arquivo no Windows não aceitam ":" (presente em IPv6 tipo
-    # "::1") - troca qualquer caractere fora de [A-Za-z0-9._-] por "_".
     return re.sub(r"[^A-Za-z0-9._-]", "_", ip or "desconhecido")
 
 def _contar_linhas(caminho):
@@ -122,9 +105,6 @@ def _gravar_log(nome_arquivo, linha):
         _log_contagens[nome_seguro] = contagem + linha.count("\n")
 
 def log_evento(mensagem, ip=None, erro=False):
-    # erro=True: alem do arquivo do IP, grava em logs/erros.log e imprime no
-    # console. Mensagem com varias linhas (ex.: traceback) tem as linhas de
-    # continuacao indentadas, pra não se confundir com uma linha de evento.
     ip = ip or _ip_atual.get()
     req_id = _req_id.get()
     prefixo = f"{datetime.now().isoformat(timespec='milliseconds')}"
@@ -137,15 +117,12 @@ def log_evento(mensagem, ip=None, erro=False):
         print(f"{prefixo} ({ip}) {corpo}", file=sys.stderr, flush=True)
 
 def log_excecao(contexto, exc):
-    # Registra o tipo, a mensagem e o traceback completo de uma excecao.
     detalhe = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
     log_evento(f"ERRO {contexto}: {type(exc).__name__}: {exc}\n{detalhe}", erro=True)
 #endregion
 
 #region Oracle (pool e conexões)
 if ORACLE_LIB_DIR:
-# Modo "thick" do driver oracledb: necessario para versoes antigas do Oracle
-# ou quando se precisa de recursos não suportados pelo modo "thin" padrão.
     oracledb.init_oracle_client(
         lib_dir=ORACLE_LIB_DIR,
         config_dir=os.environ.get("ORACLE_CONFIG_DIR") or None,
@@ -165,8 +142,6 @@ def _build_dsn() -> str:
         extras = f"(EXPIRE_TIME={DB_EXPIRE_TIME_MIN})" + extras
     return dsn.replace("(DESCRIPTION=", "(DESCRIPTION=" + extras, 1)
 
-# Funcoes sem argumento que o main.py registra (ao_iniciar.append(f)) e o lifespan executa
-# depois que o pool sobe - assim o nucleo nao precisa conhecer as rotinas do Gerenciador.
 ao_iniciar = []
 
 @asynccontextmanager
@@ -185,8 +160,6 @@ async def lifespan(app: FastAPI):
     try:
         _pool = oracledb.create_pool(**base, **resiliencia)
     except TypeError as e:
-        # Versao antiga do oracledb sem algum parametro (ex.: ping_timeout so
-        # existe a partir da 2.3): sobe sem ele em vez de nao subir.
         log_evento(f"create_pool sem ping_timeout ({e})", ip="servidor", erro=True)
         resiliencia.pop("ping_timeout", None)
         _pool = oracledb.create_pool(**base, **resiliencia)
@@ -208,20 +181,10 @@ def get_connection(call_timeout_ms=None):
     if _pool is None:
         raise RuntimeError("Pool Oracle não inicializado")
     conn = _pool.acquire()
-    # call_timeout e' por conexão e a conexão volta pro pool reaproveitada:
-    # seta SEMPRE (inclusive o default), pra um valor curto usado por uma
-    # rota (ex.: /api/health) não "vazar" pra próxima requisição.
     conn.call_timeout = DB_CALL_TIMEOUT_MS if call_timeout_ms is None else call_timeout_ms
     return conn
 
 def _close_db(conn):
-    # Fecha a conexão Oracle SEMPRE, mesmo quando cursor.execute() (ou algo
-    # depois) lanca excecao no meio do try - sem isso, cada erro de SQL/bind
-    # deixava a conexão/sessão aberta pra sempre (vazamento), ate o GC do
-    # Python agir em timing não garantido. Chamado a partir de um "finally"
-    # em todo endpoint; o try/except aqui dentro evita erro de double-close
-    # quando o proprio corpo do endpoint ja fechou a conexão no caminho de
-    # sucesso.
     if conn is not None:
         try:
             conn.close()
@@ -230,8 +193,6 @@ def _close_db(conn):
 
 @contextmanager
 def db_cursor(call_timeout_ms=None):
-    # Helper para gerenciar conexão e cursor, garantindo o fechamento da conexão.
-    # call_timeout_ms: limite por ida-e-volta ao banco (default DB_CALL_TIMEOUT_MS).
     try:
         conn = get_connection(call_timeout_ms)
     except Exception as e:
@@ -250,34 +211,18 @@ def db_cursor(call_timeout_ms=None):
 app = FastAPI(title="Gerenciador", lifespan=lifespan)
 
 app.add_middleware(
-    # CORS liberado para qualquer origem/metodo/header - adequado para uso
-    # interno/local; se este servidor for exposto fora da rede local, restringir
-    # allow_origins para evitar que qualquer site chame a API usando o navegador
-    # do usuario.
     CORSMiddleware,
     allow_origins=["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Compressao gzip de toda resposta acima de 1 KB (HTML/JS/CSS e o JSON da API).
-# Com internet lenta e' o que mais pesa: o JSON de estoque/estrutura e o
-# index.html caem para ~20-30% do tamanho original.
 app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=6)
 
 @app.middleware("http")
 async def _log_requisicoes(request: Request, call_next):
-    # Registra cada requisição HTTP no log da sessão, se o processo cair
-    # ou travar no meio de uma query, a linha "recebida" fica no log mesmo sem
-    # a linha de conclusao - sem ela, uma requisição que nunca termina so
-    # deixava "conexão Oracle aberta" no log, sem indicar qual rota travou.
-    # A query string entra na linha (ex.: cod_item/tmasc_item_id) pra dar pra
-    # reproduzir a chamada exata que falhou.
     ip = request.client.host if request.client else "desconhecido"
     if request.url.path == "/api/health":
-        # O watchdog (servico/watchdog.ps1) chama /api/health a cada minuto:
-        # logar cada chamada encheria logs/127.0.0.1.log (1440 linhas/dia,
-        # girando o arquivo toda hora). So' loga quando NAO der 200.
         inicio = time.monotonic()
         response = await call_next(request)
         if response.status_code != 200:
@@ -298,7 +243,6 @@ async def _log_requisicoes(request: Request, call_next):
         try:
             response = await call_next(request)
         except Exception as e:
-            # Excecao que escapou de rota sem @rota_api (vira 500 generico).
             log_excecao(f"não tratado em {request.method} {rota}", e)
             raise
         duracao_ms = (time.monotonic() - inicio) * 1000
@@ -312,10 +256,6 @@ async def _log_requisicoes(request: Request, call_next):
         _req_id.reset(token_req)
         _ip_atual.reset(token)
 
-# Monitor de performance: mede o tempo total de cada requisição, devolve no
-# header X-Process-Time e loga no logger "api.performance".
-# O logging do Python não está configurado neste projeto (só o uvicorn configura
-# os loggers dele), então sem handler próprio o logger.info nunca apareceria.
 logger = logging.getLogger("api.performance")
 if not logger.handlers:
     _h = logging.StreamHandler()
@@ -324,12 +264,8 @@ if not logger.handlers:
     logger.setLevel(logging.INFO)
     logger.propagate = False
 
-# Registrado POR ÚLTIMO de propósito: no Starlette o último middleware
-# adicionado fica mais externo, então o tempo medido inclui os demais
-# (log de requisições, GZip e CORS).
 @app.middleware("http")
 async def performance_monitor(request: Request, call_next):
-    # O watchdog chama /api/health a cada minuto: não polui o log com isso.
     if request.url.path == "/api/health":
         return await call_next(request)
 
@@ -367,13 +303,6 @@ async def performance_monitor(request: Request, call_next):
 
 #region Helpers
 def rota_api(func):
-    # Helper para tratamento padronizado de exceções das rotas: o cliente
-    # recebe só a mensagem (detail), o traceback completo vai pro log.
-    # Wrapper SINCRONO de proposito: as rotas sao "def" (nao "async def")
-    # para o FastAPI executa-las no threadpool. O driver oracledb e' sincrono;
-    # dentro de "async def" cada consulta bloqueava o event loop e uma query
-    # lenta/pendurada congelava o servidor inteiro, inclusive arquivos
-    # estaticos (ver Claude outputs/plano-estabilidade-servidor-24x7.md).
     @wraps(func)
     def wrapper(*args, **kwargs):
         try:
@@ -388,7 +317,6 @@ def rota_api(func):
     return wrapper
 
 def _linhas_com_datas_str(cursor):
-    # Converte valores de data retornados pelo Oracle para string.
     columns = [d[0] for d in (cursor.description or [])]
     rows = [list(row) for row in cursor.fetchall()]
 
@@ -404,7 +332,6 @@ def _fmt_data_br(dt):
     return dt.strftime("%d/%m/%Y") if dt is not None else ""
 
 def _ts_ms(dt):
-    # Converte uma data para timestamp Unix em milissegundos.
     if dt is None:
         return None
 
@@ -412,8 +339,6 @@ def _ts_ms(dt):
     try:
         return int(d.timestamp() * 1000)
     except (OSError, OverflowError, ValueError):
-        # No Windows, timestamp() falha para datas antes de 1970 (ex.: 01/01/1900 do ERP).
-        # Calcula pela diferença ao epoch, aplicando o fuso local atual.
         offset = datetime.now().astimezone().utcoffset() or timedelta(0)
         return int((d - datetime(1970, 1, 1) - offset).total_seconds() * 1000)
 #endregion
@@ -421,20 +346,12 @@ def _ts_ms(dt):
 #region Health check
 @app.get("/api/health")
 def health():
-    # Health check para o watchdog (servico/watchdog.ps1) e para conferencia
-    # manual: 200 = processo respondendo E Oracle respondendo; 503 = processo
-    # vivo mas o banco nao respondeu. Como e' "def" roda no threadpool, entao
-    # continua respondendo mesmo com outra rota ocupada numa query pesada.
-    # Sem @rota_api de proposito (nao queremos traceback no erros.log a cada
-    # minuto se o banco cair; o middleware ja registra o != 200).
     inicio = time.monotonic()
     pool = {
         "abertas": getattr(_pool, "opened", None),
         "em_uso": getattr(_pool, "busy", None),
         "max": getattr(_pool, "max", None),
     }
-    # get_connection() direto (nao db_cursor) pra nao gravar "conexão Oracle
-    # aberta/fechada" no log a cada minuto; o fechamento continua garantido.
     conn = None
     try:
         conn = get_connection(call_timeout_ms=5000)
@@ -456,8 +373,7 @@ def health():
     }
 #endregion
 
-#region Painel de Metas dos Representantes (/metas) - projeto separado, ver painel_metas_rotas.py
-# Se nao achar, o Gerenciador sobe normalmente e so o /metas fica desativado (ver logs/erros.log).
+#region Painel de Metas dos Representantes.
 def _achar_pasta_metas():
     _aqui = Path(__file__).resolve().parent
     _cands = []
@@ -485,8 +401,7 @@ else:
                    " - /metas desativado", ip="servidor", erro=True)
 #endregion
 
-#region Etiqueta PCP - rota /api/etiqueta-pcp/item, usada por C:\sites\portal\PcP\EtiquetaPCP\index.html
-# A planilha e relida sozinha quando o arquivo muda (nao precisa reiniciar o servico).
+#region Etiqueta PCP
 ETIQUETA_EMPR_ID = int(os.environ.get("ETIQUETA_EMPR_ID", "3"))
 
 _ET_NS = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
@@ -610,7 +525,7 @@ def etiqueta_pcp_item(codigo: str = ""):
     return resp
 #endregion
 
-#region Etiqueta Loja do Mecanico - rota /api/etiqueta-comercial/item, usada por C:\sites\portal\Comercial\EtiquetaLojaMecanico\index.html
+#region Etiqueta Loja do Mecanico
 ETIQUETA_COM_EMPR_ID = int(os.environ.get("ETIQUETA_COM_EMPR_ID", "1"))
 
 def _elm_ean(valor):
@@ -675,10 +590,6 @@ def iniciar():
     uvicorn.run(app, host="0.0.0.0", port=SERVER_PORT)
 
 if __name__ == "__main__":
-    # "python oracle_server.py" continua sendo um ponto de entrada valido (NSSM, iniciar.bat).
-    # Como aqui este arquivo e' o __main__, registramos o alias "oracle_server" ANTES de importar o
-    # main: sem isso o "from oracle_server import ..." do main carregaria o arquivo uma segunda vez
-    # (segundo app, segundo pool).
     sys.modules.setdefault("oracle_server", sys.modules["__main__"])
     import main  # noqa: F401  (registra rotas e estaticos em app)
     iniciar()

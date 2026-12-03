@@ -9,25 +9,24 @@
 # ruff: noqa: DTZ001, DTZ005, DTZ007, DTZ011
 #region IMPORTS
 import contextlib
-import hashlib
+import os
+import re
 import hmac
 import json
 import math
-import os
-import re
-import secrets
-import threading
 import time
-from collections import deque
-from datetime import date, datetime, timedelta
-from pathlib import Path
-from typing import Any
-
+import hashlib
+import secrets
 import oracledb
+import threading
+from typing import Any
+from pathlib import Path
+from collections import deque
+from fastapi.staticfiles import StaticFiles
+from datetime import date, datetime, timedelta
 from fastapi import Header, HTTPException, Query, Request
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import FileResponse, HTMLResponse, Response
-from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from oracle_server import (  # infraestrutura (conexao, logs, app, helpers de rota)
@@ -47,7 +46,6 @@ from oracle_server import (  # infraestrutura (conexao, logs, app, helpers de ro
 #region Variáveis do Gerenciador
 SITUACAO_ORDEM_MAP = {"L": "Liberada", "F": "Firme", "P": "Planejada"} # Rotulo de exibição da situacao de uma ordem de fabricação (TORDENS.SITUACAO)
 COD_ITEM_EXCLUIDO_FATURAMENTO = "30.010.0737"
-
 
 # Analise de Estoque (rotas /api/estoque-analise): a consulta item a item varre o razao de custos
 # inteiro (TCUSTO_ESTQ), entao tem timeout proprio (10 min) e o resultado fica em cache em memoria.
@@ -183,8 +181,6 @@ def sw_kill():
 
 @app.get("/ordens", response_class=HTMLResponse)
 def pagina_ordens_abertas():
-    # Pagina extra (HTML unico, CSS/JS inline): lista de OFA/OFM em aberto com
-    # data e hora de emissao. Consome /api/ordens-producao/abertas-emissao.
     return _pagina("public/ordens.html")
 
 @app.get("/.well-known/appspecific/com.chrome.devtools.json", include_in_schema=False)
@@ -192,7 +188,6 @@ def chrome_devtools():
     # O Chrome DevTools pede este arquivo (Workspaces automatico) em localhost;
     # 204 evita o 404 recorrente no log.
     return Response(status_code=204)
-
 
 @app.exception_handler(StarletteHTTPException)
 async def pagina_404_personalizada(request: Request, exc: StarletteHTTPException):
@@ -205,9 +200,6 @@ async def pagina_404_personalizada(request: Request, exc: StarletteHTTPException
 #endregion
 
 #region CTEs de views (montar_ctes)
-# Views do OTIMIZA copiadas como CTE: a consulta nunca usa a view pelo nome
-# (que pode estar INVALID no banco); montar_ctes prefixa "WITH <view> AS (...)".
-# Regra de uso: registrar em _CTES_VIEWS (plano-remover-dependencia-otimiza.md).
 CLI_ITENS_VW_CTE = """CLI_ITENS_VW (EMPR_ID, ITEM_ID, COD_ITEM, ITEM_DESC_TECNICA, ITEM_SIT, ITEM_CONFIGURADO, ITEMPR_ID, ITESTQ_ID, ITES_ID, ITPL_ID, ITPL_COD_FUNC, ITPL_NOME_FUNC, ITCM_ID, ITEG_TP_ITEM, ALMOX_ID, COD_ALMOX, COD_UNID_MED, LLC, ITPL_ESTQ_SEG, ITPL_CONS_MEDIO, ITPL_TEMPO_REP, ITPL_COB_SEG, FANTASMA, LOTE_MULT, LOTE_MAX, LOTE_MIN, AGRUPAMENTO, ITEMPR_ID_SIT, UNID_MED_ID) AS (
   SELECT
     ie.EMPR_ID,
@@ -256,9 +248,6 @@ CLI_ITENS_VW_CTE = """CLI_ITENS_VW (EMPR_ID, ITEM_ID, COD_ITEM, ITEM_DESC_TECNIC
     ie.EMPR_ID in (1,3,5)
 )"""
 
-# CLI_IPDV/IPDC/INFS/CONF_ITENS: o app nao pode ler essas views (ORA-01720 no
-# GRANT), entao viram CTE sobre FOCCO3I. Trazem so as colunas lidas, mas mantem
-# todos os INNER JOINs da original, que filtram linhas.
 CLI_IPDV_VW_CTE = """CLI_IPDV_VW (EMPR_ID, ITEMPR_ID, TMASC_ITEM_ID, QTDE_SLDO, DT_ENTREGA_IPDV, NUM_PEDIDO, NUM_ITEM, PDV_SIT_PDV, COD_CLI, DESC_CLI) AS (
   SELECT pv.EMPR_ID, civ.ITEMPR_ID, ipv.TMASC_ITEM_ID, ipv.QTDE_SLDO, ipv.DT_ENTREGA,
          pv.NUM_PEDIDO, ipv.NUM_ITEM, pv.SIT_PDV, c.COD_CLI, c.DESCRICAO
@@ -294,8 +283,6 @@ CLI_INFS_VW_CTE = """CLI_INFS_VW (EMPR_ID, ITEMPR_ID, TMASC_ITEM_ID, QTDE_CORRIG
     JOIN CLI_ITENS_VW civ ON infs.ITCM_ID = civ.ITCM_ID
 )"""
 
-# So TITENS_PLAN_CONF entra no JOIN: as demais *_CONF da view original tem linha
-# para toda mascara (conferido por MINUS em 2026-09-29).
 CLI_CONF_ITENS_VW_CTE = """CLI_CONF_ITENS_VW (TMASC_ITEM_ID, MASCARA, CONS_MEDIO, TEMPO_REP, LOTE_MIN, LOTE_MULT, COB_SEG, ESTQ_SEG) AS (
   SELECT m.ID, m.MASCARA,
          COALESCE(ipla.CONS_MEDIO, ipla2.CONS_MEDIO),
@@ -312,8 +299,6 @@ CLI_CONF_ITENS_VW_CTE = """CLI_CONF_ITENS_VW (TMASC_ITEM_ID, MASCARA, CONS_MEDIO
    WHERE ie.EMPR_ID IN (1, 3, 5)
 )"""
 
-# Sem a uniao TIPO='ORD_ENT' da view real (usa TMOV_ESTQ, que nao existe mais);
-# nenhum endpoint usa esse tipo. Semantica em funcao_MPS_calculos.md.
 MAZ_PLANEJAMENTO_PRODUCAO_VW_CTE = """MAZ_PLANEJAMENTO_PRODUCAO_VW (TIPO, EMPR_ID, ITEMPR_ID, TMASC_ITEM_ID, QTDE, DT_ENTREGA_IPDV, DETALHE1, DETALHE2) AS (
   select 'PDV_LIB' TIPO
        , ipdv.EMPR_ID
@@ -423,12 +408,6 @@ MAZ_PLANEJAMENTO_PRODUCAO_VW_CTE = """MAZ_PLANEJAMENTO_PRODUCAO_VW (TIPO, EMPR_I
   where trunc(pv.ANO_MES,'mm') = trunc(sysdate, 'mm')
 )"""
 
-# Saldo de estoque: por item+almox+mascara vale o ultimo ANO_MES de TESTQ (calculado
-# antes de descartar saldo zero). EXIGE o bind :empresa_id. Colunas com prefixo
-# S_/T_/M_ para evitar ORA-00918 ao juntar com as views de planejamento.
-#   SLD_ESTQ      - item+almox+mascara
-#   SLD_ESTQ_TOT  - saldo disponivel por item
-#   SLD_ESTQ_MASC - saldo disponivel por item+mascara
 SLD_ESTQ_CTE = """SLD_ESTQ AS (
     SELECT /*+ INLINE */ estq.EMPR_ID S_EMPR_ID, iempr.ITEM_ID S_ITEM_ID, estq.TMASC_ITEM_ID S_TMASC_ITEM_ID,
            estq.ALMOX_ID S_ALMOX_ID, ax.ESTOQUE_DISPONIVEL S_DISP, estq.SLD_ATUAL S_QTDE
@@ -454,18 +433,6 @@ SLD_ESTQ_MASC_CTE = """SLD_ESTQ_MASC AS (
      GROUP BY S_EMPR_ID, S_ITEM_ID, S_TMASC_ITEM_ID
 )"""
 
-# --- Perfil do Item (substitui OTIMIZA.CLI_PERFIL_PR + GTT CLI_PERFIL_WK, ramo posicao=0) ---
-# PRF_WK = o que a procedure gravava na GTT: linhas de item (ID>0, de TMRP_PAR_ITENS) e
-# linhas de evento (ID<0, de TPERFIL_ITENS), ja com os filtros da procedure aplicados
-# (so' TP_PLAN='MRP', tipo_item, llc, descricao e a regra "estoq"). Binds exigidos:
-# :empresa_id :plano :tipo_item :llc :descricao :estoq :f_itempr_id :f_tmasc_id
-# (:f_itempr_id NULL = plano inteiro; senao so' aquele item/mascara).
-# DESC_ITEM = DESC_TECNICA + caracteristicas da mascara (porte de CLI_RET_DESC_MASC_FC:
-# so' variaveis com INC_DESC=1, texto/valor/opcao, na ordem de SEQ).
-# Regra "estoq" (ver CLI_PERFIL_PR): estoq=0 tira o item com ESTOQUE_INICIAL=0 e sem
-# evento; senao tira o item sem evento com DT_FIM nao nulo (a procedure ainda comparava
-# com um horizonte, 2999 no listar e 31/12/2099 no detalhe; nao ha evento depois de
-# 2099, entao a condicao se reduz a DT_FIM nao nulo).
 PRF_ITENS_CTE = """PRF_ITENS AS (
     SELECT W.* FROM (
         SELECT X.ID, I.COD_ITEM,
@@ -497,9 +464,6 @@ PRF_ITENS_CTE = """PRF_ITENS AS (
        AND (:llc < 0 OR W.LLC = :llc)
 )"""
 
-# PRF_EVT_KEYS: um agrupamento unico dos eventos do plano por (item, mascara), usado
-# na regra "estoq" (um EXISTS correlacionado por item re-varria os ~85 mil eventos
-# do plano 25 para cada um dos ~6 mil itens: 15 s contra 1 s da procedure antiga).
 PRF_EVT_KEYS_CTE = """PRF_EVT_KEYS AS (
     SELECT P.ITEMPR_ID, NVL(T.TMASC_ITEM_ID, 0) TMASC_ITEM_ID,
            MAX(CASE WHEN T.DT_FIM IS NOT NULL THEN 1 ELSE 0 END) TEM_FIM
@@ -509,7 +473,6 @@ PRF_EVT_KEYS_CTE = """PRF_EVT_KEYS AS (
      GROUP BY P.ITEMPR_ID, NVL(T.TMASC_ITEM_ID, 0)
 )"""
 
-# PRF_IT: so' as linhas de item (ID>0) que sobram da regra "estoq" (o que a listagem usa).
 PRF_IT_CTE = """PRF_IT AS (
     SELECT A.* FROM PRF_ITENS A
       LEFT JOIN PRF_EVT_KEYS K ON K.ITEMPR_ID = A.ITEMPR_ID AND K.TMASC_ITEM_ID = A.TMASC_ITEM_ID
@@ -519,7 +482,6 @@ PRF_IT_CTE = """PRF_IT AS (
            END = 1
 )"""
 
-# PRF_EVT: linhas de evento (ID<0) dos itens carregados (so' o detalhe usa).
 PRF_EVT_CTE = """PRF_EVT AS (
     SELECT -T.ID ID, T.REFERENCIA COD_ITEM, T.MENSAGEM DESC_ITEM, CAST(NULL AS NUMBER) LLC,
            T.TIPO_ORD_DEM TP_PLAN, CAST(NULL AS NUMBER) ESTOQUE_INICIAL, CAST(NULL AS NUMBER) CONSUMO_MEDIO,
@@ -534,15 +496,12 @@ PRF_EVT_CTE = """PRF_EVT AS (
        AND W.ITEMPR_ID = P.ITEMPR_ID AND W.TMASC_ITEM_ID = NVL(T.TMASC_ITEM_ID, 0)
 )"""
 
-# PRF_WK: itens + eventos, equivalente a GTT CLI_PERFIL_WK inteira (detalhe).
 PRF_WK_CTE = """PRF_WK AS (
     SELECT * FROM PRF_IT
     UNION ALL
     SELECT * FROM PRF_EVT
 )"""
 
-# Registro nome -> (SQL da CTE, dependencias). Dependencia vem antes de quem
-# depende (ordem do WITH).
 _CTES_VIEWS = {
     "CLI_ITENS_VW": (CLI_ITENS_VW_CTE, ()),
     "CLI_CONF_ITENS_VW": (CLI_CONF_ITENS_VW_CTE, ()),
