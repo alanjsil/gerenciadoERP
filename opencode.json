@@ -1,7 +1,7 @@
 {
   "$schema": "https://opencode.ai/config.json",
 
-  "lsp": true,
+  "default_agent": "plan",
 
   "mcp": {
     "servers": {
@@ -9,19 +9,29 @@
         "type": "local",
         "command": ["node", "C:\\oracle-mcp-server\\dist\\index.js"],
         "cwd": "C:\\oracle-mcp-server"
+      },
+      "playwright": {
+        "type": "local",
+        "command": ["npx", "-y", "@playwright/mcp@latest", "--browser=chromium"]
+      },
+      "context7": {
+        "type": "local",
+        "command": ["npx", "-y", "@upstash/context7-mcp"]
+      },
+      "platform-tools": {
+        "type": "local",
+        "command": ["D:\\Program Files\\Python311\\python.exe", "D:\\platform-tools\\mcp\\server.py"]
       }
     }
   },
 
-  "default_agent": "plan",
-
-  "provider": {
+  "providers": {
     "groq-free": {
-      "npm": "@ai-sdk/openai-compatible",
       "name": "Groq (free)",
-      "options": {
-        "baseURL": "https://api.groq.com/openai/v1",
-        "apiKey": "{env:GROQ_API_KEY}"
+      "env": ["GROQ_API_KEY"],
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "https://api.groq.com/openai/v1"
       },
       "models": {
         "openai/gpt-oss-120b": { "name": "GPT-OSS 120B" },
@@ -30,73 +40,62 @@
     }
   },
 
-  "permission": {
-    "read": {
-      "*": "allow",
-      "*.env": "deny"
-    },
+  // Ordem importa: a ÚLTIMA regra que casa vence. Sem regra, vale o padrão (allow).
+  "permissions": [
+    // ===== leitura =====
+    { "action": "read", "resource": "*", "effect": "allow" },
+    { "action": "read", "resource": "*.env", "effect": "deny" },
+    { "action": "read", "resource": "*.env.*", "effect": "deny" },
+    { "action": "read", "resource": "*.env.example", "effect": "allow" },
 
-    "bash": {
-      // fallback primeiro (último a casar vence)
-      "*": "ask",
+    // ===== edição: livre, exceto SQL e JSON =====
+    { "action": "edit", "resource": "*.sql", "effect": "ask" },
+    { "action": "edit", "resource": "*.json", "effect": "ask" },
 
-      // ===== DEV FLOW SEM PROMPTS =====
-      "npx tsc": "allow",
-      "npm test": "allow",
-      "npm test *": "allow",
-      "npm run test": "allow",
-      "npm run test *": "allow",
-      "npx vitest run 2>&1": "allow",
-      "npx vitest run 2>&1 *": "allow",
+    // ===== shell: pergunta por padrão =====
+    { "action": "shell", "resource": "*", "effect": "ask" },
 
-      "npm lint": "allow",
-      "npm lint *": "allow",
-      "npm run lint": "allow",
-      "npm run lint *": "allow",
-      "npm run lint 2>&1": "allow",
+    // dev flow sem prompts
+    { "action": "shell", "resource": "npm test *", "effect": "allow" },
+    { "action": "shell", "resource": "npm run test *", "effect": "allow" },
+    { "action": "shell", "resource": "npm run lint *", "effect": "allow" },
+    { "action": "shell", "resource": "npm run lint:js *", "effect": "allow" },
+    { "action": "shell", "resource": "npm run build *", "effect": "allow" },
+    { "action": "shell", "resource": "npx tsc *", "effect": "allow" },
+    { "action": "shell", "resource": "npx vitest *", "effect": "allow" },
+    { "action": "shell", "resource": "npx eslint *", "effect": "allow" },
+    { "action": "shell", "resource": "pytest *", "effect": "allow" },
+    { "action": "shell", "resource": "python -m pytest *", "effect": "allow" },
+    { "action": "shell", "resource": "node --check *", "effect": "allow" },
 
-      "npm build": "allow",
-      "npm build *": "allow",
-      "npm run build": "allow",
-      "npm run build *": "allow",
+    // git: só leitura liberada
+    { "action": "shell", "resource": "git status *", "effect": "allow" },
+    { "action": "shell", "resource": "git diff *", "effect": "allow" },
+    { "action": "shell", "resource": "git log *", "effect": "allow" },
+    { "action": "shell", "resource": "git show *", "effect": "allow" },
+    { "action": "shell", "resource": "git branch *", "effect": "allow" },
 
-      // ferramentas genéricas (vitest/jest/eslint/etc)
-      "npx *": "allow",
-      "npm * test *": "allow",
-      "npm * lint *": "allow",
-      "npm * build *": "allow",
+    // destrutivos bloqueados (cmd, PowerShell e git)
+    { "action": "shell", "resource": "rm *", "effect": "deny" },
+    { "action": "shell", "resource": "del *", "effect": "deny" },
+    { "action": "shell", "resource": "rd *", "effect": "deny" },
+    { "action": "shell", "resource": "rmdir *", "effect": "deny" },
+    { "action": "shell", "resource": "Remove-Item *", "effect": "deny" },
+    { "action": "shell", "resource": "format *", "effect": "deny" },
+    { "action": "shell", "resource": "git push --force *", "effect": "deny" },
+    { "action": "shell", "resource": "git push -f *", "effect": "deny" },
+    { "action": "shell", "resource": "git reset --hard *", "effect": "deny" },
 
-      "python *": "allow",
+    // ===== fora do projeto / web =====
+    { "action": "external_directory", "resource": "*", "effect": "ask" },
+    { "action": "webfetch", "resource": "*", "effect": "ask" },
 
-      "git *": "allow",
-      "git diff *": "allow",
-      "git status *": "allow",
-
-      // destrutivos continuam bloqueados
-      "rm *": "deny",
-      "del *": "deny",
-      "format *": "deny"
-    },
-
-    "edit": {
-      "*.sql": "ask",
-      "*.js": "allow",
-      "*.ts": "allow",
-      "*.py": "allow",
-      "*.md": "allow",
-      "*.json": "ask",
-      "*.yml": "allow",
-      "*.html": "allow",
-      "*.toml": "allow"
-    },
-
-    "webfetch": "ask",
-    "external_directory": "allow"
-  },
+    // ===== Oracle: só leitura (execute_sql grava e dá commit em produção) =====
+    { "action": "oracle_execute_sql", "resource": "*", "effect": "deny" }
+  ],
 
   "compaction": {
     "auto": true,
-    "prune": true,
-    "reserved": 12000
+    "buffer": 12000
   }
 }

@@ -134,6 +134,7 @@ def test_ppcp_posicao_estrutura(client, amostra):
     assert dados["columns"] == [
         "NUM_LLC", "COD_ITEM", "DESCRICAO", "MASCARA", "NECESSIDADE",
         "ESTOQUE", "OF", "OC", "SALDO", "TIPO_ITEM",
+        "NUM_NIVEL", "ID_LINHA", "ID_PAI",
     ]
     salvar_snapshot("ppcp_posicao_estrutura", dados)
 

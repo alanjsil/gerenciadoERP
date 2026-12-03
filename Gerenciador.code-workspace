@@ -18,9 +18,8 @@
       "*cache*": true,
       ".claude": true,
       ".vscode": true,
-      "backups": true,
+      // "backups": true,
       ".mcp.json": true,
-      // "CLAUDE.md": true,
       "opencode.json": true,
       ".playwright-mcp/": true,
       "eslint.config.js": true,
@@ -119,11 +118,6 @@
     "terminal.integrated.defaultProfile.windows": "PowerShell",
     "python.terminal.useEnvFile": true,
 
-    // Aprovação automática para comandos específicos do Chat
-    "chat.tools.terminal.autoApprove": {
-      "npx vitest": true,
-    },
-
     // =========================================================
     // EXPLORER
     // =========================================================
@@ -169,7 +163,7 @@
     // =========================================================
     "[html]": {
       "editor.defaultFormatter": "esbenp.prettier-vscode",
-      //"editor.formatOnSave": true,
+      "editor.formatOnSave": true,
     },
 
     // =========================================================
@@ -177,7 +171,7 @@
     // =========================================================
     "[css]": {
       "editor.defaultFormatter": "esbenp.prettier-vscode",
-      //"editor.formatOnSave": true,
+      "editor.formatOnSave": true,
     },
 
     // =========================================================
@@ -185,11 +179,11 @@
     // =========================================================
     "[json]": {
       "editor.defaultFormatter": "esbenp.prettier-vscode",
-      //"editor.formatOnSave": true,
+      "editor.formatOnSave": true,
     },
     "[jsonc]": {
       "editor.defaultFormatter": "esbenp.prettier-vscode",
-      //"editor.formatOnSave": true,
+      "editor.formatOnSave": true,
     },
 
     // =========================================================
