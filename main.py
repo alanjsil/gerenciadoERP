@@ -183,6 +183,9 @@ def sw_kill():
 def pagina_ordens_abertas():
     return _pagina("public/ordens.html")
 
+import tablet_rotas  # tela de tablet (/tablet): front em tablet/, fora de public/
+tablet_rotas.registrar(app)
+
 @app.get("/.well-known/appspecific/com.chrome.devtools.json", include_in_schema=False)
 def chrome_devtools():
     # O Chrome DevTools pede este arquivo (Workspaces automatico) em localhost;
