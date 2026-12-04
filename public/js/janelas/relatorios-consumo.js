@@ -216,11 +216,10 @@ window.RelatorioConsumo = (function () {
       itens.push({ demandaId: Number(ids[i]), qtde: qtde, cod: cods[ids[i]], token: novoToken() }); // token fixo: reenviar após erro de senha não duplica
     }
     var texto = itens.length === 1 ? "consumir " + fmt(itens[0].qtde) + " de " + itens[0].cod : "consumir " + itens.length + " componentes";
-    M.comSenha("Consumir componentes", "Senha do PCP/almoxarifado para " + texto + " da OF " + dados.cabecalho.numOrdem + ".", async function (s) {
-      var usuario = "";
-      try {
-        usuario = localStorage.getItem("mazi_consumo_usuario") || "";
-      } catch (e) {}
+    (async function () {
+      var s = await window.LoginFocco.garantir({ titulo: "Consumo de Componentes", texto: "Entre com seu usuário e senha do FoccoERP." });
+      if (!s) return;
+      if (!window.confirm("Confirma " + texto + " da OF " + dados.cabecalho.numOrdem + " como " + s.login + "?")) return;
       var ok = 0;
       var falhas = [];
       for (var k = 0; k < itens.length; k++) {
@@ -230,20 +229,15 @@ window.RelatorioConsumo = (function () {
           continue;
         }
         feedback("Consumindo " + (k + 1) + " de " + itens.length + "…");
-        var res = await M.fetchComTimeout(API_BASE + "/api/consumo-componentes/consumir?empresa_id=" + M.empresaId(), {
+        var res = await window.LoginFocco.fetch(API_BASE + "/api/consumo-componentes/consumir?empresa_id=" + M.empresaId(), {
           method: "POST",
-          headers: { "Content-Type": "application/json", "X-Senha-Controle": s },
-          body: JSON.stringify({ demandaId: it.demandaId, qtde: it.qtde, usuario: usuario, token: it.token }),
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ demandaId: it.demandaId, qtde: it.qtde, token: it.token }),
           timeoutMs: 90000,
         });
         var j = await res.json().catch(function () {
           return {};
         });
-        if (res.status === 401) {
-          var er = new Error("Senha incorreta.");
-          er.senhaInvalida = true;
-          throw er;
-        }
         if (res.ok) {
           it.feito = true;
           ok++;
@@ -254,6 +248,8 @@ window.RelatorioConsumo = (function () {
       if (!falhas.length) feedback(ok === 1 ? "Consumido." : ok + " componentes consumidos.");
       else feedback((ok ? ok + " consumido(s). " : "Nada consumido. ") + "Não consumiu — " + falhas.join(" | "), true);
       await carregar(true);
+    })().catch(function (e) {
+      if (!e || !e.cancelado) feedback((e && e.message) || "Erro ao consumir.", true);
     });
   }
 
@@ -294,14 +290,7 @@ window.RelatorioConsumo = (function () {
       }
     });
 
-    $("consumo-usuario").addEventListener("change", function () {
-      try {
-        localStorage.setItem("mazi_consumo_usuario", this.value.trim());
-      } catch (e) {}
-    });
-    try {
-      $("consumo-usuario").value = localStorage.getItem("mazi_consumo_usuario") || "";
-    } catch (e) {}
+    window.LoginFocco.chip($("consumo-focco"));
     $("consumo-tbody").addEventListener("click", function (ev) {
       var b = ev.target.closest(".consumo-btn");
       if (b) consumirLinhas([b.getAttribute("data-d")]);

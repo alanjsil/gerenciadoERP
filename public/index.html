@@ -22,6 +22,7 @@
     <link rel="stylesheet" href="css/gerenciador.css" />
     <link rel="stylesheet" href="css/ordens.css" />
     <link rel="stylesheet" href="css/apontamento.css" />
+    <link rel="stylesheet" href="css/login-focco.css" />
     <link rel="icon" type="image/png" href="favicon.png" />
     <meta name="theme-color" content="#0f1117" />
   </head>
@@ -1046,9 +1047,10 @@
                   Consumo de Componentes
                   <i
                     class="fa-solid fa-circle-info info-icon"
-                    title="Equivale à FEST0111 do ERP: consome (requisição planejada) os componentes da OF que já saíram do almoxarifado. Não baixa produção.&#10;Informe a OF, ajuste a quantidade e clique em Consumir (pede a senha do PCP/almoxarifado).&#10;O ERP bloqueia consumo que deixaria o estoque negativo.&#10;Estorno continua na FEST0123 do ERP."
+                    title="Equivale à FEST0111 do ERP: consome (requisição planejada) os componentes da OF que já saíram do almoxarifado. Não baixa produção.&#10;Informe a OF, ajuste a quantidade e clique em Consumir (exige o login do Focco).&#10;O ERP bloqueia consumo que deixaria o estoque negativo.&#10;Estorno continua na FEST0123 do ERP."
                   ></i>
                 </h2>
+                <span id="consumo-focco"></span>
               </div>
               <div class="filtros">
                 <div class="filtros-esq">
@@ -1059,10 +1061,6 @@
                       <input type="text" id="consumo-ordem" placeholder="Nº da OF (digite para sugerir)" autocomplete="off" />
                     </div>
                     <button class="btn-secundario" id="consumo-btnBuscar" type="button"><i class="fa-solid fa-magnifying-glass"></i> Buscar</button>
-                    <div class="filtros-busca">
-                      <i class="fa-solid fa-user"></i>
-                      <input type="text" id="consumo-usuario" placeholder="Quem está apontando" maxlength="30" />
-                    </div>
                     <button class="btn-secundario" id="consumo-btnTudo" type="button" disabled title="Consome os componentes marcados, cada um com a quantidade da sua linha">
                       <i class="fa-solid fa-dolly"></i> Consumir tudo<span id="consumo-btnTudoN"></span>
                     </button>
@@ -1098,9 +1096,10 @@
                   Apontamento de Ordens
                   <i
                     class="fa-solid fa-circle-info info-icon"
-                    title="Equivale à FPRD0201 do ERP: aponta a produção de uma operação do roteiro da OF.&#10;Ao apontar, o ERP também BAIXA os componentes (proporcional ao produzido) e DÁ ENTRADA no produto: veja a prévia antes de gravar.&#10;Pede a senha do PCP/almoxarifado. O ERP recusa estoque negativo e mês fechado.&#10;Estorno: botão no histórico (só dos apontamentos feitos por esta tela)."
+                    title="Equivale à FPRD0201 do ERP: aponta a produção de uma operação do roteiro da OF.&#10;Ao apontar, o ERP também BAIXA os componentes (proporcional ao produzido) e DÁ ENTRADA no produto: veja a prévia antes de gravar.&#10;Exige o login do Focco (usuário e senha do ERP). O ERP recusa estoque negativo e mês fechado.&#10;Estorno: botão no histórico (só dos apontamentos feitos por esta tela)."
                   ></i>
                 </h2>
+                <span id="apont-focco"></span>
               </div>
               <div class="filtros">
                 <div class="filtros-esq">
@@ -1111,10 +1110,6 @@
                       <input type="text" id="apont-ordem" placeholder="Nº da OF (digite para sugerir)" autocomplete="off" />
                     </div>
                     <button class="btn-secundario" id="apont-btnBuscar" type="button"><i class="fa-solid fa-magnifying-glass"></i> Buscar</button>
-                    <div class="filtros-busca">
-                      <i class="fa-solid fa-user"></i>
-                      <input type="text" id="apont-usuario" placeholder="Quem está usando a tela" maxlength="30" />
-                    </div>
                     <span class="config-feedback" id="apont-feedback"></span>
                   </div>
                 </div>
@@ -1650,6 +1645,7 @@
 
     <!-- ======================= MAIN LOGIC ======================= -->
     <script src="js/main-logic.js"></script>
+    <script src="js/login-focco.js"></script>
 
     <!-- ===================== WINDOW MANAGER ===================== -->
     <script src="js/window-manager.js"></script>

@@ -9,8 +9,9 @@ import androidx.appcompat.app.AppCompatActivity
 import kotlin.concurrent.thread
 
 /**
- * Servidor, operador e senha (só salva se o servidor aceitar a senha), mais a empresa e o tema do app inteiro
+ * Endereço do servidor (só salva se ele responder), mais a empresa e o tema do app inteiro
  * (a versão de celular lê os dois pela ponte MaziApp; antes ficavam no topo da página).
+ * Não há operador nem senha aqui: o login do Focco é pedido na própria tela de Baixa, só ao gravar.
  */
 class ConfigActivity : AppCompatActivity() {
 
@@ -33,7 +34,7 @@ class ConfigActivity : AppCompatActivity() {
                 if (cfg.completa) finish() else finishAffinity()
             }
         })
-        if (cfg.completa) carregarEmpresas(cfg.servidor, cfg.senha)
+        if (cfg.completa) carregarEmpresas(cfg.servidor)
     }
 
     private fun montar() {
@@ -50,19 +51,10 @@ class ConfigActivity : AppCompatActivity() {
             setText(cfg.servidor)
         }
         col.addView(edServidor)
-        rotulo("OPERADOR (vai no movimento do ERP)")
-        val edOperador = ui.campo("Seu nome").apply {
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
-            filters = arrayOf(android.text.InputFilter.LengthFilter(30))
-            setText(cfg.operador)
-        }
-        col.addView(edOperador)
-        rotulo("SENHA (almoxarife ou PCP)")
-        val edSenha = ui.campo("••••••").apply {
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
-            setText(cfg.senha)
-        }
-        col.addView(edSenha)
+        col.addView(
+            ui.texto("O login do Focco (usuário e senha do ERP) é pedido só ao baixar; consultar OF e etiquetas não precisa.", 13f, p.text2),
+            ui.lp(topo = 10)
+        )
 
         val txStatus = ui.texto("", 14f, p.text2)
         val btSalvar = ui.botao("Testar e salvar", primario = true)
@@ -87,11 +79,9 @@ class ConfigActivity : AppCompatActivity() {
                 .replaceFirst(Regex("^https://", RegexOption.IGNORE_CASE), "http://")
             if (servidor.isNotEmpty() && !servidor.startsWith("http://", ignoreCase = true)) servidor = "http://$servidor"
             edServidor.setText(servidor)
-            val operador = edOperador.text.toString().trim()
-            val senha = edSenha.text.toString()
-            if (servidor.isEmpty() || operador.isEmpty() || senha.isEmpty()) {
+            if (servidor.isEmpty()) {
                 txStatus.setTextColor(p.redText)
-                txStatus.text = "Preencha os três campos."
+                txStatus.text = "Informe o endereço do Gerenciador."
                 return@setOnClickListener
             }
             btSalvar.isEnabled = false
@@ -99,16 +89,14 @@ class ConfigActivity : AppCompatActivity() {
             txStatus.text = "Testando…"
             thread {
                 try {
-                    val r = Api(servidor, senha).conferirSenha()
+                    Api(servidor).empresas() // rota de leitura, sem login: só prova que o servidor responde
                     runOnUiThread {
+                        if (cfg.servidor != servidor) SessaoFocco.limpar() // outro servidor: o token não vale
                         cfg.servidor = servidor
-                        cfg.operador = operador
-                        cfg.senha = senha
                         txStatus.setTextColor(p.green)
-                        txStatus.text = "Salvo. Perfil: " + r.optString("papel") +
-                            (if (!r.optBoolean("consumoAtivo")) "\nAtenção: a baixa está desativada no servidor." else "")
+                        txStatus.text = "Salvo."
                         btSalvar.isEnabled = true
-                        carregarEmpresas(servidor, senha)
+                        carregarEmpresas(servidor)
                     }
                 } catch (e: Exception) {
                     runOnUiThread {
@@ -143,10 +131,10 @@ class ConfigActivity : AppCompatActivity() {
         })
     }
 
-    private fun carregarEmpresas(servidor: String, senha: String) {
+    private fun carregarEmpresas(servidor: String) {
         thread {
             try {
-                val arr = Api(servidor, senha).empresas()
+                val arr = Api(servidor).empresas()
                 val lista = (0 until arr.length()).map {
                     val o = arr.getJSONObject(it)
                     val id = o.getInt("id")

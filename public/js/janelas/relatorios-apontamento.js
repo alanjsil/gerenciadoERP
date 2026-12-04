@@ -2,7 +2,7 @@
 // roteiro da OF. O ERP, ao apontar, também BAIXA os componentes (proporcional) e DÁ ENTRADA no produto: a prévia do
 // painel mostra isso antes de gravar. Leitura: GET /api/apontamento/ordem (OF + operações + componentes + histórico),
 // /funcionarios, /refugo-opcoes; sugestões de OF: GET /api/consumo-componentes/ordens-sugestao (as mesmas do Consumo).
-// Grava: POST /api/apontamento/apontar e /estornar (senha do PCP/almoxarifado em X-Senha-Controle).
+// Grava: POST /api/apontamento/apontar e /estornar (login do Focco: token em X-Focco-Token).
 // Documento completo, experimentos e regras: Claude outputs/funcao-apontamento-ordens.md
 window.RelatorioApontamento = (function () {
   "use strict";
@@ -499,24 +499,18 @@ window.RelatorioApontamento = (function () {
       funcionarioId: $("apont-func").value,
       data: $("apont-data").value,
       final: $("apont-final").checked,
-      usuario: $("apont-usuario").value.trim(),
     };
   }
-  async function enviar(url, corpo, senha) {
-    var res = await M.fetchComTimeout(API_BASE + url + "?empresa_id=" + M.empresaId(), {
+  async function enviar(url, corpo) {
+    var res = await window.LoginFocco.fetch(API_BASE + url + "?empresa_id=" + M.empresaId(), {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Senha-Controle": senha },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(corpo),
       timeoutMs: 90000,
     });
     var j = await res.json().catch(function () {
       return {};
     });
-    if (res.status === 401) {
-      var er = new Error("Senha incorreta.");
-      er.senhaInvalida = true;
-      throw er;
-    }
     return { ok: res.ok, status: res.status, j: j };
   }
   function gravar() {
@@ -541,9 +535,12 @@ window.RelatorioApontamento = (function () {
       dados.cabecalho.numOrdem +
       (corpo.final ? " (final)" : "");
     $("apont-btnGravar").disabled = true;
-    M.comSenha("Apontar produção", "Senha do PCP/almoxarifado para " + texto + ". O ERP também baixa os componentes e dá entrada no produto.", async function (s) {
+    (async function () {
+      var s = await window.LoginFocco.garantir({ titulo: "Apontamento de Ordens", texto: "Entre com seu usuário e senha do FoccoERP." });
+      if (!s) return;
+      if (!window.confirm("Confirma " + texto + " como " + s.login + "? O ERP também baixa os componentes e dá entrada no produto.")) return;
       feedback("Apontando… (o ERP baixa os componentes e dá entrada no estoque)");
-      var r = await enviar("/api/apontamento/apontar", corpo, s);
+      var r = await enviar("/api/apontamento/apontar", corpo);
       if (r.ok) {
         ultimoEnvio = null;
         var o = r.j.ordem || {};
@@ -557,37 +554,35 @@ window.RelatorioApontamento = (function () {
         feedback("Não apontou — " + ((r.j && r.j.detail) || "erro " + r.status), true);
         $("apont-btnGravar") && ($("apont-btnGravar").disabled = false);
       }
-    }).then(function (resultado) {
-      if (resultado === null && $("apont-btnGravar")) $("apont-btnGravar").disabled = false; // fechou o modal da senha
-    });
+    })()
+      .catch(function (e) {
+        if (!e || !e.cancelado) feedback((e && e.message) || "Erro ao apontar.", true);
+        if ($("apont-btnGravar")) $("apont-btnGravar").disabled = false;
+      })
+      .then(function () {
+        if ($("apont-btnGravar")) $("apont-btnGravar").disabled = false;
+      });
   }
   function estornar(movtoId) {
     var h = (dados.historico || []).filter(function (x) {
       return x.movtoId === movtoId;
     })[0];
     if (!h) return;
-    M.comSenha(
-      "Estornar apontamento",
-      "Senha do PCP/almoxarifado para ESTORNAR o apontamento de " +
-        fmt(h.qtde) +
-        " (operação " +
-        h.seq +
-        ", " +
-        h.data +
-        ") da OF " +
-        dados.cabecalho.numOrdem +
-        ". Isso desfaz a entrada do produto, a baixa dos componentes e apaga o apontamento.",
-      async function (s) {
+    (async function () {
+      var s = await window.LoginFocco.garantir({ titulo: "Estornar apontamento", texto: "Entre com seu usuário e senha do FoccoERP." });
+      if (!s) return;
+      if (!window.confirm("ESTORNAR o apontamento de " + fmt(h.qtde) + " (operação " + h.seq + ", " + h.data + ") da OF " + dados.cabecalho.numOrdem + " como " + s.login + "? Isso desfaz a entrada do produto, a baixa dos componentes e apaga o apontamento.")) return;
         feedback("Estornando…");
-        var r = await enviar("/api/apontamento/estornar", { movtoId: movtoId, usuario: $("apont-usuario").value.trim() }, s);
+        var r = await enviar("/api/apontamento/estornar", { movtoId: movtoId });
         if (r.ok) {
           feedback("Apontamento " + movtoId + " estornado.");
           await carregar(true);
         } else {
           feedback("Não estornou — " + ((r.j && r.j.detail) || "erro " + r.status), true);
         }
-      },
-    );
+    })().catch(function (e) {
+      if (!e || !e.cancelado) feedback((e && e.message) || "Erro ao estornar.", true);
+    });
   }
 
   // ---- ciclo de vida ----------------------------------------------------------------------------------
@@ -621,11 +616,7 @@ window.RelatorioApontamento = (function () {
         carregar(false);
       } else if (ev.key === "Escape") esconderSug();
     });
-    // mesmo campo/chave do Consumo: o nome de quem está apontando vale para as duas telas
-    $("apont-usuario").value = lsGet("mazi_consumo_usuario");
-    $("apont-usuario").addEventListener("change", function () {
-      lsSet("mazi_consumo_usuario", this.value.trim());
-    });
+    window.LoginFocco.chip($("apont-focco"));
 
     $("apont-tbOper").addEventListener("click", function (ev) {
       var b = ev.target.closest(".apont-btnAp");

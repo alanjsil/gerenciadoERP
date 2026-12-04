@@ -320,6 +320,20 @@ negativo, vários almoxarifados na mesma OF, OFE, concorrência com o ERP aberto
 (`window.RelatorioConsumo`). Testes offline: `tests/test_consumo_componentes.py`. O doc `funcao-consumo-componentes.md` é citado
 aqui, mas **não está** em `Claude outputs/` (conferido em 2026-12-02).
 
+**Login do Focco nas telas que gravam (desde 2026-12-04)**: Consumo de Componentes e Apontamento de Ordens exigem o login do ERP
+(usuário e senha do FoccoERP); a senha do Controle de Ordens (`X-Senha-Controle`) deixou de valer nessas duas telas. Módulo independente
+`login_focco.py` (não importa `oracle_server`/`main`; o `main.py` só faz `login_focco.registrar(app, ...)` e chama
+`login_focco.exigir_sessao(x_focco_token)` em `consumir`, `apontar` e `estornar`). Rotas: `POST /api/login-focco` (`{usuario, senha}`; confere em
+`FOCCO3I.BR_UTL_USUARIOS.AUTENTICA` e lê `FOCCO3I.TUSUARIOS` — inativo/bloqueado/vencido dá 403; só usuário e senha válidos, **não** confere
+permissão de programa do ERP), `GET /api/login-focco/sessao`, `POST /api/login-focco/sair`. Devolve um token de 2 h guardado só em memória
+(reiniciar o servidor derruba as sessões); trava de 5 falhas/5 min por IP (429). Tudo roda pelo pool do `MAZI_CONSUMO`, que precisa de
+`EXECUTE BR_UTL_USUARIOS` e **`SELECT TUSUARIOS`** (`schema.sql`; a tabela tem a coluna `SENHA`, o app não a seleciona). O login validado
+vira o `USUARIO` gravado: estoque `COLETOR#I#<LOGIN>`, apontamento `MAZI_APONT-<LOGIN>`. Front: `public/js/login-focco.js`
+(`window.LoginFocco`: `abrirTela`, `garantir`, `fetch` com `X-Focco-Token`, `chip`), modal em `public/html/login-focco.html`, estilo
+`public/css/login-focco.css`; o clique do hub de Relatórios abre o login antes da tela e cada gravação pede uma confirmação (`confirm`).
+`CONSUMO_VIA_FOCCO` foi removida (é o padrão). **App Android MAZI Baixa (adaptado em 2026-12-04):** Configurar pede só o endereço do servidor (testa com `/api/empresas`); o login do Focco é pedido na tela de Baixa, só ao gravar (`comLogin` em `BaixaActivity.kt`), e o token (`SessaoFocco`, só em memória, 2 h) vai em `X-Focco-Token`; 401 na baixa = sessão expirada. Só o último usuário é lembrado, a senha nunca é guardada. `/api/consumo-componentes/senha` ficou sem uso no app.
+Testes: `tests/test_login_focco.py`.
+
 **Apontamento de Ordens (Relatórios > PPCP, desde 2026-12-01; validado na homologação em 2026-12-01)**: equivale à FPRD0201.
 Segunda rota que grava no ERP, no mesmo pool/usuário `MAZI_CONSUMO` (grants extras já em `schema.sql`;
 a causa de refugo exige `GRANT SELECT ON TCAUSAS_REFUGO` ao usuário de **leitura**). Receita (achada em experimentos na base de
@@ -359,7 +373,7 @@ não sai do servidor), `GET /api/consumo-componentes/demanda?qr=` (valida e devo
 empresa do QR. Testes offline: `tests/test_etiquetas_qr.py`.
 O app `apk-baixa/` (Kotlin, pacote `br.com.getsu.baixa`, nome "MAZI Baixa", leitor `zxing-android-embedded`) tem a
 versão de celular (`/m`) num WebView como tela inicial (`PainelActivity`, ponte `MaziApp` — ver "Modo app" no
-Frontend mobile), a tela Configurar (servidor, operador, senha, **empresa e tema do app inteiro**) e a tela nativa de
+Frontend mobile), a tela Configurar (servidor, **empresa e tema do app inteiro**) e a tela nativa de
 Baixa (aberta pelo botão Baixa do rodapé da página): digitar a OF -> lista dos componentes -> prévia com quantidade
 editável -> baixa, ou Ler QR (abre a OF da etiqueta já no componente; depois de baixar, a câmera reabre sozinha).
 "Baixar" não espera o ERP: entra numa fila em segundo plano (uma gravação por vez, como o site com várias

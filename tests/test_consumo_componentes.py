@@ -10,7 +10,12 @@ from fastapi import HTTPException
 import main as srv
 
 
-SENHA_PCP = srv.CONTROLE_ORDENS_SENHAS["pcp"]
+SENHA_PCP = srv.CONTROLE_ORDENS_SENHAS["pcp"]  # so' para o /senha do APK (_consumo_senha_ok)
+
+
+def _cab(login="ALAN"):
+    """Header de uma sessao valida do login do Focco (o consumo grava o login validado)."""
+    return {"X-Focco-Token": srv.login_focco.abrir_sessao({"login": login, "nome": "Teste", "id": 1, "superUsuario": False})}
 
 
 class _Var:
@@ -116,32 +121,32 @@ def test_rota_sem_senha_401(client):
 def test_rota_desativada_sem_usuario_503(client, monkeypatch):
     monkeypatch.setattr(srv, "CONSUMO_USER", None)
     r = client.post("/api/consumo-componentes/consumir", json={"demandaId": 1, "qtde": 1},
-                    headers={"X-Senha-Controle": SENHA_PCP})
+                    headers=_cab())
     assert r.status_code == 503
 
 
 @pytest.mark.parametrize("corpo", [{"qtde": 1}, {"demandaId": "abc", "qtde": 1}, {"demandaId": 1, "qtde": 0},
                                    {"demandaId": 1, "qtde": -2}, {"demandaId": 1, "qtde": "x"}])
 def test_rota_corpo_invalido_400(client, corpo):
-    r = client.post("/api/consumo-componentes/consumir", json=corpo, headers={"X-Senha-Controle": SENHA_PCP})
+    r = client.post("/api/consumo-componentes/consumir", json=corpo, headers=_cab())
     assert r.status_code == 400
 
 
 def test_rota_sucesso_comita_e_devolve_conexao(client, pool_falso):
     conn = pool_falso()
-    r = client.post("/api/consumo-componentes/consumir", json={"demandaId": 7, "qtde": "2,5", "usuario": "Joao"},
-                    headers={"X-Senha-Controle": SENHA_PCP})
+    r = client.post("/api/consumo-componentes/consumir", json={"demandaId": 7, "qtde": "2,5"},
+                    headers=_cab())
     assert r.status_code == 200, r.text
     assert r.json()["ok"] is True
     assert conn.commits == 1 and conn.rollbacks == 0 and conn.fechada
     assert conn.cur.binds["qtde"] == 2.5
-    assert conn.cur.binds["usuario"] == "MAZI_CONSUMO-Joao"
+    assert conn.cur.binds["usuario"] == "ALAN"
 
 
 def test_rota_erro_do_erp_faz_rollback_e_409(client, pool_falso):
     conn = pool_falso(_erro_oracle("ORA-20999: ¬O item X ficaria com o estoque negativo de -3.¬"))
     r = client.post("/api/consumo-componentes/consumir", json={"demandaId": 7, "qtde": 1},
-                    headers={"X-Senha-Controle": SENHA_PCP})
+                    headers=_cab())
     assert r.status_code == 409
     assert "estoque negativo" in r.json()["detail"]
     assert conn.commits == 0 and conn.rollbacks == 1 and conn.fechada
@@ -149,7 +154,7 @@ def test_rota_erro_do_erp_faz_rollback_e_409(client, pool_falso):
 
 def test_token_repetido_nao_grava_duas_vezes(client, pool_falso):
     conn = pool_falso()
-    h = {"X-Senha-Controle": SENHA_PCP}
+    h = _cab()
     corpo = {"demandaId": 7, "qtde": 1, "token": "abc123"}
     r1 = client.post("/api/consumo-componentes/consumir", json=corpo, headers=h)
     r2 = client.post("/api/consumo-componentes/consumir", json=corpo, headers=h)
@@ -158,11 +163,10 @@ def test_token_repetido_nao_grava_duas_vezes(client, pool_falso):
     assert conn.commits == 1
 
 
-def test_usuario_e_higienizado(client, pool_falso):
-    conn = pool_falso()
-    client.post("/api/consumo-componentes/consumir", json={"demandaId": 7, "qtde": 1, "usuario": "x'; DROP--"},
-                headers={"X-Senha-Controle": SENHA_PCP})
-    assert "'" not in conn.cur.binds["usuario"] and ";" not in conn.cur.binds["usuario"]
+def test_token_invalido_401(client):
+    r = client.post("/api/consumo-componentes/consumir", json={"demandaId": 1, "qtde": 1},
+                    headers={"X-Focco-Token": "inventado"})
+    assert r.status_code == 401
 
 
 def test_sugestao_termo_curto_nao_consulta(client):

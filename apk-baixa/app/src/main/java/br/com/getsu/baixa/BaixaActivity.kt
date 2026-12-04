@@ -133,7 +133,7 @@ class BaixaActivity : AppCompatActivity() {
         if (!cfg.completa) startActivity(Intent(this, ConfigActivity::class.java))
     }
 
-    private fun api() = Api(cfg.servidor, cfg.senha)
+    private fun api() = Api(cfg.servidor)
 
     // ---- tela -----------------------------------------------------------------------------------------
     private fun montarTela() {
@@ -500,8 +500,10 @@ class BaixaActivity : AppCompatActivity() {
                 "\n\nPara baixar parcial, toque no componente fora do modo Vários.",
             "Baixar",
         ) {
-            escolhidos.forEach { enfileirar(it, it.pend, null, UUID.randomUUID().toString()) }
-            sairSelecao()
+            comLogin {
+                escolhidos.forEach { enfileirar(it, it.pend, null, UUID.randomUUID().toString()) }
+                sairSelecao()
+            }
         }
     }
 
@@ -564,6 +566,70 @@ class BaixaActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    // ---- login do Focco (só para gravar) ------------------------------------------------------------------
+    /** Roda `acao` se há sessão do Focco válida; senão pede usuário e senha antes. Cancelar o login não roda a ação. */
+    private fun comLogin(acao: () -> Unit) {
+        if (SessaoFocco.valida) { acao(); return }
+        val box = caixaDialogo()
+        box.addView(ui.texto("Login do Focco", 17f, p.heading, true))
+        box.addView(ui.texto("Para baixar, entre com seu usuário e senha do FoccoERP. O login vai no movimento do ERP.", 14f, p.text2), ui.lp(topo = 6))
+        val edUsuario = ui.campo("Usuário").apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+            filters = arrayOf(android.text.InputFilter.LengthFilter(20))
+            setText(cfg.ultimoLogin)
+        }
+        val edSenha = ui.campo("Senha").apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            filters = arrayOf(android.text.InputFilter.LengthFilter(100))
+        }
+        box.addView(edUsuario, ui.lp(topo = 12))
+        box.addView(edSenha, ui.lp(topo = 8))
+        val erro = ui.texto("", 14f, p.redText)
+        box.addView(erro, ui.lp(topo = 6))
+        val botoes = ui.linha()
+        val btCancelar = ui.botao("Cancelar")
+        val btEntrar = ui.botao("Entrar", cor = p.green)
+        botoes.addView(btCancelar, LinearLayout.LayoutParams(0, ui.dp(52), 1f))
+        botoes.addView(btEntrar, LinearLayout.LayoutParams(0, ui.dp(52), 1.4f).apply { marginStart = ui.dp(10) })
+        box.addView(botoes, ui.lp(topo = 8))
+        val dlg = novoDialogo(box)
+        btCancelar.setOnClickListener { modoQr = false; dlg.dismiss() }
+
+        fun entrar() {
+            val usuario = edUsuario.text.toString().trim()
+            val senha = edSenha.text.toString()
+            if (usuario.isEmpty() || senha.isEmpty()) { erro.text = "Informe usuário e senha."; return }
+            btEntrar.isEnabled = false
+            erro.setTextColor(p.text2)
+            erro.text = "Conferindo no Focco…"
+            SessaoFocco.limpar() // token vencido não pode mascarar "senha incorreta" como "sessão expirou"
+            thread {
+                try {
+                    val r = api().login(usuario, senha)
+                    runOnUiThread {
+                        SessaoFocco.abrir(r)
+                        cfg.ultimoLogin = SessaoFocco.login
+                        dlg.dismiss()
+                        acao()
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        erro.setTextColor(p.redText)
+                        erro.text = erroTexto(e)
+                        edSenha.setText("")
+                        btEntrar.isEnabled = true
+                    }
+                }
+            }
+        }
+        btEntrar.setOnClickListener { entrar() }
+        edSenha.setOnEditorActionListener { _, a, _ -> if (a == EditorInfo.IME_ACTION_DONE) { entrar(); true } else false }
+        dlg.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+        dlg.show()
+        if (edUsuario.text.isEmpty()) edUsuario.requestFocus() else edSenha.requestFocus()
     }
 
     // ---- diálogos (no estilo do bottom sheet da página) ---------------------------------------------
@@ -675,7 +741,7 @@ class BaixaActivity : AppCompatActivity() {
             when {
                 qtde == null || qtde <= 0 -> erro.text = "Informe uma quantidade maior que zero."
                 repetir == null && qtde > c.pend + 1e-9 -> erro.text = "Maior que o pendente (${fmt.format(c.pend)})."
-                else -> {
+                else -> comLogin { // sem login, o diálogo da baixa continua aberto
                     dlg.dismiss()
                     enfileirar(c, qtde, qr ?: repetir?.qr, token)
                     reabrirLeitor() // veio do QR: já volta para a câmera
@@ -702,7 +768,7 @@ class BaixaActivity : AppCompatActivity() {
         runOnUiThread { job.estado = "gravando"; if (!destruida) { desenharLista(); resumo() } }
         val c = job.c
         try {
-            val r = api().consumir(job.empresa, c.demandaId, job.qtde, cfg.operador, job.qr, job.token)
+            val r = api().consumir(job.empresa, c.demandaId, job.qtde, job.qr, job.token)
             runOnUiThread {
                 job.estado = "ok"
                 job.pendDepois = r.optDouble("qtdePendente", c.pend - job.qtde)
@@ -728,7 +794,11 @@ class BaixaActivity : AppCompatActivity() {
     }
 
     private fun erroTexto(e: Exception): String = when (e) {
-        is ApiErro -> if (e.status == 401) "Senha recusada. Confira em Configurar." else (e.message ?: "Erro ${e.status}")
+        is ApiErro -> when {
+            // 401 no login = usuário/senha errados (mensagem do servidor); 401 na baixa = sessão do Focco expirada
+            e.status == 401 && SessaoFocco.token.isNotEmpty() -> { SessaoFocco.limpar(); "Sessão do Focco expirou. Toque no cartão para tentar de novo e faça login." }
+            else -> e.message ?: "Erro ${e.status}"
+        }
         is java.net.SocketTimeoutException -> "O servidor demorou para responder (pode ter gravado: repetir não duplica)."
         is java.io.IOException -> "Sem conexão com o servidor (${cfg.servidor}). O celular está no Wi-Fi da empresa?"
         else -> e.message ?: e.javaClass.simpleName

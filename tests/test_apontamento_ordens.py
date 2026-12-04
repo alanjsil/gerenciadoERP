@@ -146,12 +146,12 @@ def client():
 
 @pytest.fixture
 def cab_senha():
-    return {"X-Senha-Controle": srv.CONTROLE_ORDENS_SENHAS["almox"]}
+    return {"X-Focco-Token": srv.login_focco.abrir_sessao({"login": "ANA", "nome": "Ana Teste", "id": 1, "superUsuario": False})}
 
 
-def test_rotas_exigem_senha(client):
+def test_rotas_exigem_login_focco(client):
     assert client.post("/api/apontamento/apontar", json=corpo()).status_code == 401
-    assert client.post("/api/apontamento/apontar", json=corpo(), headers={"X-Senha-Controle": "errada"}).status_code == 401
+    assert client.post("/api/apontamento/apontar", json=corpo(), headers={"X-Focco-Token": "errado"}).status_code == 401
     assert client.post("/api/apontamento/estornar", json={"movtoId": 1}).status_code == 401
 
 
@@ -254,7 +254,7 @@ def test_apontar_grava_com_os_binds_certos_e_e_idempotente(client, cab_senha, mo
     sql, binds = pool.log[0]
     assert "DB_MAN_ORDENS_MOVTO.DO_INSERT" in sql and "INCLUI_BAIXA_AUTOMATICA_APONT" in sql
     assert binds["rot_id"] == 676635 and binds["qtde"] == 9 and binds["eh_final"] == 1 and binds["func_id"] == 3832
-    assert binds["usuario"] == "MAZI_APONT-Ana" and isinstance(binds["dt"], datetime)
+    assert binds["usuario"] == "MAZI_APONT-ANA" and isinstance(binds["dt"], datetime)
     assert binds["empresa_id"] == 1 and binds["motivo_id"] is None
     assert pool.conn.call_timeout == srv.APONT_CALL_TIMEOUT_MS and pool.conn.commits == 1 and pool.conn.fechada
 

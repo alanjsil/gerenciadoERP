@@ -22,6 +22,7 @@ import threading
 from typing import Any
 from pathlib import Path
 from collections import deque
+from pydantic import BaseModel
 from fastapi.staticfiles import StaticFiles
 from datetime import date, datetime, timedelta
 from fastapi import Header, HTTPException, Query, Request
@@ -185,6 +186,9 @@ def pagina_ordens_abertas():
 
 import tablet_rotas  # tela de tablet (/tablet): front em tablet/, fora de public/
 tablet_rotas.registrar(app)
+
+import login_focco  # login do Focco (ERP) das telas que gravam no ERP (Consumo e Apontamento): login_focco.py, front em js/login-focco.js
+login_focco.registrar(app, rota_api=rota_api, log_evento=log_evento, obter_conexao=lambda: _consumo_pool_obter().acquire())
 
 @app.get("/.well-known/appspecific/com.chrome.devtools.json", include_in_schema=False)
 def chrome_devtools():
@@ -4539,7 +4543,7 @@ ao_iniciar.append(iniciar_rotina_limpeza_controle_ordens)  # o lifespan (oracle_
 # oficiais do ERP (DB_EST_MOV_ESTQ.DO_INSERT + DB_MAN_DEMANDAS.DO_UPDATE) - as triggers do ERP fazem o resto
 # (saldo/custo, bloqueio de estoque negativo, QTDE_PENDENTE). Estorno continua na FEST0123 do ERP.
 # Config (.env): DB_CONSUMO_USER, DB_CONSUMO_PASSWORD (sem elas a rota de gravar responde 503).
-# Senha: a mesma do Controle de Ordens (header X-Senha-Controle; PCP ou almoxarife).
+# Login: usuario e senha do Focco (login_focco.py); a gravacao recebe o token no header X-Focco-Token e grava o login validado.
 CONSUMO_USER = os.environ.get("DB_CONSUMO_USER") or None
 CONSUMO_PASS = os.environ.get("DB_CONSUMO_PASSWORD") or None
 CONSUMO_ORIGEM = "MAZI_CONSUMO"
@@ -4762,9 +4766,11 @@ def consumo_componentes_ordens_sugestao(termo: str, empresa_id: int = 1):
 
 @app.post("/api/consumo-componentes/consumir")
 @rota_api
-def consumo_componentes_consumir(body: dict, empresa_id: int = 1, x_senha_controle: str | None = Header(default=None)):
-    # body = {demandaId, qtde, usuario (quem apontou), token (opcional, evita duplicar)}
-    papel = _consumo_senha_ok(x_senha_controle)
+def consumo_componentes_consumir(body: dict, empresa_id: int = 1, x_focco_token: str | None = Header(default=None)):
+    # body = {demandaId, qtde, token (opcional, evita duplicar)}. Exige o login do Focco (header X-Focco-Token, ver login_focco.py):
+    # o login validado e' o usuario gravado no ERP (TMOV_ESTQ.USUARIO = "COLETOR#I#<LOGIN>").
+    papel = "focco"
+    usuario = login_focco.exigir_sessao(x_focco_token)["login"]
     try:
         demanda_id = int(body.get("demandaId"))
         qtde = float(str(body.get("qtde")).replace(",", "."))
@@ -4772,7 +4778,6 @@ def consumo_componentes_consumir(body: dict, empresa_id: int = 1, x_senha_contro
         raise HTTPException(status_code=400, detail="demandaId e qtde são obrigatórios e numéricos.")
     if not math.isfinite(qtde) or qtde <= 0:
         raise HTTPException(status_code=400, detail="Quantidade deve ser maior que zero.")
-    usuario = re.sub(r"[^\w .-]", "", str(body.get("usuario") or papel))[:30] or papel
     token = str(body.get("token") or "")[:64]
     via = "tela"
     if body.get("qr"):
@@ -4793,8 +4798,8 @@ def consumo_componentes_consumir(body: dict, empresa_id: int = 1, x_senha_contro
                 resp["repetido"] = True
                 return resp
 
-    pool = _consumo_pool_obter()
-    conn = pool.acquire()
+    # A gravacao sai pelo pool do MAZI_CONSUMO; o USUARIO do estoque e' o login do Focco ("COLETOR#I#ALAN").
+    conn = _consumo_pool_obter().acquire()
     try:
         conn.call_timeout = 60000
         cur = conn.cursor()
@@ -4803,7 +4808,7 @@ def consumo_componentes_consumir(body: dict, empresa_id: int = 1, x_senha_contro
             cur.execute(_CONSUMO_PLSQL, {
                 "demanda_id": demanda_id, "empresa_id": empresa_id, "qtde": qtde,
                 # sem "#I#": a trigger de TMOV_ESTQ ja poe esse prefixo na frente do USUARIO
-                "usuario": f"{CONSUMO_ORIGEM}-{usuario}",
+                "usuario": usuario,
                 "o_requis": o_requis, "o_pendente": o_pend, "o_final": o_final, "o_mov_id": o_mov, "o_lcto": o_lcto,
             })
             conn.commit()
@@ -5289,12 +5294,13 @@ def apontamento_ordem(num_ordem: str, empresa_id: int = 1):
 @app.get("/api/apontamento/funcionarios")
 @rota_api
 def apontamento_funcionarios(empresa_id: int = 1):
-    # Funcionarios ativos (SIT=1) da empresa, para o seletor "quem apontou" (TORDENS_MOVTO.FUNC_ID = TFUNCIONARIOS.ID).
+    # Funcionarios ativos (SIT=1) da empresa COM a funcao FUNC no ERP (TFUNCOES), para o seletor "quem apontou" (TORDENS_MOVTO.FUNC_ID = TFUNCIONARIOS.ID).
     with db_cursor() as (_conn, cursor):
         cursor.execute("""
-            SELECT ID, COD_FUNC, NOME FROM FOCCO3I.TFUNCIONARIOS
-             WHERE EMPR_ID = :empresa_id AND SIT = 1
-             ORDER BY CASE WHEN NOME LIKE 'PLANEJADOR%' THEN 1 ELSE 0 END, NOME  -- cadastros "PLANEJADOR ..." (nao sao operadores) por ultimo
+            SELECT F.ID, F.COD_FUNC, F.NOME FROM FOCCO3I.TFUNCIONARIOS F
+             WHERE F.EMPR_ID = :empresa_id AND F.SIT = 1
+               AND EXISTS (SELECT 1 FROM FOCCO3I.TFUNCOES X WHERE X.FUNC_ID = F.ID AND X.COD_FUNCAO = 'FUNC')
+             ORDER BY F.NOME
         """, {"empresa_id": empresa_id})
         itens = [{"id": r[0], "cod": r[1], "nome": r[2]} for r in cursor.fetchall()]
     return {"itens": itens}
@@ -5319,10 +5325,13 @@ def apontamento_refugo_opcoes(empresa_id: int = 1):
 
 @app.post("/api/apontamento/apontar")
 @rota_api
-def apontamento_apontar(body: dict, empresa_id: int = 1, x_senha_controle: str | None = Header(default=None)):
-    # body = {rotId, qtde, refugo, motivoId, causaId, funcionarioId, data (AAAA-MM-DD), final, usuario, token}
-    papel = _consumo_senha_ok(x_senha_controle)
+def apontamento_apontar(body: dict, empresa_id: int = 1, x_focco_token: str | None = Header(default=None)):
+    # body = {rotId, qtde, refugo, motivoId, causaId, funcionarioId, data (AAAA-MM-DD), final, token}. Exige o login do Focco
+    # (header X-Focco-Token): o login validado vai em TORDENS_MOVTO.USUARIO como "MAZI_APONT-<LOGIN>" (o prefixo marca os
+    # apontamentos feitos por esta tela, que sao os que ela pode estornar).
+    papel = "focco"
     p = _apont_parse(body)
+    p["usuario"] = login_focco.exigir_sessao(x_focco_token)["login"]
     token = p["token"]
     if token:
         agora = time.monotonic()
@@ -5385,15 +5394,15 @@ def apontamento_apontar(body: dict, empresa_id: int = 1, x_senha_controle: str |
 
 @app.post("/api/apontamento/estornar")
 @rota_api
-def apontamento_estornar(body: dict, empresa_id: int = 1, x_senha_controle: str | None = Header(default=None)):
-    # body = {movtoId, usuario}. Desfaz o apontamento inteiro (movimentos de estoque + o proprio apontamento) pelo
-    # EXCLUI_BAIXA_AUTOMATICA. Por padrao so' os feitos por esta tela (usuario MAZI_APONT-...).
-    papel = _consumo_senha_ok(x_senha_controle)
+def apontamento_estornar(body: dict, empresa_id: int = 1, x_focco_token: str | None = Header(default=None)):
+    # body = {movtoId}. Desfaz o apontamento inteiro (movimentos de estoque + o proprio apontamento) pelo
+    # EXCLUI_BAIXA_AUTOMATICA. Por padrao so' os feitos por esta tela (usuario MAZI_APONT-...). Exige o login do Focco.
+    papel = "focco"
+    usuario = login_focco.exigir_sessao(x_focco_token)["login"]
     try:
         movto_id = int(body.get("movtoId"))
     except (TypeError, ValueError):
         raise HTTPException(status_code=400, detail="movtoId é obrigatório.")
-    usuario = re.sub(r"[^\w .-]", "", str(body.get("usuario") or papel))[:30] or papel
     pool = _consumo_pool_obter()
     conn = pool.acquire()
     try:
