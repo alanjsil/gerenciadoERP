@@ -14,8 +14,11 @@ from tests._helpers import assert_columns_rows_count, assert_ok, salvar_snapshot
 
 EMPRESA_ID = 1
 COLUNAS = ["DT", "ESP", "DOCUMENTO", "ENT_SAI", "TIPO_MOV", "QTDE", "VLR_UNIT",
-           "CUSTO_MED", "SALDO_QTDE", "SALDO_VLR", "MOV_ESTQ_ID", "NF_QTDE",
-           "NF_QTDE_ESTQ", "NF_FATOR", "UNID_NF", "UNID_ESTQ", "ESP_DESC"]
+           "CUSTO_MED", "SALDO_QTDE", "SALDO_VLR", "MOV_ESTQ_ID",
+           # apoio ao sinal de conversao de unidade (NF em outra unidade que o estoque)
+           "NF_QTDE", "NF_QTDE_ESTQ", "NF_FATOR", "UNID_NF", "UNID_ESTQ",
+           # descricao do tipo de movimento (filtro "Movimento" do front)
+           "ESP_DESC"]
 
 
 def _extrato(client, cod_item, **extra):

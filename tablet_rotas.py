@@ -13,21 +13,20 @@ for ligar ao ERP, receba `db_cursor` por parametro em `registrar`.
 import os
 import re
 import threading
-from datetime import datetime
 from pathlib import Path
-
+from datetime import datetime
+from pydantic import BaseModel
 from fastapi import HTTPException
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
 
 PASTA = Path(__file__).resolve().parent / "tablet"
 
 # Estados da maquina. `cor` e' usada no banner e na barrinha do botao.
 ESTADOS = {
-    "producao": {"rotulo": "PRODUÇÃO", "cor": "#4cc46a"},
-    "setup": {"rotulo": "SETUP", "cor": "#ffc245"},
-    "parada": {"rotulo": "PARADA", "cor": "#f0524f"},
+    "producao": {"rotulo": "PRODUÇÃO", "cor": "verde"},
+    "setup": {"rotulo": "SETUP", "cor": "amarelo"},
+    "parada": {"rotulo": "PARADA", "cor": "vermelho"},
 }
 
 _lock = threading.Lock()
@@ -35,10 +34,10 @@ _estado = {
     "maquina": {"codigo": "401", "nome": "CORTE - LASER BYSTRONIC"},
     "situacao": "setup",
     "indicadores": [
-        {"id": "disp", "rotulo": "Disp.", "valor": 90, "cor": "#ffc245"},
-        {"id": "qualid", "rotulo": "Qualid.", "valor": 95, "cor": "#7bcf8a"},
-        {"id": "efic", "rotulo": "Efic.", "valor": 95, "cor": "#7bcf8a"},
-        {"id": "oee", "rotulo": "OEE", "valor": 81, "cor": "#7bcf8a"},
+        {"id": "disp", "rotulo": "Disp.", "valor": 90, "cor": "amarelo"},
+        {"id": "qualid", "rotulo": "Qualid.", "valor": 95, "cor": "verde"},
+        {"id": "efic", "rotulo": "Efic.", "valor": 95, "cor": "verde"},
+        {"id": "oee", "rotulo": "OEE", "valor": 81, "cor": "verde"},
     ],
     "nesting": "2594",
     "produzido": 1,
@@ -49,11 +48,9 @@ _estado = {
     "versao_tela": "TLT100",
 }
 
-
 class Acao(BaseModel):
     acao: str
     operador: str | None = None
-
 
 def _serializar() -> dict:
     e = _estado
@@ -66,9 +63,7 @@ def _serializar() -> dict:
         "agora": datetime.now().strftime("%H:%M:%S"),
     }
 
-
 _RE_ASSET = re.compile(r'((?:src|href)=")(/tablet/[^"?#]+)(")')
-
 
 def _html_versionado() -> str:
     # Acrescenta ?v=<mtime> aos css/js locais, como o _html_versionado do main.py.
@@ -83,7 +78,6 @@ def _html_versionado() -> str:
 
     return _RE_ASSET.sub(_trocar, html)
 
-
 class _Estatico(StaticFiles):
     def __init__(self, *args, imutavel: bool = False, **kwargs):
         self._imutavel = imutavel
@@ -96,7 +90,6 @@ class _Estatico(StaticFiles):
         longo = self._imutavel or b"v=" in qs
         resp.headers["Cache-Control"] = "public, max-age=31536000, immutable" if longo else "no-cache"
         return resp
-
 
 def registrar(app) -> None:
     for sub, imutavel in (("css", False), ("js", False), ("vendor", True)):

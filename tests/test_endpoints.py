@@ -136,6 +136,11 @@ def test_ppcp_posicao_estrutura(client, amostra):
         "ESTOQUE", "OF", "OC", "SALDO", "TIPO_ITEM",
         "NUM_NIVEL", "ID_LINHA", "ID_PAI",
     ]
+    # arvore: ID_LINHA = posicao da linha; ID_PAI aponta para uma linha anterior (None na raiz)
+    i_id, i_pai = dados["columns"].index("ID_LINHA"), dados["columns"].index("ID_PAI")
+    for pos, linha in enumerate(dados["rows"]):
+        assert linha[i_id] == pos
+        assert linha[i_pai] is None or linha[i_pai] < pos
     salvar_snapshot("ppcp_posicao_estrutura", dados)
 
 def test_ppcp_posicao_itens(client, amostra):
@@ -257,6 +262,8 @@ def test_pedidos_compra_listar(client):
     for ped in dados["pedidos"]:
         for it in ped["itens"]:
             assert "ordemTerceiro" in it
+            # conversao de unidade (pedido x estoque): qtdeEstq None quando o ERP nao preencheu
+            assert "qtdeEstq" in it and "unidadeEstq" in it
             if it["ordemTerceiro"]:
                 assert {"numOrdem", "ofNum", "ofTipo", "ofCodItem", "ofAberta"} <= set(it["ordemTerceiro"])
     salvar_snapshot("pedidos_compra_listar", dados)

@@ -17,8 +17,8 @@
     { acao: "parada", texto: "PARADA", estado: true },
     { acao: "trocar_plano", texto: "TROCAR PLANO" },
     { acao: "reportar_chapa", texto: "REPORTAR CHAPA" },
-    { acao: "rejeitos", texto: "REJEITOS", cor: "#ffaa66" },
-    { acao: "manutencao", texto: "MANUTENÇÃO", cor: "#6db3d9" },
+    { acao: "rejeitos", texto: "REJEITOS", cor: "laranja" },
+    { acao: "manutencao", texto: "MANUTENÇÃO", cor: "azul" },
     { acao: "consulta", texto: "CONSULTA PRODUÇÕES" },
     { acao: "ajuda", texto: "SOLICITAÇÃO DE AJUDA" },
     { vazio: true },
@@ -39,10 +39,14 @@
       const botoes = computed(() =>
         BOTOES.map((b) => {
           if (b.estado && dados.value) {
-            return { ...b, cor: dados.value.estados[b.acao].cor, ativo: dados.value.situacao === b.acao };
+            return {
+              ...b,
+              cor: dados.value.estados[b.acao].cor,
+              ativo: dados.value.situacao === b.acao,
+            };
           }
           return b;
-        })
+        }),
       );
 
       const palco = computed(() => ({
@@ -118,7 +122,7 @@
             <span class="titulo__hora">{{ hora }}</span>
           </div>
 
-          <div class="banner" :style="{ background: dados.situacaoCor }">{{ dados.situacaoRotulo }}</div>
+          <div class="banner" :class="'tom-' + dados.situacaoCor">{{ dados.situacaoRotulo }}</div>
 
           <main class="corpo">
             <section class="indicadores">
