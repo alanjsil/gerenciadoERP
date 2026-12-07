@@ -106,7 +106,7 @@ window.RelatorioMaquinas = (function () {
     return iso(d);
   }
   function diasEntre(a, b) {
-    return Math.round((new Date(b + "T00:00:00") - new Date(a + "T00:00:00")) / 86400000);
+    return Math.round((new Date(b + "T00:00:00").getTime() - new Date(a + "T00:00:00").getTime()) / 86400000);
   }
   function comSenha(titulo, texto, acao) {
     return window.Mazi.comSenha(titulo, texto, acao);

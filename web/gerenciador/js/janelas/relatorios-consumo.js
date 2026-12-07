@@ -208,6 +208,7 @@ window.RelatorioConsumo = (function () {
     dados.rows.forEach(function (r) {
       cods[r[ix.DEMANDA_ID]] = r[ix.COD_ITEM];
     });
+    /** @type {any[]} */
     var itens = [];
     for (var i = 0; i < ids.length; i++) {
       var inp = document.querySelector('.consumo-qtde[data-d="' + ids[i] + '"]');

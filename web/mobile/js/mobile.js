@@ -38,20 +38,6 @@
   function fmtBRL(v) {
     return Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   }
-  function isoParaData(iso) {
-    var p = String(iso || "")
-      .slice(0, 10)
-      .split("-");
-    if (p.length !== 3) return null;
-    var d = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
-    return isNaN(d.getTime()) ? null : d;
-  }
-  function isoParaBr(iso) {
-    var p = String(iso || "")
-      .slice(0, 10)
-      .split("-");
-    return p.length === 3 ? p[2] + "/" + p[1] + "/" + p[0].slice(2) : "";
-  }
   function brCurto(br) {
     var p = String(br || "").split("/");
     return p.length === 3 ? p[0] + "/" + p[1] + "/" + p[2].slice(2) : String(br || "");
@@ -59,11 +45,6 @@
   function arred(v, casas) {
     var f = Math.pow(10, casas);
     return Math.round(Number(v || 0) * f) / f;
-  }
-  function dataParaIso(d) {
-    var m = String(d.getMonth() + 1).padStart(2, "0");
-    var dd = String(d.getDate()).padStart(2, "0");
-    return d.getFullYear() + "-" + m + "-" + dd;
   }
   function hoje0() {
     var h = new Date();

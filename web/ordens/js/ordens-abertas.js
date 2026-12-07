@@ -19,7 +19,7 @@
   function buscarControle(meu) {
     return fetch("/api/controle-ordens?empresa_id=" + encodeURIComponent(empresa), { cache: "no-store" })
       .then(function (r) {
-        return r.ok ? r.json() : {};
+        return r.ok ? r.json() : /** @type {any} */ ({});
       })
       .then(function (j) {
         if (meu !== tokenReq) return;

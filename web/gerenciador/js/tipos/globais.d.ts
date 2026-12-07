@@ -45,6 +45,9 @@ declare global {
 
   const Chart: any;
   const vis: any;
+  const Vue: any;
+  const TabletApi: any;
+  const qrcode: any;
 }
 
 export {};

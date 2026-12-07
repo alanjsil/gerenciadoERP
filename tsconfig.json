@@ -5,8 +5,7 @@
     "noEmit": true,
     "target": "ES2022",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "module": "none",
-    "ignoreDeprecations": "6.0",
+    "module": "preserve",
     "strict": false,
     "noImplicitAny": false,
     "skipLibCheck": true

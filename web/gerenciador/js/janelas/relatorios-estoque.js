@@ -1276,6 +1276,7 @@ window.RelatorioEstoque = (function () {
     var clk = function (e, els) {
       if (els.length) mesDrill(m[els[0].index].mes);
     };
+    /** @type {any[]} */
     var ds = COMPRAVEIS.map(function (k) {
       return {
         type: "bar",

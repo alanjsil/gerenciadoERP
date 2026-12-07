@@ -6,17 +6,19 @@ window.TabletComponentes.Gauge = {
   computed: {
     raio: () => 50,
     circ() {
-      return 2 * Math.PI * this.raio;
+      return 2 * Math.PI * /** @type {any} */ (this).raio;
     },
     arco() {
-      return this.circ * 0.75;
+      return /** @type {any} */ (this).circ * 0.75;
     },
     trilha() {
-      return `${this.arco} ${this.circ}`;
+      const t = /** @type {any} */ (this);
+      return `${t.arco} ${t.circ}`;
     },
     preenchido() {
       const v = Math.max(0, Math.min(100, this.valor || 0));
-      return `${(this.arco * v) / 100} ${this.circ}`;
+      const t = /** @type {any} */ (this);
+      return `${(t.arco * v) / 100} ${t.circ}`;
     },
   },
   template: `

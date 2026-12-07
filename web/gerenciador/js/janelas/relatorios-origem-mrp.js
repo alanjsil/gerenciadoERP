@@ -250,8 +250,8 @@ window.RelatorioOrigemMrp = (function () {
   /* ============ filtros / ordenação / KPIs ============ */
   function aplicar() {
     if (!S.dados) return;
-    var termos = norm($("omrp-busca").value.trim());
-    termos = termos ? termos.split(/\s+/) : [];
+    var termoBusca = norm($("omrp-busca").value.trim());
+    var termos = termoBusca ? termoBusca.split(/\s+/) : [];
     var fam = $("omrp-familia").value;
     var org = $("omrp-origem").value;
     var de = $("omrp-de").value;
@@ -704,8 +704,7 @@ window.RelatorioOrigemMrp = (function () {
     };
     f.forEach(function (o) {
       var obs = "";
-      var p1 = ["", "", ""];
-      var ult = ["", "", ""];
+      var p1, ult;
       if (o.origem === "OF") {
         var g = OFS[o.gerador] || {};
         p1 = [o.gerador, g.cod || "", g.desc || ""];

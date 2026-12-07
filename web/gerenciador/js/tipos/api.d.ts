@@ -242,6 +242,146 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/inventario/depositos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inventario Depositos */
+        get: operations["inventario_depositos_api_inventario_depositos_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/inventario/itens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inventario Itens */
+        get: operations["inventario_itens_api_inventario_itens_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/inventario/base/gerar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Inventario Base Gerar */
+        post: operations["inventario_base_gerar_api_inventario_base_gerar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/inventario/saldo/congelar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Inventario Saldo Congelar
+         * @description Retrato do saldo e do custo do ERP, para acuracidade e diferenca em R$ no painel. Rodar com o ERP PARADO.
+         *     O app nunca recebe estes dados. Pode ser repetido: substitui o retrato da empresa (nao mexe em contagens).
+         */
+        post: operations["inventario_saldo_congelar_api_inventario_saldo_congelar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/inventario/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Inventario Sync */
+        post: operations["inventario_sync_api_inventario_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/inventario": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Pagina Inventario */
+        get: operations["pagina_inventario_inventario_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/inventario/corredores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Pagina Corredores */
+        get: operations["pagina_corredores_inventario_corredores_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/inventario/painel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inventario Painel */
+        get: operations["inventario_painel_api_inventario_painel_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ppcp/mps": {
         parameters: {
             query?: never;
@@ -1615,6 +1755,56 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** Lancamento */
+        Lancamento: {
+            /** Idlocal */
+            idLocal: string;
+            /** Codempresa */
+            codEmpresa: number;
+            /** Coddeposito */
+            codDeposito: string;
+            /** Corredor */
+            corredor: string;
+            /** Coditem */
+            codItem: string;
+            /**
+             * Mascara
+             * @default -
+             */
+            mascara: string;
+            /** Qtd */
+            qtd: number;
+            /** Nrcontagem */
+            nrContagem: number;
+            /** Contador */
+            contador: string;
+            /** Dispositivo */
+            dispositivo?: string | null;
+            /**
+             * Naocadastrado
+             * @default false
+             */
+            naoCadastrado: boolean;
+            /** Descdigitada */
+            descDigitada?: string | null;
+            /**
+             * Cancelado
+             * @default false
+             */
+            cancelado: boolean;
+            /** Dtregistro */
+            dtRegistro: string;
+        };
+        /** LoteSync */
+        LoteSync: {
+            /** Lancamentos */
+            lancamentos?: components["schemas"]["Lancamento"][];
+        };
+        /** PedidoBase */
+        PedidoBase: {
+            /** Empresas */
+            empresas?: number[] | null;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -1634,26 +1824,6 @@ export interface components {
             usuario: string;
             /** Senha */
             senha: string;
-        };
-        /**
-         * ColunasLinhas
-         * @description Contrato comum das rotas de relatorio: nomes das colunas + linhas posicionais.
-         *
-         *     `count` falta em poucas rotas (faturamento-por-produto/mascara/detalhado) e `extra` e' permitido
-         *     porque varias acrescentam chaves (cabecalho, total, dt_ini, dt_fim, gerado_em...).
-         */
-        ColunasLinhas: {
-            /** Columns */
-            columns: string[];
-            /** Rows */
-            rows: unknown[];
-            /**
-             * Count
-             * @default null
-             */
-            count: number | null;
-        } & {
-            [key: string]: unknown;
         };
     };
     responses: never;
@@ -2025,6 +2195,248 @@ export interface operations {
             };
         };
     };
+    inventario_depositos_api_inventario_depositos_get: {
+        parameters: {
+            query: {
+                empresa_id: number;
+            };
+            header?: {
+                "x-inventario-chave"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    inventario_itens_api_inventario_itens_get: {
+        parameters: {
+            query: {
+                empresa_id: number;
+            };
+            header?: {
+                "x-inventario-chave"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    inventario_base_gerar_api_inventario_base_gerar_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-senha-inventario"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PedidoBase"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    inventario_saldo_congelar_api_inventario_saldo_congelar_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-senha-inventario"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PedidoBase"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    inventario_sync_api_inventario_sync_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-inventario-chave"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoteSync"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pagina_inventario_inventario_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+        };
+    };
+    pagina_corredores_inventario_corredores_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+        };
+    };
+    inventario_painel_api_inventario_painel_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-senha-inventario"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     ppcp_mps_api_ppcp_mps_get: {
         parameters: {
             query?: {
@@ -2042,7 +2454,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ColunasLinhas"];
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -2106,7 +2518,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ColunasLinhas"];
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -2138,7 +2550,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ColunasLinhas"];
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -2170,7 +2582,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ColunasLinhas"];
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -2338,7 +2750,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ColunasLinhas"];
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -2501,7 +2913,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ColunasLinhas"];
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -2538,7 +2950,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ColunasLinhas"];
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -2641,7 +3053,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ColunasLinhas"];
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -2676,7 +3088,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ColunasLinhas"];
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -2709,7 +3121,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ColunasLinhas"];
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -2740,7 +3152,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ColunasLinhas"];
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -2777,7 +3189,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ColunasLinhas"];
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -2946,7 +3358,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ColunasLinhas"];
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -3009,7 +3421,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ColunasLinhas"];
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -3076,7 +3488,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ColunasLinhas"];
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -3112,7 +3524,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ColunasLinhas"];
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -3153,7 +3565,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ColunasLinhas"];
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -3222,7 +3634,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ColunasLinhas"];
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -3254,7 +3666,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ColunasLinhas"];
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -3286,7 +3698,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ColunasLinhas"];
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -3318,7 +3730,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ColunasLinhas"];
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

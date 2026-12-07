@@ -319,6 +319,7 @@ window.Janelas.cargamaquina = (function () {
             break;
           }
         }
+        /** @type {any} */
         var ordemFornecedora = null;
         if (dataOk) {
           resolverProducao(producaoPendente, c.codItem, c.mascaraId).forEach(function (p) {
@@ -402,6 +403,7 @@ window.Janelas.cargamaquina = (function () {
         var horasBrutas = recurso.fatorEficiencia > 0 ? op.horasTotal / recurso.fatorEficiencia : op.horasTotal;
         var horasAgendamento = horasBrutas > 0 ? horasBrutas : PISO_DURACAO_OPERACAO_HORAS;
         var inicioMinimo = new Date(Math.max(prevFimOrdem.getTime(), centroProntoDesde[centro].getTime()));
+        /** @type {any} */
         var melhorSlot = null,
           indiceRecurso = -1;
         centroIntervalos[centro].forEach(function (intervalos, idx) {
@@ -493,6 +495,7 @@ window.Janelas.cargamaquina = (function () {
     });
     var violacoes = [];
     porOrdem.forEach(function (lista, numOrdem) {
+      /** @type {any} */
       var fimReal = null;
       lista.forEach(function (op) {
         var fim = op.agFimDate || op.dtFinalDate;
@@ -522,6 +525,7 @@ window.Janelas.cargamaquina = (function () {
     });
   }
   function identificarGargalo(centrosComPct) {
+    /** @type {any} */
     var maior = null;
     centrosComPct.forEach(function (c) {
       if (!maior || c.pctOcupacao > maior.pctOcupacao) maior = c;
@@ -645,8 +649,8 @@ window.Janelas.cargamaquina = (function () {
     });
     var gargalo = identificarGargalo(centros);
     if ($("cargamaquina-kpiHoras")) $("cargamaquina-kpiHoras").textContent = fmtN(horasTotal);
-    if ($("cargamaquina-kpiOrdens")) $("cargamaquina-kpiOrdens").textContent = ordens;
-    if ($("cargamaquina-kpiOperacoes")) $("cargamaquina-kpiOperacoes").textContent = ops.length;
+    if ($("cargamaquina-kpiOrdens")) $("cargamaquina-kpiOrdens").textContent = String(ordens);
+    if ($("cargamaquina-kpiOperacoes")) $("cargamaquina-kpiOperacoes").textContent = String(ops.length);
     if ($("cargamaquina-kpiGargalo")) $("cargamaquina-kpiGargalo").textContent = gargalo ? gargalo.codCentro + " — " + fmtN(gargalo.pctOcupacao) + "%" : "—";
   }
   function renderChart() {
@@ -983,8 +987,10 @@ window.Janelas.cargamaquina = (function () {
     );
     var items = new vis.DataSet();
     var idCounter = 1;
-    var minD = null,
-      maxD = null;
+    /** @type {any} */
+    var minD = null;
+    /** @type {any} */
+    var maxD = null;
     var itemIdsPorOrdem = {};
     ops.forEach(function (op) {
       var inicio = op.agInicioDate || op.dtInicialDate;
@@ -1601,7 +1607,7 @@ window.Janelas.cargamaquina = (function () {
     document.addEventListener("click", function (e) {
       var menu = $("cargamaquina-menuGestao");
       if (!menu || menu.hidden) return;
-      if (!menu.contains(e.target) && e.target !== $("cargamaquina-btnGestao")) menu.hidden = !0;
+      if (!menu.contains(/** @type {Node} */ (e.target)) && e.target !== $("cargamaquina-btnGestao")) menu.hidden = !0;
     });
     $("cargamaquina-btnCalcular").addEventListener("click", function () {
       fecharMenuGestao();

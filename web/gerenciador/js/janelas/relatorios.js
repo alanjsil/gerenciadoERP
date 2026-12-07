@@ -1886,7 +1886,7 @@ window.Janelas.relatorios = (function () {
       cont.appendChild(chip);
     });
     var contadorEl = $("relatorios-qtdAcumulados");
-    if (contadorEl) contadorEl.textContent = itensAcumulados.length;
+    if (contadorEl) contadorEl.textContent = String(itensAcumulados.length);
   }
   async function calcularItensAcumulados(rel) {
     if (!itensAcumulados.length) {
@@ -1940,8 +1940,8 @@ window.Janelas.relatorios = (function () {
     M.showLoading("Consultando " + rel.label + "...");
     var minhaBusca = ++buscaToken;
     try {
-      var qsParams = new URLSearchParams(valores);
-      qsParams.set("empresa_id", EMPRESA_ID);
+      var qsParams = new URLSearchParams(/** @type {any} */ (valores));
+      qsParams.set("empresa_id", String(EMPRESA_ID));
       var qs = qsParams.toString();
       var res = await window.Mazi.fetchComTimeout(API_BASE + rel.endpoint + (qs ? "?" + qs : ""));
       var data = await res.json();
