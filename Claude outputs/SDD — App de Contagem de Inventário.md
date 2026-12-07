@@ -1,11 +1,11 @@
 # SDD — App de Contagem de Inventário
 
-| Campo       | Valor            |
-| ----------- | ---------------- |
+| Campo       | Valor                                         |
+| ----------- | --------------------------------------------- |
 | Versão      | 0.3 (máscara, sugestões e painel /inventario) |
-| Data        | 07/12/2026       |
-| Responsável | Alan             |
-| Status      | Em especificação |
+| Data        | 07/12/2026                                    |
+| Responsável | Alan                                          |
+| Status      | Em especificação                              |
 
 Legenda de status das decisões: **[DEFINIDO]** confirmado pelo responsável · **[PROPOSTO]** sugerido, aguardando validação · **[ABERTO]** precisa de definição.
 
@@ -105,17 +105,17 @@ A empresa fará inventário geral (duas empresas, todos os depósitos) nos dias 
 
 ## 7. Regras de negócio
 
-| #    | Regra                                                                        | Status   |
-| ---- | ---------------------------------------------------------------------------- | -------- |
-| RN01 | Contagem cega: contador não vê saldo do sistema                              | DEFINIDO |
-| RN02 | 2ª contagem é independente: o contador não vê a 1ª                           | DEFINIDO |
-| RN03 | 3ª contagem ocorre somente nos itens divergentes entre 1ª e 2ª               | DEFINIDO |
-| RN04 | Unidade de contagem = empresa + depósito + corredor + SKU + máscara (`-` quando o item não é configurável) | DEFINIDO |
-| RN05 | Comparação principal em nível depósito + SKU + máscara; corredor é apenas detalhamento | DEFINIDO |
-| RN06 | Na 2ª contagem, as equipes trocam de corredor em relação à 1ª                | DEFINIDO |
-| RN07 | Tolerância zero: qualquer diferença ≠ 0 entre 1ª e 2ª vai para a 3ª contagem  | DEFINIDO |
-| RN08 | O app serve para contagem e conferência; **ajuste no ERP não está validado** e fica fora da v1 (a alçada será definida se/quando ele entrar) | ADIADO |
-| RN09 | Contar sempre na unidade do cadastro; o app exibe a unidade e o contador converte antes de digitar. Sem fator de conversão | DEFINIDO |
+| #    | Regra                                                                                                                                        | Status   |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| RN01 | Contagem cega: contador não vê saldo do sistema                                                                                              | DEFINIDO |
+| RN02 | 2ª contagem é independente: o contador não vê a 1ª                                                                                           | DEFINIDO |
+| RN03 | 3ª contagem ocorre somente nos itens divergentes entre 1ª e 2ª                                                                               | DEFINIDO |
+| RN04 | Unidade de contagem = empresa + depósito + corredor + SKU + máscara (`-` quando o item não é configurável)                                   | DEFINIDO |
+| RN05 | Comparação principal em nível depósito + SKU + máscara; corredor é apenas detalhamento                                                       | DEFINIDO |
+| RN06 | Na 2ª contagem, as equipes trocam de corredor em relação à 1ª                                                                                | DEFINIDO |
+| RN07 | Tolerância zero: qualquer diferença ≠ 0 entre 1ª e 2ª vai para a 3ª contagem                                                                 | DEFINIDO |
+| RN08 | O app serve para contagem e conferência; **ajuste no ERP não está validado** e fica fora da v1 (a alçada será definida se/quando ele entrar) | ADIADO   |
+| RN09 | Contar sempre na unidade do cadastro; o app exibe a unidade e o contador converte antes de digitar. Sem fator de conversão                   | DEFINIDO |
 
 ## 8. Arquitetura
 

@@ -1,16 +1,10 @@
-/* Relatorios > Perfil do Item > Origem das Demandas do MRP.
- * Para cada compra planejada (OCP) ou ordem de fabricacao planejada (OFP) do ultimo calculo de um plano de MRP,
- * mostra QUEM gerou a necessidade: da OF que consome ate o produto final / pedido / demanda de topo.
- * Dados: GET /api/perfil-item/origem-mrp (main.py, regiao "Origem das demandas do MRP").
- * A TPERFIL_ITENS nao grava a ligacao OF filha -> OF pai; o servidor a infere por item + data. */
 window.RelatorioOrigemMrp = (function () {
   "use strict";
   var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
   var PAGINA = 200;
   var CHAVE_PLANO = "mazi_omrp_plano";
   var CHAVE_TIPO = "mazi_omrp_tipo";
-  var PLANO_OFICIAL = "10"; // plano oficial de MRP: padrao quando o usuario ainda nao escolheu outro
-  // textos que mudam conforme o assunto: compra planejada (OCP) ou fabricacao planejada (OFP)
+  var PLANO_OFICIAL = "10";
   var ROT = {
     OCP: {
       total: "Compras planejadas (OCP)",
@@ -55,20 +49,7 @@ window.RelatorioOrigemMrp = (function () {
   var planosOk = !1;
   var cargaToken = 0;
   var timerBusca = null;
-  var S = {
-    tipo: "OCP",
-    dados: null,
-    ocps: [],
-    filtrados: [],
-    aba: "mat",
-    pag: 0,
-    ordem: { k: "dt_fim", d: 1 },
-    abertos: new Set(),
-    abertosProd: new Set(),
-    colapsados: new Set(),
-  };
-
-  /* ============ utilidades ============ */
+  var S = { tipo: "OCP", dados: null, ocps: [], filtrados: [], aba: "mat", pag: 0, ordem: { k: "dt_fim", d: 1 }, abertos: new Set(), abertosProd: new Set(), colapsados: new Set() };
   function $(id) {
     return document.getElementById(id);
   }
@@ -121,8 +102,6 @@ window.RelatorioOrigemMrp = (function () {
     if (!res.ok) throw new Error((j && (j.detail || j.error || j.message)) || "Erro " + res.status);
     return j;
   }
-
-  /* ============ carga ============ */
   async function carregarPlanos() {
     var sel = $("omrp-plano");
     var data = await getJSON("/api/perfil-item/planos?empresa_id=" + M.empresaId());
@@ -175,9 +154,6 @@ window.RelatorioOrigemMrp = (function () {
       feedback("Erro ao carregar: " + e.message, !0);
     }
   }
-
-  /* ============ derivados ============ */
-  // chave de topo ("OFM.123" ou "DC:ref") -> como exibir
   function itemTopo(k) {
     if (k.indexOf(":") !== -1) {
       var partes = k.split(":");
@@ -202,7 +178,6 @@ window.RelatorioOrigemMrp = (function () {
   function textoBusca(o) {
     if (o._t) return o._t;
     var partes = [o.cod_item, o.descricao, o.ref, o.classe, o.gerador];
-    // toda a cadeia de OFs acima (nao so o 1o e o ultimo nivel): achar pela maquina mesmo com pedido no topo
     var vistos = {};
     (function subir(k) {
       var g = S.dados.ofs[k];
@@ -246,8 +221,6 @@ window.RelatorioOrigemMrp = (function () {
         .join("");
     if (fams.indexOf(atual) !== -1) sel.value = atual;
   }
-
-  /* ============ filtros / ordenação / KPIs ============ */
   function aplicar() {
     if (!S.dados) return;
     var termoBusca = norm($("omrp-busca").value.trim());
@@ -314,8 +287,6 @@ window.RelatorioOrigemMrp = (function () {
       })
       .join("");
   }
-
-  /* ============ renderização ============ */
   function badgeOrigem(origem) {
     return '<span class="omrp-badge omrp-b-' + esc(origem) + '">' + esc(ROT_ORIGEM[origem] || origem) + "</span>";
   }
@@ -345,7 +316,6 @@ window.RelatorioOrigemMrp = (function () {
     var av = topoInferido(o) ? ' <span class="omrp-badge omrp-b-warn" title="Nenhuma demanda pai na mesma data da OF: o topo pode estar mais acima">topo?</span>' : "";
     return vis + mais + av;
   }
-  // folha da arvore: demanda que nao e' OF (pedido de venda, DE/DP/DI); sempre e' topo
   function folhaDem(f, nivel) {
     var nome = f.dem === "DC" ? "Pedido de venda" : "Demanda " + f.dem;
     return (
@@ -410,14 +380,12 @@ window.RelatorioOrigemMrp = (function () {
     }
     return h + "</li>";
   }
-  // Rotulo da ordem assunto: OFP mostra a chave ("OFP.123"); OCP mostra "OCP <numero>"
   function rotuloOrdem(o) {
     return o.chave || "OCP " + o.ref;
   }
   function detalheMat(o) {
     var corpo;
     if (o.chave && o.origem !== "ESTOQUE") {
-      // OFP: o assunto e' a propria ordem; os 1os niveis sao todos os seus pais (OFs e demandas na data de fim)
       var pais = (S.dados.ofs[o.chave] && S.dados.ofs[o.chave].pais) || [];
       corpo =
         '<ul class="omrp-tree">' +
@@ -537,8 +505,6 @@ window.RelatorioOrigemMrp = (function () {
           '>Próxima <i class="fa-solid fa-chevron-right"></i></button>'
         : "";
   }
-
-  /* agrupamento por produto final / demanda de topo */
   function agruparProdutos(lista) {
     var g = new Map();
     lista.forEach(function (o) {
@@ -635,9 +601,6 @@ window.RelatorioOrigemMrp = (function () {
     if (S.aba === "prod") renderProd();
     else renderMat();
   }
-
-  /* ============ exportação para Excel ============ */
-  // todas as subidas da OF geradora ate cada topo
   function caminhos(chave, max) {
     var out = [];
     (function dfs(k, trilha) {
@@ -747,7 +710,7 @@ window.RelatorioOrigemMrp = (function () {
       abaMat.linhas.push([o.cod_item, o.descricao, o.um || "", o.classe || "", o.qtde, data(o.dt_inicio), data(o.dt_fim), ROT_ORIGEM[o.origem] || o.origem, o.chave || o.ref].concat(p1, ult, [obs]));
       if (o.origem === "OF" || (ofp && o.chave && o.origem !== "ESTOQUE")) {
         caminhos(ofp ? o.chave : o.gerador, 200).forEach(function (cam, ci) {
-          if (ofp) cam = cam.slice(1); // a raiz e' a propria OFP (assunto), nao um nivel acima
+          if (ofp) cam = cam.slice(1);
           cam.forEach(function (n, ni) {
             if (n.of) {
               var x = OFS[n.of] || {};
@@ -821,8 +784,6 @@ window.RelatorioOrigemMrp = (function () {
       URL.revokeObjectURL(a.href);
     }, 4000);
   }
-
-  /* ============ abrir / voltar ============ */
   function limparFiltros() {
     $("omrp-busca").value = "";
     $("omrp-familia").value = "";

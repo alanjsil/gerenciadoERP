@@ -48,17 +48,14 @@ _sessoes = {}  # token -> {"login", "nome", "id", "superUsuario", "expira" (mono
 _falhas = {}  # ip -> deque de instantes (monotonic) das falhas recentes
 _lock = threading.Lock()
 
-
 class _Credenciais(BaseModel):
     usuario: str
     senha: str
-
 
 def _limpar_expiradas(agora: float) -> None:
     # chamar com _lock
     for t in [t for t, s in _sessoes.items() if s["expira"] <= agora]:
         del _sessoes[t]
-
 
 def abrir_sessao(dados: dict) -> str:
     """Cria a sessao e devolve o token. `dados` = {login, nome, id, superUsuario}."""
@@ -70,7 +67,6 @@ def abrir_sessao(dados: dict) -> str:
             del _sessoes[min(_sessoes, key=lambda t: _sessoes[t]["expira"])]
         _sessoes[token] = {**dados, "expira": agora + SESSAO_TTL_S}
     return token
-
 
 def exigir_sessao(token) -> dict:
     """Valida o token do header X-Focco-Token; devolve a sessao ({login, nome, id, superUsuario, restanteSegundos}) ou 401."""
@@ -84,7 +80,6 @@ def exigir_sessao(token) -> dict:
             raise HTTPException(status_code=401, detail="Sessão expirada. Faça login novamente.")
         return {**{k: v for k, v in s.items() if k != "expira"}, "restanteSegundos": int(s["expira"] - agora)}
 
-
 def _bloqueado(ip: str) -> bool:
     agora = time.monotonic()
     with _lock:
@@ -95,11 +90,9 @@ def _bloqueado(ip: str) -> bool:
             fila.popleft()
         return len(fila) >= MAX_FALHAS
 
-
 def _registrar_falha(ip: str) -> None:
     with _lock:
         _falhas.setdefault(ip, deque()).append(time.monotonic())
-
 
 def _conferir_no_erp(obter_conexao, login: str, senha: str):
     """Devolve (codigo_do_erp, dados_do_usuario|None). dados so vem quando a senha confere."""
@@ -122,7 +115,6 @@ def _conferir_no_erp(obter_conexao, login: str, senha: str):
             conn.close()
         except Exception:  # devolver ao pool nunca pode derrubar a resposta
             pass
-
 
 def registrar(app, *, rota_api, log_evento, obter_conexao) -> None:
     """Registra as rotas de login. `obter_conexao()` devolve uma conexao Oracle do usuario com EXECUTE em

@@ -5,9 +5,7 @@
 # `npm run gerar:tipos-api` (web/gerenciador/js/tipos/api.d.ts) enxergar o formato {columns, rows, count}.
 # Modulo independente: nao importa oracle_server nem main (ver CLAUDE.md, "nenhum arquivo de rotas...").
 from typing import Any
-
 from pydantic import BaseModel, ConfigDict
-
 
 class ColunasLinhas(BaseModel):
     """Contrato comum das rotas de relatorio: nomes das colunas + linhas posicionais.
@@ -21,7 +19,6 @@ class ColunasLinhas(BaseModel):
     columns: list[str]
     rows: list[Any]
     count: int | None = None
-
 
 # Rotas GET cujo `return` e' {"columns", "rows", ...}. Conferido a mao em main.py em 2026-12-07.
 # Rota nova com esse formato: acrescente o caminho aqui (tests/test_contratos_api.py checa que ele existe).
@@ -48,7 +45,6 @@ ROTAS_COLUNAS_LINHAS = frozenset({
     "/api/estoque-analise/faturado-mes",
     "/api/estoque-analise/faturado-mensal",
 })
-
 
 def aplicar(app) -> None:
     """Troca `app.openapi` por uma versao que declara ColunasLinhas como resposta 200 das rotas acima."""

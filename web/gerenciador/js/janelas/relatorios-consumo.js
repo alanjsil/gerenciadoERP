@@ -1,17 +1,12 @@
-// Relatórios > PPCP > Consumo de Componentes: aponta uma OF e consome (requisição planejada) os componentes,
-// como a FEST0111 do ERP. Lista: GET /api/consumo-componentes/ordem; sugestões de OF: GET .../ordens-sugestao;
-// grava: POST /api/consumo-componentes/consumir (senha do PCP/almoxarifado, header X-Senha-Controle), uma demanda
-// por chamada (cada uma é uma transação própria). Estorno continua na FEST0123 do ERP.
 window.RelatorioConsumo = (function () {
   "use strict";
   var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
   var M = null;
-  var montado = false;
+  var montado = !1;
   var dados = null;
   var token = 0;
   var timerSug = null;
   var listaSug = null;
-
   function $(id) {
     return document.getElementById(id);
   }
@@ -29,8 +24,6 @@ window.RelatorioConsumo = (function () {
   function novoToken() {
     return "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   }
-
-  // ---- autocomplete da OF -----------------------------------------------------------------------------
   function esconderSug() {
     if (listaSug) listaSug.style.display = "none";
   }
@@ -41,7 +34,7 @@ window.RelatorioConsumo = (function () {
     try {
       var res = await M.fetchComTimeout(API_BASE + "/api/consumo-componentes/ordens-sugestao?termo=" + encodeURIComponent(termo) + "&empresa_id=" + M.empresaId());
       var j = await res.json();
-      if (campo.value.trim() !== termo) return; // o usuário já digitou outra coisa
+      if (campo.value.trim() !== termo) return;
       var itens = (res.ok && j.itens) || [];
       if (!itens.length) return esconderSug();
       listaSug.innerHTML = "";
@@ -65,7 +58,7 @@ window.RelatorioConsumo = (function () {
           e.preventDefault();
           campo.value = it.numOrdem;
           esconderSug();
-          carregar(false);
+          carregar(!1);
         });
         listaSug.appendChild(op);
       });
@@ -74,14 +67,12 @@ window.RelatorioConsumo = (function () {
       esconderSug();
     }
   }
-
-  // ---- carga e desenho --------------------------------------------------------------------------------
   async function carregar(manterMsg) {
     var num = $("consumo-ordem").value.trim();
-    if (!num) return feedback("Informe o número da OF.", true);
+    if (!num) return feedback("Informe o número da OF.", !0);
     var meu = ++token;
     if (!manterMsg) feedback("Carregando…");
-    $("consumo-btnBuscar").disabled = true;
+    $("consumo-btnBuscar").disabled = !0;
     try {
       var res = await M.fetchComTimeout(API_BASE + "/api/consumo-componentes/ordem?empresa_id=" + M.empresaId() + "&num_ordem=" + encodeURIComponent(num));
       var j = await res.json();
@@ -94,12 +85,11 @@ window.RelatorioConsumo = (function () {
       if (meu !== token) return;
       dados = null;
       desenhar();
-      feedback("Erro: " + e.message, true);
+      feedback("Erro: " + e.message, !0);
     } finally {
-      if (meu === token) $("consumo-btnBuscar").disabled = false;
+      if (meu === token) $("consumo-btnBuscar").disabled = !1;
     }
   }
-
   function indices() {
     var ix = {};
     dados.columns.forEach(function (n, i) {
@@ -117,7 +107,6 @@ window.RelatorioConsumo = (function () {
     $("consumo-btnTudo").disabled = !marc.length;
     $("consumo-btnTudoN").textContent = marc.length ? " (" + marc.length + ")" : "";
   }
-
   function desenhar() {
     var cab = $("consumo-cab");
     var tb = $("consumo-tbody");
@@ -198,23 +187,18 @@ window.RelatorioConsumo = (function () {
       : '<tr><td colspan="10" class="maq-tabela-vazia">Esta OF não tem componentes (demandas DD).</td></tr>';
     atualizarSelecao();
   }
-
-  // ---- gravação ---------------------------------------------------------------------------------------
-  // ids = demandas a consumir (a quantidade de cada uma é a digitada na linha). Uma senha para o lote;
-  // cada demanda é uma chamada/transação própria, e a falha de uma (ex.: estoque negativo) não impede as outras.
   function consumirLinhas(ids) {
     var ix = indices();
     var cods = {};
     dados.rows.forEach(function (r) {
       cods[r[ix.DEMANDA_ID]] = r[ix.COD_ITEM];
     });
-    /** @type {any[]} */
     var itens = [];
     for (var i = 0; i < ids.length; i++) {
       var inp = document.querySelector('.consumo-qtde[data-d="' + ids[i] + '"]');
       var qtde = inp ? parseFloat(String(inp.value).replace(",", ".")) : NaN;
-      if (!(qtde > 0)) return feedback("Quantidade inválida em " + (cods[ids[i]] || "um componente") + ".", true);
-      itens.push({ demandaId: Number(ids[i]), qtde: qtde, cod: cods[ids[i]], token: novoToken() }); // token fixo: reenviar após erro de senha não duplica
+      if (!(qtde > 0)) return feedback("Quantidade inválida em " + (cods[ids[i]] || "um componente") + ".", !0);
+      itens.push({ demandaId: Number(ids[i]), qtde: qtde, cod: cods[ids[i]], token: novoToken() });
     }
     var texto = itens.length === 1 ? "consumir " + fmt(itens[0].qtde) + " de " + itens[0].cod : "consumir " + itens.length + " componentes";
     (async function () {
@@ -240,29 +224,26 @@ window.RelatorioConsumo = (function () {
           return {};
         });
         if (res.ok) {
-          it.feito = true;
+          it.feito = !0;
           ok++;
         } else {
           falhas.push(it.cod + ": " + ((j && j.detail) || "erro " + res.status));
         }
       }
       if (!falhas.length) feedback(ok === 1 ? "Consumido." : ok + " componentes consumidos.");
-      else feedback((ok ? ok + " consumido(s). " : "Nada consumido. ") + "Não consumiu — " + falhas.join(" | "), true);
-      await carregar(true);
+      else feedback((ok ? ok + " consumido(s). " : "Nada consumido. ") + "Não consumiu — " + falhas.join(" | "), !0);
+      await carregar(!0);
     })().catch(function (e) {
-      if (!e || !e.cancelado) feedback((e && e.message) || "Erro ao consumir.", true);
+      if (!e || !e.cancelado) feedback((e && e.message) || "Erro ao consumir.", !0);
     });
   }
-
   function montar() {
     M = window.Mazi;
     $("consumo-btnVoltar").addEventListener("click", voltar);
     $("consumo-btnBuscar").addEventListener("click", function () {
       esconderSug();
-      carregar(false);
+      carregar(!1);
     });
-
-    // autocomplete: a lista fica dentro do mesmo wrapper do campo, posicionada logo abaixo dele
     var campo = $("consumo-ordem");
     listaSug = document.createElement("div");
     listaSug.style.cssText =
@@ -285,12 +266,11 @@ window.RelatorioConsumo = (function () {
       if (ev.key === "Enter") {
         clearTimeout(timerSug);
         esconderSug();
-        carregar(false);
+        carregar(!1);
       } else if (ev.key === "Escape") {
         esconderSug();
       }
     });
-
     window.LoginFocco.chip($("consumo-focco"));
     $("consumo-tbody").addEventListener("click", function (ev) {
       var b = ev.target.closest(".consumo-btn");
@@ -312,7 +292,7 @@ window.RelatorioConsumo = (function () {
       });
       if (ids.length) consumirLinhas(ids);
     });
-    montado = true;
+    montado = !0;
     desenhar();
   }
   function abrir() {

@@ -70,20 +70,16 @@ class Lancamento(BaseModel):
 class LoteSync(BaseModel):
     lancamentos: list[Lancamento] = Field(default_factory=list)
 
-
 class PedidoBase(BaseModel):
     empresas: list[int] | None = None
 
-
 def _chave_ok(recebida, esperada: str) -> bool:
     return hmac.compare_digest(str(recebida or ""), esperada)
-
 
 def exigir_chave_app(x_inventario_chave) -> None:
     esperada = (os.environ.get("INVENTARIO_CHAVE") or "").strip()
     if esperada and not _chave_ok(x_inventario_chave, esperada):
         raise HTTPException(status_code=401, detail="Chave do app de inventário inválida.")
-
 
 def exigir_senha_responsavel(x_senha_inventario) -> None:
     esperada = (os.environ.get("INVENTARIO_SENHA") or "").strip()
@@ -92,15 +88,12 @@ def exigir_senha_responsavel(x_senha_inventario) -> None:
     if not _chave_ok(x_senha_inventario, esperada):
         raise HTTPException(status_code=401, detail="Senha do responsável incorreta.")
 
-
 def normalizar_mascara(m) -> str:
     t = (m or "").strip()
     return t if t else SEM_MASCARA
 
-
 def normalizar_contador(nome: str) -> str:
     return re.sub(r"\s+", " ", (nome or "").strip()).upper()[:60]
-
 
 def validar_lancamento(l: Lancamento) -> str | None:
     """Devolve o motivo da recusa ou None se o lancamento e' valido."""
@@ -127,17 +120,14 @@ def validar_lancamento(l: Lancamento) -> str | None:
         return "Item não cadastrado exige uma descrição."
     return None
 
-
 def converter_data(texto: str) -> datetime:
     """ISO 8601 do celular -> datetime sem fuso (o Oracle guarda TIMESTAMP sem fuso)."""
     t = (texto or "").strip().replace("Z", "")
     d = datetime.fromisoformat(t)
     return d.replace(tzinfo=None)
 
-
 def _outra_contagem(nr: int) -> int | None:
     return {1: 2, 2: 1}.get(nr)  # RF03 so compara 1a com 2a
-
 
 def _conferir_mascara(cur, l: Lancamento, mascara: str) -> str | None:
     """Item configuravel (com mascaras na base) so aceita contagem com uma mascara existente. Item que o servidor
@@ -155,7 +145,6 @@ def _conferir_mascara(cur, l: Lancamento, mascara: str) -> str | None:
     if not com_mascara and mascara != SEM_MASCARA:
         return "Este item não tem máscara."
     return None
-
 
 def processar_lancamento(cur, l: Lancamento, depositos_validos: dict | None = None) -> tuple[str, str | None]:
     """Grava um lancamento. Devolve (status, motivo). status: ok | duplicado | cancelado | rejeitado.
@@ -217,7 +206,6 @@ def processar_lancamento(cur, l: Lancamento, depositos_validos: dict | None = No
     )
     return "ok", None
 
-
 SQL_BASE_ERP = """
 SELECT ie.EMPR_ID, ie.COD_ITEM, i.DESC_TECNICA,
        (SELECT MAX(tm.COD_UNID_MED)
@@ -232,7 +220,6 @@ SELECT ie.EMPR_ID, ie.COD_ITEM, i.DESC_TECNICA,
  WHERE ie.EMPR_ID = :empresa_id AND ie.SIT = 1 AND i.SIT = 1
 """
 
-
 # ---------------------------------------------------------------------------------------------------------------------
 # Depositos reais do ERP (FOCCO3I.TALMOXARIFADOS.COD_ALMOX). O contador nao digita deposito: escolhe de uma lista, e o
 # servidor recusa qualquer um que nao exista (assim "01" e "001" nao viram depositos "diferentes" do "1").
@@ -242,15 +229,12 @@ _DEPOSITOS_TTL_S = 300
 _cache_depositos: dict = {"ts": 0.0, "dados": None}
 _cache_lock = threading.Lock()
 
-
 def deposito_ativo(descricao) -> bool:
     d = (descricao or "").strip().upper().replace(" ", "")
     return not (d.startswith("[INATIVO") or d.startswith("INATIVO") or d.startswith("NAOUSAR"))
 
-
 def _chave_ordem_deposito(codigo: str):
     return (0, int(codigo), codigo) if codigo.isdigit() else (1, 0, codigo)
-
 
 def ler_depositos(db_cursor, forcar: bool = False) -> dict:
     """{empresa_id: {cod_almox: descricao}} so com depositos ativos das empresas do inventario (cache de 5 min)."""
@@ -273,7 +257,6 @@ def ler_depositos(db_cursor, forcar: bool = False) -> dict:
     with _cache_lock:
         _cache_depositos.update(ts=time.time(), dados=dados)
     return dados
-
 
 # Saldo atual por deposito + item + mascara: ultimo ANO_MES de TESTQ por almox+item+mascara, sem saldo zerado
 # (mesma regra de /api/estoque/saldo e das CTEs SLD_ESTQ). Depositos inativos ficam de fora.
@@ -317,7 +300,6 @@ SELECT ie.COD_ITEM, NVL(tm.MASCARA, '-') MASCARA, td.PRI, td.CUSTO
  WHERE td.CUSTO > 0
 """
 
-
 def montar_saldo_e_custo(linhas_saldo, linhas_custo):
     """Linhas do ERP -> ({(item, mascara, deposito): saldo}, {(item, mascara): custo}). Funcao pura (testavel).
     Saldo: soma as duplicidades da chave. Custo: a fonte de menor PRI vence; na mesma fonte, o maior valor."""
@@ -336,7 +318,6 @@ def montar_saldo_e_custo(linhas_saldo, linhas_custo):
             custo[chave] = (int(pri), v)
     return saldo, {k: round(v[1], 4) for k, v in custo.items()}
 
-
 def calcular_kpis(linhas: list) -> dict:
     """Soma linhas de resumo (uma por deposito) e calcula as duas acuracidades. Funcao pura (testavel).
     Acuracidade por itens = itens avaliados cuja contagem final bate com o ERP / itens avaliados.
@@ -350,15 +331,14 @@ def calcular_kpis(linhas: list) -> dict:
             t[c] += float(l.get(c) or 0)
     t["difLiquidaVlr"] = round(t["sobraVlr"] + t["faltaVlr"], 2)
     t["difAbsolutaVlr"] = round(t["sobraVlr"] - t["faltaVlr"], 2)
-    t["acuracidadeItens"] = round(100 * t["iguais"] / t["avaliados"], 2) if t["avaliados"] else None
-    t["acuracidadeValor"] = (round(max(0.0, 100 * (1 - t["difAbsolutaVlr"] / t["valorErpAvaliado"])), 2)
-                             if t["valorErpAvaliado"] else None)
+    acuracidade_itens = round(100 * t["iguais"] / t["avaliados"], 2) if t["avaliados"] else None
+    acuracidade_valor = (round(max(0.0, 100 * (1 - t["difAbsolutaVlr"] / t["valorErpAvaliado"])), 2)
+                         if t["valorErpAvaliado"] else None)
     for c in ("itensErp", "avaliados", "iguais", "aguarda3", "naoContados"):
         t[c] = int(t[c])
     for c in ("valorErp", "sobraVlr", "faltaVlr", "valorErpAvaliado", "naoContadosVlr"):
         t[c] = round(t[c], 2)
-    return t
-
+    return {**t, "acuracidadeItens": acuracidade_itens, "acuracidadeValor": acuracidade_valor}
 
 def registrar(app, *, rota_api, log_evento, db_cursor, obter_conexao_escrita) -> None:
 
@@ -640,7 +620,6 @@ def registrar(app, *, rota_api, log_evento, db_cursor, obter_conexao_escrita) ->
                 "empresas": empresas_nomes, "depositos": depositos_nomes,
                 "saldo": saldo, "kpis": kpis, "porDeposito": resumo_dep,
                 "divergenciasErp": div_erp, "naoContados": nao_contados}
-
 
 def _json(v):
     """Valores do Oracle -> JSON (datas como texto, Decimal como numero)."""

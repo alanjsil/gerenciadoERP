@@ -1,18 +1,14 @@
-// Relatórios > PPCP > Posição das Máquinas: grade Estoque / OF / Vendas / Desejado / Projeção por máquina,
-// com drill por máscara. Estoque só do depósito escolhido (padrão: "Expedição máquinas"); o Desejado é
-// digitado aqui e gravado no servidor (data/calendario-maquinas/<empresa>/desejado.json, com senha).
 window.RelatorioPosicaoMaquinas = (function () {
   "use strict";
   var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
   var M = null;
-  var montado = false;
-  var dados = null; // resposta de /posicao
-  var almoxs = []; // [{id, cod, descricao}]
+  var montado = !1;
+  var dados = null;
+  var almoxs = [];
   var almoxId = "";
-  var expandidos = {}; // cod -> true
+  var expandidos = {};
   var token = 0;
-  var ordenacao = null; // {k, asc}; null = ordem da lista do Calendário de Máquinas
-
+  var ordenacao = null;
   function $(id) {
     return document.getElementById(id);
   }
@@ -41,17 +37,13 @@ window.RelatorioPosicaoMaquinas = (function () {
   function gravarLS(k, v) {
     try {
       window.localStorage.setItem(k, v);
-    } catch (e) {
-      /* sem storage: só não lembra a escolha */
-    }
+    } catch (e) {}
   }
   function feedback(t, erro) {
     var el = $("posmaq-feedback");
     el.textContent = t || "";
     el.style.color = erro ? "var(--red)" : "";
   }
-
-  // ---- carga ----------------------------------------------------------------------------------------
   async function carregarDepositos() {
     var res = await M.fetchComTimeout(API_BASE + "/api/estoque/almoxarifados?empresa_id=" + M.empresaId());
     var j = await res.json();
@@ -62,7 +54,6 @@ window.RelatorioPosicaoMaquinas = (function () {
       return String(a.id) === salvo;
     })[0];
     if (!escolhido) {
-      // padrão: o depósito "Expedição máquinas"
       escolhido = almoxs.filter(function (a) {
         var d = norm(a.descricao);
         return d.indexOf("EXPEDI") >= 0 && d.indexOf("MAQUINA") >= 0;
@@ -84,7 +75,7 @@ window.RelatorioPosicaoMaquinas = (function () {
     if (!almoxId) {
       dados = null;
       desenhar();
-      feedback("Escolha o depósito para ver o estoque.", true);
+      feedback("Escolha o depósito para ver o estoque.", !0);
       return;
     }
     feedback("Carregando…");
@@ -98,11 +89,9 @@ window.RelatorioPosicaoMaquinas = (function () {
       desenhar();
     } catch (e) {
       if (meu !== token) return;
-      feedback("Erro ao carregar: " + e.message, true);
+      feedback("Erro ao carregar: " + e.message, !0);
     }
   }
-
-  // ---- desenho --------------------------------------------------------------------------------------
   function classeProj(v) {
     return v < 0 ? "posmaq-fora" : "posmaq-dentro";
   }
@@ -110,7 +99,6 @@ window.RelatorioPosicaoMaquinas = (function () {
     return '<td class="num posmaq-proj ' + classeProj(v) + '">' + fmt(v) + "</td>";
   }
   function unica(m) {
-    // máquina sem máscaras: a própria linha da máquina é a editável
     return m.mascaras.length === 1 && m.mascaras[0].tmascId === 0;
   }
   function inputDesejado(cod, l) {
@@ -221,16 +209,14 @@ window.RelatorioPosicaoMaquinas = (function () {
       var y = b[k];
       var r;
       if (typeof x === "number" && typeof y === "number") r = x - y;
-      else r = String(x || "").localeCompare(String(y || ""), "pt-BR", { numeric: true });
+      else r = String(x || "").localeCompare(String(y || ""), "pt-BR", { numeric: !0 });
       return asc ? r : -r;
     };
   }
   function chaveMascara(k) {
-    // nas linhas de máscara, "Máquina"/"Descrição" ordenam pelo nome da máscara
     return k === "cod" || k === "descricao" ? "mascara" : k;
   }
   function visiveis() {
-    // Máquina aparece se ela (ou alguma máscara) passa no filtro; aberta, mostra só as máscaras que passam.
     var termo = norm($("posmaq-busca").value.trim());
     var f = predicado();
     var lista = ((dados && dados.maquinas) || [])
@@ -305,7 +291,6 @@ window.RelatorioPosicaoMaquinas = (function () {
         celProj(tot.projecao) +
         "</tr>"
       : '<tr><td colspan="7" class="maq-tabela-vazia">Nenhuma máquina para mostrar.</td></tr>';
-    // conta por máquina+máscara (a máquina pode estar positiva no total e ter uma máscara negativa)
     var linhasTodas = [];
     todas.forEach(function (m) {
       m.mascaras.forEach(function (l) {
@@ -328,8 +313,6 @@ window.RelatorioPosicaoMaquinas = (function () {
       fora +
       "</div></div>";
   }
-
-  // ---- edição do Desejado ---------------------------------------------------------------------------
   function achar(cod, t) {
     var m = ((dados && dados.maquinas) || []).filter(function (x) {
       return x.cod === cod;
@@ -355,7 +338,7 @@ window.RelatorioPosicaoMaquinas = (function () {
       .trim()
       .replace(/\./g, "")
       .replace(",", ".");
-    if (s === "") return { vazio: true };
+    if (s === "") return { vazio: !0 };
     var n = Number(s);
     return isFinite(n) && n >= 0 ? { n: n } : null;
   }
@@ -366,7 +349,7 @@ window.RelatorioPosicaoMaquinas = (function () {
     if (!alvo.l) return;
     var lido = lerNumero(inp.value);
     if (!lido) {
-      feedback("Quantidade inválida em " + cod + ".", true);
+      feedback("Quantidade inválida em " + cod + ".", !0);
       inp.value = alvo.l.desejado ? fmt(alvo.l.desejado) : "";
       return;
     }
@@ -385,14 +368,14 @@ window.RelatorioPosicaoMaquinas = (function () {
         var j = await res.json();
         if (res.status === 401) {
           var e401 = new Error("Senha incorreta.");
-          e401.senhaInvalida = true;
+          e401.senhaInvalida = !0;
           throw e401;
         }
         if (!res.ok) throw new Error((j && j.detail) || "Erro " + res.status);
         return j;
       });
       if (!r) {
-        inp.value = alvo.l.desejado ? fmt(alvo.l.desejado) : ""; // cancelou a senha
+        inp.value = alvo.l.desejado ? fmt(alvo.l.desejado) : "";
         return;
       }
       alvo.l.desejado = novo;
@@ -400,12 +383,10 @@ window.RelatorioPosicaoMaquinas = (function () {
       feedback("");
       desenhar();
     } catch (e) {
-      feedback("Erro ao salvar: " + e.message, true);
+      feedback("Erro ao salvar: " + e.message, !0);
       inp.value = alvo.l.desejado ? fmt(alvo.l.desejado) : "";
     }
   }
-
-  // ---- ciclo de vida --------------------------------------------------------------------------------
   function montar() {
     M = window.Mazi;
     $("posmaq-btnVoltar").addEventListener("click", voltar);
@@ -416,7 +397,6 @@ window.RelatorioPosicaoMaquinas = (function () {
       var th = ev.target.closest("th[data-k]");
       if (!th) return;
       var k = th.getAttribute("data-k");
-      // 1º clique: crescente (texto) ou decrescente (números); 2º inverte; 3º volta à ordem da lista
       var numerica = k !== "cod" && k !== "descricao";
       if (!ordenacao || ordenacao.k !== k) ordenacao = { k: k, asc: !numerica };
       else if (ordenacao.asc === !numerica) ordenacao = { k: k, asc: numerica };
@@ -443,7 +423,7 @@ window.RelatorioPosicaoMaquinas = (function () {
     tb.addEventListener("change", function (ev) {
       if (ev.target.classList.contains("posmaq-input")) gravarDesejado(ev.target);
     });
-    montado = true;
+    montado = !0;
   }
   async function abrir() {
     if (!montado) montar();
@@ -453,7 +433,7 @@ window.RelatorioPosicaoMaquinas = (function () {
     try {
       await carregarDepositos();
     } catch (e) {
-      feedback("Erro ao listar os depósitos: " + e.message, true);
+      feedback("Erro ao listar os depósitos: " + e.message, !0);
       return;
     }
     carregar();

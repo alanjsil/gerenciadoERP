@@ -14,10 +14,7 @@ function el(tag, props, filhos) {
   for (const f of [].concat(filhos || [])) e.append(f);
   return e;
 }
-const fmt = (n) =>
-  n === null || n === undefined
-    ? "—"
-    : Number(n).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+const fmt = (n) => (n === null || n === undefined ? "—" : Number(n).toLocaleString("pt-BR", { maximumFractionDigits: 3 }));
 const fmtR = (n) =>
   n === null || n === undefined
     ? "—"
@@ -37,9 +34,7 @@ const empNome = (id) => {
   return id + (e && e.nome ? " · " + e.nome : "");
 };
 const depLabel = (emp, cod) => {
-  const d = ((dados && dados.depositos) || []).find(
-    (x) => x.empresa === emp && x.codigo === String(cod),
-  );
+  const d = ((dados && dados.depositos) || []).find((x) => x.empresa === emp && x.codigo === String(cod));
   return cod + (d && d.descricao ? " · " + d.descricao : "");
 };
 function cartao(titulo, valor, info, medio, classe) {
@@ -55,9 +50,7 @@ function cartao(titulo, valor, info, medio, classe) {
 const sinal = (n) => (n > 0 ? "pos" : n < 0 ? "neg" : "");
 const comSinal = (n) => (n > 0 ? "+" : "") + fmtR(n);
 function mensagem(alvo, tipo, texto) {
-  alvo.replaceChildren(
-    el("div", { class: "msg " + tipo, textContent: texto }),
-  );
+  alvo.replaceChildren(el("div", { class: "msg " + tipo, textContent: texto }));
 }
 function etiqueta(texto, tipo) {
   return el("span", { class: "etiqueta " + tipo, textContent: texto });
@@ -72,7 +65,10 @@ function textoCelula(c, l) {
 }
 function numeroDe(texto) {
   const n = parseFloat(
-    String(texto).replace(/[^\d,\-\u2212]/g, "").replace("\u2212", "-").replace(",", "."),
+    String(texto)
+      .replace(/[^\d,\-\u2212]/g, "")
+      .replace("\u2212", "-")
+      .replace(",", "."),
   );
   return Number.isNaN(n) ? null : n;
 }
@@ -87,7 +83,8 @@ function ordenar(linhas, col, dir) {
     let r;
     if (col.num) {
       if (a.n === null && b.n === null) r = 0;
-      else if (a.n === null) return 1; // vazios sempre no fim
+      else if (a.n === null)
+        return 1; // vazios sempre no fim
       else if (b.n === null) return -1;
       else r = a.n - b.n;
     } else {
@@ -100,9 +97,7 @@ function ordenar(linhas, col, dir) {
 
 function tabela(alvo, colunas, linhas, vazio) {
   if (!linhas.length) {
-    alvo.replaceChildren(
-      el("div", { class: "vazio", textContent: vazio }),
-    );
+    alvo.replaceChildren(el("div", { class: "vazio", textContent: vazio }));
     return;
   }
   const o = ordens[alvo.id];
@@ -143,13 +138,7 @@ function tabela(alvo, colunas, linhas, vazio) {
           const td = el("td", {
             class: (c.num ? "num " : "") + (c.desc ? "desc" : ""),
           });
-          td.append(
-            v instanceof Node
-              ? v
-              : document.createTextNode(
-                  v === null || v === undefined ? "" : String(v),
-                ),
-          );
+          td.append(v instanceof Node ? v : document.createTextNode(v === null || v === undefined ? "" : String(v)));
           return td;
         }),
       ),
@@ -210,22 +199,11 @@ function desenhar() {
   const base = dados.base;
   $("cartoesBase").replaceChildren(
     ...(base.length
-      ? base.map((b) =>
-          cartao(
-            "Empresa " + empNome(b.empresa),
-            fmt(b.codigos),
-            "códigos · " +
-              fmt(b.linhas) +
-              " linhas · " +
-              fmt(b.comMascara) +
-              " com máscara",
-          ),
-        )
+      ? base.map((b) => cartao("Empresa " + empNome(b.empresa), fmt(b.codigos), "códigos · " + fmt(b.linhas) + " linhas · " + fmt(b.comMascara) + " com máscara"))
       : [
           el("div", {
             class: "msg aviso",
-            textContent:
-              'A base está vazia. Use "Gerar / recarregar base" abaixo.',
+            textContent: 'A base está vazia. Use "Gerar / recarregar base" abaixo.',
           }),
         ]),
   );
@@ -243,41 +221,16 @@ function desenhar() {
   );
   $("cartoesContagem").replaceChildren(
     ...cs.map((c) =>
-      cartao(
-        nomes[c.contagem],
-        fmt(c.itens),
-        "itens contados · " +
-          fmt(c.lancamentos) +
-          " lançamentos · " +
-          fmt(c.pessoas) +
-          " pessoas" +
-          (c.ultimoEnvio ? " · último envio " + c.ultimoEnvio : ""),
-      ),
+      cartao(nomes[c.contagem], fmt(c.itens), "itens contados · " + fmt(c.lancamentos) + " lançamentos · " + fmt(c.pessoas) + " pessoas" + (c.ultimoEnvio ? " · último envio " + c.ultimoEnvio : "")),
     ),
   );
-  $("cartoesContagem").append(
-    cartao(
-      "Cancelados",
-      fmt(dados.cancelados),
-      "lançamentos cancelados (ficam registrados)",
-    ),
-  );
+  $("cartoesContagem").append(cartao("Cancelados", fmt(dados.cancelados), "lançamentos cancelados (ficam registrados)"));
 
-  const mapa = Object.fromEntries(
-    dados.situacao.map((s) => [s.situacao, s.itens]),
-  );
+  const mapa = Object.fromEntries(dados.situacao.map((s) => [s.situacao, s.itens]));
   $("cartoesSituacao").replaceChildren(
     cartao("Conferidos", fmt(mapa["CONFERIDO"] || 0), "1ª = 2ª"),
-    cartao(
-      "Aguardam 3ª contagem",
-      fmt(mapa["AGUARDA 3A"] || 0),
-      "1ª ≠ 2ª, ainda sem 3ª",
-    ),
-    cartao(
-      "Decididos na 3ª",
-      fmt(mapa["DECIDIDO NA 3A"] || 0),
-      "1ª ≠ 2ª, 3ª lançada",
-    ),
+    cartao("Aguardam 3ª contagem", fmt(mapa["AGUARDA 3A"] || 0), "1ª ≠ 2ª, ainda sem 3ª"),
+    cartao("Decididos na 3ª", fmt(mapa["DECIDIDO NA 3A"] || 0), "1ª ≠ 2ª, 3ª lançada"),
   );
 
   montarEmpresas();
@@ -314,9 +267,7 @@ function contem(l, termo, campos) {
 
 function desenharDivergencias() {
   const t = $("filtroDiv").value.trim().toLowerCase();
-  const linhas = dados.divergencias.filter((l) =>
-    contem(l, t, ["codItem", "mascara", "descricao", "deposito"]),
-  );
+  const linhas = dados.divergencias.filter((l) => contem(l, t, ["codItem", "mascara", "descricao", "deposito"]));
   tabela(
     $("tabDivergencias"),
     [
@@ -342,24 +293,17 @@ function desenharDivergencias() {
       },
       {
         titulo: "Situação",
-        valor: (l) =>
-          l.situacao === "AGUARDA 3A"
-            ? etiqueta("Aguarda 3ª", "erro")
-            : etiqueta("Decidido na 3ª", "aviso"),
+        valor: (l) => (l.situacao === "AGUARDA 3A" ? etiqueta("Aguarda 3ª", "erro") : etiqueta("Decidido na 3ª", "aviso")),
       },
     ],
     linhas,
-    dados.divergencias.length
-      ? "Nenhum resultado para o filtro."
-      : "Nenhuma divergência até agora.",
+    dados.divergencias.length ? "Nenhum resultado para o filtro." : "Nenhuma divergência até agora.",
   );
 }
 
 function desenharCorredores() {
   const t = $("filtroCor").value.trim().toLowerCase();
-  const linhas = dados.corredores.filter((l) =>
-    contem(l, t, ["corredor", "deposito", "contador"]),
-  );
+  const linhas = dados.corredores.filter((l) => contem(l, t, ["corredor", "deposito", "contador"]));
   tabela(
     $("tabCorredores"),
     [
@@ -383,16 +327,14 @@ function desenharCorredores() {
 
 // ---- empresas (checkboxes montados com o nome real; o que estava marcado continua marcado) --------------------
 function montarEmpresas() {
-  const lista = (dados.empresas && dados.empresas.length
-    ? dados.empresas
-    : [1, 3, 5].map((id) => ({ id, nome: "" }))
-  ).map((e) => e.id);
-  for (const [alvoId, classe] of [["empsBase", "empB"], ["empsSaldo", "empS"]]) {
+  const lista = (dados.empresas && dados.empresas.length ? dados.empresas : [1, 3, 5].map((id) => ({ id, nome: "" }))).map((e) => e.id);
+  for (const [alvoId, classe] of [
+    ["empsBase", "empB"],
+    ["empsSaldo", "empS"],
+  ]) {
     const alvo = $(alvoId);
     if (alvo.dataset.pronto === lista.join(",")) continue;
-    const marcadas = new Set(
-      [...alvo.querySelectorAll("input:checked")].map((c) => Number(c.value)),
-    );
+    const marcadas = new Set([...alvo.querySelectorAll("input:checked")].map((c) => Number(c.value)));
     const primeira = !alvo.dataset.pronto;
     alvo.replaceChildren(
       ...lista.map((id) =>
@@ -410,33 +352,18 @@ function montarEmpresas() {
     alvo.dataset.pronto = lista.join(",");
   }
 }
-const marcadas = (classe) =>
-  [...document.querySelectorAll("." + classe + ":checked")].map((c) =>
-    Number(c.value),
-  );
+const marcadas = (classe) => [...document.querySelectorAll("." + classe + ":checked")].map((c) => Number(c.value));
 
 // ---- saldo congelado ------------------------------------------------------------------------------------------
 function desenharSaldo() {
   const lista = dados.saldo || [];
   $("cartoesSaldo").replaceChildren(
     ...(lista.length
-      ? lista.map((x) =>
-          cartao(
-            "Empresa " + empNome(x.empresa),
-            fmt(x.linhas),
-            "linhas de saldo · congelado em " +
-              x.congeladoEm +
-              " · " +
-              fmt(x.itensComCusto) +
-              " itens da base com custo",
-            true,
-          ),
-        )
+      ? lista.map((x) => cartao("Empresa " + empNome(x.empresa), fmt(x.linhas), "linhas de saldo · congelado em " + x.congeladoEm + " · " + fmt(x.itensComCusto) + " itens da base com custo", true))
       : [
           el("div", {
             class: "msg aviso",
-            textContent:
-              "O saldo do ERP ainda não foi congelado: acuracidade e diferença em R$ aparecem depois que isso for feito.",
+            textContent: "O saldo do ERP ainda não foi congelado: acuracidade e diferença em R$ aparecem depois que isso for feito.",
           }),
         ]),
   );
@@ -465,13 +392,7 @@ const COLUNAS_KPI = [
 function desenharErp() {
   const k = dados.kpis || {};
   if (!k.total) {
-    mensagem(
-      $("msgErp"),
-      "aviso",
-      (dados.saldo || []).length
-        ? "Sem itens para comparar ainda."
-        : "Congele o saldo do ERP (acima) para ver acuracidade e diferença em valor.",
-    );
+    mensagem($("msgErp"), "aviso", (dados.saldo || []).length ? "Sem itens para comparar ainda." : "Congele o saldo do ERP (acima) para ver acuracidade e diferença em valor.");
     $("cartoesErp").replaceChildren();
     $("tabEmpresa").replaceChildren();
     $("tabDeposito").replaceChildren();
@@ -499,19 +420,10 @@ function desenharErp() {
     cartao("Não contados", fmt(t.naoContados), fmtR(t.naoContadosVlr) + " em estoque no ERP", true),
     cartao("Valor do estoque (ERP)", fmtR(t.valorErp), fmt(t.itensErp) + " itens com saldo", true),
   );
-  tabela(
-    $("tabEmpresa"),
-    [{ titulo: "Empresa", valor: (l) => empNome(l.empresa) }, ...COLUNAS_KPI],
-    k.porEmpresa,
-    "Sem dados.",
-  );
+  tabela($("tabEmpresa"), [{ titulo: "Empresa", valor: (l) => empNome(l.empresa) }, ...COLUNAS_KPI], k.porEmpresa, "Sem dados.");
   tabela(
     $("tabDeposito"),
-    [
-      { titulo: "Empresa", valor: (l) => empNome(l.empresa) },
-      { titulo: "Depósito", valor: (l) => depLabel(l.empresa, l.deposito) },
-      ...COLUNAS_KPI,
-    ],
+    [{ titulo: "Empresa", valor: (l) => empNome(l.empresa) }, { titulo: "Depósito", valor: (l) => depLabel(l.empresa, l.deposito) }, ...COLUNAS_KPI],
     dados.porDeposito,
     "Sem dados.",
   );
@@ -535,14 +447,11 @@ function desenharErp() {
 
 function linhasDifErp() {
   const t = $("filtroErp").value.trim().toLowerCase();
-  return dados.divergenciasErp.filter((l) =>
-    contem(l, t, ["codItem", "mascara", "descricao", "deposito"]),
-  );
+  return dados.divergenciasErp.filter((l) => contem(l, t, ["codItem", "mascara", "descricao", "deposito"]));
 }
 function desenharDifErp() {
   const linhas = linhasDifErp();
-  $("infoErp").textContent =
-    "mostrando " + linhas.length + " de " + dados.divergenciasErp.length + " (máx. 500, por valor)";
+  $("infoErp").textContent = "mostrando " + linhas.length + " de " + dados.divergenciasErp.length + " (máx. 500, por valor)";
   tabela(
     $("tabDivErp"),
     [
@@ -579,7 +488,19 @@ function baixarCsvErp() {
   const num = (n) => String(n ?? "").replace(".", ",");
   const txt = (v) => '"' + String(v ?? "").replace(/"/g, '""') + '"';
   const linhas = linhasDifErp().map((l) =>
-    [txt(l.empresa), txt(depLabel(l.empresa, l.deposito)), txt(l.codItem), txt(l.mascara === "-" ? "" : l.mascara), txt(l.descricao), num(l.sldErp), num(l.qtdFinal), num(l.difQtd), num(l.custo), num(l.difVlr), txt(l.situacao)].join(";"),
+    [
+      txt(l.empresa),
+      txt(depLabel(l.empresa, l.deposito)),
+      txt(l.codItem),
+      txt(l.mascara === "-" ? "" : l.mascara),
+      txt(l.descricao),
+      num(l.sldErp),
+      num(l.qtdFinal),
+      num(l.difQtd),
+      num(l.custo),
+      num(l.difVlr),
+      txt(l.situacao),
+    ].join(";"),
   );
   const blob = new Blob(["\ufeff" + [cab.join(";"), ...linhas].join("\r\n")], { type: "text/csv;charset=utf-8" });
   const a = el("a", { href: URL.createObjectURL(blob), download: "inventario-diferencas-erp.csv" });
@@ -608,46 +529,17 @@ $("filtroCor").oninput = () => dados && desenharCorredores();
 
 $("gerar").onclick = async () => {
   const empresas = marcadas("empB");
-  if (!empresas.length)
-    return mensagem(
-      $("msgBase"),
-      "aviso",
-      "Marque ao menos uma empresa.",
-    );
-  if (
-    !confirm(
-      "Recarregar a base de itens das empresas " +
-        empresas.join(", ") +
-        "?\nAs contagens já lançadas não são alteradas.",
-    )
-  )
-    return;
+  if (!empresas.length) return mensagem($("msgBase"), "aviso", "Marque ao menos uma empresa.");
+  if (!confirm("Recarregar a base de itens das empresas " + empresas.join(", ") + "?\nAs contagens já lançadas não são alteradas.")) return;
   $("gerar").disabled = true;
-  mensagem(
-    $("msgBase"),
-    "info",
-    "Lendo o ERP e gravando a base... pode levar alguns minutos.",
-  );
+  mensagem($("msgBase"), "info", "Lendo o ERP e gravando a base... pode levar alguns minutos.");
   try {
     const r = await api("/api/inventario/base/gerar", {
       method: "POST",
       body: JSON.stringify({ empresas }),
     });
-    const partes = Object.entries(r.itensPorEmpresa).map(
-      ([e, v]) =>
-        "empresa " +
-        e +
-        ": " +
-        fmt(v.codigos) +
-        " códigos (" +
-        fmt(v.comMascara) +
-        " máscaras)",
-    );
-    mensagem(
-      $("msgBase"),
-      "ok",
-      "Base carregada — " + partes.join(" · "),
-    );
+    const partes = Object.entries(r.itensPorEmpresa).map(([e, v]) => "empresa " + e + ": " + fmt(v.codigos) + " códigos (" + fmt(v.comMascara) + " máscaras)");
+    mensagem($("msgBase"), "ok", "Base carregada — " + partes.join(" · "));
     atualizar();
   } catch (e) {
     mensagem($("msgBase"), "erro", "Falha ao gerar a base: " + e.message);
@@ -658,16 +550,8 @@ $("gerar").onclick = async () => {
 
 $("congelar").onclick = async () => {
   const empresas = marcadas("empS");
-  if (!empresas.length)
-    return mensagem($("msgSaldo"), "aviso", "Marque ao menos uma empresa.");
-  if (
-    !confirm(
-      "Congelar o saldo e o custo do ERP das empresas " +
-        empresas.join(", ") +
-        "?\nConfirme que o ERP está PARADO. Substitui o retrato anterior (as contagens não são alteradas).",
-    )
-  )
-    return;
+  if (!empresas.length) return mensagem($("msgSaldo"), "aviso", "Marque ao menos uma empresa.");
+  if (!confirm("Congelar o saldo e o custo do ERP das empresas " + empresas.join(", ") + "?\nConfirme que o ERP está PARADO. Substitui o retrato anterior (as contagens não são alteradas).")) return;
   $("congelar").disabled = true;
   mensagem($("msgSaldo"), "info", "Lendo saldo e custo no ERP... pode levar alguns minutos.");
   try {
@@ -676,10 +560,13 @@ $("congelar").onclick = async () => {
       body: JSON.stringify({ empresas }),
     });
     const partes = Object.entries(r.saldoPorEmpresa).map(
-      ([e, v]) =>
-        "empresa " + e + ": " + fmt(v.linhas) + " linhas em " + fmt(v.depositos) + " depósitos, " + fmt(v.itens) + " itens (" + fmt(v.semCusto) + " sem custo)",
+      ([e, v]) => "empresa " + e + ": " + fmt(v.linhas) + " linhas em " + fmt(v.depositos) + " depósitos, " + fmt(v.itens) + " itens (" + fmt(v.semCusto) + " sem custo)",
     );
-    mensagem($("msgSaldo"), r.saldoPorEmpresa && Object.values(r.saldoPorEmpresa).some((v) => v.semCusto) ? "aviso" : "ok", "Saldo congelado — " + partes.join(" · ") + ". Item sem custo entra com R$ 0,00 na diferença.");
+    mensagem(
+      $("msgSaldo"),
+      r.saldoPorEmpresa && Object.values(r.saldoPorEmpresa).some((v) => v.semCusto) ? "aviso" : "ok",
+      "Saldo congelado — " + partes.join(" · ") + ". Item sem custo entra com R$ 0,00 na diferença.",
+    );
     atualizar();
   } catch (e) {
     mensagem($("msgSaldo"), "erro", "Falha ao congelar o saldo: " + e.message);

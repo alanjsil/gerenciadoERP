@@ -1,41 +1,17 @@
 <!-- Modal de login do Focco (js/login-focco.js carrega este trecho na primeira vez que precisa dele). -->
 <div class="modal-overlay" id="focco-modalLogin">
   <div class="modal-box modal-senha">
-    <button class="modal-close" id="focco-fecharLogin" type="button">
-      &times;
-    </button>
+    <button class="modal-close" id="focco-fecharLogin" type="button">&times;</button>
     <div class="modal-senha-icone">
       <i class="fa-solid fa-user-lock"></i>
     </div>
     <h2 id="focco-loginTitulo">Login do Focco</h2>
-    <p class="modal-senha-texto" id="focco-loginTexto">
-      Entre com seu usuário e senha do FoccoERP.
-    </p>
+    <p class="modal-senha-texto" id="focco-loginTexto">Entre com seu usuário e senha do FoccoERP.</p>
     <form id="focco-formLogin" autocomplete="off">
-      <input
-        type="text"
-        id="focco-usuario"
-        class="modal-senha-input"
-        placeholder="Usuário"
-        autocomplete="username"
-        maxlength="20"
-      />
-      <input
-        type="password"
-        id="focco-senha"
-        class="modal-senha-input"
-        placeholder="Senha"
-        autocomplete="current-password"
-        maxlength="100"
-      />
+      <input type="text" id="focco-usuario" class="modal-senha-input" placeholder="Usuário" autocomplete="username" maxlength="20" />
+      <input type="password" id="focco-senha" class="modal-senha-input" placeholder="Senha" autocomplete="current-password" maxlength="100" />
       <span id="focco-loginErro" class="modal-senha-erro"></span>
-      <button
-        class="btn-salvar modal-senha-btn"
-        id="focco-btnEntrar"
-        type="submit"
-      >
-        <i class="fa-solid fa-right-to-bracket"></i> Entrar
-      </button>
+      <button class="btn-salvar modal-senha-btn" id="focco-btnEntrar" type="submit"><i class="fa-solid fa-right-to-bracket"></i> Entrar</button>
     </form>
   </div>
 </div>

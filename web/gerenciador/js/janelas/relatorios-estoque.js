@@ -377,7 +377,9 @@ window.RelatorioEstoque = (function () {
     return '<div class="est-dica est-conclusao" style="font-size:1rem;line-height:1.5;border-left:4px solid var(--accent);padding:10px 14px;margin-bottom:12px">' + html + "</div>";
   }
   function maisDetalhes(titulo, corpo) {
-    return '<details class="est-mais" style="margin:8px 0 12px"><summary style="cursor:pointer;color:var(--text2)">' + esc(titulo) + '</summary><div style="margin-top:8px">' + corpo + "</div></details>";
+    return (
+      '<details class="est-mais" style="margin:8px 0 12px"><summary style="cursor:pointer;color:var(--text2)">' + esc(titulo) + '</summary><div style="margin-top:8px">' + corpo + "</div></details>"
+    );
   }
   function kpi(titulo, valor, cls, sub, aj) {
     return (
@@ -504,16 +506,40 @@ window.RelatorioEstoque = (function () {
           ". Para saber <b>o que está sobrando</b>, veja a aba <i>O que está sobrando?</i>",
       ) +
       '<div class="est-kpis">' +
-      kpi("Estoque de materiais - atual", brl(c.EST_ATUAL), "", '<span class="' + (v > 0 ? "est-neg" : "est-pos") + '">' + (v > 0 ? "+" : "") + esc(brl(v)) + " (" + (v > 0 ? "+" : "") + esc(pct(varPct)) + ") desde o início do período</span>", "Valor em R$ do que foi comprado para produzir: matéria-prima, material direto, embalagem e consumo.") +
-      kpi("Estoque de materiais - início", brl(c.EST_INI), "", "em " + esc(dataBR(S.meta.dt_ini)) + " | " + esc(pct((100 * c.EST_INI) / (t.EST_INI || 1))) + " do total da época", "Mesmo cálculo, na data inicial do período, para comparar.") +
-      kpi("Estoque total (todas as classes)", brl(t.EST_ATUAL), "", "materiais = " + esc(pct((100 * c.EST_ATUAL) / (t.EST_ATUAL || 1))) + " do total | início " + esc(brl(t.EST_INI)), "Soma de todas as classes, incluindo produto acabado e em elaboração.") +
+      kpi(
+        "Estoque de materiais - atual",
+        brl(c.EST_ATUAL),
+        "",
+        '<span class="' + (v > 0 ? "est-neg" : "est-pos") + '">' + (v > 0 ? "+" : "") + esc(brl(v)) + " (" + (v > 0 ? "+" : "") + esc(pct(varPct)) + ") desde o início do período</span>",
+        "Valor em R$ do que foi comprado para produzir: matéria-prima, material direto, embalagem e consumo.",
+      ) +
+      kpi(
+        "Estoque de materiais - início",
+        brl(c.EST_INI),
+        "",
+        "em " + esc(dataBR(S.meta.dt_ini)) + " | " + esc(pct((100 * c.EST_INI) / (t.EST_INI || 1))) + " do total da época",
+        "Mesmo cálculo, na data inicial do período, para comparar.",
+      ) +
+      kpi(
+        "Estoque total (todas as classes)",
+        brl(t.EST_ATUAL),
+        "",
+        "materiais = " + esc(pct((100 * c.EST_ATUAL) / (t.EST_ATUAL || 1))) + " do total | início " + esc(brl(t.EST_INI)),
+        "Soma de todas as classes, incluindo produto acabado e em elaboração.",
+      ) +
       "</div>" +
       maisDetalhes(
         "Ver mais detalhes (efeito quantidade/preço e depósito 900)",
         '<div class="est-kpis">' +
           kpi("Efeito quantidade", brl(c.EF_QTDE), "", esc(pct((100 * c.EF_QTDE) / (c.EST_INI || 1))) + " do estoque inicial", "Quanto da variação do estoque veio de ter mais ou menos unidades.") +
           kpi("Efeito preço", brl(c.EF_PRECO), "", esc(pct((100 * c.EF_PRECO) / (c.EST_INI || 1))) + " do estoque inicial", "Quanto da variação do estoque veio de mudança de preço dos itens.") +
-          kpi("Depósito 900 (já incluído no total)", brl(t.DEP_900), "", esc(pct((100 * t.DEP_900) / (t.EST_ATUAL || 1))) + " do total | posição atual", "Valor que está no depósito 900. Já faz parte do estoque total, não é somado a ele.") +
+          kpi(
+            "Depósito 900 (já incluído no total)",
+            brl(t.DEP_900),
+            "",
+            esc(pct((100 * t.DEP_900) / (t.EST_ATUAL || 1))) + " do total | posição atual",
+            "Valor que está no depósito 900. Já faz parte do estoque total, não é somado a ele.",
+          ) +
           "</div>",
       ) +
       '<div class="est-grid">' +
@@ -963,18 +989,52 @@ window.RelatorioEstoque = (function () {
           "<li><b>Compras que o estoque já cobria:</b> revisar lote mínimo e ponto de pedido dos itens com maior valor, para não repetir a compra.</li></ul></div>",
       ) +
       '<div class="est-kpis">' +
-      kpi("Sem movimento há mais de " + num(meta.limite) + " dias", brl(c.PARADO), "est-kpi-verm", esc(pct(pctPar)) + " do estoque | início " + esc(brl(c.PARADO_INI)), "Itens com saldo que não tiveram nenhuma saída (consumo ou venda) no prazo indicado. Dinheiro parado na prateleira.") +
-      kpi("Além do necessário (mais de " + num(meta.cobertura) + " meses de consumo)", brl(c.EXCESSO), "est-kpi-lar", esc(pct((100 * c.EXCESSO) / (c.EST_ATUAL || 1))) + " do estoque | só itens que ainda são usados", "Parte do saldo que passa do consumo médio mensal x meses de cobertura. Vale só para itens que ainda giram.") +
-      kpi("Compras que o estoque já cobria (90 dias)", brl(c.EVIT_90), "est-kpi-verm", esc(pct((100 * c.EVIT_90) / (c.AVAL_90 || 1))) + " dos " + esc(brl(c.AVAL_90)) + " comprados e avaliados", "Compras (notas de entrada) feitas quando o saldo já era suficiente para os 90 dias seguintes de consumo. Ou seja, poderiam ter sido evitadas.") +
+      kpi(
+        "Sem movimento há mais de " + num(meta.limite) + " dias",
+        brl(c.PARADO),
+        "est-kpi-verm",
+        esc(pct(pctPar)) + " do estoque | início " + esc(brl(c.PARADO_INI)),
+        "Itens com saldo que não tiveram nenhuma saída (consumo ou venda) no prazo indicado. Dinheiro parado na prateleira.",
+      ) +
+      kpi(
+        "Além do necessário (mais de " + num(meta.cobertura) + " meses de consumo)",
+        brl(c.EXCESSO),
+        "est-kpi-lar",
+        esc(pct((100 * c.EXCESSO) / (c.EST_ATUAL || 1))) + " do estoque | só itens que ainda são usados",
+        "Parte do saldo que passa do consumo médio mensal x meses de cobertura. Vale só para itens que ainda giram.",
+      ) +
+      kpi(
+        "Compras que o estoque já cobria (90 dias)",
+        brl(c.EVIT_90),
+        "est-kpi-verm",
+        esc(pct((100 * c.EVIT_90) / (c.AVAL_90 || 1))) + " dos " + esc(brl(c.AVAL_90)) + " comprados e avaliados",
+        "Compras (notas de entrada) feitas quando o saldo já era suficiente para os 90 dias seguintes de consumo. Ou seja, poderiam ter sido evitadas.",
+      ) +
       "</div>" +
       maisDetalhes(
         "Ver mais detalhes (180 dias e compras do período)",
         '<div class="est-kpis">' +
-          kpi("Compras que o estoque já cobria (180 dias)", brl(c.EVIT_180), "est-kpi-verm", esc(pct((100 * c.EVIT_180) / (c.COMPRAS || 1))) + " das compras do período", "Mesmo critério, olhando os 180 dias seguintes.") +
-          kpi("Compras no período", brl(c.COMPRAS), "", "Saídas " + esc(brl(c.SAIDAS)) + " | compras = " + esc(pct((100 * c.COMPRAS) / (c.SAIDAS || 1))) + " das saídas", "Total comprado no período e total que saiu do estoque.") +
+          kpi(
+            "Compras que o estoque já cobria (180 dias)",
+            brl(c.EVIT_180),
+            "est-kpi-verm",
+            esc(pct((100 * c.EVIT_180) / (c.COMPRAS || 1))) + " das compras do período",
+            "Mesmo critério, olhando os 180 dias seguintes.",
+          ) +
+          kpi(
+            "Compras no período",
+            brl(c.COMPRAS),
+            "",
+            "Saídas " + esc(brl(c.SAIDAS)) + " | compras = " + esc(pct((100 * c.COMPRAS) / (c.SAIDAS || 1))) + " das saídas",
+            "Total comprado no período e total que saiu do estoque.",
+          ) +
           "</div>",
       ) +
-      '<div class="est-box est-box-cheio"><h3><i class="fa-solid fa-list-check"></i> Itens para agir primeiro (compráveis)' + ajuda("Os itens de maior valor parado ou em excesso, com a ação sugerida. Clique em uma linha para ver o histórico do item.") + '</h3><div id="estoque-acoes">' + blocoCarregando("Buscando os itens de maior valor...") + "</div></div>" +
+      '<div class="est-box est-box-cheio"><h3><i class="fa-solid fa-list-check"></i> Itens para agir primeiro (compráveis)' +
+      ajuda("Os itens de maior valor parado ou em excesso, com a ação sugerida. Clique em uma linha para ver o histórico do item.") +
+      '</h3><div id="estoque-acoes">' +
+      blocoCarregando("Buscando os itens de maior valor...") +
+      "</div></div>" +
       '<div class="est-grid">' +
       box("Parado e excesso por classe", "fa-triangle-exclamation", canvas("estoque-cPE", "Parado e excesso por classe"), "(clique para ver os itens)") +
       box("Idade do estoque: início x atual", "fa-calendar-days", canvas("estoque-cIdade2", "Idade do estoque no início e atual"), "(clique na faixa)") +
@@ -1218,7 +1278,13 @@ window.RelatorioEstoque = (function () {
     var kpis =
       kpi("Faturado (12 meses)", brl(tf), "est-kpi-verde", "", "Total faturado nos últimos 12 meses.") +
       kpi("Compras de materiais (12 meses)", brl(tc), "", "", "Compras de matéria-prima, material direto, embalagem e consumo.") +
-      kpi("Compras de materiais / Faturado", pct((100 * tc) / (tf || 1)), "est-kpi-lar", "de cada R$ 100 faturados, R$ " + esc(fmt2((100 * tc) / (tf || 1))) + " foram para compras", "Quanto se compra de material para cada real faturado. Quanto menor, melhor.") +
+      kpi(
+        "Compras de materiais / Faturado",
+        pct((100 * tc) / (tf || 1)),
+        "est-kpi-lar",
+        "de cada R$ 100 faturados, R$ " + esc(fmt2((100 * tc) / (tf || 1))) + " foram para compras",
+        "Quanto se compra de material para cada real faturado. Quanto menor, melhor.",
+      ) +
       kpi("Só matéria-prima / Faturado", pct((100 * tmp) / (tf || 1)), "est-kpi-lar", "", "Mesma conta, só com matéria-prima.");
     var fechados = m.filter(function (x) {
       return !x.parcial && x.faturado;
@@ -1234,7 +1300,13 @@ window.RelatorioEstoque = (function () {
         "</b>: <b>" +
         esc(pct((100 * tc) / (tf || 1))) +
         "</b> do faturamento virou compra." +
-        (piorMes ? " O mês em que mais se comprou em relação ao faturado foi <b>" + esc(mesBR(piorMes.mes)) + "</b> (" + esc(pct((100 * somaCompraveis(piorMes)) / piorMes.faturado)) + "). Clique no mês nos gráficos para ver o que foi comprado." : ""),
+        (piorMes
+          ? " O mês em que mais se comprou em relação ao faturado foi <b>" +
+            esc(mesBR(piorMes.mes)) +
+            "</b> (" +
+            esc(pct((100 * somaCompraveis(piorMes)) / piorMes.faturado)) +
+            "). Clique no mês nos gráficos para ver o que foi comprado."
+          : ""),
     );
     var cabTab = [{ t: "Mês", l: !0 }, { t: "Faturado" }, { t: "MP" }, { t: "MD" }, { t: "EMB" }, { t: "CONS" }, { t: "Total materiais" }, { t: "MP/Fat." }, { t: "Materiais/Fat." }];
     var linhasTab = m.map(function (x) {

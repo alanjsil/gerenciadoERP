@@ -1,18 +1,13 @@
-// Janela Análise de Ordens (menu, entre Estoque e Pedidos de Venda): ordens abertas até uma data, com o semáforo de material dos
-// itens fabricados (F) e comprados (C) e a classificação Completa / Quase / Incompleta.
-// Fonte: GET /api/ppcp/analise-ordens (mesma regra de MAZ_RET_SIT_DEM_ORD_FC do ERP, calculada em lote);
-// o detalhe por demanda vem de /api/ppcp/ordem-demandas.
 window.Janelas = window.Janelas || {};
 window.Janelas.analiseordens = (function () {
   "use strict";
   var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
-  var QUASE_MAX = 3; // até este nº de demandas sem estoque a ordem ainda é "quase completa"
+  var QUASE_MAX = 3;
   var M = null;
-  var dados = null; // resposta de /analise-ordens
+  var dados = null;
   var token = 0;
-  var ordenacao = null; // {k, asc}
+  var ordenacao = null;
   var SIT_NOME = { 0: "Sem demanda", 1: "Estoque cobre", 2: "OFs cobrem", 3: "Nada cobre" };
-
   function $(id) {
     return document.getElementById(id);
   }
@@ -34,14 +29,11 @@ window.Janelas.analiseordens = (function () {
     el.style.color = erro ? "var(--red)" : "";
   }
   function classificar(o) {
-    // pendências = demandas que o estoque NÃO cobre (cobertas só por OF ou sem cobertura)
     var pend = o.demOf + o.demFalta;
     if (pend === 0) return "completa";
     return pend <= QUASE_MAX ? "quase" : "incompleta";
   }
   var CLASSE_NOME = { completa: "Completa", quase: "Quase", incompleta: "Incompleta" };
-
-  // ---- carga ----------------------------------------------------------------------------------------
   function montarUrl() {
     var p = ["empresa_id=" + M.empresaId()];
     var add = function (k, v) {
@@ -55,7 +47,7 @@ window.Janelas.analiseordens = (function () {
   async function carregar() {
     var meu = ++token;
     feedback("Analisando… (pode levar alguns segundos)");
-    $("anord-btnAnalisar").disabled = true;
+    $("anord-btnAnalisar").disabled = !0;
     try {
       var res = await M.fetchComTimeout(montarUrl(), { timeoutMs: 180000 });
       var j = await res.json();
@@ -69,13 +61,11 @@ window.Janelas.analiseordens = (function () {
       desenhar();
     } catch (e) {
       if (meu !== token) return;
-      feedback("Erro ao carregar: " + e.message, true);
+      feedback("Erro ao carregar: " + e.message, !0);
     } finally {
-      if (meu === token) $("anord-btnAnalisar").disabled = false;
+      if (meu === token) $("anord-btnAnalisar").disabled = !1;
     }
   }
-
-  // ---- desenho --------------------------------------------------------------------------------------
   function bolinha(sit, tp) {
     return '<span class="anord-sem anord-sem-' + sit + '" title="' + esc(tp + ": " + SIT_NOME[sit]) + '"></span>';
   }
@@ -83,8 +73,8 @@ window.Janelas.analiseordens = (function () {
     var termo = norm($("anord-busca").value.trim());
     var cl = $("anord-classe").value;
     var lista = ((dados && dados.ordens) || []).filter(function (o) {
-      if (cl && classificar(o) !== cl) return false;
-      if (!termo) return true;
+      if (cl && classificar(o) !== cl) return !1;
+      if (!termo) return !0;
       return norm([o.numOrdem, o.codItem, o.descricao, o.mascara].join(" ")).indexOf(termo) >= 0;
     });
     if (ordenacao) {
@@ -92,7 +82,7 @@ window.Janelas.analiseordens = (function () {
       lista.sort(function (a, b) {
         var x = k === "classe" ? classificar(a) : a[k];
         var y = k === "classe" ? classificar(b) : b[k];
-        var r = typeof x === "number" && typeof y === "number" ? x - y : String(x || "").localeCompare(String(y || ""), "pt-BR", { numeric: true });
+        var r = typeof x === "number" && typeof y === "number" ? x - y : String(x || "").localeCompare(String(y || ""), "pt-BR", { numeric: !0 });
         return ordenacao.asc ? r : -r;
       });
     }
@@ -202,11 +192,9 @@ window.Janelas.analiseordens = (function () {
       conta.incompleta +
       "</div></div>";
   }
-
-  // ---- detalhe das demandas -------------------------------------------------------------------------
-  var selNum = null; // ordem selecionada (1º clique); o 2º clique abre o modal
-  var det = null; // {cab, columns, rows}
-  var detOrd = null; // {i, asc}
+  var selNum = null;
+  var det = null;
+  var detOrd = null;
   function textoPossivel(cab) {
     if (cab.possivel === undefined || cab.possivel === null) return "";
     var n = Number(cab.possivel);
@@ -236,7 +224,7 @@ window.Janelas.analiseordens = (function () {
         if (x === null || x === undefined || x === "") r = y === null || y === undefined || y === "" ? 0 : -1;
         else if (y === null || y === undefined || y === "") r = 1;
         else if (typeof x === "number" && typeof y === "number") r = x - y;
-        else r = String(x).localeCompare(String(y), "pt-BR", { numeric: true });
+        else r = String(x).localeCompare(String(y), "pt-BR", { numeric: !0 });
         return detOrd.asc ? r : -r;
       });
     }
@@ -282,8 +270,8 @@ window.Janelas.analiseordens = (function () {
       var th = ev.target.closest("th[data-i]");
       if (!th) return;
       var i = Number(th.getAttribute("data-i"));
-      if (!detOrd || detOrd.i !== i) detOrd = { i: i, asc: true };
-      else if (detOrd.asc) detOrd = { i: i, asc: false };
+      if (!detOrd || detOrd.i !== i) detOrd = { i: i, asc: !0 };
+      else if (detOrd.asc) detOrd = { i: i, asc: !1 };
       else detOrd = null;
       desenharDetalhe();
     });
@@ -291,8 +279,6 @@ window.Janelas.analiseordens = (function () {
   function fecharDetalhe() {
     $("anord-detalhe").classList.remove("show");
   }
-  // Etiquetas da OF (uma por componente, com QR para baixa pelo APK): página própria, em outra aba, por causa
-  // do @page/@media print de etiqueta, que não pode valer para o resto do app.
   function abrirEtiquetas(num) {
     if (!num) return;
     window.open(API_BASE + "/etiquetas?ordem=" + encodeURIComponent(num) + "&empresa_id=" + encodeURIComponent(M.empresaId()), "_blank", "noopener");
@@ -316,8 +302,6 @@ window.Janelas.analiseordens = (function () {
       $("anord-fechar").addEventListener("click", fecharDetalhe);
     }
   }
-
-  // ---- ciclo de vida --------------------------------------------------------------------------------
   function montar() {
     M = window.Mazi;
     $("anord-btnAnalisar").addEventListener("click", carregar);
@@ -332,8 +316,8 @@ window.Janelas.analiseordens = (function () {
       var th = ev.target.closest("th[data-k]");
       if (!th) return;
       var k = th.getAttribute("data-k");
-      if (!ordenacao || ordenacao.k !== k) ordenacao = { k: k, asc: true };
-      else if (ordenacao.asc) ordenacao = { k: k, asc: false };
+      if (!ordenacao || ordenacao.k !== k) ordenacao = { k: k, asc: !0 };
+      else if (ordenacao.asc) ordenacao = { k: k, asc: !1 };
       else ordenacao = null;
       desenhar();
     });
@@ -341,19 +325,19 @@ window.Janelas.analiseordens = (function () {
       var tr = ev.target.closest("tr.anord-linha");
       if (!tr) return;
       var num = tr.getAttribute("data-num");
-      if (num === selNum) return abrirDetalhe(num); // 2º clique na mesma linha
-      selNum = num; // 1º clique: só seleciona
+      if (num === selNum) return abrirDetalhe(num);
+      selNum = num;
       var ant = $("anord-tbody").querySelector("tr.anord-linha-sel");
       if (ant) ant.classList.remove("anord-linha-sel");
       tr.classList.add("anord-linha-sel");
-      $("anord-btnEtiquetas").disabled = false;
+      $("anord-btnEtiquetas").disabled = !1;
       $("anord-btnEtiquetas").title = "Etiquetas da OF " + num;
     });
     $("anord-btnEtiquetas").addEventListener("click", function () {
       abrirEtiquetas(selNum);
     });
     $("anord-detalhe").addEventListener("click", function (ev) {
-      if (ev.target === this) fecharDetalhe(); // clique no fundo escuro
+      if (ev.target === this) fecharDetalhe();
     });
     document.addEventListener("keydown", function (ev) {
       if (ev.key === "Escape") fecharDetalhe();
@@ -365,7 +349,7 @@ window.Janelas.analiseordens = (function () {
   }
   function desativar() {
     token++;
-    $("anord-btnAnalisar").disabled = false;
+    $("anord-btnAnalisar").disabled = !1;
   }
   return { montar: montar, ativar: ativar, desativar: desativar };
 })();

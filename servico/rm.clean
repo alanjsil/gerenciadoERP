@@ -11,3 +11,10 @@ tests\__snapshots__
 tests\__pycache__
 backups/
 .playwright-mcp/
+apk-baixa\.gradle
+apk-baixa\.kotlin
+apk-baixa\build
+apk-contagem\.gradle
+apk-contagem\.kotlin
+apk-contagem\build
+backend\__pycache__

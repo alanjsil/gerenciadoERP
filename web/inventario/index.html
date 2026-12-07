@@ -10,30 +10,18 @@
   <body>
     <header>
       <h1>Inventário — painel do responsável</h1>
-      <span id="estado"
-        ><span class="ponto" id="ponto"></span
-        ><span id="textoEstado">informe a senha</span></span
-      >
-      <input
-        id="senha"
-        type="password"
-        placeholder="Senha do responsável"
-        autocomplete="current-password"
-      />
+      <span id="estado"><span class="ponto" id="ponto"></span><span id="textoEstado">informe a senha</span></span>
+      <input id="senha" type="password" placeholder="Senha do responsável" autocomplete="current-password" />
       <button id="entrar">Entrar</button>
       <a href="/inventario/corredores" target="_blank" style="font-size: 13px; margin-left: 8px" title="Gera e imprime as folhas com QR para colar nas prateleiras">Gerar QR dos corredores</a>
-      <label
-        style="font-size: 13px"
-        title="O painel se atualiza sozinho a cada 10 s. Marque para congelar a tela (por exemplo, para analisar uma tabela sem ela mudar). Desmarque para voltar ao vivo."
-        ><input type="checkbox" id="pausar" /> pausar atualização
-        automática</label
+      <label style="font-size: 13px" title="O painel se atualiza sozinho a cada 10 s. Marque para congelar a tela (por exemplo, para analisar uma tabela sem ela mudar). Desmarque para voltar ao vivo."
+        ><input type="checkbox" id="pausar" /> pausar atualização automática</label
       >
     </header>
 
     <div id="login">
       Informe a senha do responsável para ver a base e os resultados.<br />
-      Os resultados ficam protegidos para não chegarem a quem está contando
-      (contagem cega).
+      Os resultados ficam protegidos para não chegarem a quem está contando (contagem cega).
     </div>
 
     <main id="painel" hidden>
@@ -42,10 +30,8 @@
       <div class="cartao" style="margin-top: 12px">
         <div class="titulo">Carregar do ERP</div>
         <div class="info">
-          Lê os itens ativos de cada empresa (e as máscaras dos itens
-          configuráveis) e recria a base. Não altera nenhuma contagem já
-          lançada. Depois, em cada celular: Sincronizar &gt; Atualizar base de
-          itens.
+          Lê os itens ativos de cada empresa (e as máscaras dos itens configuráveis) e recria a base. Não altera nenhuma contagem já lançada. Depois, em cada celular: Sincronizar &gt; Atualizar base
+          de itens.
         </div>
         <div class="acoes">
           <strong>Empresas:</strong>
@@ -60,11 +46,8 @@
       <div class="cartao" style="margin-top: 12px">
         <div class="titulo">Congelar saldo do ERP</div>
         <div class="info">
-          Grava o saldo por depósito e o custo unitário de cada item. Faça com
-          o <strong>ERP parado</strong>, depois de gerar a base. É só leitura
-          do ERP: os celulares nunca recebem saldo nem custo (contagem cega).
-          Pode ser repetido; substitui o retrato anterior da empresa e não
-          altera contagens.
+          Grava o saldo por depósito e o custo unitário de cada item. Faça com o <strong>ERP parado</strong>, depois de gerar a base. É só leitura do ERP: os celulares nunca recebem saldo nem custo
+          (contagem cega). Pode ser repetido; substitui o retrato anterior da empresa e não altera contagens.
         </div>
         <div class="acoes">
           <strong>Empresas:</strong>
@@ -90,7 +73,11 @@
 
       <h2>Diferenças contra o ERP (maiores valores primeiro)</h2>
       <div class="grupo">
-        <input id="filtroErp" placeholder="Filtrar por código, máscara, descrição ou depósito" style="padding:7px 10px;border:1px solid var(--linha);border-radius:6px;width:340px;font-size:14px" />
+        <input
+          id="filtroErp"
+          placeholder="Filtrar por código, máscara, descrição ou depósito"
+          style="padding: 7px 10px; border: 1px solid var(--linha); border-radius: 6px; width: 340px; font-size: 14px"
+        />
         <button class="sec" id="baixarErp">Baixar CSV</button>
         <span class="info" id="infoErp" style="color: var(--suave); font-size: 13px"></span>
       </div>
@@ -101,19 +88,13 @@
 
       <h2>Divergências 1ª × 2ª e itens aguardando 3ª contagem</h2>
       <div class="filtro">
-        <input
-          id="filtroDiv"
-          placeholder="Filtrar por código, máscara ou descrição"
-        />
+        <input id="filtroDiv" placeholder="Filtrar por código, máscara ou descrição" />
       </div>
       <div class="tabela" id="tabDivergencias"></div>
 
       <h2>Progresso por corredor e pessoa</h2>
       <div class="filtro">
-        <input
-          id="filtroCor"
-          placeholder="Filtrar por corredor, depósito ou pessoa"
-        />
+        <input id="filtroCor" placeholder="Filtrar por corredor, depósito ou pessoa" />
       </div>
       <div class="tabela" id="tabCorredores"></div>
 

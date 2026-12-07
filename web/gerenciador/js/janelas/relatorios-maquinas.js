@@ -2,13 +2,13 @@ window.RelatorioMaquinas = (function () {
   "use strict";
   var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
   var COLUNAS = [
-    { k: "numOrdem", nome: "Ordem", num: true },
+    { k: "numOrdem", nome: "Ordem", num: !0 },
     { k: "codItem", nome: "Código" },
     { k: "descricao", nome: "Descrição" },
-    { k: "qtdePendenteGravacao", nome: "Qtd pendente", num: true },
-    { k: "fabricado", nome: "Fabricado", num: true },
+    { k: "qtdePendenteGravacao", nome: "Qtd pendente", num: !0 },
+    { k: "fabricado", nome: "Fabricado", num: !0 },
     { k: "planoDia", nome: "Plano (dia)" },
-    { k: "valorPlan", nome: "Valor planejado", num: true },
+    { k: "valorPlan", nome: "Valor planejado", num: !0 },
     { k: "status", nome: "Status" },
   ];
   var COLUNAS_PRECO = [
@@ -18,28 +18,28 @@ window.RelatorioMaquinas = (function () {
     { k: "p9", nome: "1+9" },
     { k: "p12", nome: "1+12" },
   ];
-  var JANELA_RITMO = 20; // dias úteis usados no ritmo de produção
+  var JANELA_RITMO = 20;
   var M = null;
-  var montado = false;
+  var montado = !1;
   var ano = 0;
-  var mes = 0; // 0-11
-  var dados = null; // resposta de /dados
-  var snaps = []; // metadados dos snaps (mais recente primeiro)
-  var snapId = null; // snap exibido
-  var modo = "comparar"; // planejado | realizado | comparar
-  var unidade = "un"; // un | brl (só gráficos)
+  var mes = 0;
+  var dados = null;
+  var snaps = [];
+  var snapId = null;
+  var modo = "comparar";
+  var unidade = "un";
   var ordemPorId = {};
-  var porDia = {}; // "YYYY-MM-DD" -> [{ordem, qtde, antes, rel}]  (apontamento de ordem do snap)
-  var porDiaFora = {}; // "YYYY-MM-DD" -> [apontamento fora do snap]
-  var planoPorDia = {}; // "YYYY-MM-DD" -> [{ordem, qtde}]  (plano = prazo do ERP gravado no snap)
-  var semPrazo = []; // ordens do snap sem prazo (não entram no calendário planejado)
-  var fora = []; // apontamentos fora do plano
-  var feriados = {}; // "YYYY-MM-DD" -> nome (config compartilhada da Carga Máquina)
-  var precos = { coluna: "avista", vigencia: null, porCod: {} }; // preço unitário por código do ERP
-  var ordenacao = { k: "codItem", asc: true };
+  var porDia = {};
+  var porDiaFora = {};
+  var planoPorDia = {};
+  var semPrazo = [];
+  var fora = [];
+  var feriados = {};
+  var precos = { coluna: "avista", vigencia: null, porCod: {} };
+  var ordenacao = { k: "codItem", asc: !0 };
   var cargaToken = 0;
   var graficos = {};
-  var cfg = { salvos: [], itens: [], token: 0, timerSug: null, montado: false };
+  var cfg = { salvos: [], itens: [], token: 0, timerSug: null, montado: !1 };
   var prc = { salvo: "", coluna: "avista", vigencia: "", itens: [], token: 0 };
   function $(id) {
     return document.getElementById(id);
@@ -72,9 +72,7 @@ window.RelatorioMaquinas = (function () {
   function gravarLS(chave, valor) {
     try {
       window.localStorage.setItem(chave, valor);
-    } catch (e) {
-      /* sem storage: só não lembra a escolha */
-    }
+    } catch (e) {}
   }
   function dataBR(s) {
     var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || "");
@@ -100,7 +98,6 @@ window.RelatorioMaquinas = (function () {
     return dow !== 0 && dow !== 6 && !feriados[iso(d)];
   }
   function proximoDiaUtil(s) {
-    // "YYYY-MM-DD" -> o próprio dia se útil, senão o próximo dia útil (calendário só mostra seg-sex).
     var d = new Date(s + "T00:00:00");
     for (var i = 0; i < 15 && !ehDiaUtil(d); i++) d.setDate(d.getDate() + 1);
     return iso(d);
@@ -121,16 +118,13 @@ window.RelatorioMaquinas = (function () {
     var j = await res.json();
     if (res.status === 401) {
       var e401 = new Error("Senha incorreta.");
-      e401.senhaInvalida = true;
+      e401.senhaInvalida = !0;
       throw e401;
     }
     if (!res.ok) throw new Error((j && j.detail) || "Erro " + res.status);
     return j;
   }
-
-  // ---- Preços (estimativa de faturamento) -------------------------------------------------------
   function montarPrecos(j) {
-    // Um preço por código do ERP: entre variantes (DEHM32T 400/500/600) vale a marcada como padrão.
     var coluna = (j && j.colunaReferencia) || "avista";
     var porErp = {};
     ((j && j.itens) || []).forEach(function (it) {
@@ -166,30 +160,26 @@ window.RelatorioMaquinas = (function () {
     var lista = [];
     ((dados && dados.ordens) || []).forEach(function (o) {
       if (preco(o.codItem) == null && !vistos[o.codItem]) {
-        vistos[o.codItem] = true;
+        vistos[o.codItem] = !0;
         lista.push(o.codItem);
       }
     });
     fora.forEach(function (f) {
       if (preco(f.codItem) == null && !vistos[f.codItem]) {
-        vistos[f.codItem] = true;
+        vistos[f.codItem] = !0;
         lista.push(f.codItem);
       }
     });
     return lista.sort();
   }
-
-  // ---- Indexação ---------------------------------------------------------------------------------
   function planoDia(o) {
-    // O plano de uma ordem é o prazo do ERP (dtFinal) gravado no snap. Prazo já vencido na gravação
-    // vira "dia da gravação" (marcado); fim de semana/feriado vai para o próximo dia útil.
     if (!o.dtFinal) return null;
     var g = String(o.gravadoEm || "").slice(0, 10);
     var d = o.dtFinal;
-    var venc = false;
+    var venc = !1;
     if (g && d < g) {
       d = g;
-      venc = true;
+      venc = !0;
     }
     return { dia: proximoDiaUtil(d), venc: venc };
   }
@@ -207,7 +197,7 @@ window.RelatorioMaquinas = (function () {
       o.valorPlan = valor(o.codItem, o.qtdePendenteGravacao);
       var p = planoDia(o);
       o.planoDia = p ? p.dia : null;
-      o.planoVenc = p ? p.venc : false;
+      o.planoVenc = p ? p.venc : !1;
       ordemPorId[o.id] = o;
       if (p) (planoPorDia[p.dia] = planoPorDia[p.dia] || []).push({ ordem: o, qtde: o.qtdePendenteGravacao || 0 });
       else semPrazo.push(o);
@@ -260,8 +250,6 @@ window.RelatorioMaquinas = (function () {
       return s + valor(p.ordem.codItem, p.qtde);
     }, 0);
   }
-
-  // ---- Aderência plano x realizado por máquina ---------------------------------------------------
   function aderencia() {
     var m = {};
     function linha(cod) {
@@ -286,8 +274,6 @@ window.RelatorioMaquinas = (function () {
         return valor(b.cod, b.plan + b.fora) - valor(a.cod, a.plan + a.fora) || b.plan + b.fora - (a.plan + a.fora);
       });
   }
-
-  // ---- Desenho ------------------------------------------------------------------------------------
   function desenharResumo() {
     var ag = aderencia();
     var plan = 0;
@@ -374,12 +360,12 @@ window.RelatorioMaquinas = (function () {
     (planoPorDia[k] || []).forEach(function (p) {
       var g = grupos[p.ordem.codItem];
       if (!g) {
-        g = grupos[p.ordem.codItem] = { qtde: 0, ordens: [], venc: false };
+        g = grupos[p.ordem.codItem] = { qtde: 0, ordens: [], venc: !1 };
         ordemChaves.push(p.ordem.codItem);
       }
       g.qtde += p.qtde;
       g.ordens.push(p.ordem.numOrdem);
-      if (p.ordem.planoVenc) g.venc = true;
+      if (p.ordem.planoVenc) g.venc = !0;
     });
     return ordemChaves
       .map(function (cod) {
@@ -604,7 +590,6 @@ window.RelatorioMaquinas = (function () {
     ]);
   }
   function desenharFaturamento() {
-    // Estimativa = quantidade × preço de tabela (Configurações > Calendário de Máquinas > Tabela de preços).
     var prefixo = ano + "-" + String(mes + 1).padStart(2, "0");
     var vPlan = 0;
     var vReal = 0;
@@ -803,15 +788,13 @@ window.RelatorioMaquinas = (function () {
       "</tbody></table></div>";
   }
   function grafico(id, config) {
-    // Espera as fontes: o Chart.js mede os rótulos ao desenhar e cortaria o texto se a
-    // IBM Plex Mono chegasse depois.
     Promise.all([window.Mazi.carregarScript(window.Mazi.LIBS.chart), document.fonts ? document.fonts.load("11px 'IBM Plex Mono'").catch(function () {}) : null]).then(
       function () {
         if (graficos[id]) graficos[id].destroy();
         graficos[id] = new window.Chart($(id), config);
       },
       function () {
-        feedback("Falha ao carregar a biblioteca de gráficos.", true);
+        feedback("Falha ao carregar a biblioteca de gráficos.", !0);
       },
     );
   }
@@ -819,14 +802,11 @@ window.RelatorioMaquinas = (function () {
     var texto = css("--text2");
     var grade = css("--border");
     return {
-      responsive: true,
-      maintainAspectRatio: false,
+      responsive: !0,
+      maintainAspectRatio: !1,
       animation: { duration: 300 },
       plugins: { legend: { labels: { color: texto, boxWidth: 12 } } },
-      scales: {
-        x: { ticks: { color: texto }, grid: { color: grade } },
-        y: { ticks: { color: texto }, grid: { color: grade }, beginAtZero: true },
-      },
+      scales: { x: { ticks: { color: texto }, grid: { color: grade } }, y: { ticks: { color: texto }, grid: { color: grade }, beginAtZero: !0 } },
     };
   }
   function desenharGraficoMes() {
@@ -863,17 +843,11 @@ window.RelatorioMaquinas = (function () {
           return moedaK(v);
         }
       : undefined;
-    o.scales.x.stacked = true;
-    o.scales.y.stacked = true;
-    o.scales.y.title = { display: true, text: "no dia", color: css("--text2") };
+    o.scales.x.stacked = !0;
+    o.scales.y.stacked = !0;
+    o.scales.y.title = { display: !0, text: "no dia", color: css("--text2") };
     if (fmtTick) o.scales.y.ticks.callback = fmtTick;
-    o.scales.y1 = {
-      position: "right",
-      beginAtZero: true,
-      title: { display: true, text: "acumulado", color: css("--green") },
-      ticks: { color: css("--green"), callback: fmtTick },
-      grid: { display: false },
-    };
+    o.scales.y1 = { position: "right", beginAtZero: !0, title: { display: !0, text: "acumulado", color: css("--green") }, ticks: { color: css("--green"), callback: fmtTick }, grid: { display: !1 } };
     grafico("maq-chartMes", {
       data: {
         labels: rotulos,
@@ -910,8 +884,8 @@ window.RelatorioMaquinas = (function () {
     $("maq-chartMaquinasArea").style.height = Math.max(220, cods.length * 24 + 70) + "px";
     var o = opcoesBase();
     o.indexAxis = "y";
-    o.scales.x.stacked = true;
-    o.scales.y.stacked = true;
+    o.scales.x.stacked = !0;
+    o.scales.y.stacked = !0;
     if (brl)
       o.scales.x.ticks.callback = function (x) {
         return moedaK(x);
@@ -976,8 +950,6 @@ window.RelatorioMaquinas = (function () {
     desenharFaturamento();
     desenharGraficoMes();
   }
-
-  // ---- Carga de dados ----------------------------------------------------------------------------
   async function carregarFeriados() {
     try {
       var lista = await window.CargaComum.configGet(M, "feriados", []);
@@ -997,7 +969,7 @@ window.RelatorioMaquinas = (function () {
       montarPrecos(j);
     } catch (e) {
       montarPrecos(null);
-      feedback("Preços indisponíveis (estimativa em R$ fica zerada): " + e.message, true);
+      feedback("Preços indisponíveis (estimativa em R$ fica zerada): " + e.message, !0);
     }
   }
   function chaveSnapLS() {
@@ -1053,7 +1025,7 @@ window.RelatorioMaquinas = (function () {
     } catch (e) {
       if (meu !== cargaToken) return;
       dados = null;
-      feedback("Erro ao carregar: " + e.message, true);
+      feedback("Erro ao carregar: " + e.message, !0);
     } finally {
       if (meu === cargaToken) M.hideLoading();
     }
@@ -1086,7 +1058,7 @@ window.RelatorioMaquinas = (function () {
           : 'Snap "' + r.snap.nome + '" criado com ' + r.total + " ordem(ns).",
       );
     } catch (e) {
-      if (meu === cargaToken) feedback("Erro ao gravar o snap: " + e.message, true);
+      if (meu === cargaToken) feedback("Erro ao gravar o snap: " + e.message, !0);
     }
   }
   async function excluirSnap() {
@@ -1105,7 +1077,7 @@ window.RelatorioMaquinas = (function () {
       await carregar();
       feedback("Snap excluído.");
     } catch (e) {
-      feedback("Erro ao excluir: " + e.message, true);
+      feedback("Erro ao excluir: " + e.message, !0);
     }
   }
   function montar() {
@@ -1157,10 +1129,10 @@ window.RelatorioMaquinas = (function () {
       var th = ev.target.closest("th[data-k]");
       if (!th) return;
       var k = th.getAttribute("data-k");
-      ordenacao = { k: k, asc: ordenacao.k === k ? !ordenacao.asc : true };
+      ordenacao = { k: k, asc: ordenacao.k === k ? !ordenacao.asc : !0 };
       desenharTabela();
     });
-    montado = true;
+    montado = !0;
   }
   async function abrir() {
     if (!montado) montar();
@@ -1182,7 +1154,7 @@ window.RelatorioMaquinas = (function () {
       carregarFeriados(),
       carregarPrecos(),
       carregarSnaps().catch(function (e) {
-        feedback("Erro ao listar os snaps: " + e.message, true);
+        feedback("Erro ao listar os snaps: " + e.message, !0);
       }),
     ]);
     carregar();
@@ -1198,8 +1170,6 @@ window.RelatorioMaquinas = (function () {
     $("relatorios-maquinas").style.display = "none";
     $("relatorios-hub").style.display = "block";
   }
-
-  // ---- Configurações > Calendário de Máquinas: lista de máquinas --------------------------------------
   function cfgFeedback(t, erro) {
     var el = $("maq-cfgFeedback");
     el.textContent = t || "";
@@ -1253,7 +1223,7 @@ window.RelatorioMaquinas = (function () {
       cfg.itens = cfg.salvos.slice();
       cfgFeedback("");
     } catch (e) {
-      if (meu === cfg.token) cfgFeedback("Erro ao carregar a lista: " + e.message, true);
+      if (meu === cfg.token) cfgFeedback("Erro ao carregar a lista: " + e.message, !0);
     }
     cfgDesenhar();
   }
@@ -1324,11 +1294,9 @@ window.RelatorioMaquinas = (function () {
       cfgDesenhar();
       cfgFeedback("Lista salva. Vale a partir do próximo snap.");
     } catch (e) {
-      cfgFeedback("Erro ao salvar: " + e.message, true);
+      cfgFeedback("Erro ao salvar: " + e.message, !0);
     }
   }
-
-  // ---- Configurações > Calendário de Máquinas: tabela de preços (JSON no servidor) -------------------
   function prcFeedback(t, erro) {
     var el = $("maq-prcFeedback");
     el.textContent = t || "";
@@ -1338,7 +1306,7 @@ window.RelatorioMaquinas = (function () {
     return JSON.stringify({ c: prc.coluna, v: prc.vigencia || "", i: prc.itens });
   }
   function prcVazio() {
-    return { cod: "", codErp: "", descricao: "", ipi: 0, ncm: "", padrao: false, precos: { avista: null, p3: null, p6: null, p9: null, p12: null } };
+    return { cod: "", codErp: "", descricao: "", ipi: 0, ncm: "", padrao: !1, precos: { avista: null, p3: null, p6: null, p9: null, p12: null } };
   }
   function prcAviso() {
     var el = $("maq-prcAviso");
@@ -1348,10 +1316,10 @@ window.RelatorioMaquinas = (function () {
     prc.itens.forEach(function (it) {
       var cod = (it.codErp || it.cod || "").trim();
       if (!cod || it.precos[prc.coluna] == null) return;
-      cobertos[cod] = true;
-      variantes[cod] = variantes[cod] || { n: 0, padrao: false };
+      cobertos[cod] = !0;
+      variantes[cod] = variantes[cod] || { n: 0, padrao: !1 };
       variantes[cod].n++;
-      if (it.padrao) variantes[cod].padrao = true;
+      if (it.padrao) variantes[cod].padrao = !0;
     });
     var msgs = [];
     var sem = cfg.itens
@@ -1449,7 +1417,7 @@ window.RelatorioMaquinas = (function () {
       prcNormalizar(j);
       prcFeedback("");
     } catch (e) {
-      if (meu === prc.token) prcFeedback("Erro ao carregar os preços: " + e.message, true);
+      if (meu === prc.token) prcFeedback("Erro ao carregar os preços: " + e.message, !0);
     }
     prcDesenhar();
   }
@@ -1467,7 +1435,7 @@ window.RelatorioMaquinas = (function () {
       prcDesenhar();
       prcFeedback("Preços salvos. O Calendário de Máquinas usa os novos valores ao abrir.");
     } catch (e) {
-      prcFeedback("Erro ao salvar: " + e.message, true);
+      prcFeedback("Erro ao salvar: " + e.message, !0);
     }
   }
   function prcBaixar() {
@@ -1504,7 +1472,7 @@ window.RelatorioMaquinas = (function () {
       var cod = (it.codErp || "").trim();
       if (t.checked && cod) {
         prc.itens.forEach(function (o) {
-          if (o !== it && (o.codErp || "").trim() === cod) o.padrao = false;
+          if (o !== it && (o.codErp || "").trim() === cod) o.padrao = !1;
         });
       }
       prcDesenhar();
@@ -1537,7 +1505,7 @@ window.RelatorioMaquinas = (function () {
   }
   function montarConfig() {
     if (cfg.montado) return;
-    cfg.montado = true;
+    cfg.montado = !0;
     $("maq-cfgBusca").addEventListener("input", function () {
       clearTimeout(cfg.timerSug);
       cfg.timerSug = setTimeout(cfgBuscarSugestoes, 200);

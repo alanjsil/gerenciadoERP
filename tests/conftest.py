@@ -8,7 +8,9 @@ from starlette.testclient import TestClient
 _RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_RAIZ))
 sys.path.insert(0, str(_RAIZ / "backend"))
-import main  # noqa: E402,F401  (registra as rotas em oracle_server.app)
+import importlib  # noqa: E402
+
+importlib.import_module("main")  # registra as rotas em oracle_server.app
 from oracle_server import app  # noqa: E402
 
 EMPRESA_ID = 1

@@ -1,23 +1,16 @@
-// Relatórios > PPCP > Apontamento de Ordens (equivale à FPRD0201 do ERP): aponta a produção de uma operação do
-// roteiro da OF. O ERP, ao apontar, também BAIXA os componentes (proporcional) e DÁ ENTRADA no produto: a prévia do
-// painel mostra isso antes de gravar. Leitura: GET /api/apontamento/ordem (OF + operações + componentes + histórico),
-// /funcionarios, /refugo-opcoes; sugestões de OF: GET /api/consumo-componentes/ordens-sugestao (as mesmas do Consumo).
-// Grava: POST /api/apontamento/apontar e /estornar (login do Focco: token em X-Focco-Token).
-// Documento completo, experimentos e regras: Claude outputs/funcao-apontamento-ordens.md
 window.RelatorioApontamento = (function () {
   "use strict";
   var API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
   var M = null;
-  var montado = false;
-  var dados = null; // resposta de /api/apontamento/ordem
-  var apoio = null; // {empresa, funcionarios, motivos, causas}
-  var token = 0; // descarta resposta velha
+  var montado = !1;
+  var dados = null;
+  var apoio = null;
+  var token = 0;
   var timerSug = null;
   var listaSug = null;
-  var opSel = null; // rotId da operação com o painel aberto
-  var finalManual = false; // o usuário mexeu no "Final": para de sugerir
-  var ultimoEnvio = null; // {chave, token}: reenviar o MESMO apontamento depois de erro de rede não duplica
-
+  var opSel = null;
+  var finalManual = !1;
+  var ultimoEnvio = null;
   function $(id) {
     return document.getElementById(id);
   }
@@ -60,8 +53,6 @@ window.RelatorioApontamento = (function () {
       localStorage.setItem(k, v);
     } catch (e) {}
   }
-
-  // ---- autocomplete da OF (mesma rota do Consumo) -----------------------------------------------------
   function esconderSug() {
     if (listaSug) listaSug.style.display = "none";
   }
@@ -96,7 +87,7 @@ window.RelatorioApontamento = (function () {
           e.preventDefault();
           campo.value = it.numOrdem;
           esconderSug();
-          carregar(false);
+          carregar(!1);
         });
         listaSug.appendChild(op);
       });
@@ -105,10 +96,7 @@ window.RelatorioApontamento = (function () {
       esconderSug();
     }
   }
-
-  // ---- carga ------------------------------------------------------------------------------------------
   async function carregarApoio() {
-    // funcionários e motivos/causas de refugo: uma vez por empresa
     var emp = M.empresaId();
     if (apoio && apoio.empresa === emp) return;
     var r = await Promise.all([
@@ -123,10 +111,10 @@ window.RelatorioApontamento = (function () {
   }
   async function carregar(manterMsg) {
     var num = $("apont-ordem").value.trim();
-    if (!num) return feedback("Informe o número da OF.", true);
+    if (!num) return feedback("Informe o número da OF.", !0);
     var meu = ++token;
     if (!manterMsg) feedback("Carregando…");
-    $("apont-btnBuscar").disabled = true;
+    $("apont-btnBuscar").disabled = !0;
     try {
       var res = await M.fetchComTimeout(API_BASE + "/api/apontamento/ordem?empresa_id=" + M.empresaId() + "&num_ordem=" + encodeURIComponent(num));
       var j = await res.json();
@@ -144,13 +132,11 @@ window.RelatorioApontamento = (function () {
       dados = null;
       opSel = null;
       desenhar();
-      feedback("Erro: " + e.message, true);
+      feedback("Erro: " + e.message, !0);
     } finally {
-      if (meu === token) $("apont-btnBuscar").disabled = false;
+      if (meu === token) $("apont-btnBuscar").disabled = !1;
     }
   }
-
-  // ---- desenho ----------------------------------------------------------------------------------------
   function operacao(rotId) {
     return (dados.operacoes || []).filter(function (o) {
       return o.rotId === rotId;
@@ -185,7 +171,6 @@ window.RelatorioApontamento = (function () {
       (c.almoxEntrada ? " · entra em " + esc(c.almoxEntrada) : "") +
       (c.final === 1 ? ' <span style="color:var(--red)"><strong>· OF ENCERRADA</strong></span>' : "") +
       (dados.apontamentoAtivo ? "" : ' <span style="color:var(--red)">· gravação desativada no servidor (falta DB_CONSUMO_USER/DB_CONSUMO_PASSWORD)</span>');
-
     $("apont-tbOper").innerHTML = (dados.operacoes || []).length
       ? dados.operacoes
           .map(function (o) {
@@ -230,12 +215,10 @@ window.RelatorioApontamento = (function () {
           })
           .join("")
       : '<tr><td colspan="8" class="maq-tabela-vazia">A OF não tem roteiro.</td></tr>';
-
     desenharPainel();
     desenharComponentes();
     desenharHistorico();
   }
-
   function desenharComponentes() {
     var op = opSel ? operacao(opSel) : null;
     var total = op ? num($("apont-qtde") && $("apont-qtde").value) + num($("apont-refugo") && $("apont-refugo").value) : 0;
@@ -280,7 +263,6 @@ window.RelatorioApontamento = (function () {
           .join("")
       : '<tr><td colspan="7" class="maq-tabela-vazia">A OF não tem componentes (demandas).</td></tr>';
   }
-
   function desenharHistorico() {
     var h = dados.historico || [];
     $("apont-tbHist").innerHTML = h.length
@@ -328,8 +310,6 @@ window.RelatorioApontamento = (function () {
           .join("")
       : '<tr><td colspan="9" class="maq-tabela-vazia">Nenhum apontamento nesta OF.</td></tr>';
   }
-
-  // ---- painel de apontamento ----------------------------------------------------------------------------
   function opcoes(lista, vazio, selecionado) {
     return (
       '<option value="">' +
@@ -354,7 +334,6 @@ window.RelatorioApontamento = (function () {
       opSel = null;
       return;
     }
-    // preserva o que o usuário já digitou quando a lista é redesenhada
     var ja = box.style.display !== "none" && $("apont-qtde");
     var vQtde = ja ? $("apont-qtde").value : String(op.saldo);
     var vRef = ja ? $("apont-refugo").value : "0";
@@ -362,7 +341,7 @@ window.RelatorioApontamento = (function () {
     var vMot = ja ? $("apont-motivo").value : "";
     var vCau = ja ? $("apont-causa").value : "";
     var vData = ja ? $("apont-data").value : hojeISO();
-    var vFinal = ja ? $("apont-final").checked : true;
+    var vFinal = ja ? $("apont-final").checked : !0;
     box.style.display = "";
     box.innerHTML =
       "<h3>Apontar — operação " +
@@ -412,8 +391,6 @@ window.RelatorioApontamento = (function () {
       "</div>";
     atualizarPainel();
   }
-
-  // Recalcula visibilidade do refugo, "Final" sugerido, prévia e avisos a cada digitação.
   function atualizarPainel() {
     var op = opSel ? operacao(opSel) : null;
     if (!op || !$("apont-qtde")) return;
@@ -424,7 +401,6 @@ window.RelatorioApontamento = (function () {
     $("apont-boxMotivo").style.display = comRef ? "" : "none";
     $("apont-boxCausa").style.display = comRef ? "" : "none";
     if (!finalManual) $("apont-final").checked = total > 0 && total >= op.saldo - 1e-9;
-
     var c = dados.cabecalho;
     var baixa = (dados.componentes || []).filter(function (x) {
       return !x.final;
@@ -454,7 +430,6 @@ window.RelatorioApontamento = (function () {
       fmt(Math.max(op.saldo - total, 0)) +
       "</strong>." +
       "</li></ul>";
-
     var aviso = "";
     var tipo = "";
     var semEstoque = baixa.filter(function (x) {
@@ -485,8 +460,6 @@ window.RelatorioApontamento = (function () {
     $("apont-btnGravar").disabled = tipo === "erro" || total <= 0;
     desenharComponentes();
   }
-
-  // ---- gravação ---------------------------------------------------------------------------------------
   function corpoDoPainel() {
     var q = num($("apont-qtde").value);
     var r = num($("apont-refugo").value);
@@ -516,9 +489,9 @@ window.RelatorioApontamento = (function () {
   function gravar() {
     var op = operacao(opSel);
     var corpo = corpoDoPainel();
-    if (!corpo.funcionarioId) return feedback("Escolha o funcionário que apontou.", true);
-    if (corpo.refugo > 0 && !corpo.motivoId) return feedback("Escolha o motivo do refugo.", true);
-    if (!corpo.data) return feedback("Informe a data.", true);
+    if (!corpo.funcionarioId) return feedback("Escolha o funcionário que apontou.", !0);
+    if (corpo.refugo > 0 && !corpo.motivoId) return feedback("Escolha o motivo do refugo.", !0);
+    if (!corpo.data) return feedback("Informe a data.", !0);
     lsSet(chaveFunc(), corpo.funcionarioId);
     var chave = JSON.stringify(corpo);
     if (!ultimoEnvio || ultimoEnvio.chave !== chave) ultimoEnvio = { chave: chave, token: novoToken() };
@@ -534,7 +507,7 @@ window.RelatorioApontamento = (function () {
       " da OF " +
       dados.cabecalho.numOrdem +
       (corpo.final ? " (final)" : "");
-    $("apont-btnGravar").disabled = true;
+    $("apont-btnGravar").disabled = !0;
     (async function () {
       var s = await window.LoginFocco.garantir({ titulo: "Apontamento de Ordens", texto: "Entre com seu usuário e senha do FoccoERP." });
       if (!s) return;
@@ -548,19 +521,19 @@ window.RelatorioApontamento = (function () {
           "Apontado (movimento " + r.j.movtoId + ", lançamento " + r.j.lcto + "). OF: entregue " + fmt(o.qtdeEntregue) + ", pendente " + fmt(o.qtdePendente) + (o.final ? " — OF ENCERRADA." : "."),
         );
         opSel = null;
-        finalManual = false;
-        await carregar(true);
+        finalManual = !1;
+        await carregar(!0);
       } else {
-        feedback("Não apontou — " + ((r.j && r.j.detail) || "erro " + r.status), true);
-        $("apont-btnGravar") && ($("apont-btnGravar").disabled = false);
+        feedback("Não apontou — " + ((r.j && r.j.detail) || "erro " + r.status), !0);
+        $("apont-btnGravar") && ($("apont-btnGravar").disabled = !1);
       }
     })()
       .catch(function (e) {
-        if (!e || !e.cancelado) feedback((e && e.message) || "Erro ao apontar.", true);
-        if ($("apont-btnGravar")) $("apont-btnGravar").disabled = false;
+        if (!e || !e.cancelado) feedback((e && e.message) || "Erro ao apontar.", !0);
+        if ($("apont-btnGravar")) $("apont-btnGravar").disabled = !1;
       })
       .then(function () {
-        if ($("apont-btnGravar")) $("apont-btnGravar").disabled = false;
+        if ($("apont-btnGravar")) $("apont-btnGravar").disabled = !1;
       });
   }
   function estornar(movtoId) {
@@ -571,27 +544,40 @@ window.RelatorioApontamento = (function () {
     (async function () {
       var s = await window.LoginFocco.garantir({ titulo: "Estornar apontamento", texto: "Entre com seu usuário e senha do FoccoERP." });
       if (!s) return;
-      if (!window.confirm("ESTORNAR o apontamento de " + fmt(h.qtde) + " (operação " + h.seq + ", " + h.data + ") da OF " + dados.cabecalho.numOrdem + " como " + s.login + "? Isso desfaz a entrada do produto, a baixa dos componentes e apaga o apontamento.")) return;
-        feedback("Estornando…");
-        var r = await enviar("/api/apontamento/estornar", { movtoId: movtoId });
-        if (r.ok) {
-          feedback("Apontamento " + movtoId + " estornado.");
-          await carregar(true);
-        } else {
-          feedback("Não estornou — " + ((r.j && r.j.detail) || "erro " + r.status), true);
-        }
+      if (
+        !window.confirm(
+          "ESTORNAR o apontamento de " +
+            fmt(h.qtde) +
+            " (operação " +
+            h.seq +
+            ", " +
+            h.data +
+            ") da OF " +
+            dados.cabecalho.numOrdem +
+            " como " +
+            s.login +
+            "? Isso desfaz a entrada do produto, a baixa dos componentes e apaga o apontamento.",
+        )
+      )
+        return;
+      feedback("Estornando…");
+      var r = await enviar("/api/apontamento/estornar", { movtoId: movtoId });
+      if (r.ok) {
+        feedback("Apontamento " + movtoId + " estornado.");
+        await carregar(!0);
+      } else {
+        feedback("Não estornou — " + ((r.j && r.j.detail) || "erro " + r.status), !0);
+      }
     })().catch(function (e) {
-      if (!e || !e.cancelado) feedback((e && e.message) || "Erro ao estornar.", true);
+      if (!e || !e.cancelado) feedback((e && e.message) || "Erro ao estornar.", !0);
     });
   }
-
-  // ---- ciclo de vida ----------------------------------------------------------------------------------
   function montar() {
     M = window.Mazi;
     $("apont-btnVoltar").addEventListener("click", voltar);
     $("apont-btnBuscar").addEventListener("click", function () {
       esconderSug();
-      carregar(false);
+      carregar(!1);
     });
     var campo = $("apont-ordem");
     listaSug = document.createElement("div");
@@ -613,18 +599,17 @@ window.RelatorioApontamento = (function () {
       if (ev.key === "Enter") {
         clearTimeout(timerSug);
         esconderSug();
-        carregar(false);
+        carregar(!1);
       } else if (ev.key === "Escape") esconderSug();
     });
     window.LoginFocco.chip($("apont-focco"));
-
     $("apont-tbOper").addEventListener("click", function (ev) {
       var b = ev.target.closest(".apont-btnAp");
       if (!b) return;
       opSel = Number(b.getAttribute("data-rot"));
-      finalManual = false;
+      finalManual = !1;
       ultimoEnvio = null;
-      $("apont-painel").style.display = "none"; // força o painel a recomeçar com os padrões da operação
+      $("apont-painel").style.display = "none";
       desenhar();
       $("apont-painel").scrollIntoView({ behavior: "smooth", block: "nearest" });
     });
@@ -634,11 +619,11 @@ window.RelatorioApontamento = (function () {
     });
     var painel = $("apont-painel");
     painel.addEventListener("input", function (ev) {
-      if (ev.target.id === "apont-final") finalManual = true;
+      if (ev.target.id === "apont-final") finalManual = !0;
       atualizarPainel();
     });
     painel.addEventListener("change", function (ev) {
-      if (ev.target.id === "apont-final") finalManual = true;
+      if (ev.target.id === "apont-final") finalManual = !0;
       atualizarPainel();
     });
     painel.addEventListener("click", function (ev) {
@@ -648,7 +633,7 @@ window.RelatorioApontamento = (function () {
         desenhar();
       }
     });
-    montado = true;
+    montado = !0;
     desenhar();
   }
   function abrir() {
