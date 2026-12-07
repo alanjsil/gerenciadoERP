@@ -42,6 +42,8 @@ from oracle_server import (  # infraestrutura (conexao, logs, app, helpers de ro
     log_excecao,
     rota_api,
 )
+import contratos_api  # contratos de resposta so para o OpenAPI (nao valida nada em runtime)
+contratos_api.aplicar(app)
 #endregion
 
 #region Variáveis do Gerenciador

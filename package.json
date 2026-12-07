@@ -5,11 +5,15 @@
   "scripts": {
     "lint:js": "eslint public/js",
     "backup": "cmd /c servico\\backup.bat",
-    "clear": "cmd /c servico\\limpar.bat"
+    "clear": "cmd /c servico\\limpar.bat",
+    "lint:tipos": "node servico/checar_tipos.js",
+    "gerar:tipos-api": "python servico/exportar_openapi.py data/openapi.json && openapi-typescript data/openapi.json -o public/js/tipos/api.d.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",
     "eslint": "^10.0.0",
-    "globals": "^15.0.0"
+    "globals": "^15.0.0",
+    "openapi-typescript": "^7.13.0",
+    "typescript": "^5.9.3"
   }
 }

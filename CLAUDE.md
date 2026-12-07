@@ -39,6 +39,16 @@ existe **principalmente pro lint** (`npm install` e depois `npm run lint:js`, qu
 `public/js`; também tem os atalhos `npm run backup` e `npm run clear`, que chamam `servico/backup.bat` e `servico/limpar.bat`); ver `eslint.config.js`. A versão de celular é outra aplicação, autocontida — ver
 "Frontend mobile" na Arquitetura.
 
+**Tipos no front (desde 2026-12-07, sem build — o navegador continua carregando o `.js` cru):** `tsconfig.json` + `tsc --noEmit`.
+`npm run lint:tipos` roda o `tsc --checkJs` e filtra o ruído de DOM (`HTMLElement.value` etc.; ~450 ocorrências), mostrando só o resto
+(modo relatório; `-- --estrito` falha o comando). Os poucos "erros reais" hoje são falsos positivos de inferência. Para um arquivo
+novo/limpo entrar na checagem estrita, ponha `// @ts-check` na 1ª linha e use JSDoc. `public/js/tipos/globais.d.ts` declara `window.Mazi`,
+`ColunasLinhas<L>` e `ParamsRota<"/api/...">`; **`public/js/tipos/api.d.ts` é gerado** (`npm run gerar:tipos-api`: exporta o OpenAPI do FastAPI
+sem abrir o Oracle e roda `openapi-typescript`) — refaça depois de criar/mudar parâmetro de rota. As rotas não têm `response_model` (de propósito: nada valida a resposta em runtime). `contratos_api.py` declara, **só no OpenAPI**,
+`ColunasLinhas` como resposta das 21 rotas `{columns, rows, count}` listadas em `ROTAS_COLUNAS_LINHAS` — **rota nova com esse formato: acrescente o
+caminho lá** (`tests/test_contratos_api.py` confere que existem). No front use `RespostaRota<"/api/...">`; as demais rotas ficam `unknown`. `typescript` fica no **5.x** porque o `openapi-typescript`
+não roda no TS 7. Os scripts ficam em `servico/` (`checar_tipos.js`, `exportar_openapi.py`), que está no `.gitignore`: use `git add -f`.
+
 O servidor MCP do Oracle **não está neste repositório**: vive em `C:\oracle-mcp-server` (projeto Node/TypeScript
 próprio; a pasta `oracle-mcp-server/` aparece no `.gitignore` só por precaução) e é registrado no `.mcp.json` (também
 no `.gitignore`, config local da máquina) com o nome **`oracle`**, ao lado do `playwright`; o `opencode.json` aponta
