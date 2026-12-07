@@ -42,8 +42,6 @@ from oracle_server import (  # infraestrutura (conexao, logs, app, helpers de ro
     log_excecao,
     rota_api,
 )
-import contratos_api  # contratos de resposta so para o OpenAPI (nao valida nada em runtime)
-contratos_api.aplicar(app)
 #endregion
 
 #region Variáveis do Gerenciador
@@ -191,6 +189,10 @@ tablet_rotas.registrar(app)
 
 import login_focco  # login do Focco (ERP) das telas que gravam no ERP (Consumo e Apontamento): login_focco.py, front em js/login-focco.js
 login_focco.registrar(app, rota_api=rota_api, log_evento=log_evento, obter_conexao=lambda: _consumo_pool_obter().acquire())
+
+import inventario_rotas  # App de Contagem de Inventario (SDD): rotas /api/inventario/*; grava INV_* pelo pool do MAZI_CONSUMO
+inventario_rotas.registrar(app, rota_api=rota_api, log_evento=log_evento, db_cursor=db_cursor,
+                           obter_conexao_escrita=lambda: _consumo_pool_obter().acquire())
 
 @app.get("/.well-known/appspecific/com.chrome.devtools.json", include_in_schema=False)
 def chrome_devtools():

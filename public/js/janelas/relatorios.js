@@ -633,19 +633,13 @@ window.Janelas.relatorios = (function () {
           } else if (rel.dashboard === "recebimento") {
             window.RelatorioRecebimento.abrir();
           } else if (rel.dashboard === "consumo") {
-            window.LoginFocco.abrirTela(
-              function () {
-                window.RelatorioConsumo.abrir();
-              },
-              { titulo: "Consumo de Componentes", texto: "Entre com seu usuário e senha do FoccoERP para consumir componentes." },
-            );
+            window.LoginFocco.abrirTela(function () {
+              window.RelatorioConsumo.abrir();
+            }, { titulo: "Consumo de Componentes", texto: "Entre com seu usuário e senha do FoccoERP para consumir componentes." });
           } else if (rel.dashboard === "apontamento") {
-            window.LoginFocco.abrirTela(
-              function () {
-                window.RelatorioApontamento.abrir();
-              },
-              { titulo: "Apontamento de Ordens", texto: "Entre com seu usuário e senha do FoccoERP para apontar a produção." },
-            );
+            window.LoginFocco.abrirTela(function () {
+              window.RelatorioApontamento.abrir();
+            }, { titulo: "Apontamento de Ordens", texto: "Entre com seu usuário e senha do FoccoERP para apontar a produção." });
           } else if (rel.dashboard === "origemMrp") {
             window.RelatorioOrigemMrp.abrir();
           } else if (rel.dashboard) {
