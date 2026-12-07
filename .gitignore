@@ -55,3 +55,6 @@ venv/
 
 # Config local do Claude Code (permissoes da maquina, nao do projeto)
 .claude/settings.local.json
+
+# Config local dos servidores MCP (caminhos da maquina)
+.mcp.json
