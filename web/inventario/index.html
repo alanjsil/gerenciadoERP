@@ -13,7 +13,7 @@
       <span id="estado"><span class="ponto" id="ponto"></span><span id="textoEstado">informe a senha</span></span>
       <input id="senha" type="password" placeholder="Senha do responsável" autocomplete="current-password" />
       <button id="entrar">Entrar</button>
-      <a href="/inventario/corredores" target="_blank" style="font-size: 13px; margin-left: 8px" title="Gera e imprime as folhas com QR para colar nas prateleiras">Gerar QR dos corredores</a>
+      <a class="link-header" href="/inventario/corredores" target="_blank" title="Gera e imprime as folhas com QR para colar nas prateleiras">Gerar QR dos corredores</a>
       <label style="font-size: 13px" title="O painel se atualiza sozinho a cada 10 s. Marque para congelar a tela (por exemplo, para analisar uma tabela sem ela mudar). Desmarque para voltar ao vivo."
         ><input type="checkbox" id="pausar" /> pausar atualização automática</label
       >
@@ -25,81 +25,101 @@
     </div>
 
     <main id="painel" hidden>
-      <h2>Base de itens (enviada aos celulares)</h2>
-      <div class="grade" id="cartoesBase"></div>
-      <div class="cartao" style="margin-top: 12px">
-        <div class="titulo">Carregar do ERP</div>
-        <div class="info">
-          Lê os itens ativos de cada empresa (e as máscaras dos itens configuráveis) e recria a base. Não altera nenhuma contagem já lançada. Depois, em cada celular: Sincronizar &gt; Atualizar base
-          de itens.
+      <nav class="abas" id="abas">
+        <button data-aba="m1" class="ativa">Andamento e resultado</button>
+        <button data-aba="m2">Por empresa e depósito</button>
+        <button data-aba="m3">Não cadastrados</button>
+        <button data-aba="m4">Não contados</button>
+        <button data-aba="m5">Configurações</button>
+      </nav>
+
+      <section class="aba" id="m1">
+        <h2>Andamento das contagens</h2>
+        <div class="grade" id="cartoesContagem"></div>
+
+        <h2>Situação da conferência (1ª × 2ª × 3ª)</h2>
+        <div class="grade" id="cartoesSituacao"></div>
+
+        <h2>Resultado contra o saldo do ERP</h2>
+        <div id="msgErp"></div>
+        <div class="grade" id="cartoesErp"></div>
+
+        <h2>Progresso por corredor e pessoa</h2>
+        <div class="filtro">
+          <input id="filtroCor" placeholder="Filtrar por corredor, depósito ou pessoa" />
         </div>
-        <div class="acoes">
-          <strong>Empresas:</strong>
-          <span id="empsBase" class="acoes" style="margin: 0"></span>
-          <button class="principal" id="gerar">Gerar / recarregar base</button>
+        <div class="tabela" id="tabCorredores"></div>
+      </section>
+
+      <section class="aba" id="m2" hidden>
+        <h3 style="font-size: 14px; margin: 18px 0 8px">Por empresa</h3>
+        <div class="tabela" id="tabEmpresa"></div>
+
+        <h2>Diferenças contra o ERP (maiores valores primeiro)</h2>
+        <div class="grupo">
+          <input
+            id="filtroErp"
+            placeholder="Filtrar por código, máscara, descrição ou depósito"
+            style="padding: 7px 10px; border: 1px solid var(--linha); border-radius: 6px; width: 340px; font-size: 14px"
+          />
+          <button class="sec" id="baixarErp">Baixar CSV</button>
+          <span class="info" id="infoErp" style="color: var(--suave); font-size: 13px"></span>
         </div>
-        <div id="msgBase"></div>
-      </div>
+        <div class="tabela" id="tabDivErp"></div>
 
-      <h2>Saldo e custo do ERP (retrato para comparar)</h2>
-      <div class="grade" id="cartoesSaldo"></div>
-      <div class="cartao" style="margin-top: 12px">
-        <div class="titulo">Congelar saldo do ERP</div>
-        <div class="info">
-          Grava o saldo por depósito e o custo unitário de cada item. Faça com o <strong>ERP parado</strong>, depois de gerar a base. É só leitura do ERP: os celulares nunca recebem saldo nem custo
-          (contagem cega). Pode ser repetido; substitui o retrato anterior da empresa e não altera contagens.
+        <h2>Divergências 1ª × 2ª e itens aguardando 3ª contagem</h2>
+        <div class="filtro">
+          <input id="filtroDiv" placeholder="Filtrar por código, máscara ou descrição" />
         </div>
-        <div class="acoes">
-          <strong>Empresas:</strong>
-          <span id="empsSaldo" class="acoes" style="margin: 0"></span>
-          <button class="principal" id="congelar">Congelar saldo do ERP</button>
+        <div class="tabela" id="tabDivergencias"></div>
+
+        <h3 style="font-size: 14px; margin: 18px 0 8px">Por depósito</h3>
+        <div class="tabela" id="tabDeposito"></div>
+      </section>
+
+      <section class="aba" id="m3" hidden>
+        <h2>Itens não cadastrados (revisar)</h2>
+        <div class="tabela" id="tabNaoCad"></div>
+      </section>
+
+      <section class="aba" id="m4" hidden>
+        <h2>Com saldo no ERP e ainda não contados</h2>
+        <div class="tabela" id="tabNaoContados"></div>
+      </section>
+
+      <section class="aba" id="m5" hidden>
+        <h2>Base de itens (enviada aos celulares)</h2>
+        <div class="grade" id="cartoesBase"></div>
+        <div class="cartao" style="margin-top: 12px">
+          <div class="titulo">Carregar do ERP</div>
+          <div class="info">
+            Lê os itens ativos de cada empresa (e as máscaras dos itens configuráveis) e recria a base. Não altera nenhuma contagem já lançada. Depois, em cada celular: Sincronizar &gt; Atualizar base
+            de itens.
+          </div>
+          <div class="acoes">
+            <strong>Empresas:</strong>
+            <span id="empsBase" class="acoes" style="margin: 0"></span>
+            <button class="principal" id="gerar">Gerar / recarregar base</button>
+          </div>
+          <div id="msgBase"></div>
         </div>
-        <div id="msgSaldo"></div>
-      </div>
 
-      <h2>Andamento das contagens</h2>
-      <div class="grade" id="cartoesContagem"></div>
-
-      <h2>Situação da conferência (1ª × 2ª × 3ª)</h2>
-      <div class="grade" id="cartoesSituacao"></div>
-
-      <h2>Resultado contra o saldo do ERP</h2>
-      <div id="msgErp"></div>
-      <div class="grade" id="cartoesErp"></div>
-      <h3 style="font-size: 14px; margin: 18px 0 8px">Por empresa</h3>
-      <div class="tabela" id="tabEmpresa"></div>
-      <h3 style="font-size: 14px; margin: 18px 0 8px">Por depósito</h3>
-      <div class="tabela" id="tabDeposito"></div>
-
-      <h2>Diferenças contra o ERP (maiores valores primeiro)</h2>
-      <div class="grupo">
-        <input
-          id="filtroErp"
-          placeholder="Filtrar por código, máscara, descrição ou depósito"
-          style="padding: 7px 10px; border: 1px solid var(--linha); border-radius: 6px; width: 340px; font-size: 14px"
-        />
-        <button class="sec" id="baixarErp">Baixar CSV</button>
-        <span class="info" id="infoErp" style="color: var(--suave); font-size: 13px"></span>
-      </div>
-      <div class="tabela" id="tabDivErp"></div>
-
-      <h2>Com saldo no ERP e ainda não contados</h2>
-      <div class="tabela" id="tabNaoContados"></div>
-
-      <h2>Divergências 1ª × 2ª e itens aguardando 3ª contagem</h2>
-      <div class="filtro">
-        <input id="filtroDiv" placeholder="Filtrar por código, máscara ou descrição" />
-      </div>
-      <div class="tabela" id="tabDivergencias"></div>
-
-      <h2>Progresso por corredor e pessoa</h2>
-      <div class="filtro">
-        <input id="filtroCor" placeholder="Filtrar por corredor, depósito ou pessoa" />
-      </div>
-      <div class="tabela" id="tabCorredores"></div>
-
-      <h2>Itens não cadastrados (revisar)</h2>
-      <div class="tabela" id="tabNaoCad"></div>
+        <h2>Saldo e custo do ERP (retrato para comparar)</h2>
+        <div class="grade" id="cartoesSaldo"></div>
+        <div class="cartao" style="margin-top: 12px">
+          <div class="titulo">Congelar saldo do ERP</div>
+          <div class="info">
+            Grava o saldo por depósito e o custo unitário de cada item. Faça com o <strong>ERP parado</strong>, depois de gerar a base. É só leitura do ERP: os celulares nunca recebem saldo nem custo
+            (contagem cega). Pode ser repetido; substitui o retrato anterior da empresa e não altera contagens.
+          </div>
+          <div class="acoes">
+            <strong>Empresas:</strong>
+            <span id="empsSaldo" class="acoes" style="margin: 0"></span>
+            <button class="principal" id="congelar">Congelar saldo do ERP</button>
+          </div>
+          <div id="msgSaldo"></div>
+        </div>
+      </section>
     </main>
 
     <script src="/js/inventario.js"></script>

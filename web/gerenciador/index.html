@@ -16,6 +16,7 @@
     <link rel="icon" type="image/png" href="favicon.png" />
     <meta name="theme-color" content="#0f1117" />
   </head>
+
   <body>
     <div id="loadingOverlay">
       <div class="spinner"></div>
@@ -289,6 +290,7 @@
             </div>
           </div>
         </div>
+
         <!-- ===================== JANELA: ESTRUTURA ==================== -->
         <div id="janela-estrutura" class="janela" style="display: none">
           <div class="modal-overlay" id="estrutura-modalDetalhe">
@@ -395,6 +397,7 @@
             </div>
           </div>
         </div>
+
         <!-- ===================== JANELA: CARGA MAQUINA ================= -->
         <div id="janela-cargamaquina" class="janela" style="display: none">
           <div class="cm-toast-container" id="cargamaquina-toastContainer"></div>
@@ -589,7 +592,8 @@
             </div>
           </div>
         </div>
-        <!-- ===================== JANELA: PEDIDOS DE VENDA ============= -->
+
+        <!-- ===================== JANELA: ANALISE DE ORDENS ============= -->
         <div id="janela-analiseordens" class="janela" style="display: none">
           <div class="tela-dashboard" style="display: block">
             <div class="container">
@@ -655,6 +659,8 @@
             </div>
           </div>
         </div>
+
+        <!-- ===================== JANELA: PEDIDOS DE VENDA ============= -->
         <div id="janela-pdvenda" class="janela" style="display: none">
           <div id="pdvenda-uploadScreen" class="tela-upload">
             <div class="upload-box">
@@ -735,6 +741,7 @@
             </div>
           </div>
         </div>
+
         <!-- ===================== JANELA: PEDIDOS DE COMPRA ============ -->
         <div id="janela-pdcompra" class="janela" style="display: none">
           <div class="modal-overlay" id="pdcompra-modalDetalhe">
@@ -815,6 +822,7 @@
             </div>
           </div>
         </div>
+
         <!-- ===================== JANELA: RELATÓRIOS ==================== -->
         <div id="janela-relatorios" class="janela" style="display: none">
           <div class="modal-overlay" id="relatorios-modalDemandas">
@@ -1381,6 +1389,7 @@
             </div>
           </div>
         </div>
+
         <!-- ===================== JANELA: CONFIGURAÇÕES ================ -->
         <div id="janela-config" class="janela" style="display: none">
           <div class="container">
@@ -1622,6 +1631,7 @@
           <div class="modal-body" id="ordens-modalBody"></div>
         </div>
       </div>
+
       <div class="modal-overlay" id="pdcompra-modalInfo">
         <div class="modal-card">
           <div class="modal-header">
@@ -1635,10 +1645,13 @@
 
     <!-- ======================= MAIN LOGIC ======================= -->
     <script src="js/main-logic.js"></script>
+
+    <!-- ======================= JANELA DE LOGN FOCCO ======================= -->
     <script src="js/login-focco.js"></script>
 
     <!-- ===================== WINDOW MANAGER ===================== -->
     <script src="js/window-manager.js"></script>
+
     <!-- ===================== JANELA: ESTOQUE ==================== -->
     <script src="js/janelas/estoque.js"></script>
 
@@ -1666,7 +1679,6 @@
     <script src="js/janelas/config.js"></script>
 
     <!-- ===================== JANELA: RELATÓRIOS ==================== -->
-    <!-- Chart.js e carregado sob demanda (Mazi.LIBS.chart). -->
     <script src="js/janelas/relatorios.js"></script>
     <script src="js/janelas/relatorios-estoque.js"></script>
     <script src="js/janelas/relatorios-recebimento.js"></script>

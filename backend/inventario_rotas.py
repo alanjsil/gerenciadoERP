@@ -393,10 +393,14 @@ def registrar(app, *, rota_api, log_evento, db_cursor, obter_conexao_escrita) ->
             try:
                 conn.call_timeout = 120000
                 cur = conn.cursor()
+                # O custo congelado (saldo/congelar) mora em INV_ITEM.CUSTO: recarregar a base nao pode apaga-lo,
+                # senao o saldo continua congelado e o "Valor do estoque" do painel fica todo zerado.
+                cur.execute("SELECT COD_ITEM, MASCARA, CUSTO FROM INV_ITEM WHERE COD_EMPRESA = :1 AND CUSTO IS NOT NULL", [emp])
+                custo_antigo = {(r[0], r[1]): r[2] for r in cur.fetchall()}
                 cur.execute("DELETE FROM INV_ITEM WHERE COD_EMPRESA = :1", [emp])
                 cur.executemany(
-                    "INSERT INTO INV_ITEM (COD_EMPRESA, COD_ITEM, MASCARA, DESCRICAO, UNIDADE) VALUES (:1, :2, :3, :4, :5)",
-                    [(e, c, m, d or c, u) for (e, c, m, d, u) in linhas],
+                    "INSERT INTO INV_ITEM (COD_EMPRESA, COD_ITEM, MASCARA, DESCRICAO, UNIDADE, CUSTO) VALUES (:1, :2, :3, :4, :5, :6)",
+                    [(e, c, m, d or c, u, custo_antigo.get((c, m))) for (e, c, m, d, u) in linhas],
                 )
                 conn.commit()
             except Exception:

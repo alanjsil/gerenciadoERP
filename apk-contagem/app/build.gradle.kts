@@ -31,6 +31,8 @@ android {
 }
 
 dependencies {
-    // Leitor de QR dos corredores (mesma biblioteca do MAZI Baixa; sem AndroidX)
+    // Leitor de QR dos corredores (mesma biblioteca do MAZI Baixa)
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    // O CaptureManager do zxing usa androidx.core.content.ContextCompat (permissao da camera); sem isto o app fecha ao abrir o leitor
+    implementation("androidx.core:core:1.13.1")
 }

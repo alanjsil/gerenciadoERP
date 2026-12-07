@@ -579,3 +579,29 @@ setInterval(() => {
   if (!$("pausar").checked) atualizar();
 }, 10000);
 if (senha) atualizar();
+
+// Abas do painel (a escolhida fica guardada no navegador).
+(function () {
+  const abas = document.getElementById("abas");
+  if (!abas) return;
+  function mostrar(id) {
+    abas.querySelectorAll("button").forEach((b) => b.classList.toggle("ativa", b.dataset.aba === id));
+    document.querySelectorAll(".aba").forEach((s) => (s.hidden = s.id !== id));
+    try {
+      localStorage.setItem("inv_aba", id);
+    } catch (e) {
+      /* sem storage */
+    }
+  }
+  abas.addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-aba]");
+    if (b) mostrar(b.dataset.aba);
+  });
+  let salva = "m1";
+  try {
+    salva = localStorage.getItem("inv_aba") || "m1";
+  } catch (e) {
+    /* sem storage */
+  }
+  mostrar(document.getElementById(salva) ? salva : "m1");
+})();
