@@ -2955,7 +2955,7 @@ def estoque_extrato_item_movimento(mov_estq_id: int, empresa_id: int = 1):
         linha = cursor.fetchone()
         if linha is None:
             raise HTTPException(status_code=404, detail="Movimento nao encontrado.")
-        d = dict(zip([c[0] for c in cursor.description], linha))
+        d = dict(zip([c[0] for c in (cursor.description or [])], linha))
 
     alm_orig = _mov_texto_almox(d["COD_ORIG"], d["DESC_ORIG"])
     alm_dest = _mov_texto_almox(d["COD_DEST"], d["DESC_DEST"])
@@ -3941,10 +3941,17 @@ def _receb_carregar(empresa_id: int) -> dict:
     return {k: _receb_normalizar(v) for k, v in bruto.items()}
 
 
+def _int_obrig(valor) -> int:
+    # int() que recusa None (TypeError, como o int(None) de antes) e satisfaz o verificador de tipos.
+    if valor is None:
+        raise TypeError("valor obrigatório")
+    return int(valor)
+
+
 def _receb_chave(body: dict) -> tuple:
     try:
-        pedido_id = int(body.get("pedidoId"))
-        num_item = int(body.get("numItem"))
+        pedido_id = _int_obrig(body.get("pedidoId"))
+        num_item = _int_obrig(body.get("numItem"))
     except (TypeError, ValueError):
         raise HTTPException(status_code=400, detail="Pedido/item inválido.")
     return pedido_id, num_item, f"{pedido_id}:{num_item}"
@@ -4633,15 +4640,6 @@ def _consumo_pool_obter():
         return _consumo_pool
 
 
-def _consumo_senha_ok(senha) -> str:
-    # Aceita a senha do PCP ou do almoxarife; devolve o papel ou levanta 401.
-    if senha:
-        for papel, s in CONTROLE_ORDENS_SENHAS.items():
-            if secrets.compare_digest(senha.encode("utf-8"), s.encode("utf-8")):
-                return papel
-    raise HTTPException(status_code=401, detail="Senha incorreta.")
-
-
 def _consumo_limpa_msg_erp(msg: str) -> str:
     # O ERP embrulha o texto da regra entre "¬" dentro de um ORA-20999.
     m = re.search(r"¬(.*?)¬", msg, re.DOTALL)
@@ -4732,7 +4730,7 @@ def consumo_componentes_ordens_sugestao(termo: str, empresa_id: int = 1):
     t = (termo or "").strip()
     if len(t) < 2 or len(t) > 32:
         return {"itens": []}
-    binds = {"empresa_id": empresa_id}
+    binds: dict[str, Any] = {"empresa_id": empresa_id}
     if t.isdigit():
         partes = []
         for tam in (6, 7, 8, 9):
@@ -4772,7 +4770,7 @@ def consumo_componentes_consumir(body: dict, empresa_id: int = 1, x_focco_token:
     papel = "focco"
     usuario = login_focco.exigir_sessao(x_focco_token)["login"]
     try:
-        demanda_id = int(body.get("demandaId"))
+        demanda_id = _int_obrig(body.get("demandaId"))
         qtde = float(str(body.get("qtde")).replace(",", "."))
     except (TypeError, ValueError):
         raise HTTPException(status_code=400, detail="demandaId e qtde são obrigatórios e numéricos.")
@@ -4828,12 +4826,6 @@ def consumo_componentes_consumir(body: dict, empresa_id: int = 1, x_focco_token:
             _consumo_tokens[token] = (time.monotonic(), resp)
     return resp
 
-
-@app.post("/api/consumo-componentes/senha")
-@rota_api
-def consumo_componentes_senha(x_senha_controle: str | None = Header(default=None)):
-    # Usada pelo APK na tela de configuracao: confere a senha (PCP ou almoxarife) sem gravar nada.
-    return {"ok": True, "papel": _consumo_senha_ok(x_senha_controle), "consumoAtivo": bool(CONSUMO_USER and CONSUMO_PASS)}
 #endregion
 
 #region Rotas: Etiquetas da OF (QR assinado para baixa pelo APK)
@@ -5082,7 +5074,7 @@ def _apont_parse(body: dict, hoje: date | None = None) -> dict:
     # absurda (nos experimentos) e trava com data futura: a validacao e' nossa.
     hoje = hoje or date.today()
     try:
-        rot_id = int(body.get("rotId"))
+        rot_id = _int_obrig(body.get("rotId"))
     except (TypeError, ValueError):
         raise HTTPException(status_code=400, detail="rotId (operação) é obrigatório.")
     qtde = _apont_num(body.get("qtde") or 0, "Quantidade")
@@ -5090,7 +5082,7 @@ def _apont_parse(body: dict, hoje: date | None = None) -> dict:
     if qtde + refugo <= 0:
         raise HTTPException(status_code=400, detail="Informe a quantidade produzida (ou o refugo).")
     try:
-        func_id = int(body.get("funcionarioId"))
+        func_id = _int_obrig(body.get("funcionarioId"))
     except (TypeError, ValueError):
         raise HTTPException(status_code=400, detail="Informe o funcionário que apontou.")
     try:
@@ -5104,12 +5096,12 @@ def _apont_parse(body: dict, hoje: date | None = None) -> dict:
     motivo_id = causa_id = None
     if refugo > 0:
         try:
-            motivo_id = int(body.get("motivoId"))
+            motivo_id = _int_obrig(body.get("motivoId"))
         except (TypeError, ValueError):
             raise HTTPException(status_code=400, detail="Informe o motivo do refugo.")
         if body.get("causaId") not in (None, "", 0, "0"):
             try:
-                causa_id = int(body.get("causaId"))
+                causa_id = _int_obrig(body.get("causaId"))
             except (TypeError, ValueError):
                 raise HTTPException(status_code=400, detail="Causa do refugo inválida.")
     usuario = re.sub(r"[^\w .-]", "", str(body.get("usuario") or ""))[:30].strip()
@@ -5400,7 +5392,7 @@ def apontamento_estornar(body: dict, empresa_id: int = 1, x_focco_token: str | N
     papel = "focco"
     usuario = login_focco.exigir_sessao(x_focco_token)["login"]
     try:
-        movto_id = int(body.get("movtoId"))
+        movto_id = _int_obrig(body.get("movtoId"))
     except (TypeError, ValueError):
         raise HTTPException(status_code=400, detail="movtoId é obrigatório.")
     pool = _consumo_pool_obter()
@@ -5983,13 +5975,15 @@ def _indice_snaps(empresa_id: int) -> dict:
 def _ler_snap(empresa_id: int, snap_id: str | None):
     # Snap pedido, ou o mais recente se snap_id vier vazio. None se não houver nenhum.
     indice = _indice_snaps(empresa_id)
-    if not snap_id:
+    if snap_id:
+        sid: str = snap_id
+    else:
         if not indice:
             return None
-        snap_id = max(indice.values(), key=lambda m: m.get("criadoEm") or "")["id"]
-    _validar_id_snap(snap_id)
+        sid = max(indice.values(), key=lambda m: m.get("criadoEm") or "")["id"]
+    _validar_id_snap(sid)
     with _dados_carga_lock:
-        snap = _ler_json(_pasta_snaps(empresa_id) / f"{snap_id}.json", None)
+        snap = _ler_json(_pasta_snaps(empresa_id) / f"{sid}.json", None)
     if snap is None:
         raise HTTPException(status_code=404, detail="Snap não encontrado.")
     return snap

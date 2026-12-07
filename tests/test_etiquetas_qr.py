@@ -68,12 +68,6 @@ def test_consumir_recusa_demanda_diferente_do_qr(client):
     assert "não confere" in r.json()["detail"]
 
 
-def test_senha_do_app(client):
-    assert client.post("/api/consumo-componentes/senha", headers={"X-Senha-Controle": "errada"}).status_code == 401
-    r = client.post("/api/consumo-componentes/senha", headers={"X-Senha-Controle": srv.CONTROLE_ORDENS_SENHAS["almox"]})
-    assert r.status_code == 200 and r.json()["papel"] == "almox"
-
-
 def test_segredo_gerado_e_reaproveitado(monkeypatch, tmp_path):
     monkeypatch.setattr(srv, "_etq_segredo", None)
     monkeypatch.setattr(srv, "ETIQUETA_QR_DIR", tmp_path)

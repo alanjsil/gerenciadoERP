@@ -10,9 +10,6 @@ from fastapi import HTTPException
 import main as srv
 
 
-SENHA_PCP = srv.CONTROLE_ORDENS_SENHAS["pcp"]  # so' para o /senha do APK (_consumo_senha_ok)
-
-
 def _cab(login="ALAN"):
     """Header de uma sessao valida do login do Focco (o consumo grava o login validado)."""
     return {"X-Focco-Token": srv.login_focco.abrir_sessao({"login": login, "nome": "Teste", "id": 1, "superUsuario": False})}
@@ -98,19 +95,6 @@ def test_traduzir_erro_codigos():
     assert srv._consumo_traduzir_erro(_erro_oracle("ORA-20999: ¬sem saldo¬")).status_code == 409
     assert srv._consumo_traduzir_erro(_erro_oracle("ORA-00054: busy")).status_code == 409
     assert srv._consumo_traduzir_erro(_erro_oracle("ORA-00942: table or view does not exist")).status_code == 500
-
-
-def test_senha_errada_401():
-    with pytest.raises(HTTPException) as e:
-        srv._consumo_senha_ok("senha-errada")
-    assert e.value.status_code == 401
-    with pytest.raises(HTTPException):
-        srv._consumo_senha_ok(None)
-
-
-def test_senha_aceita_pcp_e_almox():
-    assert srv._consumo_senha_ok(SENHA_PCP) == "pcp"
-    assert srv._consumo_senha_ok(srv.CONTROLE_ORDENS_SENHAS["almox"]) == "almox"
 
 
 def test_rota_sem_senha_401(client):

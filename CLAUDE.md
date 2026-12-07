@@ -331,7 +331,7 @@ permissão de programa do ERP), `GET /api/login-focco/sessao`, `POST /api/login-
 vira o `USUARIO` gravado: estoque `COLETOR#I#<LOGIN>`, apontamento `MAZI_APONT-<LOGIN>`. Front: `public/js/login-focco.js`
 (`window.LoginFocco`: `abrirTela`, `garantir`, `fetch` com `X-Focco-Token`, `chip`), modal em `public/html/login-focco.html`, estilo
 `public/css/login-focco.css`; o clique do hub de Relatórios abre o login antes da tela e cada gravação pede uma confirmação (`confirm`).
-`CONSUMO_VIA_FOCCO` foi removida (é o padrão). **App Android MAZI Baixa (adaptado em 2026-12-04):** Configurar pede só o endereço do servidor (testa com `/api/empresas`); o login do Focco é pedido na tela de Baixa, só ao gravar (`comLogin` em `BaixaActivity.kt`), e o token (`SessaoFocco`, só em memória, 2 h) vai em `X-Focco-Token`; 401 na baixa = sessão expirada. Só o último usuário é lembrado, a senha nunca é guardada. `/api/consumo-componentes/senha` ficou sem uso no app.
+`CONSUMO_VIA_FOCCO` foi removida (é o padrão). **App Android MAZI Baixa (adaptado em 2026-12-04):** Configurar pede só o endereço do servidor (testa com `/api/empresas`); o login do Focco é pedido na tela de Baixa, só ao gravar (`comLogin` em `BaixaActivity.kt`), e o token (`SessaoFocco`, só em memória, 2 h) vai em `X-Focco-Token`; 401 na baixa = sessão expirada. Só o último usuário é lembrado, a senha nunca é guardada. A rota `/api/consumo-componentes/senha` foi removida em 2026-12-04.
 Testes: `tests/test_login_focco.py`.
 
 **Apontamento de Ordens (Relatórios > PPCP, desde 2026-12-01; validado na homologação em 2026-12-01)**: equivale à FPRD0201.
@@ -368,8 +368,8 @@ O QR é `MZ1|E<empresa>|D<demanda>|O<num_ordem>|S<hmac>` — sem senha nem quant
 com `ETIQUETA_QR_SEGREDO` do `.env` (sem ele, gera e guarda em `data/etiquetas/qr_segredo.txt`). **O segredo tem
 de ser o mesmo em toda máquina que imprime ou confere etiqueta, e trocá-lo invalida as já impressas.** Rotas
 (região `Rotas: Etiquetas da OF` do `main.py`): `GET /api/etiquetas/ordem` (itens já com o QR assinado — o segredo
-não sai do servidor), `GET /api/consumo-componentes/demanda?qr=` (valida e devolve a situação ATUAL da demanda) e
-`POST /api/consumo-componentes/senha` (o app confere a senha); `/consumir` aceita `qr` e, com ele, usa a demanda e a
+não sai do servidor), `GET /api/consumo-componentes/demanda?qr=` (valida e devolve a situação ATUAL da demanda);
+`/consumir` aceita `qr` e, com ele, usa a demanda e a
 empresa do QR. Testes offline: `tests/test_etiquetas_qr.py`.
 O app `apk-baixa/` (Kotlin, pacote `br.com.getsu.baixa`, nome "MAZI Baixa", leitor `zxing-android-embedded`) tem a
 versão de celular (`/m`) num WebView como tela inicial (`PainelActivity`, ponte `MaziApp` — ver "Modo app" no

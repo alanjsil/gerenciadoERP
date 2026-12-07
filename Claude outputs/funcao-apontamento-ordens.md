@@ -214,7 +214,7 @@ com a N−1 parcial; apontamento **só de refugo** (boas = 0); entrada **154** d
 - Apontamento só de refugo (boas = 0) é aceito pela tela, **não testado**.
 - Sem tela de apontamento no celular/app (por enquanto só o desktop).
 - Lotes/rastreabilidade (`TLOTES`, `TLEITURAS_ETIQ`, `TORDENS_MOVTO_FUNC`), paradas de máquina, inspeção e retrabalho **não** cobertos.
-- Quem pode apontar: hoje a senha do PCP **ou** do almoxarife (mesma do Consumo). Se só o PCP deve, trocar `_consumo_senha_ok`.
+- Quem pode apontar: desde 2026-12-04, qualquer usuário com login válido do Focco (`login_focco.py`); a permissão de programa do ERP não é conferida.
 - Trazer `tests/test_apontamento_ordens.py` da máquina de desenvolvimento para o repositório e ajustá-lo ao novo saldo.
 
 ## 12. Como foram feitos os experimentos (para repetir)
