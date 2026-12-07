@@ -6,10 +6,11 @@
     "target": "ES2022",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "module": "none",
+    "ignoreDeprecations": "6.0",
     "strict": false,
     "noImplicitAny": false,
     "skipLibCheck": true
   },
-  "include": ["public/js/**/*.js", "public/js/tipos/*.d.ts"]
+  "include": ["web/*/js/**/*.js", "web/gerenciador/js/tipos/*.d.ts"]
 }
 

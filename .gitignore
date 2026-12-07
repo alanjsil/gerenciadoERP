@@ -13,7 +13,7 @@ build/
 **/__pycache__/
 tests/__snapshots__/
 
-# Lint (raiz - so' devDependencies do ESLint pro public/js, ver package.json)
+# Lint (raiz - so' devDependencies do ESLint pro web/*/js, ver package.json)
 node_modules/
 .ruff_cache/
 

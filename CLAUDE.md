@@ -52,10 +52,10 @@ fechar/abrir uma janela de console — e **não** rode `python oracle_server.py`
 já está ocupada pelo serviço). Saída de console do serviço vai para `logs/servico-stdout.log` /
 `logs/servico-stderr.log`; o histórico do watchdog, para `logs/watchdog.log`.
 
-Frontend: arquivos estáticos simples em `public/`, servidos pelo backend em `/` — sem dev server
+Frontend: arquivos estáticos simples em `web/`, servidos pelo backend em `/` — sem dev server
 separado, sem bundler, sem `npm run build`. Edite e recarregue o navegador. O `package.json` da raiz
 existe **principalmente pro lint** (`npm install` e depois `npm run lint:js`, que roda o ESLint sobre
-`public/js`; também tem os atalhos `npm run backup` e `npm run clear`, que chamam `servico/backup.bat` e `servico/limpar.bat`); ver `eslint.config.js`. A versão de celular é outra aplicação, autocontida — ver
+`web/*/js` (gerenciador, mobile, ordens, etiquetas, inventario); também tem os atalhos `npm run backup` e `npm run clear`, que chamam `servico/backup.bat` e `servico/limpar.bat`); ver `eslint.config.js`. A versão de celular é outra aplicação, autocontida — ver
 "Frontend mobile" na Arquitetura.
 
 O servidor MCP do Oracle **não está neste repositório**: vive em `C:\oracle-mcp-server` (projeto Node/TypeScript
@@ -103,14 +103,18 @@ pytest tests -q
   voltaram a ser testes normais (sem `xfail`; o terceiro foi removido junto com o Plano-Alvo). Se algum desses voltar a falhar depois de um
   restore/clone de banco, suspeite de objetos `INVALID` de novo antes de investigar o código.
 
-**Cobertura de testes (2026-12-02): `pytest tests -q` = 408 passam, 4 pulam, 0 `xfail`.** Testes de contrato/offline por área:
+**Cobertura de testes (2026-12-07): `pytest tests -q` = 514 passam, 4 pulam, 0 `xfail`.** Testes de contrato/offline por área:
 `test_controle_ordens.py` (senha por papel, marcar/desmarcar, limpeza semanal; JSON em diretório temporário),
 `test_recebimento.py`, `test_apontamento_ordens.py`, `test_consumo_componentes.py`, `test_etiquetas_qr.py`,
 `test_calendario_maquinas.py`, `test_carga_maquina_json.py` e **`test_rotas_complementares.py`**, que cobre o que antes não tinha
 teste: `/api/health` (200 e 503), `/api/empresas`, `/api/ppcp/relatorio-financeiro` (lote mínimo/múltiplo, item sem preço),
 `/api/perfil-item/origem-demandas`, `/api/ordens-producao/abertas-emissao`, `/api/apontamento/funcionarios` e `/refugo-opcoes`,
-`/api/etiquetas/ordem` e `/api/etiqueta-pcp/item`. **Ainda sem teste:** o roteamento de `/`, `/m` e `/sw.js` (`_eh_celular`,
-`_html_versionado`, `_StaticComCache`), a página 404 e todo o front (só `node --check`/ESLint). Os 3 testes A/B que comparam com objetos do
+`/api/etiquetas/ordem` e `/api/etiqueta-pcp/item`. **`test_paginas_estaticas.py` (2026-12-07, pós-reorganização em `web/`+`backend/`, offline)**:
+roteamento de `/`, `/m`, `/ordens`, `/etiquetas`, `/tablet`, `/inventario`, `/inventario/corredores` (celular x desktop, cookie `mazi_forcar_desktop`),
+`?v=<mtime>`, `_StaticComCache` (`/css`, `/js` multi-pasta, `/vendor`, `/icons`, cache imutável, path traversal), 404, `/sw.js`, toda referência
+`src`/`href` local de cada página, nomes `.css`/`.js` únicos entre apps, ausência de `public/`/`tablet/`/`inventario/` e de `.py` duplicado na raiz
+(um `tablet_rotas.py` esquecido na raiz sombreava `backend/tablet_rotas.py`, porque `main.py` põe a raiz na frente do `sys.path`).
+**Ainda sem teste:** o conteúdo do front (só `node --check`/ESLint e uma checagem manual de console no navegador em 2026-12-07). Os 3 testes A/B que comparam com objetos do
 OTIMIZA (`CLI_PERFIL_PR`, `MAZ_RET_SIT_DEM_ORD_FC`) pulam sempre porque esses objetos não existem mais. **`/api/etiqueta-comercial/item`
 (Etiqueta Loja do Mecânico) não é deste projeto** — é do portal de etiquetas/Metas e o usuário da aplicação não tem `SELECT` em
 `FOCCO3I.TCAD_COD_BARRA` (ORA-00942 ao vivo); por isso **não é testada aqui**, e isso não é pendência.

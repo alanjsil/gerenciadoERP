@@ -19,6 +19,7 @@
       ".claude": true,
       ".vscode": true,
       "backups": true,
+      "node_modules": true,
       ".mcp.json": true,
       "iniciar.bat": true,
       "opencode.json": true,

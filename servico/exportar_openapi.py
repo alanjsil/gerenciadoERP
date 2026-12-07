@@ -1,4 +1,4 @@
-"""Gera public/js/tipos/api.d.ts a partir do OpenAPI do FastAPI (nao abre conexao com o Oracle)."""
+"""Gera web/gerenciador/js/tipos/api.d.ts a partir do OpenAPI do FastAPI (nao abre conexao com o Oracle)."""
 import json, sys, pathlib
 raiz = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(raiz))

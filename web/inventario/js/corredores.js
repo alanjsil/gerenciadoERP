@@ -1,3 +1,4 @@
+/* global qrcode */
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   function avisar(t) { $("aviso").textContent = t || ""; }
