@@ -1,0 +1,260 @@
+:root {
+  --fundo: #f4f5f7;
+  --cartao: #fff;
+  --texto: #1b1f23;
+  --suave: #5f6b76;
+  --linha: #d9dee3;
+  --primaria: #1f4e79;
+  --ok: #2e7d32;
+  --okf: #e6f4ea;
+  --erro: #c62828;
+  --errof: #fdecea;
+  --aviso: #8a5a00;
+  --avisof: #fff4d6;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  font:
+    15px/1.4 system-ui,
+    "Segoe UI",
+    sans-serif;
+  color: var(--texto);
+  background: var(--fundo);
+}
+header {
+  background: var(--primaria);
+  color: #fff;
+  padding: 12px 20px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: center;
+}
+header h1 {
+  font-size: 18px;
+  margin: 0;
+  flex: 1 1 auto;
+}
+header input[type="password"] {
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  font-size: 14px;
+  width: 170px;
+}
+header button {
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--primaria);
+  font-weight: 600;
+  cursor: pointer;
+}
+#estado {
+  font-size: 13px;
+  opacity: 0.9;
+}
+.ponto {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #9e9e9e;
+  margin-right: 6px;
+}
+.ponto.vivo {
+  background: #69f0ae;
+}
+.ponto.erro {
+  background: #ff8a80;
+}
+main {
+  padding: 18px 20px 40px;
+  max-width: 1300px;
+  margin: 0 auto;
+}
+h2 {
+  font-size: 16px;
+  margin: 26px 0 10px;
+}
+.grade {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+}
+.cartao {
+  background: var(--cartao);
+  border: 1px solid var(--linha);
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+.cartao .titulo {
+  color: var(--suave);
+  font-size: 13px;
+}
+.cartao .valor {
+  font-size: 28px;
+  font-weight: 700;
+  margin: 2px 0;
+}
+.cartao .info {
+  color: var(--suave);
+  font-size: 13px;
+}
+.msg {
+  padding: 10px 14px;
+  border-radius: 8px;
+  margin: 10px 0;
+}
+.msg.ok {
+  background: var(--okf);
+  color: var(--ok);
+}
+.msg.erro {
+  background: var(--errof);
+  color: var(--erro);
+}
+.msg.aviso {
+  background: var(--avisof);
+  color: var(--aviso);
+}
+.msg.info {
+  background: #e8f0f8;
+  color: var(--primaria);
+}
+.acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: center;
+  margin-top: 12px;
+}
+.acoes label {
+  cursor: pointer;
+}
+button.principal {
+  padding: 9px 18px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--primaria);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+button.principal:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+.tabela {
+  overflow-x: auto;
+  background: var(--cartao);
+  border: 1px solid var(--linha);
+  border-radius: 10px;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+th,
+td {
+  padding: 8px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--linha);
+  white-space: nowrap;
+}
+th {
+  background: #eef1f4;
+  font-size: 13px;
+  color: var(--suave);
+}
+th.ordenavel {
+  cursor: pointer;
+  user-select: none;
+}
+th.ordenavel:hover {
+  color: var(--primaria);
+  background: #e3e9ef;
+}
+td.num,
+th.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+td.desc {
+  white-space: normal;
+  min-width: 200px;
+}
+tr:last-child td {
+  border-bottom: 0;
+}
+.etiqueta {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.etiqueta.ok {
+  background: var(--okf);
+  color: var(--ok);
+}
+.etiqueta.erro {
+  background: var(--errof);
+  color: var(--erro);
+}
+.etiqueta.aviso {
+  background: var(--avisof);
+  color: var(--aviso);
+}
+.vazio {
+  padding: 18px;
+  color: var(--suave);
+}
+.filtro {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.filtro input {
+  padding: 7px 10px;
+  border: 1px solid var(--linha);
+  border-radius: 6px;
+  width: 300px;
+  font-size: 14px;
+}
+.neg {
+  color: var(--erro);
+}
+.pos {
+  color: var(--ok);
+}
+.cartao .valor.medio {
+  font-size: 22px;
+}
+.grupo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+button.sec {
+  padding: 7px 14px;
+  border: 1px solid var(--primaria);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--primaria);
+  font-weight: 600;
+  cursor: pointer;
+}
+#login {
+  max-width: 520px;
+  margin: 60px auto;
+  text-align: center;
+  color: var(--suave);
+}

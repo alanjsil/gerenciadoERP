@@ -1,0 +1,118 @@
+<!doctype html>
+<!--
+  Versao mobile do Gerenciador MAZI (Ordens de Producao + Pedidos de Compra +
+  Estoque + Estrutura),
+  otimizada pra celular Android (Galaxy S25+, ~384px CSS de largura).
+  Servida em "/" pra celular (ver _eh_celular em oracle_server.py) e em "/m".
+  Autocontida: NAO carrega main-logic.js/window-manager.js/janelas/*.js nem
+  gerenciador.css - a versao desktop nao e' afetada por nada daqui.
+-->
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0f1117" />
+    <title>MAZI Mobile</title>
+    <script src="/js/mobile-init.js"></script>
+    <link rel="stylesheet" href="/vendor/fontawesome-6.5.1/css/all.min.css" />
+    <link rel="stylesheet" href="css/mobile.css" />
+    <link rel="icon" type="image/png" href="favicon.png" />
+  </head>
+  <body>
+    <header class="m-topo">
+      <div class="m-topo-linha">
+        <h1 id="m-titulo"><i class="fa-solid fa-industry"></i> Ordens de Produção</h1>
+        <select id="m-empresa" aria-label="Empresa"></select>
+        <button class="m-icone-btn" id="m-btnAtualizar" aria-label="Atualizar">
+          <i class="fa-solid fa-rotate"></i>
+        </button>
+        <button class="m-icone-btn" id="m-btnMenu" aria-label="Mais opções">
+          <i class="fa-solid fa-ellipsis-vertical"></i>
+        </button>
+      </div>
+
+      <!-- Filtros: Ordens de Produção -->
+      <div class="m-filtros" id="m-filtrosOrdens" hidden>
+        <div class="m-busca">
+          <i class="fa-solid fa-magnifying-glass"></i>
+          <input type="search" id="o-busca" placeholder="Ordem, código ou descrição..." enterkeyhint="search" autocomplete="off" />
+          <button class="m-busca-toggle" id="o-soCodigo" aria-pressed="false" title="Buscar só no código do item">Cód.</button>
+        </div>
+      </div>
+
+      <!-- Filtros: Estoque -->
+      <div class="m-filtros" id="m-filtrosEstoque" hidden>
+        <div class="m-busca">
+          <i class="fa-solid fa-magnifying-glass"></i>
+          <input type="search" id="e-busca" placeholder="Código ou descrição..." enterkeyhint="search" autocomplete="off" />
+          <button class="m-busca-toggle" id="e-soCodigo" aria-pressed="false" title="Buscar só no código">Cód.</button>
+        </div>
+        <div class="m-selects">
+          <select id="e-almox" aria-label="Almoxarifado"></select>
+        </div>
+      </div>
+      <!-- Filtros: Pedidos de Compra -->
+      <div class="m-filtros" id="m-filtrosCompras" hidden>
+        <div class="m-busca">
+          <i class="fa-solid fa-magnifying-glass"></i>
+          <input type="search" id="c-busca" placeholder="Item, pedido, fornecedor..." enterkeyhint="search" autocomplete="off" />
+          <button class="m-busca-toggle" id="c-soCodigo" aria-pressed="false" title="Buscar só no código do item">Cód.</button>
+        </div>
+      </div>
+
+      <!-- Filtros: Estrutura -->
+      <div class="m-filtros" id="m-filtrosEstrutura" hidden>
+        <div class="m-busca">
+          <i class="fa-solid fa-magnifying-glass"></i>
+          <input type="search" id="s-busca" placeholder="Código, descrição, componente..." enterkeyhint="search" autocomplete="off" />
+          <button class="m-busca-toggle" id="s-soCodigo" aria-pressed="false" title="Buscar só no código do produto">Cód.</button>
+        </div>
+      </div>
+      <div class="m-resumo" id="m-resumo"></div>
+    </header>
+
+    <main class="m-conteudo">
+      <section id="m-viewOrdens" class="m-view" hidden>
+        <div class="m-lista" id="o-lista"></div>
+      </section>
+      <section id="m-viewCompras" class="m-view" hidden>
+        <div class="m-lista" id="c-lista"></div>
+      </section>
+      <section id="m-viewEstoque" class="m-view" hidden>
+        <div class="m-lista" id="e-lista"></div>
+      </section>
+      <section id="m-viewEstrutura" class="m-view" hidden>
+        <div class="m-lista" id="s-lista"></div>
+      </section>
+      <div class="m-estado" id="m-estado"></div>
+      <div id="m-sentinela"></div>
+    </main>
+
+    <nav class="m-abas">
+      <button class="m-aba" data-view="ordens"><i class="fa-solid fa-industry"></i><span>OF</span></button>
+      <button class="m-aba" data-view="compras"><i class="fa-solid fa-cart-shopping"></i><span>Compras</span></button>
+      <button class="m-aba" data-view="estoque"><i class="fa-solid fa-boxes-stacked"></i><span>Estoque</span></button>
+      <button class="m-aba" data-view="estrutura"><i class="fa-solid fa-sitemap"></i><span>Estrutura</span></button>
+      <!-- só no app Android: abre a tela nativa de baixa de componentes -->
+      <button class="m-aba" id="m-abaBaixa" hidden><i class="fa-solid fa-dolly"></i><span>Baixa</span></button>
+    </nav>
+
+    <!-- Bottom sheet genérico -->
+    <div class="m-sheet-scrim" id="m-sheetScrim"></div>
+    <div class="m-sheet" id="m-sheet" role="dialog" aria-modal="true" aria-labelledby="m-sheetTitulo">
+      <div class="m-sheet-alca"></div>
+      <div class="m-sheet-cab">
+        <h2 id="m-sheetTitulo"></h2>
+        <button class="m-icone-btn" id="m-sheetFechar" aria-label="Fechar">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div class="m-sheet-corpo" id="m-sheetCorpo"></div>
+      <div class="m-sheet-rodape" id="m-sheetRodape"></div>
+    </div>
+
+    <div class="m-toast" id="m-toast" role="status"></div>
+
+    <script src="js/mobile.js"></script>
+  </body>
+</html>

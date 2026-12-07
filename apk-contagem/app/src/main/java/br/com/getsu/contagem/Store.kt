@@ -5,8 +5,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Dados da sessao (RF01/RF02): ficam fixos ate o contador trocar. O contador e' sempre normalizado em maiusculas. */
-class Sessao(val contador: String, val empresa: Int, val deposito: String, val corredor: String, val nr: Int) {
-    val resumo: String get() = "${nr}ª contagem · Emp $empresa · Dep $deposito · Corr $corredor · $contador"
+class Sessao(
+    val contador: String, val empresa: Int, val deposito: String, val corredor: String, val nr: Int,
+    val fechado: Boolean = false
+) {
+    /** Corredor aberto = lido do QR da prateleira e ainda nao fechado. So com corredor aberto se pode lancar. */
+    val corredorAberto: Boolean get() = corredor.isNotEmpty() && !fechado
+    val resumo: String get() = "${nr}ª contagem · Emp $empresa · Dep $deposito · " +
+        (if (corredor.isEmpty()) "sem corredor" else if (fechado) "Corr $corredor (fechado)" else "Corr $corredor") + " · $contador"
 }
 
 class Store(ctx: Context) {
@@ -33,7 +39,7 @@ class Store(ctx: Context) {
             val nome = p.getString("s_contador", null) ?: return null
             return Sessao(
                 nome, p.getInt("s_empresa", 1), p.getString("s_deposito", "") ?: "",
-                p.getString("s_corredor", "") ?: "", p.getInt("s_nr", 1)
+                p.getString("s_corredor", "") ?: "", p.getInt("s_nr", 1), p.getBoolean("s_fechado", false)
             )
         }
         set(s) {
@@ -43,6 +49,7 @@ class Store(ctx: Context) {
             } else {
                 e.putString("s_contador", s.contador).putInt("s_empresa", s.empresa)
                     .putString("s_deposito", s.deposito).putString("s_corredor", s.corredor).putInt("s_nr", s.nr)
+                    .putBoolean("s_fechado", s.fechado)
             }
             e.apply()
         }
@@ -59,6 +66,11 @@ class Store(ctx: Context) {
         for ((c, d) in lista) arr.put(JSONObject().put("codigo", c).put("descricao", d))
         p.edit().putString("depositos_$empresa", arr.toString()).apply()
     }
+
+    /** Teclado do campo de codigo: true = numerico (padrao: 99% dos codigos sao so numeros). */
+    var tecladoNumerico: Boolean
+        get() = p.getBoolean("teclado_num", true)
+        set(v) = p.edit().putBoolean("teclado_num", v).apply()
 
     var ultimaSync: String
         get() = p.getString("ultima_sync", "") ?: ""

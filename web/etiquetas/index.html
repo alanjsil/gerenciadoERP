@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Etiquetas da OF</title>
+    <link rel="icon" href="/icons/icon-192.png" />
+    <!-- Etiquetas por OF (aberta pela Análise de Ordens): uma etiqueta por componente (demanda DD) da ordem,
+         com QR assinado que o APK lê para dar baixa (Consumo de Componentes). Fonte: GET /api/etiquetas/ordem. -->
+    <link rel="stylesheet" href="/css/etiquetas.css" />
+    <style id="estilo-pagina"></style>
+  </head>
+  <body>
+    <div class="app">
+      <section class="painel controles" aria-label="Controles">
+        <div>
+          <h1>Etiquetas da OF</h1>
+          <p class="sub">Uma etiqueta por componente da ordem. O QR é lido pelo app do celular para dar baixa.</p>
+        </div>
+
+        <div>
+          <div class="btns">
+            <button class="secundario" id="btn-imprimir-sel" type="button" disabled>Imprimir selecionada</button>
+            <button class="principal" id="btn-imprimir" type="button" disabled>Imprimir todas</button>
+          </div>
+          <p class="sub" id="dica-sel" style="margin: 8px 0 0" hidden>Clique em uma etiqueta para selecioná-la (clique de novo para desmarcar).</p>
+        </div>
+
+        <form class="busca" id="form-busca" autocomplete="off">
+          <div>
+            <label for="ordem">Número da OF</label>
+            <input type="text" id="ordem" inputmode="numeric" placeholder="22370043" />
+          </div>
+          <button type="submit" id="btn-buscar">Buscar</button>
+        </form>
+        <p class="msg" id="msg" role="status"></p>
+
+        <div id="bloco-ordem" hidden>
+          <h2>Ordem</h2>
+          <dl class="resumo" id="resumo"></dl>
+        </div>
+
+        <details id="bloco-imp" hidden>
+          <summary>Configurações de impressão</summary>
+          <div class="cfg">
+            <div>
+              <label for="copias">Cópias de cada etiqueta</label>
+              <input type="number" id="copias" min="1" max="50" value="1" />
+            </div>
+            <div class="linha2" style="margin-top: 10px">
+              <div>
+                <label for="larg">Etiqueta: largura (mm)</label>
+                <input type="number" id="larg" min="30" max="300" value="100" />
+              </div>
+              <div>
+                <label for="alt">Etiqueta: altura (mm)</label>
+                <input type="number" id="alt" min="20" max="300" value="50" />
+              </div>
+            </div>
+            <div style="margin-top: 10px">
+              <label for="margem">Margem de segurança (mm)</label>
+              <input type="number" id="margem" min="0" max="15" step="0.5" value="3" />
+              <p class="sub" style="margin-top: 4px">Encolhe a etiqueta para dentro dessa folga. Aumente se ainda cortar nas bordas.</p>
+            </div>
+            <div style="margin-top: 10px">
+              <label for="rot">Girar na impressora</label>
+              <select id="rot">
+                <option value="cw">90° horário (papel em pé)</option>
+                <option value="ccw">90° anti-horário (papel em pé)</option>
+                <option value="0">Não girar (papel deitado)</option>
+              </select>
+            </div>
+            <p class="sub" id="info-papel" style="margin-top: 6px"></p>
+            <p class="sub" style="margin-top: 12px">
+              Na janela de impressão, escolha a impressora de etiquetas, margens “Nenhuma” e escala 100%. Se o texto sair de lado ou de cabeça para baixo, troque o sentido do giro.
+            </p>
+          </div>
+        </details>
+      </section>
+
+      <section class="painel itens" aria-label="Componentes da ordem">
+        <div id="bloco-comp" hidden>
+          <h2>Componentes da ordem</h2>
+          <div id="lista-comp"></div>
+        </div>
+        <p class="sub" id="dica-itens">Os componentes que a ordem consome aparecem aqui, cada um com a quantidade que vai na etiqueta.</p>
+      </section>
+
+      <main class="area" aria-label="Prévia das etiquetas">
+        <div class="vazio" id="vazio">
+          <p><strong>Nenhuma ordem carregada.</strong></p>
+          <p>Digite o número da OF ao lado e aperte Enter. As etiquetas aparecem aqui no tamanho real antes de imprimir.</p>
+        </div>
+        <div id="folha" aria-label="Etiquetas"></div>
+      </main>
+    </div>
+
+    <script src="/vendor/qrcode-generator-1.4.4/qrcode.js"></script>
+    <script src="/js/etiquetas.js"></script>
+  </body>
+</html>

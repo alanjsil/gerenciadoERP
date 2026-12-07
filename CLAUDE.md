@@ -2,6 +2,25 @@
 
 Este arquivo orienta o Claude Code (claude.ai/code) ao trabalhar com o código deste repositório.
 
+> **Estrutura de pastas (reorganizada em 2026-12-07)** — onde o texto abaixo diz `main.py`, `login_focco.py`,
+> `tablet_rotas.py`, `inventario_rotas.py` ou `contratos_api.py`, leia `backend/<arquivo>`; onde diz `public/...`, veja a tabela.
+> `oracle_server.py` **continua na raiz** (outros apps, como o Painel de Metas, dependem dele) e é o ponto de entrada: `python oracle_server.py`
+> (o serviço NSSM e o `iniciar.bat` não mudam). `.env`, `data/`, `logs/`, `tests/`, `servico/` também ficam na raiz.
+>
+> | Antes | Agora |
+> |---|---|
+> | `public/index.html`, `public/css/{gerenciador,ordens,apontamento,login-focco}.css`, `public/js/**` (menos mobile/etiquetas), `public/html/` | `web/gerenciador/` |
+> | `public/mobile.html`, `css/mobile.css`, `js/mobile.js` | `web/mobile/` |
+> | `public/ordens.html` | `web/ordens/` |
+> | `public/etiquetas.html`, `js/etiquetas.js` | `web/etiquetas/` |
+> | `inventario/` | `web/inventario/` |
+> | `tablet/` | `web/tablet/` |
+> | `public/vendor/`, `public/icons/`, `favicon.png`, `404.html` | `web/shared/` |
+>
+> As URLs não mudaram (`/css/`, `/js/`, `/vendor/`, `/m`, `/tablet`, `/inventario`...): o servidor procura cada `/css/x` e `/js/x` nas pastas dos
+> apps (`_raizes_web` em `main.py`), então **nome de arquivo .css/.js deve ser único entre os apps**. CSS/JS que estavam inline nos HTMLs agora são
+> arquivos (`inventario.css/js`, `corredores.css/js`, `ordens-abertas.css/js`, `etiquetas.css`, `pg404*.{css,js}`, `*-tema.js`, `mobile-init.js`).
+
 ## O que é isto
 
 "Gerenciador MAZI" — um dashboard interno de PPCP/MRP que lê dados ao vivo de um ERP Focco3i/Otimiza
@@ -675,9 +694,11 @@ sobe um nível (`../main.py`).
   antigos `AUDITORIA-*.md` e `correcao-*.md`; leia antes de mexer em netting, estrutura ou faturamento.
 - `Claude outputs/funcao-relatorio-analise-estoque.md` documenta o relatório **Análise de Estoque**
   (Relatórios > Suprimentos): rotas `/api/estoque-analise/*`, painel
-  `public/js/janelas/relatorios-estoque.js` (`window.RelatorioEstoque`), cache em memória por
+  `web/gerenciador/js/janelas/relatorios-estoque.js` (`window.RelatorioEstoque`), cache em memória por
   `(empresa_id, d0, d1)` e as regras de parado/excesso/compra evitável. **Sem senha** (decisão do
-  usuário) — diferente de `/api/fiscal/faturamento-mensal`.
+  usuário) — diferente de `/api/fiscal/faturamento-mensal`. Desde 2026-12-07 a tela é lida por pergunta (abas *Quanto
+  tenho? / O que está sobrando? / Estou comprando demais?*, conclusão no topo, tabela *Itens para agir primeiro*, % ao lado
+  dos valores); só o front mudou, as rotas não — detalhes na seção "Leitura da tela" do doc.
 - `Claude outputs/funcao-relatorio-extrato-item.md` documenta o relatório **Extrato de Item**
   (Relatórios > Perfil do Item, movido de Suprimentos em 2026-11-09): recria a tela "Consulta Extrato de Item(ns)" do ERP a partir de
   `TCUSTO_ESTQ`/`TMOV_ESTQ`/`TTP_MOV_ESTQ` (o item liga por `ITESTQ_ID` → `TITENS_ESTOQUE.ID`, não

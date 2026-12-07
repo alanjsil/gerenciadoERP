@@ -2,6 +2,8 @@
 
 Rodar: pytest tests/test_inventario_rotas.py -q   (import direto do modulo, que nao depende de main/oracle_server)
 """
+import contextlib
+
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
@@ -10,8 +12,8 @@ import inventario_rotas as inv
 
 
 def _lanc(**kw):
-    base = dict(idLocal="11111111-2222-3333-4444-555555555555", codEmpresa=1, codDeposito="3119", corredor="A1",
-                codItem="30.010.1816", qtd=5, nrContagem=1, contador="Maria  Silva", dispositivo="CEL1",
+    base = dict(idLocal="11111111-2222-3333-4444-555555555555", codEmpresa=1, codDeposito="1", corredor="A1",
+                codItem="30.010.1816", mascara="-", qtd=5, nrContagem=1, contador="Maria  Silva", dispositivo="CEL1",
                 naoCadastrado=False, descDigitada=None, cancelado=False, dtRegistro="2026-12-19T08:30:00Z")
     base.update(kw)
     return inv.Lancamento(**base)
@@ -19,8 +21,9 @@ def _lanc(**kw):
 
 class CursorFalso:
     """Simula INV_CONTAGEM em memoria o suficiente para processar_lancamento."""
-    def __init__(self, linhas=None):
+    def __init__(self, linhas=None, itens=None):
         self.linhas = linhas if linhas is not None else []  # dicts com idLocal, cancelado, contador, nr, emp, dep, cor
+        self.itens = itens or {}  # (empresa, codItem) -> {mascaras} da INV_ITEM (vazio = item desconhecido do servidor)
         self.executados = []
         self._res = None
 
@@ -30,6 +33,8 @@ class CursorFalso:
         if s.startswith("SELECT CANCELADO"):
             achou = [l for l in self.linhas if l["idLocal"] == params[0]]
             self._res = (achou[0]["cancelado"],) if achou else None
+        elif s.startswith("SELECT MASCARA FROM INV_ITEM"):
+            self._lista = [(m,) for m in self.itens.get((params[0], params[1]), set())]
         elif s.startswith("SELECT 1 FROM INV_CONTAGEM"):
             emp, dep, cor, ctd, nr = params
             achou = [l for l in self.linhas if (l["emp"], l["dep"], l["cor"], l["contador"], l["nr"], l["cancelado"])
@@ -45,6 +50,51 @@ class CursorFalso:
 
     def fetchone(self):
         return self._res
+
+    def fetchall(self):
+        return getattr(self, "_lista", [])
+
+
+class LeituraFalsa:
+    """Simula o usuario de leitura (FOCCO3I): depositos, empresas, saldo e custo."""
+    def __init__(self, depositos=None, saldo=None, custo=None, falhar=False):
+        self.depositos = depositos if depositos is not None else [
+            (1, "1", "MATERIA PRIMA"), (1, "3", "EXPEDICAO"), (1, "10", "[INATIVO]PRE-MONTAGEM"), (1, "900", "NAO USAR")]
+        self.saldo, self.custo, self.falhar, self._res = saldo or [], custo or [], falhar, []
+        self.consultas = []
+
+    def execute(self, sql, params=None):
+        if self.falhar:
+            raise RuntimeError("ERP fora do ar")
+        s = " ".join(sql.split())
+        self.consultas.append(s)
+        if "FROM FOCCO3I.TALMOXARIFADOS" in s:
+            self._res = list(self.depositos)
+        elif "FROM FOCCO3I.TEMPRESAS" in s:
+            self._res = [(1, "MAZI MAQUINAS"), (3, "MAZI AUTOMOTIVA")]
+        elif s.startswith("WITH est AS"):
+            self._res = list(self.saldo)
+        elif s.startswith("WITH cest AS"):
+            self._res = list(self.custo)
+        else:
+            self._res = []
+
+    def fetchall(self):
+        return self._res
+
+
+def _db_leitura(leitura):
+    @contextlib.contextmanager
+    def db_cursor(call_timeout_ms=None):
+        yield None, leitura
+    return db_cursor
+
+
+@pytest.fixture(autouse=True)
+def _limpa_cache_depositos():
+    inv._cache_depositos.update(ts=0.0, dados=None)
+    yield
+    inv._cache_depositos.update(ts=0.0, dados=None)
 
 
 # ---- validacao -------------------------------------------------------------------------------------------------
@@ -175,8 +225,9 @@ class ConnFalsa:
         self.fechada = True
 
 
-def _cliente(cur, monkeypatch):
+def _cliente(cur, monkeypatch, leitura=None):
     monkeypatch.delenv("INVENTARIO_CHAVE", raising=False)
+    leitura = leitura or LeituraFalsa()
     app, conns = FastAPI(), []
 
     def obter():
@@ -185,8 +236,7 @@ def _cliente(cur, monkeypatch):
         return c
 
     inv.registrar(app, rota_api=lambda f: f, log_evento=lambda *a, **k: None,
-                  db_cursor=lambda: (_ for _ in ()).throw(AssertionError("leitura nao esperada")),
-                  obter_conexao_escrita=obter)
+                  db_cursor=_db_leitura(leitura), obter_conexao_escrita=obter)
     return TestClient(app), conns
 
 
@@ -209,9 +259,277 @@ def test_rota_sync_lote_grande_413(monkeypatch):
     assert r.status_code == 413
 
 
-def test_rota_nao_expoe_saldo_do_erp():
-    # contagem cega (RN01): nenhuma rota do modulo le saldo/estoque do ERP
+def test_rotas_do_app_nao_expoem_saldo_nem_custo(monkeypatch):
+    # contagem cega (RN01): o que vai para o celular (itens, depositos, resposta do sync) nao leva saldo nem custo
+    class CursorItens:
+        def execute(self, sql, params=None):
+            self.sql = " ".join(sql.split())
+        def fetchall(self):
+            return [("30.010.1816", "-", "PARAFUSO", "UN")]
+    cli, _ = _cliente(CursorItens(), monkeypatch)
+    itens = cli.get("/api/inventario/itens", params={"empresa_id": 1}).json()
+    assert set(itens["itens"][0]) == {"codItem", "mascara", "descricao", "unidade"}
+    deps = cli.get("/api/inventario/depositos", params={"empresa_id": 1}).json()
+    assert all(set(d) == {"codigo", "descricao"} for d in deps)
+    r = cli.post("/api/inventario/sync", json={"lancamentos": [_lanc().model_dump()]})
+    assert all(set(x) <= {"idLocal", "status", "motivo"} for x in r.json()["resultados"])
     import inspect
-    fonte = inspect.getsource(inv)
-    for proibido in ("SLD_ESTQ", "TESTQ", "SLD_ATUAL", "TMOV_ESTQ"):
-        assert proibido not in fonte
+    fonte = inspect.getsource(inv.registrar)
+    trecho = fonte[fonte.index('"SELECT COD_ITEM, MASCARA, DESCRICAO, UNIDADE FROM INV_ITEM'):][:140]
+    assert "CUSTO" not in trecho and "SLD_ERP" not in trecho
+
+
+# ---- depositos reais ---------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("desc,esperado", [
+    ("MATERIA PRIMA E COMPONENTES", True), ("[INATIVO]PRÉ-MONTAGEM", False), ("[INATIVO] X", False),
+    ("INATIVO - MAZI MAQUINAS ELABORAÇÃO", False), ("NAO USAR", False), ("nao usar", False), (None, True),
+])
+def test_deposito_ativo(desc, esperado):
+    assert inv.deposito_ativo(desc) is esperado
+
+
+def test_ler_depositos_so_ativos_e_cache():
+    leitura = LeituraFalsa()
+    d = inv.ler_depositos(_db_leitura(leitura))
+    assert d[1] == {"1": "MATERIA PRIMA", "3": "EXPEDICAO"} and d[3] == {} and d[5] == {}
+    inv.ler_depositos(_db_leitura(leitura))
+    assert len(leitura.consultas) == 1  # segunda chamada veio do cache
+
+
+def test_ler_depositos_erp_fora_usa_ultima_lista_boa_ou_503():
+    with pytest.raises(HTTPException) as e:
+        inv.ler_depositos(_db_leitura(LeituraFalsa(falhar=True)))
+    assert e.value.status_code == 503
+    inv.ler_depositos(_db_leitura(LeituraFalsa()))
+    inv._cache_depositos["ts"] = 0.0  # expira
+    assert inv.ler_depositos(_db_leitura(LeituraFalsa(falhar=True)))[1]["1"] == "MATERIA PRIMA"
+
+
+def test_rota_depositos_ordem_numerica(monkeypatch):
+    leitura = LeituraFalsa(depositos=[(1, "10", "B"), (1, "2", "A"), (1, "100", "C"), (1, "1", "D")])
+    cli, _ = _cliente(CursorFalso(), monkeypatch, leitura)
+    r = cli.get("/api/inventario/depositos", params={"empresa_id": 1}).json()
+    assert [d["codigo"] for d in r] == ["1", "2", "10", "100"]
+    assert cli.get("/api/inventario/depositos", params={"empresa_id": 9}).status_code == 400
+
+
+def test_sync_recusa_deposito_que_nao_existe_no_erp(monkeypatch):
+    cur = CursorFalso()
+    cli, _ = _cliente(cur, monkeypatch)
+    lote = [_lanc(idLocal="aaaaaaaa-0000-0000-0000-00000000000%d" % i, codDeposito=d).model_dump()
+            for i, d in enumerate(["1", "01", "001", "10", "3"], 1)]
+    r = cli.post("/api/inventario/sync", json={"lancamentos": lote}).json()["resultados"]
+    assert [x["status"] for x in r] == ["ok", "rejeitado", "rejeitado", "rejeitado", "ok"]  # 10 e' [INATIVO]
+    assert "não existe" in r[1]["motivo"]
+
+
+def test_cancelar_nao_depende_de_deposito_valido():
+    cur = CursorFalso(linhas=[dict(idLocal="11111111-2222-3333-4444-555555555555", cancelado="N", contador="X",
+                                   nr=1, emp=1, dep="01", cor="A1")])
+    st, _ = inv.processar_lancamento(cur, _lanc(codDeposito="01", cancelado=True), {1: {"1": "X"}})
+    assert st == "cancelado"
+
+
+# ---- saldo/custo do ERP e acuracidade ---------------------------------------------------------------------------
+
+def test_montar_saldo_e_custo():
+    saldo, custo = inv.montar_saldo_e_custo(
+        [("A", "-", "1", 5, "MATERIA PRIMA"), ("A", "-", "1", 2.5, "MATERIA PRIMA"),   # duplicidade soma
+         ("A", "-", "3", 4, "EXPEDICAO"), ("B", "X", "1", 3, "MP"),
+         ("C", "-", "10", 9, "[INATIVO]X"),                                           # deposito inativo fora
+         ("D", "-", "1", 1, "MP"), ("D", "-", "1", -1, "MP")],                        # soma zero some
+        [("A", "-", 2, 3.0), ("A", "-", 1, 5.0), ("A", "-", 1, 7.0), ("B", "X", 3, 1.5)])
+    assert saldo == {("A", "-", "1"): 7.5, ("A", "-", "3"): 4.0, ("B", "X", "1"): 3.0}
+    assert custo == {("A", "-"): 7.0, ("B", "X"): 1.5}  # PRI menor vence; na mesma fonte, o maior
+
+
+def test_calcular_kpis():
+    k = inv.calcular_kpis([
+        dict(itensErp=10, valorErp=1000, avaliados=8, iguais=6, sobraVlr=20, faltaVlr=-30, valorErpAvaliado=800,
+             aguarda3=1, naoContados=2, naoContadosVlr=200),
+        dict(itensErp=5, valorErp=500, avaliados=2, iguais=2, sobraVlr=0, faltaVlr=0, valorErpAvaliado=100,
+             aguarda3=0, naoContados=0, naoContadosVlr=0)])
+    assert k["avaliados"] == 10 and k["iguais"] == 8 and k["acuracidadeItens"] == 80.0
+    assert k["difLiquidaVlr"] == -10.0 and k["difAbsolutaVlr"] == 50.0
+    assert k["acuracidadeValor"] == round(100 * (1 - 50 / 900), 2)
+    assert k["valorErp"] == 1500.0 and k["naoContados"] == 2
+
+
+def test_calcular_kpis_sem_base_nao_divide_por_zero():
+    k = inv.calcular_kpis([])
+    assert k["acuracidadeItens"] is None and k["acuracidadeValor"] is None
+
+
+def test_acuracidade_valor_nunca_fica_negativa():
+    k = inv.calcular_kpis([dict(avaliados=1, iguais=0, sobraVlr=500, faltaVlr=0, valorErpAvaliado=100)])
+    assert k["acuracidadeValor"] == 0.0
+
+
+class CursorCongelar:
+    def __init__(self, itens_na_base=10):
+        self.itens, self.executados, self.lotes, self._res = itens_na_base, [], [], None
+
+    def execute(self, sql, params=None):
+        self.executados.append(" ".join(sql.split()))
+        self._res = (self.itens,)
+
+    def executemany(self, sql, dados):
+        self.lotes.append((" ".join(sql.split()), list(dados)))
+
+    def fetchone(self):
+        return self._res
+
+
+def test_congelar_exige_senha(monkeypatch):
+    cli, conns = _cliente(CursorCongelar(), monkeypatch)
+    monkeypatch.setenv("INVENTARIO_SENHA", "abc")
+    assert cli.post("/api/inventario/saldo/congelar", json={}).status_code == 401
+    assert conns == []
+
+
+def test_congelar_exige_base_gerada(monkeypatch):
+    cur = CursorCongelar(itens_na_base=0)
+    cli, conns = _cliente(cur, monkeypatch)
+    monkeypatch.setenv("INVENTARIO_SENHA", "abc")
+    r = cli.post("/api/inventario/saldo/congelar", json={"empresas": [1]}, headers={"X-Senha-Inventario": "abc"})
+    assert r.status_code == 409 and "base" in r.json()["detail"]
+    assert conns[0].rollbacks == 1 and conns[0].commits == 0 and cur.lotes == []
+
+
+def test_congelar_grava_saldo_e_custo(monkeypatch):
+    cur = CursorCongelar()
+    leitura = LeituraFalsa(saldo=[("A", "-", "1", 7, "MP"), ("B", "-", "1", 3, "MP")], custo=[("A", "-", 1, 2.5)])
+    cli, conns = _cliente(cur, monkeypatch, leitura)
+    monkeypatch.setenv("INVENTARIO_SENHA", "abc")
+    r = cli.post("/api/inventario/saldo/congelar", json={"empresas": [1]}, headers={"X-Senha-Inventario": "abc"})
+    assert r.status_code == 200
+    assert r.json()["saldoPorEmpresa"]["1"] == {"linhas": 2, "depositos": 1, "itens": 2, "semCusto": 1}
+    assert conns[0].commits == 1
+    assert any(e.startswith("DELETE FROM INV_SALDO") for e in cur.executados)
+    sqls = [l[0] for l in cur.lotes]
+    assert any(x.startswith("INSERT INTO INV_SALDO") for x in sqls) and any(x.startswith("UPDATE INV_ITEM SET CUSTO") for x in sqls)
+
+
+# ---- painel com saldo congelado ----------------------------------------------------------------------------------
+
+class CursorPainel:
+    """Responde so o suficiente para o painel; cada consulta devolve linhas conforme um trecho do SQL."""
+    def __init__(self, com_saldo=True):
+        self.com_saldo, self._res, self.sqls = com_saldo, [], []
+
+    def execute(self, sql, params=None):
+        s = " ".join(sql.split())
+        self.sqls.append(s)
+        self._res = []
+        if "FROM INV_SALDO s GROUP BY" in s and self.com_saldo:
+            self._res = [(1, 3, None, 2)]
+        elif "FROM VW_INV_ERP WHERE COD_EMPRESA IN" in s and "GROUP BY COD_EMPRESA, COD_DEPOSITO" in s:
+            self._res = [(1, "1", 10, 1000, 8, 6, 20, -30, 800, 1, 2, 200)]
+        elif s.startswith("SELECT COUNT(*) FROM INV_CONTAGEM"):
+            self._res = [(0,)]
+
+    def fetchall(self):
+        return self._res
+
+    def fetchone(self):
+        return self._res[0] if self._res else (0,)
+
+
+def test_painel_sem_saldo_congelado_nao_consulta_a_view_do_erp(monkeypatch):
+    cur = CursorPainel(com_saldo=False)
+    cli, _ = _cliente(cur, monkeypatch)
+    monkeypatch.setenv("INVENTARIO_SENHA", "abc")
+    r = cli.get("/api/inventario/painel", headers={"X-Senha-Inventario": "abc"}).json()
+    assert r["kpis"]["total"] is None and r["porDeposito"] == [] and r["saldo"] == []
+    assert not any("VW_INV_ERP" in s for s in cur.sqls)
+    assert r["empresas"][0] == {"id": 1, "nome": "MAZI MAQUINAS"}
+    assert {"empresa": 1, "codigo": "1", "descricao": "MATERIA PRIMA"} in r["depositos"]
+
+
+def test_painel_com_saldo_calcula_acuracidade_e_diferenca(monkeypatch):
+    cur = CursorPainel()
+    cli, _ = _cliente(cur, monkeypatch)
+    monkeypatch.setenv("INVENTARIO_SENHA", "abc")
+    r = cli.get("/api/inventario/painel", headers={"X-Senha-Inventario": "abc"}).json()
+    t = r["kpis"]["total"]
+    assert t["acuracidadeItens"] == 75.0 and t["difLiquidaVlr"] == -10.0 and t["difAbsolutaVlr"] == 50.0
+    assert t["acuracidadeValor"] == round(100 * (1 - 50 / 800), 2)
+    assert r["kpis"]["porEmpresa"][0]["empresa"] == 1
+    assert r["porDeposito"][0]["acuracidadeItens"] == 75.0
+
+
+def test_painel_segue_sem_nomes_se_o_erp_nao_responde(monkeypatch):
+    cli, _ = _cliente(CursorPainel(), monkeypatch, LeituraFalsa(falhar=True))
+    monkeypatch.setenv("INVENTARIO_SENHA", "abc")
+    r = cli.get("/api/inventario/painel", headers={"X-Senha-Inventario": "abc"})
+    assert r.status_code == 200 and r.json()["empresas"] == [] and r.json()["depositos"] == []
+
+
+# ---- mascara ---------------------------------------------------------------------------------------------------
+
+MASC = {(1, "MP60MAXX"): {"CANHAO COM GIRO", "CANHAO SEM GIRO"}}
+
+
+def test_mascara_padrao_e_normalizacao():
+    assert inv.normalizar_mascara(None) == "-" and inv.normalizar_mascara("  ") == "-"
+    assert inv.normalizar_mascara(" CANHAO COM GIRO ") == "CANHAO COM GIRO"
+    assert inv.Lancamento(**{**_lanc().model_dump(), "mascara": "-"}).mascara == "-"
+
+
+def test_mascara_longa_demais_e_rejeitada():
+    assert inv.validar_lancamento(_lanc(mascara="x" * 101)) is not None
+
+
+def test_item_configuravel_exige_mascara():
+    cur = CursorFalso(itens=MASC)
+    st, motivo = inv.processar_lancamento(cur, _lanc(codItem="MP60MAXX", mascara="-"))
+    assert st == "rejeitado" and "configurável" in motivo and cur.linhas == []
+
+
+def test_item_configuravel_com_mascara_valida_grava_a_mascara():
+    cur = CursorFalso(itens=MASC)
+    assert inv.processar_lancamento(cur, _lanc(codItem="MP60MAXX", mascara="CANHAO COM GIRO"))[0] == "ok"
+    ins = [p for (s, p) in cur.executados if s.lstrip().startswith("INSERT")][0]
+    assert ins[14] == "CANHAO COM GIRO"
+
+
+def test_item_configuravel_com_mascara_inexistente_e_rejeitado():
+    cur = CursorFalso(itens=MASC)
+    st, motivo = inv.processar_lancamento(cur, _lanc(codItem="MP60MAXX", mascara="OUTRA"))
+    assert st == "rejeitado" and "inexistente" in motivo
+
+
+def test_item_comum_nao_aceita_mascara():
+    cur = CursorFalso(itens={(1, "30.010.1816"): {"-"}})
+    st, motivo = inv.processar_lancamento(cur, _lanc(mascara="QUALQUER"))
+    assert st == "rejeitado" and "não tem máscara" in motivo
+    assert inv.processar_lancamento(CursorFalso(itens={(1, "30.010.1816"): {"-"}}), _lanc())[0] == "ok"
+
+
+def test_item_desconhecido_do_servidor_e_aceito():
+    # base regerada depois do download no celular: nao perde contagem
+    assert inv.processar_lancamento(CursorFalso(), _lanc(codItem="NOVO", mascara="X"))[0] == "ok"
+
+
+def test_nao_cadastrado_e_cancelamento_nao_conferem_mascara():
+    cur = CursorFalso(itens=MASC)
+    assert inv.processar_lancamento(cur, _lanc(codItem="MP60MAXX", naoCadastrado=True, descDigitada="x"))[0] == "ok"
+    cur2 = CursorFalso(itens=MASC)
+    assert inv.processar_lancamento(cur2, _lanc(idLocal="cccccccc-0000-0000-0000-000000000001",
+                                                codItem="MP60MAXX", cancelado=True))[0] == "ok"
+
+
+# ---- painel e pagina --------------------------------------------------------------------------------------------
+
+def test_painel_exige_senha_do_responsavel(monkeypatch):
+    cli, conns = _cliente(CursorFalso(), monkeypatch)
+    monkeypatch.setenv("INVENTARIO_SENHA", "abc")
+    assert cli.get("/api/inventario/painel").status_code == 401
+    assert cli.get("/api/inventario/painel", headers={"X-Senha-Inventario": "errada"}).status_code == 401
+    assert conns == []  # sem senha, nem abre conexao
+
+
+def test_pagina_inventario_serve_o_html():
+    from pathlib import Path
+    assert (Path(inv.__file__).resolve().parent.parent / "web" / "inventario" / "index.html").exists()

@@ -4,9 +4,9 @@
 
 - Backend: `main.py` (desde a divisão de 2026-10-27; antes ficava no `oracle_server.py`), região
   `Rotas: Análise de Estoque` (nomes `EST_`/`_est_`; constantes `ESTOQUE_ANALISE_*` no topo do `main.py`).
-- Frontend: `public/js/janelas/relatorios-estoque.js` (`window.RelatorioEstoque = { abrir, voltar }`),
-  painel `#relatorios-estoque` e modais `estoque-modalLista`/`estoque-modalHistorico` em `public/index.html`
-  (os demais `estoque-modal*` do HTML são da janela Estoque), bloco `est-*` em `gerenciador.css`. O item "Análise de Estoque" (`dashboard: "estoqueAnalise"`) está em `RELATORIOS`
+- Frontend (pastas reorganizadas em 2026-12-07): `web/gerenciador/js/janelas/relatorios-estoque.js` (`window.RelatorioEstoque = { abrir, voltar }`),
+  painel `#relatorios-estoque` e modais `estoque-modalLista`/`estoque-modalHistorico` em `web/gerenciador/index.html`
+  (os demais `estoque-modal*` do HTML são da janela Estoque), bloco `est-*` em `web/gerenciador/css/gerenciador.css`. O item "Análise de Estoque" (`dashboard: "estoqueAnalise"`) está em `RELATORIOS`
   de `relatorios.js`, grupo Suprimentos.
 
 ## Rotas (todas GET, `empresa_id`, contrato `{columns, rows, count}`)
@@ -34,6 +34,40 @@
 - **Sem senha**: `/faturado-mensal` e `/faturado-mes` são abertas por decisão do usuário. A senha de
   `/api/fiscal/faturamento-mensal` continua valendo só para aquela rota.
 
+## Leitura da tela (redesenho de 2026-12-07)
+
+Motivo: o pessoal não entendia os números e **não sabia o que fazer com eles**. Só o front mudou (`relatorios-estoque.js`
+e os nomes das abas no `index.html`); rotas, cálculos e o contrato `{columns, rows, count}` ficaram iguais.
+
+- **Abas renomeadas pela pergunta** (`data-aba` não mudou: `est`, `pe`, `cf`): *Quanto tenho?* (`est`), *O que está
+  sobrando?* (`pe`, antes "Parado e excesso") e *Estou comprando demais?* (`cf`, antes "Compras x Faturado").
+- **Conclusão no topo de cada aba** (`conclusao(html)`, classe `est-conclusao`): frase calculada com os números da tela
+  (variação do estoque e classe maior; valor parado/em excesso e classe mais afetada; compras ÷ faturado e pior mês).
+- **Aba "O que está sobrando?"**: bloco *O que fazer* (parado, excesso, compra que o estoque já cobria) e a tabela
+  **Itens para agir primeiro** (`topParados()` + `acaoSugerida()`, no lugar do gráfico "Top 15 itens parados"): junta o
+  top 15 de `/itens` com `ordem=parado` e o top 15 com `ordem=excesso` (mesmo item+máscara conta uma vez), ordena por
+  `max(PARADO, EXCESSO)` e mostra os 20 maiores, com saldo, dias sem saída, valor a tratar, % do estoque de compráveis e
+  a ação (parado → bloquear compras e avaliar devolução/venda/baixa; "nunca saiu" idem; excesso → não comprar até a
+  cobertura cair abaixo de N meses). Clique na linha abre o histórico do item. **A ação sugerida é orientação genérica
+  escrita no código, não regra da empresa**; ajuste o texto em `acaoSugerida()` e no bloco *O que fazer* se a prática
+  for outra.
+- **Nomes em português simples** nos cartões, séries dos gráficos e no seletor de métrica do drill-down: Parado = "Sem
+  movimento (parado)"; Excesso = "Além do necessário (excesso)"; Compra evitável = "Compras que o estoque já cobria".
+  Os cabeçalhos das tabelas continuam com os nomes curtos antigos.
+- **Ícone "?"** nos cartões e caixas (`ajuda(txt)`, atributo `title`): explica o critério. `kpi(titulo, valor, cls, sub, ajuda)`
+  e `box(titulo, icone, corpo, dica, ajuda)` ganharam o parâmetro `ajuda`.
+- **Três cartões por aba**; o resto foi para `<details>` "Ver mais detalhes" (`maisDetalhes`): efeito quantidade/preço e
+  depósito 900 (aba Estoque), compra evitável 180 d e compras do período (aba Sobrando). O depósito 900 deixou de ser
+  cartão principal: aparece lá dentro como "já incluído no total".
+- **% junto de todo valor em R$**: cartões (variação %, % do total, % do estoque, % do avaliado, % das compras/saídas),
+  coluna "% do estoque" na tabela de classes do drill-down e "% da classe" na de grupos, e "% do estoque" na tabela de
+  itens para agir.
+- Estilo dos blocos novos é **inline** (o `gerenciador.css` é minificado em uma linha; não há classe nova de CSS).
+- Mantido de propósito: o **drill-down classe > grupo > item** continua na aba *Quanto tenho?* para quem quer explorar.
+- Validação: `node --check` e um teste de fumaça em jsdom com respostas falsas (abas Estoque e Sobrando renderizam,
+  tabela de itens e nomes das abas conferidos). A aba *Estou comprando demais?* só passou na checagem de sintaxe.
+  Não há teste de front automatizado no repositório.
+
 ## Pendências
 
 - Testes: `tests/test_estoque_analise.py` (2026-10-19; 105 casos coletados, `import main as srv`) — funções
@@ -42,3 +76,4 @@
   a janela padrão de 365 d (ver 9.3 em `Ações pendentes.md`) nem o front.
 - Mobile não ganhou esta tela.
 - Gráficos abertos não trocam de cor se o tema mudar com o painel aberto.
+- Conferir no navegador, com dados reais, a aba *Estou comprando demais?* e o texto de *O que fazer* / ação sugerida com quem decide compras.

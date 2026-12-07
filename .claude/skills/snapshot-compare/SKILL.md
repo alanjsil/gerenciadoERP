@@ -43,5 +43,5 @@ O script lista, por endpoint (nome do arquivo de snapshot): chaves adicionadas/r
 diferente, e snapshots que existem só em uma das fases (teste novo, removido ou que virou `skip`).
 
 Para cada diferença, decida com o usuário: foi intencional? Se sim, ajuste o teste e o frontend
-em `public/js/` que consome a rota; se não, é regressão — conserte a rota. Relate também quantos
+em `web/gerenciador/js/` que consome a rota; se não, é regressão — conserte a rota. Relate também quantos
 testes passaram/falharam/foram pulados em cada fase (a skill `testes` tem as armadilhas conhecidas).

@@ -2,7 +2,7 @@
 """Hook PostToolUse (Edit|Write|MultiEdit): valida o arquivo recém-editado.
 
 - *.py  -> py_compile (um erro de sintaxe em main.py derruba o serviço inteiro).
-- public/js/**/*.js -> ESLint (se node_modules existir) ou `node --check`.
+- web/*/js/**/*.js (fora de vendor) -> ESLint (se node_modules existir) ou `node --check`.
 
 Se a validação falhar, sai com código 2 e escreve o erro no stderr; o Claude Code
 devolve essa mensagem ao Claude para ele corrigir na hora. Qualquer outra
@@ -21,7 +21,7 @@ def comando_para(caminho: Path):
     rel = caminho.relative_to(RAIZ).as_posix()
     if caminho.suffix == ".py":
         return [sys.executable, "-m", "py_compile", str(caminho)]
-    if rel.startswith("public/js/") and caminho.suffix == ".js":
+    if rel.startswith("web/") and "/js/" in rel and "/vendor/" not in rel and caminho.suffix == ".js":
         nome = "eslint.cmd" if os.name == "nt" else "eslint"
         eslint = RAIZ / "node_modules" / ".bin" / nome
         if eslint.exists():

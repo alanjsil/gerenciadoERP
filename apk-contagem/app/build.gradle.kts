@@ -29,3 +29,8 @@ android {
         jvmTarget = "17"
     }
 }
+
+dependencies {
+    // Leitor de QR dos corredores (mesma biblioteca do MAZI Baixa; sem AndroidX)
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+}

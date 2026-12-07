@@ -17,7 +17,9 @@ from pathlib import Path
 
 for k, v in (("DB_HOST", "x"), ("DB_USER", "x"), ("DB_PASS", "x")):
     os.environ.setdefault(k, v)
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+_RAIZ = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(_RAIZ))
+sys.path.insert(0, str(_RAIZ / "backend"))
 
 try:
     import main  # noqa: F401,E402  (layout novo: main.py registra as rotas em oracle_server.app)

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ordens em aberto - OFA/OFM</title>
+    <link rel="icon" href="/favicon.png" />
+    <link rel="stylesheet" href="/css/ordens-abertas.css" />
+  </head>
+  <body>
+    <div class="wrap">
+      <h1>Ordens em aberto</h1>
+      <div class="sub">
+        OFA e OFM em aberto, da mais recente para a mais antiga.
+        <span id="atu"></span>
+      </div>
+      <div class="bar">
+        <input type="search" id="q" placeholder="Buscar número, código, descrição ou usuário" autocomplete="off" />
+        <select id="tipo">
+          <option value="">OFA + OFM</option>
+          <option value="OFA">Só OFA</option>
+          <option value="OFM">Só OFM</option>
+        </select>
+        <select id="emp" title="Empresa"></select>
+        <button class="pri" id="rec" type="button">Atualizar</button>
+        <span class="stat" id="stat"></span>
+      </div>
+      <div class="box">
+        <table>
+          <thead>
+            <tr>
+              <th data-k="tipoOrdem">Tipo<span class="ar"></span></th>
+              <th data-k="numOrdem">Número<span class="ar"></span></th>
+              <th data-k="codItem">Código<span class="ar"></span></th>
+              <th data-k="descricao">Descrição<span class="ar"></span></th>
+              <th data-k="emissaoIso">Emissão<span class="ar"></span></th>
+              <th data-k="hrEmissao">Hora<span class="ar"></span></th>
+              <th data-k="usuario">Criado por<span class="ar"></span></th>
+              <th data-k="pcp">PCP<span class="ar"></span></th>
+            </tr>
+          </thead>
+          <tbody id="tb">
+            <tr>
+              <td colspan="8" class="msg">Carregando…</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <script src="/js/ordens-abertas.js"></script>
+  </body>
+</html>

@@ -1,7 +1,7 @@
 ---
 name: novo-endpoint
 description: >
-  Checklist passo a passo para adicionar uma rota GET nova em main.py (Gerenciador MAZI) e, opcionalmente, expor o resultado como um relatório novo em public/js/janelas/relatorios.js. Use esta skill sempre que o pedido for para criar/adicionar/expor um endpoint, uma rota de API, uma consulta nova ao Oracle, ou um relatório novo no dashboard MAZI — mesmo que o usuário não
+  Checklist passo a passo para adicionar uma rota GET nova em main.py (Gerenciador MAZI) e, opcionalmente, expor o resultado como um relatório novo em web/gerenciador/js/janelas/relatorios.js. Use esta skill sempre que o pedido for para criar/adicionar/expor um endpoint, uma rota de API, uma consulta nova ao Oracle, ou um relatório novo no dashboard MAZI — mesmo que o usuário não
   diga explicitamente "endpoint" ou "relatório" (ex.: "preciso ver X agrupado por Y", "cria uma tela que mostra...", "adiciona uma consulta que traz...").
   Também use ao escrever o teste pytest correspondente em tests/test_endpoints.py.
   Cobre as convenções específicas deste projeto: db_cursor(), empresa_id, montar_ctes, saldo de estoque via CTEs SLD_ESTQ*, explosão de estrutura via CLI_AUX_EP_PR, formato de retorno {columns, rows, count}, e o framework genérico de RELATORIOS no frontend.
@@ -193,7 +193,7 @@ parte manualmente — só declare os parâmetros específicos dele. Exemplo real
 
 ## Passo 4 — valide antes de considerar terminado
 
-- `node --check public/js/janelas/relatorios.js` (ou o arquivo que você editou) pega erro de
+- `node --check web/gerenciador/js/janelas/relatorios.js` (ou o arquivo que você editou) pega erro de
   sintaxe antes de recarregar o navegador — rode sempre que tocar em JS.
 - `pytest tests -q` para rodar a suíte inteira, incluindo o teste novo.
 - Bata na rota nova com curl ou pelo navegador com um caso real (não só o teste automatizado) —

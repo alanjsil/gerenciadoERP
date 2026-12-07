@@ -18,6 +18,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
+import android.content.Intent
 import android.widget.ArrayAdapter
 import android.widget.AutoCompleteTextView
 import android.widget.Button
@@ -32,6 +33,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import com.google.zxing.integration.android.IntentIntegrator
 
 class MainActivity : Activity() {
 
@@ -154,38 +156,53 @@ class MainActivity : Activity() {
         c.addView(nome)
 
         c.addView(rotulo("Empresa"))
+        var srvRef: EditText? = null
+        var chvRef: EditText? = null
+        fun srvTexto() = srvRef?.text?.toString() ?: store.servidor
+        fun chvTexto() = chvRef?.text?.toString() ?: store.chave
         val spEmp = Spinner(this)
         spEmp.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, empresas.map { "Empresa $it" })
         spEmp.setSelection(empresas.indexOf(atual?.empresa ?: store.empresaPadrao).coerceAtLeast(0))
         c.addView(spEmp, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
 
-        c.addView(rotulo("Depósito"))
-        val dep = AutoCompleteTextView(this).apply {
-            hint = "Código do depósito"
-            textSize = 20f
-            setSingleLine(true)
-            threshold = 0
-            background = fundoArredondado(Cor.cartao, Cor.linha)
-            setPadding(dp(14), 0, dp(14), 0)
-            setText(atual?.deposito ?: "")
-            setOnClickListener { if (adapter != null && adapter.count > 0) showDropDown() }
-        }
-        fun carregarDepositos() {
+        c.addView(rotulo("Depósito (só da lista)"))
+        val spDep = Spinner(this, Spinner.MODE_DIALOG)
+        spDep.background = fundoArredondado(Cor.cartao, Cor.linha)
+        var codsDep: List<String> = emptyList()
+        fun carregarDepositos(selecionar: String? = null) {
             val emp = empresas[spEmp.selectedItemPosition]
             val lista = store.depositos(emp)
-            dep.setAdapter(ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, lista.map { it.first }))
+            codsDep = lista.map { it.first }
+            val rotulos = listOf(if (lista.isEmpty()) "Sem depósitos: toque em Baixar depósitos" else "Selecione o depósito…") +
+                lista.map { if (it.second.isEmpty()) it.first else "${it.first} · ${it.second}" }
+            spDep.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, rotulos)
+            val idx = codsDep.indexOf(selecionar ?: "")
+            spDep.setSelection(if (idx >= 0) idx + 1 else 0)
         }
-        carregarDepositos()
+        carregarDepositos(atual?.deposito)
         spEmp.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: android.widget.AdapterView<*>?, v: View?, pos: Int, id: Long) = carregarDepositos()
             override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
         }
-        c.addView(dep, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
-
-        c.addView(rotulo("Corredor"))
-        val cor = campo("Ex.: A1", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS)
-        cor.setText(atual?.corredor ?: "")
-        c.addView(cor)
+        c.addView(spDep, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
+        val msgDep = texto("", 13f, Cor.suave)
+        c.addView(botao("Baixar depósitos do servidor", principal = false) {
+            val end = srvTexto().trim()
+            if (end.isEmpty()) return@botao avisar("Servidor", "Informe o endereço do servidor abaixo antes.")
+            val emp = empresas[spEmp.selectedItemPosition]
+            msgDep.text = "Baixando…"
+            Thread {
+                var m: String
+                try {
+                    val l = Api(end, chvTexto()).depositos(emp)
+                    store.salvarDepositos(emp, l)
+                    m = "${l.size} depósitos da empresa $emp."
+                    runOnUiThread { carregarDepositos(codsDep.getOrNull(spDep.selectedItemPosition - 1)) }
+                } catch (e: ErroApi) { m = "Falha: ${e.message}" } catch (e: Exception) { m = "Falha: $e" }
+                runOnUiThread { msgDep.text = m }
+            }.start()
+        }.apply { (layoutParams as LinearLayout.LayoutParams).height = dp(46) })
+        c.addView(msgDep)
 
         c.addView(rotulo("Número da contagem"))
         val spNr = Spinner(this)
@@ -197,36 +214,29 @@ class MainActivity : Activity() {
         val srv = campo("Ex.: 192.168.0.10:8000", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
         srv.setText(store.servidor)
         c.addView(srv)
+        srvRef = srv
         c.addView(rotulo("Chave do app (se houver)"))
         val chv = campo("Chave", InputType.TYPE_CLASS_TEXT)
         chv.setText(store.chave)
         c.addView(chv)
+        chvRef = chv
 
         c.addView(botao("Salvar sessão e contar") {
             val nomeNorm = nome.text.toString().trim().replace(Regex("\\s+"), " ").uppercase()
             val emp = empresas[spEmp.selectedItemPosition]
-            val d = dep.text.toString().trim()
-            val cr = cor.text.toString().trim().uppercase()
+            val d = codsDep.getOrNull(spDep.selectedItemPosition - 1) ?: ""
             val nr = spNr.selectedItemPosition + 1
             val erro = when {
                 nomeNorm.isEmpty() -> "Informe seu nome."
                 nomeNorm.length > 60 -> "Nome com mais de 60 caracteres."
-                d.isEmpty() -> "Informe o depósito."
-                d.length > 10 -> "Depósito com mais de 10 caracteres."
-                cr.isEmpty() -> "Informe o corredor."
-                cr.length > 20 -> "Corredor com mais de 20 caracteres."
+                d.isEmpty() -> "Escolha o depósito na lista."
                 else -> null
             }
             if (erro != null) return@botao avisar("Sessão incompleta", erro)
 
-            val nova = Sessao(nomeNorm, emp, d, cr, nr)
-            // RF03: a mesma pessoa nao faz a 1a e a 2a contagem do mesmo corredor (o servidor confere de novo)
-            if (nr in 1..2 && db.jaFezContagem(nova, 3 - nr)) {
-                return@botao avisar(
-                    "Não permitido",
-                    "$nomeNorm já fez a ${3 - nr}ª contagem do corredor $cr. A 1ª e a 2ª precisam ser feitas por pessoas diferentes."
-                )
-            }
+            // Mantem o corredor aberto se nada da sessao mudou; qualquer mudanca exige ler o QR do corredor de novo
+            val mesma = atual != null && atual.contador == nomeNorm && atual.empresa == emp && atual.deposito == d && atual.nr == nr
+            val nova = Sessao(nomeNorm, emp, d, if (mesma) atual!!.corredor else "", nr, if (mesma) atual!!.fechado else false)
             store.servidor = srv.text.toString()
             store.chave = chv.text.toString()
             store.ultimoNome = nomeNorm
@@ -252,10 +262,34 @@ class MainActivity : Activity() {
         val pend = texto("", 13f, Cor.suave)
         c.addView(pend)
 
+        // Corredor: so se lanca com um corredor aberto (QR da prateleira); fechar envia tudo ao servidor
+        val linhaCor = linhaHorizontal()
+        val bFechar = botao("Fechar corredor", principal = false) { fecharCorredor() }
+        val bNovo = botao("Iniciar novo corredor") { iniciarCorredor() }
+        for (b in listOf(bFechar, bNovo)) {
+            b.textSize = 15f
+            b.layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f).apply { topMargin = dp(6); marginEnd = dp(if (b === bFechar) 6 else 0) }
+        }
+        bFechar.isEnabled = s.corredorAberto
+        bFechar.alpha = if (s.corredorAberto) 1f else 0.4f
+        linhaCor.addView(bFechar); linhaCor.addView(bNovo)
+        c.addView(linhaCor)
+        if (!s.corredorAberto) {
+            c.addView(faixa(
+                if (s.corredor.isEmpty()) "Nenhum corredor aberto. Toque em \"Iniciar novo corredor\" e leia o QR da prateleira."
+                else "Corredor ${s.corredor} fechado. Para continuar, inicie um novo corredor.",
+                Cor.aviso, Cor.avisoFundo
+            ).apply { (layoutParams as? LinearLayout.LayoutParams ?: LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)).let { lp -> lp.topMargin = dp(10); layoutParams = lp } })
+            c.addView(botao("Sem câmera? Digitar o código do corredor", principal = false) { digitarCorredor() }
+                .apply { (layoutParams as LinearLayout.LayoutParams).height = dp(46) })
+            return rolagem(c)
+        }
+
         c.addView(rotulo("Código do item"))
+        val linhaCod = linhaHorizontal()
         val codigo = AutoCompleteTextView(this).apply {
-            hint = "Digite o código ou parte da descrição"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            hint = "Código (ou parte da descrição)"
+            inputType = tipoCodigo(store.tecladoNumerico)
             textSize = 20f
             setTextColor(Cor.texto)
             setSingleLine(true)
@@ -265,7 +299,22 @@ class MainActivity : Activity() {
             setPadding(dp(14), 0, dp(14), 0)
             setAdapter(SugestaoAdapter(this@MainActivity) { texto -> db.sugestoes(s.empresa, texto, 12) })
         }
-        c.addView(codigo, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
+        codigo.setTextColor(Cor.texto)
+        val bTec = Button(this).apply {
+            isAllCaps = false; textSize = 14f; setTextColor(Cor.primaria)
+            background = fundoArredondado(Cor.cartao, Cor.primaria)
+            text = if (store.tecladoNumerico) "ABC" else "123"
+            setOnClickListener {
+                store.tecladoNumerico = !store.tecladoNumerico
+                text = if (store.tecladoNumerico) "ABC" else "123"
+                codigo.inputType = tipoCodigo(store.tecladoNumerico)
+                codigo.setSelection(codigo.text.length)
+                codigo.requestFocus()
+            }
+        }
+        linhaCod.addView(codigo, LinearLayout.LayoutParams(0, dp(56), 1f))
+        linhaCod.addView(bTec, LinearLayout.LayoutParams(dp(64), dp(56)).apply { marginStart = dp(8) })
+        c.addView(linhaCod)
 
         val cartaoItem = coluna()
         c.addView(cartaoItem)
@@ -385,6 +434,7 @@ class MainActivity : Activity() {
             itemAtual = null; naoCad = false; descNaoCad = null
             qtd.setText("")
             codigo.setText("")
+            if (!store.tecladoNumerico) { store.tecladoNumerico = true; bTec.text = "ABC"; codigo.inputType = tipoCodigo(true) }
             atualizarPendentes()
             codigo.requestFocus()
         }
@@ -393,6 +443,95 @@ class MainActivity : Activity() {
 
         atualizarPendentes()
         return rolagem(c)
+    }
+
+    // ====================================================================================================
+    // Corredores: QR da prateleira (MZC|<corredor>). Abrir exige ler o QR; fechar envia tudo ao servidor.
+    // ====================================================================================================
+    private fun tipoCodigo(numerico: Boolean): Int =
+        if (numerico) InputType.TYPE_CLASS_PHONE  // teclado numerico que aceita ponto e hifen (codigos como 30.010.1816)
+        else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+
+    private fun iniciarCorredor() {
+        val s = store.sessao ?: return
+        if (s.corredorAberto) {
+            return avisar("Corredor aberto", "Feche o corredor ${s.corredor} antes de iniciar outro. Fechar envia os lançamentos ao servidor.")
+        }
+        IntentIntegrator(this)
+            .setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
+            .setPrompt("Aponte para o QR da prateleira do corredor")
+            .setBeepEnabled(true)
+            .setOrientationLocked(true)
+            .initiateScan()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        val r = IntentIntegrator.parseActivityResult(requestCode, resultCode, data)
+        if (r != null) {
+            val txt = r.contents ?: return  // cancelou
+            val cod = lerQrCorredor(txt)
+            if (cod == null) avisar("QR inválido", "Este não é um QR de corredor. Use a folha de corredores impressa pelo responsável.")
+            else abrirCorredor(cod)
+            return
+        }
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    /** QR do corredor: MZC|<corredor>. Devolve o corredor normalizado ou null. */
+    private fun lerQrCorredor(txt: String): String? {
+        val p = txt.trim().split("|")
+        if (p.size != 2 || p[0].uppercase() != "MZC") return null
+        val cod = p[1].trim().uppercase()
+        return if (cod.isEmpty() || cod.length > 20) null else cod
+    }
+
+    private fun digitarCorredor() {
+        val e = EditText(this).apply { hint = "Código impresso na folha (ex.: A1)"; setSingleLine(true); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS }
+        AlertDialog.Builder(this).setTitle("Digitar corredor").setView(e)
+            .setPositiveButton("Abrir") { _, _ ->
+                val cod = e.text.toString().trim().uppercase()
+                if (cod.isEmpty() || cod.length > 20) avisar("Corredor", "Código inválido.") else abrirCorredor(cod)
+            }.setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun abrirCorredor(cod: String) {
+        val s = store.sessao ?: return
+        val nova = Sessao(s.contador, s.empresa, s.deposito, cod, s.nr, false)
+        // RF03: a mesma pessoa nao faz a 1a e a 2a contagem do mesmo corredor (o servidor confere de novo)
+        if (s.nr in 1..2 && db.jaFezContagem(nova, 3 - s.nr)) {
+            return avisar("Não permitido", "${s.contador} já fez a ${3 - s.nr}ª contagem do corredor $cod. A 1ª e a 2ª precisam ser feitas por pessoas diferentes.")
+        }
+        val reabrir = db.ultimos(nova, 1).isNotEmpty()
+        val iniciar = {
+            store.sessao = nova
+            itemAtual = null; naoCad = false; descNaoCad = null
+            Toast.makeText(this, "Corredor $cod aberto.", Toast.LENGTH_SHORT).show()
+            mostrar(0)
+        }
+        if (reabrir) {
+            AlertDialog.Builder(this).setTitle("Corredor já contado")
+                .setMessage("Você já tem lançamentos no corredor $cod nesta contagem. Reabrir e continuar somando?")
+                .setPositiveButton("Reabrir") { _, _ -> iniciar() }.setNegativeButton("Voltar", null).show()
+        } else iniciar()
+    }
+
+    private fun fecharCorredor() {
+        val s = store.sessao ?: return
+        if (!s.corredorAberto) return
+        AlertDialog.Builder(this).setTitle("Fechar corredor ${s.corredor}?")
+            .setMessage("Os lançamentos serão enviados ao servidor agora. Depois de fechar, só dá para lançar iniciando um novo corredor.")
+            .setPositiveButton("Fechar e enviar") { _, _ ->
+                store.sessao = Sessao(s.contador, s.empresa, s.deposito, s.corredor, s.nr, true)
+                itemAtual = null; naoCad = false; descNaoCad = null
+                mostrar(0)
+                sincronizar(silencioso = false) { enviados, recusados, falha ->
+                    val msg = if (falha != null) "Corredor ${s.corredor} fechado, mas o envio falhou: $falha\nOs lançamentos continuam salvos no celular e serão reenviados (veja a aba Sincronizar)."
+                    else "Corredor ${s.corredor} fechado. Enviados: $enviados" + (if (recusados > 0) " · Recusados: $recusados (veja a aba Sincronizar)" else "") + "."
+                    avisar(if (falha != null) "Fechado, não enviado" else "Corredor fechado", msg)
+                }
+            }.setNegativeButton("Voltar", null).show()
     }
 
     // ====================================================================================================
@@ -470,10 +609,14 @@ class MainActivity : Activity() {
         if (abaAtual == 2) mostrar(2)
     }
 
-    private fun sincronizar(silencioso: Boolean) {
-        if (sincronizando) return
+    private fun sincronizar(silencioso: Boolean, aoFim: ((Int, Int, String?) -> Unit)? = null) {
+        if (sincronizando) {
+            if (aoFim != null) handler.postDelayed({ sincronizar(silencioso, aoFim) }, 1500)
+            return
+        }
         if (store.servidor.isEmpty()) {
             if (!silencioso) definirMensagem("Informe o servidor na aba Sessão.")
+            aoFim?.invoke(0, 0, "servidor não informado (aba Sessão)")
             return
         }
         sincronizando = true
@@ -503,6 +646,7 @@ class MainActivity : Activity() {
             sincronizando = false
             runOnUiThread {
                 if (falha == null) store.ultimaSync = SimpleDateFormat("dd/MM HH:mm:ss", Locale.US).format(Date())
+                aoFim?.invoke(enviados, recusados, falha)
                 if (!silencioso || falha == null && (enviados > 0 || recusados > 0)) {
                     definirMensagem(
                         if (falha != null) "Falha: $falha (os lançamentos continuam salvos no celular)"

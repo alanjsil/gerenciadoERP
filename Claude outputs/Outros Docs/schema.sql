@@ -1,8 +1,9 @@
 -- =====================================================================================
 -- schema.sql — UNICO script de usuarios/grants do Gerenciador MAZI no Oracle (rodar como DBA/dono do FOCCO3I).
 --   1) MAZI_CONSULTA: leitura (DB_USER do .env) — SELECT nas tabelas FOCCO3I + CLI_AUX_EP_PR/WK.
---   2) MAZI_CONSUMO : escrita (DB_CONSUMO_USER do .env) — Consumo de Componentes, Apontamento de Ordens e FF_SESSION.
--- Substitui criar_user_gerenciador_mazi.sql, criar_user_consumo_mazi.sql e criar_grants_apontamento_mazi.sql.
+--   2) MAZI_CONSUMO : escrita (DB_CONSUMO_USER do .env) — Consumo de Componentes, Apontamento de Ordens, FF_SESSION
+--      e as tabelas/views do App de Contagem de Inventario (secao no fim deste arquivo, MAZI_CONSUMO.INV_*).
+-- Substitui criar_user_gerenciador_mazi.sql, criar_user_consumo_mazi.sql, criar_grants_apontamento_mazi.sql e os inventario_*.sql.
 -- Usuario ja existente: rode so os GRANTs novos (CREATE USER falha se ja existir).
 -- =====================================================================================
 
@@ -140,3 +141,182 @@ GRANT EXECUTE ON FOCCO3I.FF_SESSION TO MAZI_CONSUMO;
 -- Login do Focco (js/login-focco.js + login_focco.py): confere usuario/senha em BR_UTL_USUARIOS.AUTENTICA (EXECUTE acima)
 -- e le nome/situacao do usuario em TUSUARIOS (a tabela tem a coluna SENHA; o app so seleciona ID, LOGIN, NOME, ATIVO...).
 GRANT SELECT ON FOCCO3I.TUSUARIOS TO MAZI_CONSUMO;
+
+-- =====================================================================================
+-- App de Contagem de Inventario (SDD v0.4) - tabelas e views no schema do MAZI_CONSUMO (usuario de ESCRITA).
+-- Rota /inventario + /api/inventario/* (inventario_rotas.py). Oracle 12c. Rodar como DBA, PRIMEIRO na homologacao.
+-- Objetos sempre com o schema na frente (MAZI_CONSUMO.TABELA), como FOCCO3I.TTIPOS_NF: nao depende de ALTER SESSION.
+-- Unica ligacao com "OTIMIZA": e' o nome do TABLESPACE (o MAZI_CONSUMO foi criado com QUOTA 0 nele); nenhum objeto do schema OTIMIZA.
+-- Quem ja criou a v0.2/v0.3: use o bloco "ATUALIZAR" no fim desta secao (so os ALTER) e rode de novo as views.
+-- =====================================================================================
+ALTER USER MAZI_CONSUMO QUOTA UNLIMITED ON OTIMIZA;
+GRANT CREATE TABLE, CREATE VIEW TO MAZI_CONSUMO;
+
+-- Base de itens enviada ao app (so referencia; NAO tem saldo). MASCARA: '-' quando o item nao e' configuravel; senao uma
+-- linha por mascara ativa (FOCCO3I.TMASC_ITEM). CUSTO: custo unitario do ERP gravado por "Congelar saldo" (so o painel le).
+CREATE TABLE MAZI_CONSUMO.INV_ITEM (
+  COD_EMPRESA   NUMBER(4)      NOT NULL,
+  COD_ITEM      VARCHAR2(30)   NOT NULL,
+  MASCARA       VARCHAR2(100)  DEFAULT '-' NOT NULL,
+  DESCRICAO     VARCHAR2(200)  NOT NULL,
+  UNIDADE       VARCHAR2(10),
+  CUSTO         NUMBER(18,4),
+  CONSTRAINT PK_INV_ITEM PRIMARY KEY (COD_EMPRESA, COD_ITEM, MASCARA)
+);
+
+-- Registros de contagem (append-only; cancelar = marcar CANCELADO, nunca apagar). COD_DEPOSITO = FOCCO3I.TALMOXARIFADOS.COD_ALMOX
+-- (o servidor so aceita deposito que exista no ERP).
+CREATE TABLE MAZI_CONSUMO.INV_CONTAGEM (
+  ID              NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  ID_LOCAL        VARCHAR2(36)   NOT NULL,          -- UUID gerado no celular (idempotencia)
+  COD_EMPRESA     NUMBER(4)      NOT NULL,
+  COD_DEPOSITO    VARCHAR2(10)   NOT NULL,
+  CORREDOR        VARCHAR2(20)   NOT NULL,
+  COD_ITEM        VARCHAR2(30)   NOT NULL,
+  MASCARA         VARCHAR2(100)  DEFAULT '-' NOT NULL,
+  QTD             NUMBER(15,3)   NOT NULL,
+  NR_CONTAGEM     NUMBER(1)      NOT NULL CHECK (NR_CONTAGEM IN (1,2,3)),
+  CONTADOR        VARCHAR2(60)   NOT NULL,          -- sempre em maiusculas, sem espacos nas pontas
+  DISPOSITIVO     VARCHAR2(40),
+  NAO_CADASTRADO  CHAR(1)        DEFAULT 'N' NOT NULL CHECK (NAO_CADASTRADO IN ('S','N')),  -- RF07
+  DESC_DIGITADA   VARCHAR2(200),                    -- descricao informada pelo contador (item nao cadastrado)
+  CANCELADO       CHAR(1)        DEFAULT 'N' NOT NULL CHECK (CANCELADO IN ('S','N')),
+  DT_CANCELAMENTO TIMESTAMP,
+  DT_REGISTRO     TIMESTAMP      NOT NULL,          -- relogio do celular
+  DT_SYNC         TIMESTAMP      DEFAULT SYSTIMESTAMP NOT NULL,
+  CONSTRAINT UQ_INV_CONTAGEM_LOCAL UNIQUE (ID_LOCAL)
+);
+
+CREATE INDEX MAZI_CONSUMO.IX_INV_CONT_BUSCA
+  ON MAZI_CONSUMO.INV_CONTAGEM (COD_EMPRESA, COD_DEPOSITO, COD_ITEM, MASCARA, NR_CONTAGEM);
+CREATE INDEX MAZI_CONSUMO.IX_INV_CONT_CORREDOR
+  ON MAZI_CONSUMO.INV_CONTAGEM (COD_EMPRESA, COD_DEPOSITO, CORREDOR, NR_CONTAGEM, CONTADOR);
+
+-- Retrato do saldo do ERP por deposito real + item + mascara (botao "Congelar saldo do ERP" da pagina /inventario, ERP parado).
+-- So o painel do responsavel compara com isso (acuracidade e diferenca em R$); o app nunca recebe saldo nem custo.
+CREATE TABLE MAZI_CONSUMO.INV_SALDO (
+  COD_EMPRESA   NUMBER(4)      NOT NULL,
+  COD_DEPOSITO  VARCHAR2(10)   NOT NULL,
+  COD_ITEM      VARCHAR2(30)   NOT NULL,
+  MASCARA       VARCHAR2(100)  DEFAULT '-' NOT NULL,
+  SLD_ERP       NUMBER(18,3)   NOT NULL,
+  DT_CONGELADO  TIMESTAMP      DEFAULT SYSTIMESTAMP NOT NULL,
+  CONSTRAINT PK_INV_SALDO PRIMARY KEY (COD_EMPRESA, COD_DEPOSITO, COD_ITEM, MASCARA)
+);
+
+-- ---------------------------------------------------------------------------
+-- Views de apoio (a comparacao fica no Oracle; o celular nao executa regra).
+-- Chave: empresa + deposito + SKU + MASCARA ('-' quando o item nao e' configuravel). Podem ser rodadas de novo (OR REPLACE).
+-- ---------------------------------------------------------------------------
+
+-- Total por empresa + deposito + SKU + mascara + contagem (somando todos os corredores)
+CREATE OR REPLACE VIEW MAZI_CONSUMO.VW_INV_TOTAL AS
+SELECT COD_EMPRESA, COD_DEPOSITO, COD_ITEM, MASCARA, NR_CONTAGEM,
+       SUM(QTD) AS QTD_TOTAL
+  FROM MAZI_CONSUMO.INV_CONTAGEM
+ WHERE CANCELADO = 'N'
+ GROUP BY COD_EMPRESA, COD_DEPOSITO, COD_ITEM, MASCARA, NR_CONTAGEM;
+
+-- Comparacao 1a x 2a de TODOS os itens contados (inclui os iguais)
+CREATE OR REPLACE VIEW MAZI_CONSUMO.VW_INV_COMPARACAO AS
+SELECT NVL(c1.COD_EMPRESA,  c2.COD_EMPRESA)  AS COD_EMPRESA,
+       NVL(c1.COD_DEPOSITO, c2.COD_DEPOSITO) AS COD_DEPOSITO,
+       NVL(c1.COD_ITEM,     c2.COD_ITEM)     AS COD_ITEM,
+       NVL(c1.MASCARA,      c2.MASCARA)      AS MASCARA,
+       NVL(c1.QTD_TOTAL, 0) AS QTD_1,
+       NVL(c2.QTD_TOTAL, 0) AS QTD_2,
+       NVL(c1.QTD_TOTAL, 0) - NVL(c2.QTD_TOTAL, 0) AS DIF
+  FROM (SELECT * FROM MAZI_CONSUMO.VW_INV_TOTAL WHERE NR_CONTAGEM = 1) c1
+  FULL OUTER JOIN
+       (SELECT * FROM MAZI_CONSUMO.VW_INV_TOTAL WHERE NR_CONTAGEM = 2) c2
+    ON  c1.COD_EMPRESA  = c2.COD_EMPRESA
+   AND  c1.COD_DEPOSITO = c2.COD_DEPOSITO
+   AND  c1.COD_ITEM     = c2.COD_ITEM
+   AND  c1.MASCARA      = c2.MASCARA;
+
+-- Divergencias 1a x 2a (RN03: lista da 3a contagem). Inclui item contado so numa das contagens.
+CREATE OR REPLACE VIEW MAZI_CONSUMO.VW_INV_DIVERGENCIA AS
+SELECT * FROM MAZI_CONSUMO.VW_INV_COMPARACAO WHERE DIF <> 0;
+
+-- RF18: detalhe por corredor dos itens divergentes, para direcionar a recontagem
+CREATE OR REPLACE VIEW MAZI_CONSUMO.VW_INV_DIVERGENCIA_CORREDOR AS
+SELECT c.COD_EMPRESA, c.COD_DEPOSITO, c.COD_ITEM, c.MASCARA, c.CORREDOR, c.NR_CONTAGEM, c.CONTADOR,
+       SUM(c.QTD) AS QTD
+  FROM MAZI_CONSUMO.INV_CONTAGEM c
+  JOIN MAZI_CONSUMO.VW_INV_DIVERGENCIA d
+    ON d.COD_EMPRESA = c.COD_EMPRESA AND d.COD_DEPOSITO = c.COD_DEPOSITO
+   AND d.COD_ITEM = c.COD_ITEM AND d.MASCARA = c.MASCARA
+ WHERE c.CANCELADO = 'N'
+ GROUP BY c.COD_EMPRESA, c.COD_DEPOSITO, c.COD_ITEM, c.MASCARA, c.CORREDOR, c.NR_CONTAGEM, c.CONTADOR;
+
+-- Resultado final por deposito + SKU + mascara (RF21): 1a = 2a vale; senao vale a 3a; sem 3a fica pendente.
+CREATE OR REPLACE VIEW MAZI_CONSUMO.VW_INV_FINAL AS
+SELECT k.COD_EMPRESA, k.COD_DEPOSITO, k.COD_ITEM, k.MASCARA,
+       k.QTD_1, k.QTD_2, k.DIF, t3.QTD_TOTAL AS QTD_3,
+       CASE WHEN k.DIF = 0 THEN k.QTD_1 ELSE t3.QTD_TOTAL END AS QTD_FINAL,
+       CASE WHEN k.DIF = 0 THEN 'CONFERIDO'
+            WHEN t3.QTD_TOTAL IS NOT NULL THEN 'DECIDIDO NA 3A'
+            ELSE 'AGUARDA 3A' END AS SITUACAO
+  FROM MAZI_CONSUMO.VW_INV_COMPARACAO k
+  LEFT JOIN (SELECT * FROM MAZI_CONSUMO.VW_INV_TOTAL WHERE NR_CONTAGEM = 3) t3
+    ON t3.COD_EMPRESA = k.COD_EMPRESA AND t3.COD_DEPOSITO = k.COD_DEPOSITO
+   AND t3.COD_ITEM = k.COD_ITEM AND t3.MASCARA = k.MASCARA;
+
+-- Itens digitados que nao existem na base (RF07), para revisao do responsavel
+CREATE OR REPLACE VIEW MAZI_CONSUMO.VW_INV_NAO_CADASTRADO AS
+SELECT COD_EMPRESA, COD_DEPOSITO, COD_ITEM, MASCARA, MAX(DESC_DIGITADA) AS DESC_DIGITADA,
+       NR_CONTAGEM, SUM(QTD) AS QTD, COUNT(*) AS LANCAMENTOS
+  FROM MAZI_CONSUMO.INV_CONTAGEM
+ WHERE NAO_CADASTRADO = 'S' AND CANCELADO = 'N'
+ GROUP BY COD_EMPRESA, COD_DEPOSITO, COD_ITEM, MASCARA, NR_CONTAGEM;
+
+-- Contagem final x saldo do ERP, uma linha por deposito + item + mascara (contados e/ou com saldo).
+-- SITUACAO: CONFERIDO | DECIDIDO NA 3A | AGUARDA 3A | NAO CONTADO (tem saldo no ERP e ninguem contou).
+-- DIF_QTD/DIF_VLR so existem quando ha contagem final (QTD_FINAL); positivo = sobra, negativo = falta.
+CREATE OR REPLACE VIEW MAZI_CONSUMO.VW_INV_ERP AS
+SELECT x.*,
+       x.SLD_ERP * x.CUSTO AS VLR_ERP,
+       x.DIF_QTD * x.CUSTO AS DIF_VLR
+  FROM (SELECT NVL(f.COD_EMPRESA,  s.COD_EMPRESA)  AS COD_EMPRESA,
+               NVL(f.COD_DEPOSITO, s.COD_DEPOSITO) AS COD_DEPOSITO,
+               NVL(f.COD_ITEM,     s.COD_ITEM)     AS COD_ITEM,
+               NVL(f.MASCARA,      s.MASCARA)      AS MASCARA,
+               NVL(s.SLD_ERP, 0)                   AS SLD_ERP,
+               f.QTD_1, f.QTD_2, f.QTD_3, f.QTD_FINAL,
+               NVL(f.SITUACAO, 'NAO CONTADO')      AS SITUACAO,
+               NVL(i.CUSTO, 0)                     AS CUSTO,
+               CASE WHEN f.QTD_FINAL IS NULL THEN NULL ELSE f.QTD_FINAL - NVL(s.SLD_ERP, 0) END AS DIF_QTD
+          FROM MAZI_CONSUMO.VW_INV_FINAL f
+          FULL OUTER JOIN MAZI_CONSUMO.INV_SALDO s
+            ON  s.COD_EMPRESA  = f.COD_EMPRESA  AND s.COD_DEPOSITO = f.COD_DEPOSITO
+           AND  s.COD_ITEM     = f.COD_ITEM     AND s.MASCARA      = f.MASCARA
+          LEFT JOIN MAZI_CONSUMO.INV_ITEM i
+            ON  i.COD_EMPRESA = NVL(f.COD_EMPRESA, s.COD_EMPRESA)
+           AND  i.COD_ITEM    = NVL(f.COD_ITEM,    s.COD_ITEM)
+           AND  i.MASCARA     = NVL(f.MASCARA,     s.MASCARA)) x;
+
+-- ---------------------------------------------------------------------------
+-- ATUALIZAR (so para quem ja tem tabelas da v0.2/v0.3; em instalacao nova NAO rodar). Depois, rodar de novo as views acima.
+--   v0.2 -> v0.3 (mascara):
+--     ALTER TABLE MAZI_CONSUMO.INV_ITEM ADD (MASCARA VARCHAR2(100) DEFAULT '-' NOT NULL);
+--     ALTER TABLE MAZI_CONSUMO.INV_ITEM DROP CONSTRAINT PK_INV_ITEM;
+--     ALTER TABLE MAZI_CONSUMO.INV_ITEM ADD CONSTRAINT PK_INV_ITEM PRIMARY KEY (COD_EMPRESA, COD_ITEM, MASCARA);
+--     ALTER TABLE MAZI_CONSUMO.INV_CONTAGEM ADD (MASCARA VARCHAR2(100) DEFAULT '-' NOT NULL);
+--     DROP INDEX MAZI_CONSUMO.IX_INV_CONT_BUSCA;
+--     CREATE INDEX MAZI_CONSUMO.IX_INV_CONT_BUSCA
+--       ON MAZI_CONSUMO.INV_CONTAGEM (COD_EMPRESA, COD_DEPOSITO, COD_ITEM, MASCARA, NR_CONTAGEM);
+--   v0.3 -> v0.4 (saldo/custo do ERP): criar MAZI_CONSUMO.INV_SALDO (comando acima) e
+--     ALTER TABLE MAZI_CONSUMO.INV_ITEM ADD (CUSTO NUMBER(18,4));
+-- ---------------------------------------------------------------------------
+
+-- Leitura pelo usuario de consulta (painel da pagina /inventario; a leitura do ERP ja esta nos GRANTs de FOCCO3I acima)
+GRANT SELECT ON MAZI_CONSUMO.INV_ITEM                 TO MAZI_CONSULTA;
+GRANT SELECT ON MAZI_CONSUMO.INV_CONTAGEM             TO MAZI_CONSULTA;
+GRANT SELECT ON MAZI_CONSUMO.INV_SALDO                TO MAZI_CONSULTA;
+GRANT SELECT ON MAZI_CONSUMO.VW_INV_TOTAL             TO MAZI_CONSULTA;
+GRANT SELECT ON MAZI_CONSUMO.VW_INV_COMPARACAO        TO MAZI_CONSULTA;
+GRANT SELECT ON MAZI_CONSUMO.VW_INV_DIVERGENCIA       TO MAZI_CONSULTA;
+GRANT SELECT ON MAZI_CONSUMO.VW_INV_DIVERGENCIA_CORREDOR TO MAZI_CONSULTA;
+GRANT SELECT ON MAZI_CONSUMO.VW_INV_FINAL             TO MAZI_CONSULTA;
+GRANT SELECT ON MAZI_CONSUMO.VW_INV_NAO_CADASTRADO    TO MAZI_CONSULTA;
+GRANT SELECT ON MAZI_CONSUMO.VW_INV_ERP               TO MAZI_CONSULTA;

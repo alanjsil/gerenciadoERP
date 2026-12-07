@@ -15,7 +15,7 @@
     },
     {
       "id": "relatorio-atraso",
-      "prompt": "Cria um relatório novo em Relatórios chamado 'Pedidos de Compra em Atraso' que mostra pedidos de compra com data prevista de entrega vencida e ainda não recebidos (pode assumir uma tabela FOCCO3I.TPEDIDO_COMPRA com colunas tipo DT_PREVISTA e STATUS_ID, ajuste os nomes reais se encontrar algo mais parecido no arquivo), com busca por fornecedor e por código do item. Precisa do endpoint em main.py, do teste, e da entrada correspondente em public/js/janelas/relatorios.js.",
+      "prompt": "Cria um relatório novo em Relatórios chamado 'Pedidos de Compra em Atraso' que mostra pedidos de compra com data prevista de entrega vencida e ainda não recebidos (pode assumir uma tabela FOCCO3I.TPEDIDO_COMPRA com colunas tipo DT_PREVISTA e STATUS_ID, ajuste os nomes reais se encontrar algo mais parecido no arquivo), com busca por fornecedor e por código do item. Precisa do endpoint em main.py, do teste, e da entrada correspondente em web/gerenciador/js/janelas/relatorios.js.",
       "expected_output": "Endpoint GET seguindo o padrão (db_cursor, rota_api, empresa_id, columns/rows/count), teste em test_endpoints.py, e uma entrada nova no array RELATORIOS de relatorios.js com endpoint, params (busca para fornecedor e cod_item), colunasLabels — sem duplicar manualmente o empresa_id na query string do JS (o framework buscar() já faz isso sozinho).",
       "files": []
     }

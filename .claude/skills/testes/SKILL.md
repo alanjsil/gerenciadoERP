@@ -104,7 +104,7 @@ Regras:
 ## Lacunas conhecidas
 
 Sem teste de frontend; sem teste da janela padrão de 365 d da Análise de Estoque (pendência 9.3 em
-`Ações pendentes.md`). Para mudança em `public/js/`, use `node --check <arquivo>.js` e
+`Ações pendentes.md`). Para mudança em `web/gerenciador/js/`, use `node --check <arquivo>.js` e
 `npm run lint:js`.
 
 ## Ao terminar
