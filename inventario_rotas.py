@@ -16,20 +16,29 @@ Contador nao tem login do Focco: informa so o nome; a rede e' a interna. Opciona
 exige o header X-Inventario-Chave (a mesma chave vai no app). Operacoes do responsavel (gerar a base) exigem
 INVENTARIO_SENHA no header X-Senha-Inventario.
 
+Mascara: item configuravel tem uma linha em INV_ITEM por mascara ativa (FOCCO3I.TMASC_ITEM); item comum usa MASCARA = '-'.
+Quando o item tem mascaras, a contagem so vale com uma delas (o app obriga e o servidor confere).
+
 Rotas:
+  GET  /inventario                              pagina do responsavel (inventario/index.html): base + resultados ao vivo
   GET  /api/inventario/depositos?empresa_id=    -> [{codigo, descricao}]
-  GET  /api/inventario/itens?empresa_id=        -> {empresaId, count, itens:[{codItem, descricao, unidade}]}
+  GET  /api/inventario/itens?empresa_id=        -> {empresaId, count, itens:[{codItem, mascara, descricao, unidade}]}
   POST /api/inventario/base/gerar               (senha) {empresas:[1,3]} recarrega INV_ITEM a partir do ERP
   POST /api/inventario/sync                     {lancamentos:[...]} -> {resultados:[{idLocal, status, motivo?}]}
+  GET  /api/inventario/painel                   (senha) base, progresso, pessoas, divergencias, nao cadastrados
 """
 import hmac
 import os
 import re
 from datetime import datetime
+from pathlib import Path
 
 from fastapi import Header, HTTPException
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
+PASTA = Path(__file__).resolve().parent / "inventario"
+SEM_MASCARA = "-"
 EMPRESAS_PERMITIDAS = (1, 3, 5)  # mesmas do /api/empresas do Gerenciador
 MAX_LOTE_SYNC = 500
 _RE_UUID = re.compile(r"^[0-9A-Fa-f\-]{8,36}$")
@@ -41,6 +50,7 @@ class Lancamento(BaseModel):
     codDeposito: str
     corredor: str
     codItem: str
+    mascara: str = SEM_MASCARA
     qtd: float
     nrContagem: int
     contador: str
@@ -77,6 +87,11 @@ def exigir_senha_responsavel(x_senha_inventario) -> None:
         raise HTTPException(status_code=401, detail="Senha do responsável incorreta.")
 
 
+def normalizar_mascara(m) -> str:
+    t = (m or "").strip()
+    return t if t else SEM_MASCARA
+
+
 def normalizar_contador(nome: str) -> str:
     return re.sub(r"\s+", " ", (nome or "").strip()).upper()[:60]
 
@@ -96,6 +111,8 @@ def validar_lancamento(l: Lancamento) -> str | None:
             return f"Informe o {nome}."
         if len(v) > tam:
             return f"{nome.capitalize()} com mais de {tam} caracteres."
+    if len(normalizar_mascara(l.mascara)) > 100:
+        return "Máscara com mais de 100 caracteres."
     if not (0 <= l.qtd <= 999_999_999):
         return "Quantidade fora do limite (0 a 999.999.999)."
     if round(l.qtd, 3) != l.qtd:
@@ -114,6 +131,24 @@ def converter_data(texto: str) -> datetime:
 
 def _outra_contagem(nr: int) -> int | None:
     return {1: 2, 2: 1}.get(nr)  # RF03 so compara 1a com 2a
+
+
+def _conferir_mascara(cur, l: Lancamento, mascara: str) -> str | None:
+    """Item configuravel (com mascaras na base) so aceita contagem com uma mascara existente. Item que o servidor
+    nao conhece (base regerada depois do download no celular) e' aceito: nao se perde contagem por isso."""
+    cur.execute("SELECT MASCARA FROM INV_ITEM WHERE COD_EMPRESA = :1 AND COD_ITEM = :2",
+                [l.codEmpresa, l.codItem.strip()])
+    existentes = {r[0] for r in cur.fetchall()}
+    if not existentes:
+        return None
+    com_mascara = existentes - {SEM_MASCARA}
+    if com_mascara and mascara == SEM_MASCARA:
+        return "Este item é configurável: informe a máscara."
+    if com_mascara and mascara not in com_mascara:
+        return "Máscara inexistente para este item."
+    if not com_mascara and mascara != SEM_MASCARA:
+        return "Este item não tem máscara."
+    return None
 
 
 def processar_lancamento(cur, l: Lancamento) -> tuple[str, str | None]:
@@ -140,6 +175,12 @@ def processar_lancamento(cur, l: Lancamento) -> tuple[str, str | None]:
             return "cancelado", None
         return "duplicado", None
 
+    mascara = normalizar_mascara(l.mascara)
+    if not l.naoCadastrado and not l.cancelado:
+        erro_mascara = _conferir_mascara(cur, l, mascara)
+        if erro_mascara:
+            return "rejeitado", erro_mascara
+
     outra = _outra_contagem(l.nrContagem)
     if outra is not None and not l.cancelado:
         # RF03: a mesma pessoa nao faz a 1a e a 2a contagem do mesmo corredor
@@ -155,12 +196,12 @@ def processar_lancamento(cur, l: Lancamento) -> tuple[str, str | None]:
     cur.execute(
         """INSERT INTO INV_CONTAGEM
              (ID_LOCAL, COD_EMPRESA, COD_DEPOSITO, CORREDOR, COD_ITEM, QTD, NR_CONTAGEM, CONTADOR, DISPOSITIVO,
-              NAO_CADASTRADO, DESC_DIGITADA, CANCELADO, DT_CANCELAMENTO, DT_REGISTRO)
-           VALUES (:1, :2, :3, :4, :5, :6, :7, :8, :9, :10, :11, :12, :13, :14)""",
+              NAO_CADASTRADO, DESC_DIGITADA, CANCELADO, DT_CANCELAMENTO, DT_REGISTRO, MASCARA)
+           VALUES (:1, :2, :3, :4, :5, :6, :7, :8, :9, :10, :11, :12, :13, :14, :15)""",
         [l.idLocal, l.codEmpresa, l.codDeposito.strip(), l.corredor.strip(), l.codItem.strip(), l.qtd,
          l.nrContagem, contador, (l.dispositivo or "")[:40] or None,
          "S" if l.naoCadastrado else "N", (l.descDigitada or "").strip()[:200] or None,
-         "S" if l.cancelado else "N", datetime.now() if l.cancelado else None, dt],
+         "S" if l.cancelado else "N", datetime.now() if l.cancelado else None, dt, mascara],
     )
     return "ok", None
 
@@ -170,9 +211,12 @@ SELECT ie.EMPR_ID, ie.COD_ITEM, i.DESC_TECNICA,
        (SELECT MAX(tm.COD_UNID_MED)
           FROM FOCCO3I.TITENS_ESTOQUE te
           JOIN FOCCO3I.TUNID_MED tm ON tm.ID = te.UNID_MED_ID
-         WHERE te.ITEMPR_ID = ie.ID) UNIDADE
+         WHERE te.ITEMPR_ID = ie.ID) UNIDADE,
+       NVL(m.MASCARA, '-') MASCARA
   FROM FOCCO3I.TITENS_EMPR ie
   JOIN FOCCO3I.TITENS i ON i.ID = ie.ITEM_ID
+  LEFT JOIN FOCCO3I.TMASC_ITEM m
+    ON m.ITEMPR_ID = ie.ID AND i.CONFIGURADO = 1 AND m.SIT = 1 AND m.TEMPORARIA = 0
  WHERE ie.EMPR_ID = :empresa_id AND ie.SIT = 1 AND i.SIT = 1
 """
 
@@ -203,10 +247,10 @@ def registrar(app, *, rota_api, log_evento, db_cursor, obter_conexao_escrita) ->
             conn.call_timeout = 60000
             cur = conn.cursor()
             cur.execute(
-                "SELECT COD_ITEM, DESCRICAO, UNIDADE FROM INV_ITEM WHERE COD_EMPRESA = :1 ORDER BY COD_ITEM",
+                "SELECT COD_ITEM, MASCARA, DESCRICAO, UNIDADE FROM INV_ITEM WHERE COD_EMPRESA = :1 ORDER BY COD_ITEM, MASCARA",
                 [empresa_id],
             )
-            itens = [{"codItem": r[0], "descricao": r[1], "unidade": r[2] or ""} for r in cur.fetchall()]
+            itens = [{"codItem": r[0], "mascara": r[1], "descricao": r[2], "unidade": r[3] or ""} for r in cur.fetchall()]
         finally:
             conn.close()
         return {"empresaId": empresa_id, "count": len(itens), "itens": itens}
@@ -222,15 +266,21 @@ def registrar(app, *, rota_api, log_evento, db_cursor, obter_conexao_escrita) ->
         for emp in empresas:
             with db_cursor() as (rconn, rcur):
                 rcur.execute(SQL_BASE_ERP, {"empresa_id": emp})
-                linhas = [(r[0], r[1], (r[2] or "")[:200], (r[3] or "")[:10] or None) for r in rcur.fetchall()]
+                vistos, linhas = set(), []
+                for r in rcur.fetchall():
+                    chave = (r[1][:30], (r[4] or SEM_MASCARA)[:100])
+                    if chave in vistos:
+                        continue
+                    vistos.add(chave)
+                    linhas.append((r[0], chave[0], chave[1], (r[2] or "")[:200], (r[3] or "")[:10] or None))
             conn = obter_conexao_escrita()
             try:
                 conn.call_timeout = 120000
                 cur = conn.cursor()
                 cur.execute("DELETE FROM INV_ITEM WHERE COD_EMPRESA = :1", [emp])
                 cur.executemany(
-                    "INSERT INTO INV_ITEM (COD_EMPRESA, COD_ITEM, DESCRICAO, UNIDADE) VALUES (:1, :2, :3, :4)",
-                    [(e, c[:30], d or c, u) for (e, c, d, u) in linhas],
+                    "INSERT INTO INV_ITEM (COD_EMPRESA, COD_ITEM, MASCARA, DESCRICAO, UNIDADE) VALUES (:1, :2, :3, :4, :5)",
+                    [(e, c, m, d or c, u) for (e, c, m, d, u) in linhas],
                 )
                 conn.commit()
             except Exception:
@@ -238,7 +288,8 @@ def registrar(app, *, rota_api, log_evento, db_cursor, obter_conexao_escrita) ->
                 raise
             finally:
                 conn.close()
-            resumo[str(emp)] = len(linhas)
+            resumo[str(emp)] = {"linhas": len(linhas), "codigos": len({l[1] for l in linhas}),
+                                "comMascara": sum(1 for l in linhas if l[2] != SEM_MASCARA)}
         log_evento(f"Inventario: base de itens recarregada {resumo}", ip="servidor")
         return {"ok": True, "itensPorEmpresa": resumo}
 
@@ -269,3 +320,73 @@ def registrar(app, *, rota_api, log_evento, db_cursor, obter_conexao_escrita) ->
         finally:
             conn.close()
         return {"resultados": resultados}
+
+    # ------------------------------------------------------------------------------------------------------------
+    # Pagina do responsavel (/inventario) e painel em tempo real
+    # ------------------------------------------------------------------------------------------------------------
+    @app.get("/inventario", response_class=HTMLResponse)
+    def pagina_inventario():
+        return HTMLResponse((PASTA / "index.html").read_text(encoding="utf-8"), headers={"Cache-Control": "no-cache"})
+
+    @app.get("/api/inventario/painel")
+    @rota_api
+    def inventario_painel(x_senha_inventario: str | None = Header(default=None)):
+        # Exige a senha do responsavel: o resultado das contagens nao pode chegar a quem conta (RN01/RN02).
+        exigir_senha_responsavel(x_senha_inventario)
+        conn = obter_conexao_escrita()
+        try:
+            conn.call_timeout = 60000
+            cur = conn.cursor()
+
+            def consulta(sql, colunas, binds=None):
+                cur.execute(sql, binds or [])
+                return [dict(zip(colunas, [_json(v) for v in linha])) for linha in cur.fetchall()]
+
+            base = consulta(
+                """SELECT COD_EMPRESA, COUNT(DISTINCT COD_ITEM), COUNT(*),
+                          SUM(CASE WHEN MASCARA <> '-' THEN 1 ELSE 0 END)
+                     FROM INV_ITEM GROUP BY COD_EMPRESA ORDER BY COD_EMPRESA""",
+                ["empresa", "codigos", "linhas", "comMascara"])
+            contagens = consulta(
+                """SELECT NR_CONTAGEM, COUNT(*),
+                          COUNT(DISTINCT COD_EMPRESA || '|' || COD_DEPOSITO || '|' || COD_ITEM || '|' || MASCARA),
+                          COUNT(DISTINCT CONTADOR), MAX(DT_SYNC)
+                     FROM INV_CONTAGEM WHERE CANCELADO = 'N' GROUP BY NR_CONTAGEM ORDER BY NR_CONTAGEM""",
+                ["contagem", "lancamentos", "itens", "pessoas", "ultimoEnvio"])
+            cur.execute("SELECT COUNT(*) FROM INV_CONTAGEM WHERE CANCELADO = 'S'")
+            cancelados = cur.fetchone()[0]
+            corredores = consulta(
+                """SELECT * FROM (
+                     SELECT COD_EMPRESA, COD_DEPOSITO, CORREDOR, NR_CONTAGEM, CONTADOR, COUNT(*),
+                            COUNT(DISTINCT COD_ITEM || '|' || MASCARA), SUM(QTD), MAX(DT_SYNC)
+                       FROM INV_CONTAGEM WHERE CANCELADO = 'N'
+                      GROUP BY COD_EMPRESA, COD_DEPOSITO, CORREDOR, NR_CONTAGEM, CONTADOR
+                      ORDER BY MAX(DT_SYNC) DESC) WHERE ROWNUM <= 300""",
+                ["empresa", "deposito", "corredor", "contagem", "contador", "lancamentos", "itens", "qtd", "ultimoEnvio"])
+            situacao = consulta(
+                "SELECT SITUACAO, COUNT(*) FROM VW_INV_FINAL GROUP BY SITUACAO ORDER BY SITUACAO", ["situacao", "itens"])
+            divergencias = consulta(
+                """SELECT * FROM (
+                     SELECT f.COD_EMPRESA, f.COD_DEPOSITO, f.COD_ITEM, f.MASCARA, f.QTD_1, f.QTD_2, f.QTD_3, f.SITUACAO,
+                            (SELECT MAX(i.DESCRICAO) FROM INV_ITEM i
+                              WHERE i.COD_EMPRESA = f.COD_EMPRESA AND i.COD_ITEM = f.COD_ITEM) DESCRICAO
+                       FROM VW_INV_FINAL f WHERE f.SITUACAO <> 'CONFERIDO'
+                      ORDER BY ABS(f.DIF) DESC) WHERE ROWNUM <= 300""",
+                ["empresa", "deposito", "codItem", "mascara", "qtd1", "qtd2", "qtd3", "situacao", "descricao"])
+            nao_cadastrados = consulta(
+                """SELECT * FROM (
+                     SELECT COD_EMPRESA, COD_DEPOSITO, COD_ITEM, DESC_DIGITADA, NR_CONTAGEM, QTD, LANCAMENTOS
+                       FROM VW_INV_NAO_CADASTRADO ORDER BY COD_EMPRESA, COD_ITEM) WHERE ROWNUM <= 200""",
+                ["empresa", "deposito", "codItem", "descricao", "contagem", "qtd", "lancamentos"])
+        finally:
+            conn.close()
+        return {"geradoEm": datetime.now().strftime("%H:%M:%S"), "base": base, "contagens": contagens,
+                "cancelados": cancelados, "corredores": corredores, "situacao": situacao,
+                "divergencias": divergencias, "naoCadastrados": nao_cadastrados}
+
+
+def _json(v):
+    """Valores do Oracle -> JSON (datas como texto, Decimal como numero)."""
+    if hasattr(v, "strftime"):
+        return v.strftime("%d/%m %H:%M:%S")
+    return float(v) if v.__class__.__name__ == "Decimal" else v

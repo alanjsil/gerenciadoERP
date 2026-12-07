@@ -11,15 +11,16 @@
     // =========================================================
     "files.exclude": {
       // Arquivos
-      ".env": true,
+      //".env": true,
       "data": true,
       "logs": true,
       "*.git*": true,
       "*cache*": true,
       ".claude": true,
       ".vscode": true,
-      // "backups": true,
+      "backups": true,
       ".mcp.json": true,
+      "iniciar.bat": true,
       "opencode.json": true,
       ".playwright-mcp/": true,
       "eslint.config.js": true,

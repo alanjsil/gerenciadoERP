@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.ContentValues
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
@@ -15,6 +16,7 @@ import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.widget.ArrayAdapter
 import android.widget.AutoCompleteTextView
@@ -78,7 +80,19 @@ class MainActivity : Activity() {
             }.also { barra.addView(it, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)) }
         }
         raiz.addView(barra)
+        // Android 15+ desenha o app por baixo das barras do sistema: reserva o espaco delas (e do teclado)
+        raiz.setOnApplyWindowInsetsListener { v, insets ->
+            if (Build.VERSION.SDK_INT >= 30) {
+                val i = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime() or WindowInsets.Type.displayCutout())
+                v.setPadding(i.left, i.top, i.right, i.bottom)
+            } else {
+                @Suppress("DEPRECATION")
+                v.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+            }
+            if (Build.VERSION.SDK_INT >= 30) WindowInsets.CONSUMED else insets
+        }
         setContentView(raiz)
+        raiz.requestApplyInsets()
 
         mostrar(if (store.sessao == null) 3 else 0)
     }
@@ -228,7 +242,7 @@ class MainActivity : Activity() {
     }
 
     // ====================================================================================================
-    // Lancamento (RF04 a RF08)
+    // Lancamento (RF04 a RF08) + mascara obrigatoria para item configuravel
     // ====================================================================================================
     private fun telaLancar(): View {
         val s = store.sessao!!
@@ -239,12 +253,24 @@ class MainActivity : Activity() {
         c.addView(pend)
 
         c.addView(rotulo("Código do item"))
-        val codigo = campo("Digite o código", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
-        codigo.imeOptions = EditorInfo.IME_ACTION_NEXT
-        c.addView(codigo)
+        val codigo = AutoCompleteTextView(this).apply {
+            hint = "Digite o código ou parte da descrição"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            textSize = 20f
+            setTextColor(Cor.texto)
+            setSingleLine(true)
+            threshold = 1
+            imeOptions = EditorInfo.IME_ACTION_NEXT
+            background = fundoArredondado(Cor.cartao, Cor.linha)
+            setPadding(dp(14), 0, dp(14), 0)
+            setAdapter(SugestaoAdapter(this@MainActivity) { texto -> db.sugestoes(s.empresa, texto, 12) })
+        }
+        c.addView(codigo, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
 
         val cartaoItem = coluna()
         c.addView(cartaoItem)
+        val blocoMascara = coluna()
+        c.addView(blocoMascara)
         val jaContou = texto("", 15f, Cor.suave)
         c.addView(jaContou)
 
@@ -253,7 +279,37 @@ class MainActivity : Activity() {
         qtd.imeOptions = EditorInfo.IME_ACTION_DONE
         c.addView(qtd)
 
+        var mascarasItem: List<String> = emptyList()
+        var mascaraSel: String? = null
+
         fun atualizarPendentes() { pend.text = "Pendentes de envio: ${db.contar(0)}" }
+
+        fun atualizarJaContou() {
+            val it = itemAtual
+            if (it == null) { jaContou.text = ""; return }
+            if (mascarasItem.isNotEmpty() && mascaraSel == null) { jaContou.text = ""; return }
+            val total = db.totalDoItem(s, it.cod, mascaraSel ?: SEM_MASCARA)
+            jaContou.text = if (total > 0) "Você já contou ${fmtQtd(total)} aqui" else ""
+        }
+
+        fun montarMascara() {
+            blocoMascara.removeAllViews()
+            mascaraSel = null
+            if (mascarasItem.isEmpty()) return
+            blocoMascara.addView(rotulo("Máscara (obrigatória para este item)"))
+            val opcoes = if (mascarasItem.size == 1) mascarasItem else listOf("Selecione a máscara…") + mascarasItem
+            val sp = Spinner(this, Spinner.MODE_DIALOG)
+            sp.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, opcoes)
+            sp.background = fundoArredondado(Cor.cartao, Cor.linha)
+            sp.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(p: android.widget.AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                    mascaraSel = if (mascarasItem.size == 1) mascarasItem[0] else if (pos == 0) null else mascarasItem[pos - 1]
+                    atualizarJaContou()
+                }
+                override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
+            }
+            blocoMascara.addView(sp, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
+        }
 
         fun mostrarItem() {
             cartaoItem.removeAllViews()
@@ -261,8 +317,7 @@ class MainActivity : Activity() {
             when {
                 it != null -> {
                     cartaoItem.addView(faixa("${it.descricao}\nUnidade: ${it.unidade.ifEmpty { "-" }}", Cor.ok, Cor.okFundo))
-                    val total = db.totalDoItem(s, it.cod)
-                    jaContou.text = if (total > 0) "Você já contou ${fmtQtd(total)} aqui" else ""
+                    atualizarJaContou()
                 }
                 naoCad -> {
                     cartaoItem.addView(faixa("ITEM NÃO CADASTRADO\n$descNaoCad", Cor.aviso, Cor.avisoFundo))
@@ -292,8 +347,10 @@ class MainActivity : Activity() {
             val t = codigo.text.toString().trim()
             itemAtual = if (t.isEmpty()) null else db.buscarItem(s.empresa, t)
             if (itemAtual != null) naoCad = false
+            mascarasItem = itemAtual?.let { db.mascarasDoItem(s.empresa, it.cod) } ?: emptyList()
+            montarMascara()
             mostrarItem()
-            if (itemAtual != null) qtd.requestFocus()
+            if (itemAtual != null) { codigo.dismissDropDown(); if (mascarasItem.isEmpty()) qtd.requestFocus() }
         }
 
         codigo.addTextChangedListener(object : TextWatcher {
@@ -301,24 +358,30 @@ class MainActivity : Activity() {
             override fun onTextChanged(x: CharSequence?, a: Int, b: Int, c2: Int) {}
             override fun afterTextChanged(e: Editable?) {
                 itemAtual = null; naoCad = false; descNaoCad = null
-                cartaoItem.removeAllViews(); jaContou.text = ""
+                mascarasItem = emptyList(); mascaraSel = null
+                cartaoItem.removeAllViews(); blocoMascara.removeAllViews(); jaContou.text = ""
             }
         })
-        codigo.setOnEditorActionListener { _, _, _ -> validarCodigo(); true }
+        codigo.setOnItemClickListener { _, _, _, _ -> validarCodigo() }
+        codigo.setOnEditorActionListener { _, _, _ -> codigo.dismissDropDown(); validarCodigo(); true }
 
         fun confirmar() {
             if (itemAtual == null && !naoCad) validarCodigo()
             if (itemAtual == null && !naoCad) return avisar("Item", "Informe um código válido ou registre como não cadastrado.")
+            if (mascarasItem.isNotEmpty() && mascaraSel == null) {
+                return avisar("Máscara obrigatória", "Este item é configurável: escolha a máscara antes de confirmar.")
+            }
             val bruto = qtd.text.toString().trim().replace(',', '.')
             val q = bruto.toDoubleOrNull() ?: return avisar("Quantidade", "Informe a quantidade.")
             if (q < 0 || q > 999_999_999) return avisar("Quantidade", "Quantidade fora do limite.")
             if (Math.round(q * 1000) / 1000.0 != q) return avisar("Quantidade", "Use no máximo 3 casas decimais.")
             val cod = itemAtual?.cod ?: codigo.text.toString().trim().uppercase().take(30)
+            val masc = if (naoCad) SEM_MASCARA else (mascaraSel ?: SEM_MASCARA)
             db.inserir(
-                Lanc(UUID.randomUUID().toString(), s.empresa, s.deposito, s.corredor, cod, q, s.nr, s.contador,
+                Lanc(UUID.randomUUID().toString(), s.empresa, s.deposito, s.corredor, cod, masc, q, s.nr, s.contador,
                     naoCad, if (naoCad) descNaoCad else null, false, agora(), 0, null)
             )
-            Toast.makeText(this, "Lançado: $cod = ${fmtQtd(q)}", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Lançado: $cod" + (if (masc != SEM_MASCARA) " ($masc)" else "") + " = ${fmtQtd(q)}", Toast.LENGTH_SHORT).show()
             itemAtual = null; naoCad = false; descNaoCad = null
             qtd.setText("")
             codigo.setText("")
@@ -329,7 +392,6 @@ class MainActivity : Activity() {
         c.addView(botao("Confirmar") { confirmar() })
 
         atualizarPendentes()
-        if (itemAtual != null || naoCad) mostrarItem()
         return rolagem(c)
     }
 
@@ -355,6 +417,7 @@ class MainActivity : Activity() {
                 l.sync == 2 -> "Recusado: ${l.motivo ?: ""}" to Cor.erro
                 else -> "Pendente de envio" to Cor.aviso
             }
+            if (l.mascara != SEM_MASCARA) card.addView(texto(l.mascara, 13f, Cor.suave))
             card.addView(texto((if (l.naoCad) "Não cadastrado · " else "") + estado + " · " + l.dtRegistro.takeLast(8), 13f, cor))
             if (!l.cancelado) {
                 card.addView(botao("Cancelar lançamento", principal = false) {
@@ -392,7 +455,7 @@ class MainActivity : Activity() {
             c.addView(rotulo("Recusados pelo servidor"))
             for (l in rec) {
                 val card = cartao()
-                card.addView(texto("${l.codItem} = ${fmtQtd(l.qtd)} (${l.nr}ª · corredor ${l.corredor})", 16f, Cor.texto, true))
+                card.addView(texto("${l.codItem}" + (if (l.mascara != SEM_MASCARA) " (${l.mascara})" else "") + " = ${fmtQtd(l.qtd)} (${l.nr}ª · corredor ${l.corredor})", 16f, Cor.texto, true))
                 card.addView(texto(l.motivo ?: "", 14f, Cor.erro))
                 card.addView(botao("Cancelar este lançamento", principal = false) { db.cancelar(l.idLocal); mostrar(2) }
                     .apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply { topMargin = dp(8) } })
@@ -480,11 +543,11 @@ class MainActivity : Activity() {
     private fun exportarCsv() {
         try {
             val todos = db.todos()
-            val sb = StringBuilder("id_local;empresa;deposito;corredor;cod_item;qtd;contagem;contador;nao_cadastrado;descricao;cancelado;dt_registro;status\n")
+            val sb = StringBuilder("id_local;empresa;deposito;corredor;cod_item;mascara;qtd;contagem;contador;nao_cadastrado;descricao;cancelado;dt_registro;status\n")
             for (l in todos) {
                 val st = when (l.sync) { 1 -> "enviado"; 2 -> "recusado"; else -> "pendente" }
                 sb.append(listOf(
-                    l.idLocal, l.empresa, l.deposito, l.corredor, l.codItem, fmtQtd(l.qtd), l.nr, l.contador,
+                    l.idLocal, l.empresa, l.deposito, l.corredor, l.codItem, l.mascara, fmtQtd(l.qtd), l.nr, l.contador,
                     if (l.naoCad) "S" else "N", (l.desc ?: "").replace(";", ",").replace("\n", " "),
                     if (l.cancelado) "S" else "N", l.dtRegistro, st
                 ).joinToString(";")).append('\n')

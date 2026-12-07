@@ -61,7 +61,7 @@ class Api(servidor: String, private val chave: String) {
             .getJSONArray("itens")
         return (0 until arr.length()).map {
             val o = arr.getJSONObject(it)
-            Item(empresa, o.getString("codItem"), o.optString("descricao"), o.optString("unidade"))
+            Item(empresa, o.getString("codItem"), o.optString("mascara", SEM_MASCARA).ifEmpty { SEM_MASCARA }, o.optString("descricao"), o.optString("unidade"))
         }
     }
 
@@ -70,7 +70,7 @@ class Api(servidor: String, private val chave: String) {
         for (l in lote) {
             arr.put(
                 JSONObject().put("idLocal", l.idLocal).put("codEmpresa", l.empresa).put("codDeposito", l.deposito)
-                    .put("corredor", l.corredor).put("codItem", l.codItem).put("qtd", l.qtd).put("nrContagem", l.nr)
+                    .put("corredor", l.corredor).put("codItem", l.codItem).put("mascara", l.mascara).put("qtd", l.qtd).put("nrContagem", l.nr)
                     .put("contador", l.contador).put("dispositivo", android.os.Build.MODEL)
                     .put("naoCadastrado", l.naoCad).put("descDigitada", l.desc ?: JSONObject.NULL)
                     .put("cancelado", l.cancelado).put("dtRegistro", l.dtRegistro)

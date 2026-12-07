@@ -2,7 +2,7 @@
 
 | Campo       | Valor            |
 | ----------- | ---------------- |
-| Versão      | 0.2 (decisões da rodada 1) |
+| Versão      | 0.3 (máscara, sugestões e painel /inventario) |
 | Data        | 07/12/2026       |
 | Responsável | Alan             |
 | Status      | Em especificação |
@@ -69,7 +69,8 @@ A empresa fará inventário geral (duas empresas, todos os depósitos) nos dias 
 
 ### 6.2 Lançamento
 
-- **RF04** O contador digita o código do item. O app valida contra a base local (SQLite) e exibe **apenas descrição e unidade**. **[DEFINIDO]**
+- **RF04** O contador digita o código do item; **a partir da primeira letra o app sugere** códigos que começam com o texto (e, com 3 letras ou mais, itens cuja descrição o contém). O app valida contra a base local (SQLite) e exibe **apenas descrição e unidade**. **[DEFINIDO]**
+- **RF04a** Item configurável (com máscaras ativas em `FOCCO3I.TMASC_ITEM`): o contador **é obrigado a escolher a máscara** antes de confirmar; item com uma só máscara vem pré-selecionado. O servidor também recusa lançamento sem máscara ou com máscara inexistente. **[DEFINIDO]**
 - **RF05** O app **nunca** exibe nem armazena no celular o saldo do sistema.
 - **RF06** O contador informa a quantidade e confirma. Cada confirmação gera **um novo registro** (modelo append-only, sem sobrescrita).
 - **RF07** Se o código não existir na base, o app permite registrar como "item não cadastrado", exigindo uma descrição digitada pelo contador; o registro segue com flag para revisão do responsável (`VW_INV_NAO_CADASTRADO`). **[DEFINIDO]**
@@ -89,7 +90,12 @@ A empresa fará inventário geral (duas empresas, todos os depósitos) nos dias 
 
 - **RF16** A lista de itens (empresa, código, descrição, unidade) é exportada do Oracle e carregada no SQLite do app antes do dia 19. Mecanismo: download pela API (`GET /api/inventario/itens`) na primeira abertura e pelo botão "Atualizar base". O responsável gera a base em `INV_ITEM` por `POST /api/inventario/base/gerar` (lê o ERP, itens ativos por empresa). **[DEFINIDO]**
 
-### 6.5 Conferência (responsável)
+### 6.5 Painel do responsável (`/inventario`)
+
+- **RF22** Página `/inventario` no Gerenciador (como `/ordens` e `/tablet`), protegida pela senha do responsável (`INVENTARIO_SENHA`): carrega a base de itens do ERP por empresa (com máscaras) e mostra, atualizando sozinha a cada 10 s, o andamento por contagem, a situação da conferência (conferidos / aguardam 3ª / decididos na 3ª), as divergências com filtro, o progresso por corredor e pessoa e os itens não cadastrados. **[DEFINIDO]**
+- Os resultados ficam atrás da senha para não chegarem a quem conta (RN01/RN02).
+
+### 6.6 Conferência (responsável)
 
 - **RF17** Comparar 1ª × 2ª contagem por **empresa + depósito + SKU**, somando todos os corredores. **[DEFINIDO]**
 - **RF18** Listar divergências para a 3ª contagem, com detalhamento por corredor para direcionar a recontagem.
@@ -104,8 +110,8 @@ A empresa fará inventário geral (duas empresas, todos os depósitos) nos dias 
 | RN01 | Contagem cega: contador não vê saldo do sistema                              | DEFINIDO |
 | RN02 | 2ª contagem é independente: o contador não vê a 1ª                           | DEFINIDO |
 | RN03 | 3ª contagem ocorre somente nos itens divergentes entre 1ª e 2ª               | DEFINIDO |
-| RN04 | Unidade de contagem = empresa + depósito + corredor + SKU                    | DEFINIDO |
-| RN05 | Comparação principal em nível depósito + SKU; corredor é apenas detalhamento | DEFINIDO |
+| RN04 | Unidade de contagem = empresa + depósito + corredor + SKU + máscara (`-` quando o item não é configurável) | DEFINIDO |
+| RN05 | Comparação principal em nível depósito + SKU + máscara; corredor é apenas detalhamento | DEFINIDO |
 | RN06 | Na 2ª contagem, as equipes trocam de corredor em relação à 1ª                | DEFINIDO |
 | RN07 | Tolerância zero: qualquer diferença ≠ 0 entre 1ª e 2ª vai para a 3ª contagem  | DEFINIDO |
 | RN08 | O app serve para contagem e conferência; **ajuste no ERP não está validado** e fica fora da v1 (a alçada será definida se/quando ele entrar) | ADIADO |
@@ -259,6 +265,6 @@ Ainda abertas:
 
 1. RN08 (alçada) e RF19: se haverá ajuste no ERP e comparação com o saldo, a validar depois da conferência.
 2. Quais empresas entram (o código aceita 1, 3 e 5) e a lista de depósitos por empresa.
-3. Item configurável (com máscara): a v1 identifica o SKU só pelo código do item.
+3. ~~Item configurável (com máscara)~~ resolvido na v0.3: a chave de contagem inclui a máscara.
 4. A 3ª contagem precisa cobrir todos os corredores onde o item aparece, pois o total da 3ª é por depósito + SKU.
 5. Quem faz a revisão dos itens não cadastrados e como tratar no ERP.
