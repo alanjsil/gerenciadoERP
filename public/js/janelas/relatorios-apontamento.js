@@ -571,15 +571,30 @@ window.RelatorioApontamento = (function () {
     (async function () {
       var s = await window.LoginFocco.garantir({ titulo: "Estornar apontamento", texto: "Entre com seu usuário e senha do FoccoERP." });
       if (!s) return;
-      if (!window.confirm("ESTORNAR o apontamento de " + fmt(h.qtde) + " (operação " + h.seq + ", " + h.data + ") da OF " + dados.cabecalho.numOrdem + " como " + s.login + "? Isso desfaz a entrada do produto, a baixa dos componentes e apaga o apontamento.")) return;
-        feedback("Estornando…");
-        var r = await enviar("/api/apontamento/estornar", { movtoId: movtoId });
-        if (r.ok) {
-          feedback("Apontamento " + movtoId + " estornado.");
-          await carregar(true);
-        } else {
-          feedback("Não estornou — " + ((r.j && r.j.detail) || "erro " + r.status), true);
-        }
+      if (
+        !window.confirm(
+          "ESTORNAR o apontamento de " +
+            fmt(h.qtde) +
+            " (operação " +
+            h.seq +
+            ", " +
+            h.data +
+            ") da OF " +
+            dados.cabecalho.numOrdem +
+            " como " +
+            s.login +
+            "? Isso desfaz a entrada do produto, a baixa dos componentes e apaga o apontamento.",
+        )
+      )
+        return;
+      feedback("Estornando…");
+      var r = await enviar("/api/apontamento/estornar", { movtoId: movtoId });
+      if (r.ok) {
+        feedback("Apontamento " + movtoId + " estornado.");
+        await carregar(true);
+      } else {
+        feedback("Não estornou — " + ((r.j && r.j.detail) || "erro " + r.status), true);
+      }
     })().catch(function (e) {
       if (!e || !e.cancelado) feedback((e && e.message) || "Erro ao estornar.", true);
     });
