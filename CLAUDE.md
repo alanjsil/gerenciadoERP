@@ -59,8 +59,8 @@ existe **principalmente pro lint** (`npm install` e depois `npm run lint:js`, qu
 "Frontend mobile" na Arquitetura.
 
 O servidor MCP do Oracle **não está neste repositório**: vive em `C:\oracle-mcp-server` (projeto Node/TypeScript
-próprio; a pasta `oracle-mcp-server/` aparece no `.gitignore` só por precaução) e é registrado no `.mcp.json` (também
-no `.gitignore`, config local da máquina) com o nome **`oracle`**, ao lado do `playwright`; o `opencode.json` aponta
+próprio; a pasta `oracle-mcp-server/` aparece no `.gitignore` só por precaução) e é registrado no `.mcp.json` (no
+`.gitignore` desde 2026-12-07 — antes constava aqui como ignorado mas não estava, e foi versionado por engano; config local da máquina, com caminhos absolutos) com o nome **`oracle`**, ao lado do `playwright`; o `opencode.json` aponta
 para o mesmo caminho. Ferramentas: `ping`, `list_schemas`, `list_tables`, `describe_table`, `list_indexes`,
 `run_query` (só `SELECT`/`WITH`) e **`execute_sql`, que executa qualquer SQL/PL-SQL (DML, DDL, GRANT...) com commit
 automático** — portanto o servidor **não é mais somente-leitura**. Neste projeto use só as de leitura; `execute_sql`
@@ -728,6 +728,6 @@ sobe um nível (`../main.py`).
   `schema.sql` (script de criação/grants do usuário de aplicação no Oracle) e
   `criar_indice_tcusto_estq_teste.sql` (índice de teste em `TCUSTO_ESTQ`).
 - `Claude outputs/plano-modularizar-oracle-server.md` documenta a divisão de 2026-10-27 em `oracle_server.py` (infra) e `main.py` (Gerenciador), o estado real dos dois arquivos e as pendências pós-divisão.
-- `.mcp.json` (local, não versionado) registra os servidores MCP deste projeto (`oracle`, `playwright`); o servidor do Oracle fica em `C:\oracle-mcp-server`, fora do repositório (ver Comandos).
+- `.mcp.json` (local, não versionado; ignorado e removido do histórico em 2026-12-07 — ao clonar o repo, crie-o à mão) registra os servidores MCP deste projeto (`oracle`, `playwright`, `context7`, `rea`, `platform-tools`); o servidor do Oracle fica em `C:\oracle-mcp-server`, fora do repositório (ver Comandos).
 - `.claude/skills/novo-endpoint/` é a skill com o checklist de como adicionar uma rota GET nova e,
   opcionalmente, expô-la como relatório no frontend.
