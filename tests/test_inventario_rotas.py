@@ -1,14 +1,28 @@
 """Testes offline do App de Contagem de Inventario (inventario_rotas.py): sem Oracle, com cursor falso.
 
-Rodar: pytest tests/test_inventario_rotas.py -q   (import direto do modulo, que nao depende de main/oracle_server)
+Rodar: pytest tests/test_inventario_rotas.py -q
+Testa Inventario/inventario_rotas.py (o modulo que o oracle_server.py carrega), nao backend/inventario_rotas.py (versao
+antiga, so no historico). O import e' pelo caminho (tests/_inventario_import.py); nao depende de main/oracle_server.
+Rotas do painel (/inventario/api/*) exigem a sessao do portal: o teste forja o cookie assinado com INV_CHAVE_SESSAO.
 """
+import base64
 import contextlib
+import hashlib
+import hmac
+import time
 
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-import inventario_rotas as inv
+from _inventario_import import rotas as _rotas
+
+inv = _rotas()
+
+
+def _norm(sql: str) -> str:
+    """SQL em uma linha e sem o prefixo de schema (a versao do portal escreve MAZI_CONSUMO.INV_*)."""
+    return " ".join(sql.split()).replace("MAZI_CONSUMO.", "")
 
 
 def _lanc(**kw):
@@ -29,7 +43,7 @@ class CursorFalso:
 
     def execute(self, sql, params=None):
         self.executados.append((sql, params))
-        s = " ".join(sql.split())
+        s = _norm(sql)
         if s.startswith("SELECT CANCELADO"):
             achou = [l for l in self.linhas if l["idLocal"] == params[0]]
             self._res = (achou[0]["cancelado"],) if achou else None
@@ -66,7 +80,7 @@ class LeituraFalsa:
     def execute(self, sql, params=None):
         if self.falhar:
             raise RuntimeError("ERP fora do ar")
-        s = " ".join(sql.split())
+        s = _norm(sql)
         self.consultas.append(s)
         if "FROM FOCCO3I.TALMOXARIFADOS" in s:
             self._res = list(self.depositos)
@@ -193,16 +207,9 @@ def test_chave_do_app_opcional(monkeypatch):
     assert e.value.status_code == 401
 
 
-def test_senha_do_responsavel(monkeypatch):
-    monkeypatch.delenv("INVENTARIO_SENHA", raising=False)
-    with pytest.raises(HTTPException) as e:
-        inv.exigir_senha_responsavel("x")
-    assert e.value.status_code == 503
-    monkeypatch.setenv("INVENTARIO_SENHA", "abc")
-    inv.exigir_senha_responsavel("abc")
-    with pytest.raises(HTTPException) as e:
-        inv.exigir_senha_responsavel("zzz")
-    assert e.value.status_code == 401
+def test_nivel_da_sessao_e_ordem():
+    assert inv.NIVEIS == ("ver", "editar", "excluir")
+    assert inv.ORDEM_NIVEL["ver"] < inv.ORDEM_NIVEL["editar"] < inv.ORDEM_NIVEL["excluir"]
 
 
 # ---- rotas (app isolado, conexao falsa) -------------------------------------------------------------------------
@@ -225,19 +232,78 @@ class ConnFalsa:
         self.fechada = True
 
 
-def _cliente(cur, monkeypatch, leitura=None):
-    monkeypatch.delenv("INVENTARIO_CHAVE", raising=False)
+CHAVE_SESSAO = "k" * 40
+
+
+def _b64(s: str) -> str:
+    return base64.urlsafe_b64encode(s.encode("utf-8")).decode().rstrip("=")
+
+
+def cookie_sessao(nivel="editar", usuario="alan", nome="Alan", ts=None, chave=CHAVE_SESSAO):
+    """Cookie `inv_sessao` como o painel assina (mesmo formato de gerar_token em criar_router_inventario)."""
+    corpo = f"abc123.{_b64(nivel + '|' + str(int(ts if ts is not None else time.time())))}.{_b64(usuario + '|' + nome)}"
+    return corpo + "." + hmac.new(chave.encode(), corpo.encode(), hashlib.sha256).hexdigest()
+
+
+class CursorMisto:
+    """Cursor unico de leitura do router: consultas ao Focco vao para `leitura`, as das tabelas INV_*/VW_INV_* para `cur`
+    (na versao do portal o painel le as duas coisas pelo mesmo db_cursor; so a gravacao usa o pool de escrita)."""
+    _ERP = ("FOCCO3I.", "WITH est AS", "WITH cest AS")
+
+    def __init__(self, cur, leitura):
+        self._cur, self._leitura, self._alvo = cur, leitura, None
+
+    def execute(self, sql, *a, **k):
+        s = _norm(sql)
+        self._alvo = self._leitura if any(m in s for m in self._ERP) else self._cur
+        return self._alvo.execute(sql, *a, **k)
+
+    def __getattr__(self, nome):  # fetchone / fetchall / executemany... do ultimo alvo
+        return getattr(self._alvo if self._alvo is not None else self._cur, nome)
+
+
+class ConnLeituraFalsa:
+    call_timeout = None
+
+
+class PoolFalso:
+    def __init__(self, fabrica):
+        self._fabrica = fabrica
+
+    def acquire(self):
+        return self._fabrica()
+
+
+def _cliente(cur, monkeypatch, leitura=None, nivel="editar"):
+    """App isolado com o router real do Inventario. nivel=None -> sem cookie de sessao."""
+    import oracledb
+    for k in ("INVENTARIO_CHAVE", "METAS_DB_USER", "METAS_DB_PASS", "INV_LEITURA_USER", "INV_LEITURA_PASS",
+              "INV_DB_USER", "INV_DB_PASS", "FECHAMENTO_CHAVE_SESSAO"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("INV_CHAVE_SESSAO", CHAVE_SESSAO)
+    monkeypatch.setenv("DB_CONSUMO_USER", "u")
+    monkeypatch.setenv("DB_CONSUMO_PASSWORD", "p")
     leitura = leitura or LeituraFalsa()
-    app, conns = FastAPI(), []
+    conns = []
 
     def obter():
         c = ConnFalsa(cur)
         conns.append(c)
         return c
 
-    inv.registrar(app, rota_api=lambda f: f, log_evento=lambda *a, **k: None,
-                  db_cursor=_db_leitura(leitura), obter_conexao_escrita=obter)
-    return TestClient(app), conns
+    monkeypatch.setattr(oracledb, "create_pool", lambda **kw: PoolFalso(obter))
+    app = FastAPI()
+    misto = CursorMisto(cur, leitura)
+
+    @contextlib.contextmanager
+    def db_cursor(call_timeout_ms=None):
+        yield ConnLeituraFalsa(), misto
+
+    app.include_router(inv.criar_router_inventario(db_cursor, log_evento=lambda *a, **k: None, rota_api=lambda f: f))
+    cli = TestClient(app, follow_redirects=False)
+    if nivel:
+        cli.cookies.set("inv_sessao", cookie_sessao(nivel), path="/inventario")
+    return cli, conns
 
 
 def test_rota_sync_lote_mistura_resultados(monkeypatch):
@@ -274,8 +340,8 @@ def test_rotas_do_app_nao_expoem_saldo_nem_custo(monkeypatch):
     r = cli.post("/api/inventario/sync", json={"lancamentos": [_lanc().model_dump()]})
     assert all(set(x) <= {"idLocal", "status", "motivo"} for x in r.json()["resultados"])
     import inspect
-    fonte = inspect.getsource(inv.registrar)
-    trecho = fonte[fonte.index('"SELECT COD_ITEM, MASCARA, DESCRICAO, UNIDADE FROM INV_ITEM'):][:140]
+    fonte = inspect.getsource(inv.criar_router_inventario)
+    trecho = fonte[fonte.index('"SELECT COD_ITEM, MASCARA, DESCRICAO, UNIDADE FROM MAZI_CONSUMO.INV_ITEM'):][:140]
     assert "CUSTO" not in trecho and "SLD_ERP" not in trecho
 
 
@@ -371,28 +437,29 @@ class CursorCongelar:
         self.itens, self.executados, self.lotes, self._res = itens_na_base, [], [], None
 
     def execute(self, sql, params=None):
-        self.executados.append(" ".join(sql.split()))
+        self.executados.append(_norm(sql))
         self._res = (self.itens,)
 
     def executemany(self, sql, dados):
-        self.lotes.append((" ".join(sql.split()), list(dados)))
+        self.lotes.append((_norm(sql), list(dados)))
 
     def fetchone(self):
         return self._res
 
 
-def test_congelar_exige_senha(monkeypatch):
-    cli, conns = _cliente(CursorCongelar(), monkeypatch)
-    monkeypatch.setenv("INVENTARIO_SENHA", "abc")
-    assert cli.post("/api/inventario/saldo/congelar", json={}).status_code == 401
-    assert conns == []
+def test_congelar_exige_sessao_com_nivel_editar(monkeypatch):
+    sem, conns = _cliente(CursorCongelar(), monkeypatch, nivel=None)
+    assert sem.post("/inventario/api/saldo/congelar", json={}).status_code == 403
+    ver, conns2 = _cliente(CursorCongelar(), monkeypatch, nivel="ver")
+    r = ver.post("/inventario/api/saldo/congelar", json={})
+    assert r.status_code == 403 and "consulta" in r.json()["detail"]
+    assert conns == [] and conns2 == []
 
 
 def test_congelar_exige_base_gerada(monkeypatch):
     cur = CursorCongelar(itens_na_base=0)
     cli, conns = _cliente(cur, monkeypatch)
-    monkeypatch.setenv("INVENTARIO_SENHA", "abc")
-    r = cli.post("/api/inventario/saldo/congelar", json={"empresas": [1]}, headers={"X-Senha-Inventario": "abc"})
+    r = cli.post("/inventario/api/saldo/congelar", json={"empresas": [1]})
     assert r.status_code == 409 and "base" in r.json()["detail"]
     assert conns[0].rollbacks == 1 and conns[0].commits == 0 and cur.lotes == []
 
@@ -401,8 +468,7 @@ def test_congelar_grava_saldo_e_custo(monkeypatch):
     cur = CursorCongelar()
     leitura = LeituraFalsa(saldo=[("A", "-", "1", 7, "MP"), ("B", "-", "1", 3, "MP")], custo=[("A", "-", 1, 2.5)])
     cli, conns = _cliente(cur, monkeypatch, leitura)
-    monkeypatch.setenv("INVENTARIO_SENHA", "abc")
-    r = cli.post("/api/inventario/saldo/congelar", json={"empresas": [1]}, headers={"X-Senha-Inventario": "abc"})
+    r = cli.post("/inventario/api/saldo/congelar", json={"empresas": [1]})
     assert r.status_code == 200
     assert r.json()["saldoPorEmpresa"]["1"] == {"linhas": 2, "depositos": 1, "itens": 2, "semCusto": 1}
     assert conns[0].commits == 1
@@ -419,7 +485,7 @@ class CursorPainel:
         self.com_saldo, self._res, self.sqls = com_saldo, [], []
 
     def execute(self, sql, params=None):
-        s = " ".join(sql.split())
+        s = _norm(sql)
         self.sqls.append(s)
         self._res = []
         if "FROM INV_SALDO s GROUP BY" in s and self.com_saldo:
@@ -439,8 +505,7 @@ class CursorPainel:
 def test_painel_sem_saldo_congelado_nao_consulta_a_view_do_erp(monkeypatch):
     cur = CursorPainel(com_saldo=False)
     cli, _ = _cliente(cur, monkeypatch)
-    monkeypatch.setenv("INVENTARIO_SENHA", "abc")
-    r = cli.get("/api/inventario/painel", headers={"X-Senha-Inventario": "abc"}).json()
+    r = cli.get("/inventario/api/painel").json()
     assert r["kpis"]["total"] is None and r["porDeposito"] == [] and r["saldo"] == []
     assert not any("VW_INV_ERP" in s for s in cur.sqls)
     assert r["empresas"][0] == {"id": 1, "nome": "MAZI MAQUINAS"}
@@ -450,8 +515,7 @@ def test_painel_sem_saldo_congelado_nao_consulta_a_view_do_erp(monkeypatch):
 def test_painel_com_saldo_calcula_acuracidade_e_diferenca(monkeypatch):
     cur = CursorPainel()
     cli, _ = _cliente(cur, monkeypatch)
-    monkeypatch.setenv("INVENTARIO_SENHA", "abc")
-    r = cli.get("/api/inventario/painel", headers={"X-Senha-Inventario": "abc"}).json()
+    r = cli.get("/inventario/api/painel").json()
     t = r["kpis"]["total"]
     assert t["acuracidadeItens"] == 75.0 and t["difLiquidaVlr"] == -10.0 and t["difAbsolutaVlr"] == 50.0
     assert t["acuracidadeValor"] == round(100 * (1 - 50 / 800), 2)
@@ -461,8 +525,7 @@ def test_painel_com_saldo_calcula_acuracidade_e_diferenca(monkeypatch):
 
 def test_painel_segue_sem_nomes_se_o_erp_nao_responde(monkeypatch):
     cli, _ = _cliente(CursorPainel(), monkeypatch, LeituraFalsa(falhar=True))
-    monkeypatch.setenv("INVENTARIO_SENHA", "abc")
-    r = cli.get("/api/inventario/painel", headers={"X-Senha-Inventario": "abc"})
+    r = cli.get("/inventario/api/painel")
     assert r.status_code == 200 and r.json()["empresas"] == [] and r.json()["depositos"] == []
 
 
@@ -522,22 +585,59 @@ def test_nao_cadastrado_e_cancelamento_nao_conferem_mascara():
 
 # ---- painel e pagina --------------------------------------------------------------------------------------------
 
-def test_painel_exige_senha_do_responsavel(monkeypatch):
-    cli, conns = _cliente(CursorFalso(), monkeypatch)
-    monkeypatch.setenv("INVENTARIO_SENHA", "abc")
-    assert cli.get("/api/inventario/painel").status_code == 401
-    assert cli.get("/api/inventario/painel", headers={"X-Senha-Inventario": "errada"}).status_code == 401
-    assert conns == []  # sem senha, nem abre conexao
+def test_painel_exige_sessao_valida(monkeypatch):
+    cli, conns = _cliente(CursorPainel(), monkeypatch, nivel=None)
+    assert cli.get("/inventario/api/painel").status_code == 403
+    for cookie in (cookie_sessao(chave="x" * 40),                      # assinatura de outra chave
+                   cookie_sessao(ts=time.time() - 9 * 3600),           # vencida (sessao de 8 h)
+                   cookie_sessao("root"),                              # nivel que nao existe
+                   "lixo"):
+        cli.cookies.set("inv_sessao", cookie, path="/inventario")
+        assert cli.get("/inventario/api/painel").status_code == 403
+    assert conns == []
+    cli.cookies.set("inv_sessao", cookie_sessao("ver"), path="/inventario")
+    assert cli.get("/inventario/api/painel").status_code == 200  # "ver" basta para o painel
 
 
-def test_pagina_inventario_serve_o_html():
-    from pathlib import Path
-    assert (Path(inv.__file__).resolve().parent.parent / "web" / "inventario" / "index.html").exists()
+def test_sem_chave_de_sessao_o_painel_fica_bloqueado(monkeypatch):
+    cli, _ = _cliente(CursorPainel(), monkeypatch)
+    # recria o router sem INV_CHAVE_SESSAO: nenhum cookie vale
+    monkeypatch.delenv("INV_CHAVE_SESSAO")
+    app = FastAPI()
+    app.include_router(inv.criar_router_inventario(_db_leitura(LeituraFalsa()), log_evento=lambda *a, **k: None,
+                                                   rota_api=lambda f: f))
+    c2 = TestClient(app, follow_redirects=False)
+    c2.cookies.set("inv_sessao", cookie_sessao("excluir"), path="/inventario")
+    assert c2.get("/inventario/api/painel").status_code == 403
+
+
+def test_eu_informa_nivel_e_se_grava(monkeypatch):
+    cli, _ = _cliente(CursorPainel(), monkeypatch, nivel="ver")
+    r = cli.get("/inventario/api/eu").json()
+    assert r == {"usuario": "alan", "nome": "Alan", "nivel": "ver", "editar": False, "gravacao": True}
+
+
+def test_pagina_sem_sessao_vai_ao_portal(monkeypatch):
+    cli, _ = _cliente(CursorPainel(), monkeypatch, nivel=None)
+    r = cli.get("/inventario/")
+    assert r.status_code == 303 and "pcp-inventario" in r.headers["location"]
+
+
+def test_entrar_com_passe_invalido_recusa(monkeypatch):
+    cli, _ = _cliente(CursorPainel(), monkeypatch, nivel=None)
+    assert cli.get("/inventario/entrar", params={"passe": "x"}).status_code == 403
+
+
+def test_pagina_inventario_serve_o_html(monkeypatch):
+    assert (inv.PASTA / "index.html").exists() and (inv.PASTA / "corredores.html").exists()
+    cli, _ = _cliente(CursorPainel(), monkeypatch)
+    r = cli.get("/inventario/")
+    assert r.status_code == 200 and "<html" in r.text.lower()
 
 
 # ---- exportacao completa (CSV para lancar no ERP) --------------------------------------------------------------------
 def test_classificar_exportacao_status():
-    from inventario_rotas import classificar_exportacao as c
+    c = inv.classificar_exportacao
     assert c("CONFERIDO", 0, False, True) == ("CERTO", "1ª = 2ª")
     assert c("CONFERIDO", 3, False, True) == ("ERRADO", "1ª = 2ª")
     assert c("DECIDIDO NA 3A", -2, False, True) == ("ERRADO", "3ª contagem")
@@ -549,7 +649,7 @@ def test_classificar_exportacao_status():
 
 
 def test_montar_linhas_exportacao():
-    from inventario_rotas import CABECALHO_EXPORTACAO, montar_linhas_exportacao
+    CABECALHO_EXPORTACAO, montar_linhas_exportacao = inv.CABECALHO_EXPORTACAO, inv.montar_linhas_exportacao
     # (emp, dep, cod, masc, desc, unid, nao_cad, sld, q1, q2, q3, final, dif, custo, vlr_erp, dif_vlr, situacao, motivo)
     linhas = [
         (1, "1", "A", "-", "Item A", "UN", "N", 10, 10, 10, None, 10, 0, 1.5, 15, 0, "CONFERIDO", None),

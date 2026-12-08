@@ -21,9 +21,7 @@ PAGINAS = [
     ("/ordens", "Ordens em aberto"),
     ("/etiquetas", "Etiquetas da OF"),
     ("/tablet", "Tablet"),
-    ("/inventario", "Inventário"),
-    ("/inventario/corredores", "folhas de corredor"),
-]
+]  # /inventario e /inventario/corredores ficam de fora: o painel do portal exige sessao (ver test_inventario_do_portal_*)
 _RE_REF = re.compile(r'(?:src|href)="([^"#?]+)')
 
 
@@ -33,20 +31,26 @@ def _get(client, url, ua=UA_DESKTOP, **kw):
 
 # ------------------------------------------------------------------ estrutura em disco
 def test_pastas_antigas_nao_existem_mais():
-    for antiga in ("public", "tablet", "inventario"):
+    # "inventario" nao entra: Inventario/ (painel do portal, carregado pelo oracle_server.py) e' legitima na raiz
+    # (e o Windows nao distingue maiusculas). O front antigo dele continua em web/inventario/.
+    for antiga in ("public", "tablet"):
         assert not (RAIZ / antiga).exists(), f"{antiga}/ deveria ter sido migrada para web/"
 
 
 def test_nao_sobrou_modulo_duplicado_na_raiz():
     # Um .py antigo na raiz sombreia o de backend/ (main.py poe a raiz na frente do sys.path).
-    for nome in ("main.py", "login_focco.py", "contratos_api.py", "inventario_rotas.py", "tablet_rotas.py"):
+    for nome in ("main.py", "login_focco.py", "contratos_api.py", "tablet_rotas.py"):
         assert (RAIZ / "backend" / nome).is_file(), f"falta backend/{nome}"
         assert not (RAIZ / nome).exists(), f"{nome} sobrou na raiz e sombreia backend/{nome}"
+    # o Inventario vive em Inventario/ (nao em backend/); na raiz so a pasta, nunca os .py soltos
+    for nome in ("inventario_rotas.py", "inventario_ajustes.py"):
+        assert (RAIZ / "Inventario" / nome).is_file(), f"falta Inventario/{nome}"
+        assert not (RAIZ / nome).exists(), f"{nome} sobrou na raiz"
 
 
 def test_modulos_do_backend_vem_de_backend():
-    import inventario_rotas, login_focco, main, tablet_rotas
-    for m in (main, login_focco, inventario_rotas, tablet_rotas):
+    import login_focco, main, tablet_rotas
+    for m in (main, login_focco, tablet_rotas):
         assert Path(m.__file__).resolve().parent == RAIZ / "backend", m.__file__
 
 
@@ -87,6 +91,23 @@ def test_pagina_abre(client, url, trecho):
     assert "text/html" in r.headers["content-type"]
     assert trecho.lower() in r.text.lower()
     assert r.headers["cache-control"] == "no-cache"
+
+
+@pytest.mark.parametrize("url", ["/inventario", "/inventario/", "/inventario/corredores"])
+def test_inventario_do_portal_sem_sessao_vai_ao_portal(client, url):
+    """O painel do Inventario (Inventario/, via criar_router_inventario) so abre com a sessao do portal."""
+    import sys
+    if "inventario_portal_rotas" not in sys.modules:
+        pytest.skip("Inventario/ nao foi carregado pelo oracle_server (INV_PASTA?)")
+    r = _get(client, url, follow_redirects=False)
+    assert r.status_code == 303
+    loc = r.headers["location"]
+    assert loc.startswith("/inventario/") if url == "/inventario" else "sistema=pcp-inventario" in loc
+
+
+def test_inventario_do_portal_tem_as_paginas_em_disco():
+    for nome in ("index.html", "corredores.html", "favicon.png"):
+        assert (RAIZ / "Inventario" / "paginas" / nome).is_file(), nome
 
 
 @pytest.mark.parametrize("url,_", PAGINAS)

@@ -14,7 +14,7 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
 EMPRESA = 1
-BANCO_PERMITIDO = "F3ITES"
+BANCOS_PERMITIDOS = ("F3ITES", "XEPDB1")
 RESERVA = "900"
 MARCA = "5100da7a-"  # começo do ID_LOCAL: é por ele que o --limpar acha o que o script criou
 QUEM = {1: "SIM ANA", 2: "SIM BRUNO", 3: "SIM CARLA"}
@@ -31,14 +31,12 @@ SELECT s.COD_DEPOSITO, s.COD_ITEM, s.MASCARA, s.SLD_ERP
                     WHERE c.COD_EMPRESA = s.COD_EMPRESA AND c.COD_ITEM = s.COD_ITEM AND c.CANCELADO = 'N')
  ORDER BY s.COD_ITEM, s.MASCARA, s.COD_DEPOSITO"""
 
-
 def carregar_env():
     for linha in (RAIZ / ".env").read_text(encoding="utf-8").splitlines():
         linha = linha.strip()
         if linha and not linha.startswith("#") and "=" in linha:
             chave, valor = linha.split("=", 1)
             os.environ.setdefault(chave.strip(), valor.strip())
-
 
 def conectar(usuario, senha):
     """Conecta com os dados do .env e recusa qualquer banco que não seja a homologação."""
@@ -56,11 +54,10 @@ def conectar(usuario, senha):
     cur = conn.cursor()
     cur.execute("SELECT SYS_CONTEXT('USERENV', 'DB_NAME') FROM DUAL")
     banco = (cur.fetchone()[0] or "").upper()
-    if banco != BANCO_PERMITIDO:
+    if banco not in BANCOS_PERMITIDOS:
         conn.close()
-        sys.exit(f"PARADO: o .env aponta para o banco {banco}. Este script só roda em {BANCO_PERMITIDO}.")
+        sys.exit(f"PARADO: o .env aponta para o banco {banco}. Este script só roda em {' ou '.join(BANCOS_PERMITIDOS)}.")
     return conn
-
 
 class Plano:
     def __init__(self):
@@ -82,7 +79,6 @@ class Plano:
     def caso(self, titulo, item, saldo, esperado):
         dep, cod, masc = item
         self.casos.append((titulo, dep, cod, "" if masc == "-" else masc, saldo, esperado))
-
 
 def montar(candidatos, reserva):
     """candidatos: [(dep, cod, masc, saldo)]; reserva: {(cod, masc): saldo no almox 900}."""
@@ -171,7 +167,6 @@ def montar(candidatos, reserva):
         p.caso("Não cadastrado", item, 0, "aba Não cadastrados")
     return p
 
-
 def gravar(lancamentos):
     """Grava em MAZI_CONSUMO.INV_CONTAGEM com as mesmas validações do celular (processar_lancamento).
     Tudo numa transação: se der erro no meio, nada fica gravado."""
@@ -194,7 +189,6 @@ def gravar(lancamentos):
         conn.close()  # sem commit, o Oracle desfaz
     return resultados
 
-
 def limpar():
     conn = conectar(os.environ["DB_CONSUMO_USER"], os.environ["DB_CONSUMO_PASSWORD"])
     cur = conn.cursor()
@@ -209,7 +203,6 @@ def limpar():
     conn.commit()
     conn.close()
     print(f"Apagados: {contagens} contagens e {aceites} aceites da simulação.")
-
 
 def main():
     carregar_env()
@@ -244,7 +237,6 @@ def main():
     for r in resultados:
         if r["status"] in ("rejeitado", "erro"):
             print("  " + r["status"] + ": " + r["motivo"])
-
 
 if __name__ == "__main__":
     main()
