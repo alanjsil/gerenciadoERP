@@ -264,6 +264,22 @@ tr:last-child td {
   background: var(--cartao);
   color: var(--texto);
 }
+.dialogo-largo {
+  width: min(900px, 94vw);
+  max-width: none;
+}
+.dialogo-largo .acoes {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+#tabDivErp tbody tr {
+  cursor: pointer;
+}
+tr.cancelado td {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
 .dialogo::backdrop {
   background: rgba(0, 0, 0, 0.45);
 }
@@ -322,6 +338,37 @@ button.sec {
   color: var(--primaria);
   font-weight: 600;
   cursor: pointer;
+}
+.paginacao {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin: 12px 0 10px;
+  flex-wrap: wrap;
+}
+.paginacao button {
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--linha);
+  background: var(--cartao);
+  color: var(--suave);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.paginacao button:hover:not(:disabled) {
+  color: var(--primaria);
+  border-color: var(--primaria);
+}
+.paginacao button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.paginacao span {
+  color: var(--suave);
+  font-size: 13px;
+  font-weight: 600;
 }
 #login {
   max-width: 520px;

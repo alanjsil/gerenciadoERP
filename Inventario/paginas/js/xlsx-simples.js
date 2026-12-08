@@ -40,14 +40,8 @@ window.XlsxSimples = (function () {
     var central = [];
     var off = 0;
     var agora = new Date();
-    var dt =
-      ((agora.getFullYear() - 1980) << 9) |
-      ((agora.getMonth() + 1) << 5) |
-      agora.getDate();
-    var tm =
-      (agora.getHours() << 11) |
-      (agora.getMinutes() << 5) |
-      (agora.getSeconds() >> 1);
+    var dt = ((agora.getFullYear() - 1980) << 9) | ((agora.getMonth() + 1) << 5) | agora.getDate();
+    var tm = (agora.getHours() << 11) | (agora.getMinutes() << 5) | (agora.getSeconds() >> 1);
     files.forEach(function (f) {
       var nome = enc.encode(f.name);
       var crc = crc32(f.data);
@@ -119,11 +113,7 @@ window.XlsxSimples = (function () {
   }
 
   function serial(iso) {
-    return (
-      (Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) -
-        Date.UTC(1899, 11, 30)) /
-      86400000
-    );
+    return (Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) - Date.UTC(1899, 11, 30)) / 86400000;
   }
 
   function xmlSheet(cab, linhas, larg, semGrade) {
@@ -135,15 +125,7 @@ window.XlsxSimples = (function () {
       'workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>' +
       larg
         .map(function (w, i) {
-          return (
-            '<col min="' +
-            (i + 1) +
-            '" max="' +
-            (i + 1) +
-            '" width="' +
-            w +
-            '" customWidth="1"/>'
-          );
+          return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>';
         })
         .join("") +
       "</cols><sheetData>";
@@ -151,13 +133,7 @@ window.XlsxSimples = (function () {
       '<row r="1">' +
       cab
         .map(function (c, i) {
-          return (
-            '<c r="' +
-            colL(i) +
-            '1" t="inlineStr" s="1"><is><t>' +
-            xe(c) +
-            "</t></is></c>"
-          );
+          return '<c r="' + colL(i) + '1" t="inlineStr" s="1"><is><t>' + xe(c) + "</t></is></c>";
         })
         .join("") +
       "</row>";
@@ -179,43 +155,13 @@ window.XlsxSimples = (function () {
             return;
           }
         }
-        if (typeof v === "number")
-          x +=
-            '<c r="' +
-            ref +
-            '"' +
-            (si != null ? ' s="' + si + '"' : bordas ? ' s="18"' : "") +
-            "><v>" +
-            v +
-            "</v></c>";
-        else if (typeof v === "object" && v.d)
-          x +=
-            '<c r="' +
-            ref +
-            '" s="' +
-            (bordas ? 20 : 2) +
-            '"><v>' +
-            serial(v.d) +
-            "</v></c>";
-        else
-          x +=
-            '<c r="' +
-            ref +
-            '" t="inlineStr" s="' +
-            (si != null ? si : bordas ? 19 : 3) +
-            '"><is><t xml:space="preserve">' +
-            xe(v) +
-            "</t></is></c>";
+        if (typeof v === "number") x += '<c r="' + ref + '"' + (si != null ? ' s="' + si + '"' : bordas ? ' s="18"' : "") + "><v>" + v + "</v></c>";
+        else if (typeof v === "object" && v.d) x += '<c r="' + ref + '" s="' + (bordas ? 20 : 2) + '"><v>' + serial(v.d) + "</v></c>";
+        else x += '<c r="' + ref + '" t="inlineStr" s="' + (si != null ? si : bordas ? 19 : 3) + '"><is><t xml:space="preserve">' + xe(v) + "</t></is></c>";
       });
       x += "</row>";
     });
-    return (
-      x +
-      '</sheetData><autoFilter ref="A1:' +
-      colL(ncol - 1) +
-      Math.max(linhas.length + 1, 2) +
-      '"/></worksheet>'
-    );
+    return x + '</sheetData><autoFilter ref="A1:' + colL(ncol - 1) + Math.max(linhas.length + 1, 2) + '"/></worksheet>';
   }
 
   function montar(abas) {
@@ -237,11 +183,7 @@ window.XlsxSimples = (function () {
           cab +
           '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
           A.map(function (a) {
-            return (
-              '<Override PartName="/xl/worksheets/sheet' +
-              a.n +
-              '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
-            );
+            return '<Override PartName="/xl/worksheets/sheet' + a.n + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>';
           }).join("") +
           "</Types>",
       },
@@ -257,15 +199,7 @@ window.XlsxSimples = (function () {
           cab +
           '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' +
           A.map(function (a) {
-            return (
-              '<sheet name="' +
-              xe(a.nome.slice(0, 31)) +
-              '" sheetId="' +
-              a.n +
-              '" r:id="rId' +
-              a.n +
-              '"/>'
-            );
+            return '<sheet name="' + xe(a.nome.slice(0, 31)) + '" sheetId="' + a.n + '" r:id="rId' + a.n + '"/>';
           }).join("") +
           "</sheets></workbook>",
       },
@@ -275,13 +209,7 @@ window.XlsxSimples = (function () {
           cab +
           '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
           A.map(function (a) {
-            return (
-              '<Relationship Id="rId' +
-              a.n +
-              '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' +
-              a.n +
-              '.xml"/>'
-            );
+            return '<Relationship Id="rId' + a.n + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + a.n + '.xml"/>';
           }).join("") +
           '<Relationship Id="rId' +
           (A.length + 1) +

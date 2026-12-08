@@ -45,8 +45,21 @@
     const nTra = aFazer.reduce((s, i) => s + i.movimentos.filter((m) => m.tipo === "TRA").length, 0);
     const nAce = aFazer.reduce((s, i) => s + i.movimentos.filter((m) => m.tipo === "ACE").length, 0);
     $("ajInfo").textContent =
-      "Banco: " + p.banco + " · saldo congelado em " + (p.congeladoEm || "—") + " · reserva: " + (p.reserva ? "almox " + p.reserva : "nenhuma (só acerto para mais)") +
-      " · " + aFazer.length + " itens a ajustar (" + nTra + " transferências, " + nAce + " acertos) · " + marcados.size + " marcados";
+      "Banco: " +
+      p.banco +
+      " · saldo congelado em " +
+      (p.congeladoEm || "—") +
+      " · reserva: " +
+      (p.reserva ? "almox " + p.reserva : "nenhuma (só acerto para mais)") +
+      " · " +
+      aFazer.length +
+      " itens a ajustar (" +
+      nTra +
+      " transferências, " +
+      nAce +
+      " acertos) · " +
+      marcados.size +
+      " marcados";
     tabela(
       $("ajTabela"),
       [
@@ -102,7 +115,15 @@
         { titulo: "Código", valor: (r) => r.codItem },
         { titulo: "Máscara", valor: (r) => (r.mascara === "-" ? "" : r.mascara) },
         { titulo: "Situação", valor: (r) => etiqueta(r.situacao, r.situacao === "OK" ? "ok" : r.situacao === "ERRO" ? "erro" : "aviso") },
-        { titulo: "Movimentos", valor: (r) => el("div", {}, (r.movimentos || []).map((m) => el("div", { textContent: textoMov(m, r.empresa) + " · lanç. " + m.lcto }))) },
+        {
+          titulo: "Movimentos",
+          valor: (r) =>
+            el(
+              "div",
+              {},
+              (r.movimentos || []).map((m) => el("div", { textContent: textoMov(m, r.empresa) + " · lanç. " + m.lcto })),
+            ),
+        },
         { titulo: "Mensagem", valor: (r) => r.mensagem, desc: true },
         { titulo: "Quem", valor: (r) => r.usuarioPortal + " / " + r.usuarioBanco },
         { titulo: "Banco", valor: (r) => r.banco },
@@ -165,8 +186,23 @@
       mensagem(
         $("ajMsg"),
         erros.length ? "aviso" : "ok",
-        "Banco " + r.banco + ": " + r.resumo.OK + " itens ajustados, " + r.resumo.ERRO + " com erro, " + r.resumo.IGNORADO + " ignorados." +
-          (erros.length ? " Erros: " + erros.slice(0, 5).map((x) => x.codItem + " (" + x.mensagem + ")").join("; ") + (erros.length > 5 ? "..." : "") : ""),
+        "Banco " +
+          r.banco +
+          ": " +
+          r.resumo.OK +
+          " itens ajustados, " +
+          r.resumo.ERRO +
+          " com erro, " +
+          r.resumo.IGNORADO +
+          " ignorados." +
+          (erros.length
+            ? " Erros: " +
+              erros
+                .slice(0, 5)
+                .map((x) => x.codItem + " (" + x.mensagem + ")")
+                .join("; ") +
+              (erros.length > 5 ? "..." : "")
+            : ""),
       );
       await calcular();
     } catch (e) {

@@ -72,10 +72,6 @@ class MainActivity : Activity() {
         store = Store(this)
         window.statusBarColor = Cor.fundo
         window.navigationBarColor = Cor.cartao
-        if (Build.VERSION.SDK_INT >= 30) {
-            val claro = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            window.insetsController?.setSystemBarsAppearance(if (escuro) 0 else claro, claro)
-        }
 
         val raiz = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Cor.fundo) }
         conteudo = FrameLayout(this)
@@ -104,6 +100,11 @@ class MainActivity : Activity() {
             if (Build.VERSION.SDK_INT >= 30) WindowInsets.CONSUMED else insets
         }
         setContentView(raiz)
+        // so depois do setContentView: antes disso o DecorView ainda nao existe e insetsController e null/estoura
+        if (Build.VERSION.SDK_INT >= 30) {
+            val claro = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (escuro) 0 else claro, claro)
+        }
         raiz.requestApplyInsets()
 
         mostrar(if (store.sessao == null) 3 else 0)

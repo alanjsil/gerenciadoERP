@@ -1,6 +1,7 @@
 """Simula contagens de inventário (empresa 1) para testar o painel e os Ajustes. SOMENTE homologação.
 
-  python scripts\\simular_contagens.py            grava as contagens direto no banco
+  python scripts\\simular_contagens.py            grava as contagens direto no banco (pode rodar várias vezes)
+  python scripts\\simular_contagens.py --rodadas 10   repete o plano 10x, cada rodada com itens diferentes
   python scripts\\simular_contagens.py --limpar   apaga as contagens e os aceites criados por este script
 
 Grava com as mesmas validações do celular, sem passar pelo servidor. Precisa do saldo já congelado.
@@ -80,12 +81,13 @@ class Plano:
         dep, cod, masc = item
         self.casos.append((titulo, dep, cod, "" if masc == "-" else masc, saldo, esperado))
 
-def montar(candidatos, reserva):
-    """candidatos: [(dep, cod, masc, saldo)]; reserva: {(cod, masc): saldo no almox 900}."""
+def montar(candidatos, reserva, usados=None, plano=None):
+    """candidatos: [(dep, cod, masc, saldo)]; reserva: {(cod, masc): saldo no almox 900}.
+    usados/plano: passe os mesmos em várias chamadas para acumular rodadas sem repetir item."""
     por_item = {}
     for dep, cod, masc, sld in candidatos:
         por_item.setdefault((cod, masc), []).append((str(dep), float(sld)))
-    usados = set()
+    usados = set() if usados is None else usados
 
     def pegar(qtd, filtro=lambda k, deps: True):
         achados = []
@@ -104,7 +106,7 @@ def montar(candidatos, reserva):
             print(f"aviso: só achei {len(achados)} de {qtd} itens para um dos casos")
         return achados
 
-    p = Plano()
+    p = plano or Plano()
     sem_reserva = lambda k, deps: len(deps) == 1 and not reserva.get(k)
     com_reserva = lambda k, deps: len(deps) == 1 and reserva.get(k, 0) >= 1
 
@@ -161,8 +163,9 @@ def montar(candidatos, reserva):
         p.contar(1, item, sld)
         p.contar(2, item, sld, quem=QUEM[1])
         p.caso("Mesma pessoa na 1ª e na 2ª", item, sld, "2ª REJEITADA; fica aguardando a 3ª")
+    sufixo = uuid.uuid4().hex[:5].upper()  # código único por rodada/execução
     for n, qtd in ((1, 5), (2, 12)):
-        item = ("1", f"SIM-NAOCAD-{n}", "-")
+        item = ("1", f"SIM-NAOCAD-{sufixo}-{n}", "-")
         p.contar(1, item, qtd, "C01", naoCadastrado=True, descDigitada=f"Peça sem etiqueta {n} (simulação)")
         p.caso("Não cadastrado", item, 0, "aba Não cadastrados")
     return p
@@ -213,9 +216,10 @@ def main():
 
     conn = conectar(os.environ["DB_USER"], os.environ["DB_PASS"])
     cur = conn.cursor()
-    cur.execute("SELECT COUNT(*) FROM MAZI_CONSUMO.INV_CONTAGEM WHERE ID_LOCAL LIKE :m", {"m": MARCA + "%"})
-    if cur.fetchone()[0]:
-        sys.exit("Já há contagens simuladas. Rode antes com --limpar.")
+    rodadas = 1
+    if "--rodadas" in sys.argv:
+        rodadas = max(1, int(sys.argv[sys.argv.index("--rodadas") + 1]))
+    # itens que já têm contagem (de execuções anteriores) ficam de fora no próprio SQL_CANDIDATOS
     cur.execute(SQL_CANDIDATOS, {"emp": EMPRESA})
     candidatos = cur.fetchall()
     cur.execute(SQL_SALDO_RESERVA, {"emp": EMPRESA, "res": RESERVA})
@@ -224,7 +228,9 @@ def main():
     if not candidatos:
         sys.exit("Sem itens: gere a base e congele o saldo da empresa 1 antes.")
 
-    plano = montar(candidatos, reserva)
+    usados, plano = set(), Plano()
+    for _ in range(rodadas):
+        montar(candidatos, reserva, usados, plano)
     resultados = gravar(plano.lancamentos)
 
     print(f"\n{'SITUAÇÃO':36} {'DEP':>4}  {'CÓDIGO':16} {'MÁSCARA':14} {'SALDO':>9}  ESPERADO")

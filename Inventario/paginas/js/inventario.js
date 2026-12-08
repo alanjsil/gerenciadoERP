@@ -17,10 +17,7 @@ function el(tag, props, filhos) {
   return e;
 }
 
-const fmt = (n) =>
-  n === null || n === undefined
-    ? "—"
-    : Number(n).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+const fmt = (n) => (n === null || n === undefined ? "—" : Number(n).toLocaleString("pt-BR", { maximumFractionDigits: 3 }));
 const fmtR = (n) =>
   n === null || n === undefined
     ? "—"
@@ -46,31 +43,15 @@ const empFiltro = () => {
 };
 const daEmp = (lista) => {
   const e = empFiltro();
-  return e === null
-    ? lista || []
-    : (lista || []).filter((x) => x.empresa === e);
+  return e === null ? lista || [] : (lista || []).filter((x) => x.empresa === e);
 };
 function montarFiltroEmpresa() {
   const sel = $("filtroEmpresa");
-  const ids = [
-    ...new Set(
-      [
-        ...(dados.base || []),
-        ...(dados.saldo || []),
-        ...(dados.contagensPorEmpresa || []),
-        ...(dados.porDeposito || []),
-      ].map((x) => x.empresa),
-    ),
-  ].sort((a, b) => a - b);
+  const ids = [...new Set([...(dados.base || []), ...(dados.saldo || []), ...(dados.contagensPorEmpresa || []), ...(dados.porDeposito || [])].map((x) => x.empresa))].sort((a, b) => a - b);
   const chave = ids.map((id) => id + empNome(id)).join(";");
   if (sel.dataset.pronto === chave) return;
   const atual = sel.value;
-  sel.replaceChildren(
-    el("option", { value: "", textContent: "Todas" }),
-    ...ids.map((id) =>
-      el("option", { value: String(id), textContent: empNome(id) }),
-    ),
-  );
+  sel.replaceChildren(el("option", { value: "", textContent: "Todas" }), ...ids.map((id) => el("option", { value: String(id), textContent: empNome(id) })));
   let salva = "";
   try {
     salva = localStorage.getItem("inv_empresa") || "";
@@ -82,30 +63,22 @@ function montarFiltroEmpresa() {
   sel.dataset.pronto = chave;
 }
 const depLabel = (emp, cod) => {
-  const d = ((dados && dados.depositos) || []).find(
-    (x) => x.empresa === emp && x.codigo === String(cod),
-  );
+  const d = ((dados && dados.depositos) || []).find((x) => x.empresa === emp && x.codigo === String(cod));
   return cod + (d && d.descricao ? " · " + d.descricao : "");
 };
 
 // "1 · MATERIA PRIMA - A01": nome curto do depósito + onde o item foi contado.
 // Externo perde a palavra "EXTERNO"; os demais ficam com as 2 primeiras palavras (3 se a 2ª for "E", "DE"...).
 const depComLocal = (emp, cod, corredores) => {
-  const d = ((dados && dados.depositos) || []).find(
-    (x) => x.empresa === emp && x.codigo === String(cod),
-  );
+  const d = ((dados && dados.depositos) || []).find((x) => x.empresa === emp && x.codigo === String(cod));
   let nome = ((d && d.descricao) || "").trim().replace(/\s+/g, " ");
   if (/^EXTER[NT]O /i.test(nome)) {
     nome = nome.slice(nome.indexOf(" ") + 1); // há cadastro escrito "EXTERTO"
   } else {
     const p = nome.split(" ");
-    nome = p
-      .slice(0, /^(E|DE|DA|DO|EM|PARA)$/i.test(p[1] || "") ? 3 : 2)
-      .join(" ");
+    nome = p.slice(0, /^(E|DE|DA|DO|EM|PARA)$/i.test(p[1] || "") ? 3 : 2).join(" ");
   }
-  return (
-    cod + (nome ? " · " + nome : "") + (corredores ? " - " + corredores : "")
-  );
+  return cod + (nome ? " · " + nome : "") + (corredores ? " - " + corredores : "");
 };
 
 function cartao(titulo, valor, info, medio, classe) {
@@ -175,14 +148,41 @@ function ordenar(linhas, col, dir) {
   return itens.map((x) => x.l);
 }
 
-function tabela(alvo, colunas, linhas, vazio) {
+// Tabelas grandes mostram no maximo POR_PAGINA linhas por vez; a pagina atual de cada uma fica aqui.
+const POR_PAGINA = 100;
+const paginas = {};
+
+function tabela(alvo, colunas, linhas, vazio, paginar) {
   if (!linhas.length) {
     alvo.replaceChildren(el("div", { class: "vazio", textContent: vazio }));
     return;
   }
   const o = ordens[alvo.id];
   const colOrdem = o && colunas.find((c) => c.titulo === o.titulo);
-  const visiveis = colOrdem ? ordenar(linhas, colOrdem, o.dir) : linhas;
+  let visiveis = colOrdem ? ordenar(linhas, colOrdem, o.dir) : linhas;
+  let rodape = null;
+  if (paginar && visiveis.length > POR_PAGINA) {
+    const total = Math.ceil(visiveis.length / POR_PAGINA);
+    const pag = Math.min(Math.max(paginas[alvo.id] || 1, 1), total);
+    paginas[alvo.id] = pag;
+    const ini = (pag - 1) * POR_PAGINA;
+    visiveis = visiveis.slice(ini, ini + POR_PAGINA);
+    const vai = (n) => {
+      paginas[alvo.id] = n;
+      tabela(alvo, colunas, linhas, vazio, paginar);
+    };
+    const ant = el("button", { type: "button", disabled: pag <= 1 }, [el("i", { class: "fa-solid fa-chevron-left" }), " Anterior"]);
+    const prox = el("button", { type: "button", disabled: pag >= total }, ["Próxima ", el("i", { class: "fa-solid fa-chevron-right" })]);
+    ant.onclick = () => vai(pag - 1);
+    prox.onclick = () => vai(pag + 1);
+    rodape = el("div", { class: "paginacao" }, [
+      ant,
+      el("span", {
+        textContent: "Página " + pag + " de " + total + " · linhas " + (ini + 1) + "–" + (ini + visiveis.length) + " de " + linhas.length,
+      }),
+      prox,
+    ]);
+  } else delete paginas[alvo.id];
   const thead = el(
     "thead",
     {},
@@ -193,16 +193,14 @@ function tabela(alvo, colunas, linhas, vazio) {
         const ativa = colOrdem === c;
         const th = el("th", {
           class: (c.num ? "num " : "") + "ordenavel",
-          textContent:
-            c.titulo + (ativa ? (o.dir === "asc" ? " \u25B2" : " \u25BC") : ""),
+          textContent: c.titulo + (ativa ? (o.dir === "asc" ? " \u25B2" : " \u25BC") : ""),
           title: "Clique para ordenar",
         });
         th.onclick = () => {
           if (!ativa) ordens[alvo.id] = { titulo: c.titulo, dir: "asc" };
-          else if (o.dir === "asc")
-            ordens[alvo.id] = { titulo: c.titulo, dir: "desc" };
+          else if (o.dir === "asc") ordens[alvo.id] = { titulo: c.titulo, dir: "desc" };
           else delete ordens[alvo.id];
-          tabela(alvo, colunas, linhas, vazio);
+          tabela(alvo, colunas, linhas, vazio, paginar);
         };
         return th;
       }),
@@ -214,25 +212,19 @@ function tabela(alvo, colunas, linhas, vazio) {
     visiveis.map((l) =>
       el(
         "tr",
-        {},
+        { linha: l, class: l.cancelado ? "cancelado" : "" },
         colunas.map((c) => {
           const v = c.valor(l);
           const td = el("td", {
             class: (c.num ? "num " : "") + (c.desc ? "desc" : ""),
           });
-          td.append(
-            v instanceof Node
-              ? v
-              : document.createTextNode(
-                  v === null || v === undefined ? "" : String(v),
-                ),
-          );
+          td.append(v instanceof Node ? v : document.createTextNode(v === null || v === undefined ? "" : String(v)));
           return td;
         }),
       ),
     ),
   );
-  alvo.replaceChildren(el("table", {}, [thead, tbody]));
+  alvo.replaceChildren(el("table", {}, [thead, tbody]), ...(rodape ? [rodape] : []));
 }
 
 // ---- API ------------------------------------------------------------------------------------------------------
@@ -285,14 +277,9 @@ async function atualizar() {
 
 // Quem esta usando e o que pode: "ver" so consulta; "editar" gera base, congela saldo e faz aceite manual.
 function aplicarAcesso() {
-  $("quem").textContent =
-    eu.nome + " · " + (eu.editar ? "pode editar" : "só consulta");
+  $("quem").textContent = eu.nome + " · " + (eu.editar ? "pode editar" : "só consulta");
   $("avisoGravacao").hidden = !!eu.gravacao;
-  const motivo = !eu.editar
-    ? 'Seu acesso é só de consulta (peça nível "editar" ao TI).'
-    : !eu.gravacao
-      ? "Gravação desativada no servidor."
-      : "";
+  const motivo = !eu.editar ? 'Seu acesso é só de consulta (peça nível "editar" ao TI).' : !eu.gravacao ? "Gravação desativada no servidor." : "";
   for (const id of ["gerar", "congelar"]) {
     $(id).disabled = !podeEditar();
     $(id).title = motivo;
@@ -318,22 +305,11 @@ function desenhar() {
   const base = dados.base;
   $("cartoesBase").replaceChildren(
     ...(base.length
-      ? base.map((b) =>
-          cartao(
-            "Empresa " + empNome(b.empresa),
-            fmt(b.codigos),
-            "códigos · " +
-              fmt(b.linhas) +
-              " linhas · " +
-              fmt(b.comMascara) +
-              " com máscara",
-          ),
-        )
+      ? base.map((b) => cartao("Empresa " + empNome(b.empresa), fmt(b.codigos), "códigos · " + fmt(b.linhas) + " linhas · " + fmt(b.comMascara) + " com máscara"))
       : [
           el("div", {
             class: "msg aviso",
-            textContent:
-              'A base está vazia. Use "Gerar / recarregar base" abaixo.',
+            textContent: 'A base está vazia. Use "Gerar / recarregar base" abaixo.',
           }),
         ]),
   );
@@ -384,14 +360,7 @@ const chaveItem = (l) => ({
 async function aceitarItem(l) {
   const dica = "1ª = " + fmt(l.qtd1) + " · 2ª = " + fmt(l.qtd2);
   const resp = prompt(
-    "Aceitar sem 3ª contagem — " +
-      l.codItem +
-      (l.mascara !== "-" ? " (" + l.mascara + ")" : "") +
-      "\nDepósito " +
-      l.deposito +
-      " · " +
-      dica +
-      "\n\nQuantidade final a aceitar:",
+    "Aceitar sem 3ª contagem — " + l.codItem + (l.mascara !== "-" ? " (" + l.mascara + ")" : "") + "\nDepósito " + l.deposito + " · " + dica + "\n\nQuantidade final a aceitar:",
     String(l.qtd2),
   );
   if (resp === null) return;
@@ -413,14 +382,7 @@ async function aceitarItem(l) {
 }
 
 async function desfazerAceite(l) {
-  if (
-    !confirm(
-      "Desfazer o aceite de " +
-        l.codItem +
-        "? O item volta a aguardar a 3ª contagem.",
-    )
-  )
-    return;
+  if (!confirm("Desfazer o aceite de " + l.codItem + "? O item volta a aguardar a 3ª contagem.")) return;
   try {
     await api("/inventario/api/aceite/desfazer", {
       method: "POST",
@@ -432,28 +394,17 @@ async function desfazerAceite(l) {
   }
 }
 
-function desenharDivergencias() {
+function desenharDivergencias(voltaPrimeira) {
+  if (voltaPrimeira) delete paginas.tabDivergencias;
   montarSeletorDep($("filtroDepDiv"), daEmp(dados.divergencias));
   const t = $("filtroDiv").value.trim().toLowerCase();
   const dep = $("filtroDepDiv").value;
   const soPend = $("soPendentes").getAttribute("aria-pressed") === "true";
   const linhas = daEmp(dados.divergencias).filter(
-    (l) =>
-      (!dep || l.empresa + "|" + l.deposito === dep) &&
-      (!soPend || l.situacao === "AGUARDA 3A") &&
-      contem(l, t, ["codItem", "mascara", "descricao", "deposito"]),
+    (l) => (!dep || l.empresa + "|" + l.deposito === dep) && (!soPend || l.situacao === "AGUARDA 3A") && contem(l, t, ["codItem", "mascara", "descricao", "deposito"]),
   );
-  const pendentes = daEmp(dados.divergencias).filter(
-    (l) => l.situacao === "AGUARDA 3A",
-  ).length;
-  $("infoDiv").textContent =
-    "mostrando " +
-    linhas.length +
-    " de " +
-    daEmp(dados.divergencias).length +
-    " · " +
-    pendentes +
-    " aguardando 3ª";
+  const pendentes = daEmp(dados.divergencias).filter((l) => l.situacao === "AGUARDA 3A").length;
+  $("infoDiv").textContent = "mostrando " + linhas.length + " de " + daEmp(dados.divergencias).length + " · " + pendentes + " aguardando 3ª";
   tabela(
     $("tabDivergencias"),
     [
@@ -482,12 +433,7 @@ function desenharDivergencias() {
       },
       {
         titulo: "Situação",
-        valor: (l) =>
-          l.situacao === "AGUARDA 3A"
-            ? etiqueta("Aguarda 3ª", "erro")
-            : l.situacao === "ACEITO"
-              ? etiqueta("Aceito: " + fmt(l.qtdFinal), "ok")
-              : etiqueta("Decidido na 3ª", "aviso"),
+        valor: (l) => (l.situacao === "AGUARDA 3A" ? etiqueta("Aguarda 3ª", "erro") : l.situacao === "ACEITO" ? etiqueta("Aceito: " + fmt(l.qtdFinal), "ok") : etiqueta("Decidido na 3ª", "aviso")),
       },
       {
         titulo: "Aceite manual",
@@ -522,19 +468,14 @@ function desenharDivergencias() {
       },
     ],
     linhas,
-    daEmp(dados.divergencias).length
-      ? soPend && !pendentes
-        ? "Nenhuma divergência pendente."
-        : "Nenhum resultado para o filtro."
-      : "Nenhuma divergência até agora.",
+    daEmp(dados.divergencias).length ? (soPend && !pendentes ? "Nenhuma divergência pendente." : "Nenhum resultado para o filtro.") : "Nenhuma divergência até agora.",
+    true,
   );
 }
 
 function desenharCorredores() {
   const t = $("filtroCor").value.trim().toLowerCase();
-  const linhas = daEmp(dados.corredores).filter((l) =>
-    contem(l, t, ["corredor", "deposito", "contador"]),
-  );
+  const linhas = daEmp(dados.corredores).filter((l) => contem(l, t, ["corredor", "deposito", "contador"]));
   tabela(
     $("tabCorredores"),
     [
@@ -558,20 +499,14 @@ function desenharCorredores() {
 
 // ---- empresas (checkboxes montados com o nome real; o que estava marcado continua marcado) --------------------
 function montarEmpresas() {
-  const lista = (
-    dados.empresas && dados.empresas.length
-      ? dados.empresas
-      : [1, 3, 5].map((id) => ({ id, nome: "" }))
-  ).map((e) => e.id);
+  const lista = (dados.empresas && dados.empresas.length ? dados.empresas : [1, 3, 5].map((id) => ({ id, nome: "" }))).map((e) => e.id);
   for (const [alvoId, classe] of [
     ["empsBase", "empB"],
     ["empsSaldo", "empS"],
   ]) {
     const alvo = $(alvoId);
     if (alvo.dataset.pronto === lista.join(",")) continue;
-    const marcadas = new Set(
-      [...alvo.querySelectorAll("input:checked")].map((c) => Number(c.value)),
-    );
+    const marcadas = new Set([...alvo.querySelectorAll("input:checked")].map((c) => Number(c.value)));
     const primeira = !alvo.dataset.pronto;
     alvo.replaceChildren(
       ...lista.map((id) =>
@@ -589,33 +524,18 @@ function montarEmpresas() {
     alvo.dataset.pronto = lista.join(",");
   }
 }
-const marcadas = (classe) =>
-  [...document.querySelectorAll("." + classe + ":checked")].map((c) =>
-    Number(c.value),
-  );
+const marcadas = (classe) => [...document.querySelectorAll("." + classe + ":checked")].map((c) => Number(c.value));
 
 // ---- saldo congelado ------------------------------------------------------------------------------------------
 function desenharSaldo() {
   const lista = dados.saldo || [];
   $("cartoesSaldo").replaceChildren(
     ...(lista.length
-      ? lista.map((x) =>
-          cartao(
-            "Empresa " + empNome(x.empresa),
-            fmt(x.linhas),
-            "linhas de saldo · congelado em " +
-              x.congeladoEm +
-              " · " +
-              fmt(x.itensComCusto) +
-              " itens da base com custo",
-            true,
-          ),
-        )
+      ? lista.map((x) => cartao("Empresa " + empNome(x.empresa), fmt(x.linhas), "linhas de saldo · congelado em " + x.congeladoEm + " · " + fmt(x.itensComCusto) + " itens da base com custo", true))
       : [
           el("div", {
             class: "msg aviso",
-            textContent:
-              "O saldo do ERP ainda não foi congelado: acuracidade e diferença em R$ aparecem depois que isso for feito.",
+            textContent: "O saldo do ERP ainda não foi congelado: acuracidade e diferença em R$ aparecem depois que isso for feito.",
           }),
         ]),
   );
@@ -626,9 +546,7 @@ function desenharSaldo() {
 // (itens avaliados + aguardam 3a + nao contados; valor do estoque total). Item nao contado nao conta como igual.
 let modoAcuracidade = (() => {
   try {
-    return localStorage.getItem("inv_acur") === "contados"
-      ? "contados"
-      : "geral";
+    return localStorage.getItem("inv_acur") === "contados" ? "contados" : "geral";
   } catch (e) {
     return "geral";
   }
@@ -640,8 +558,7 @@ const sobraM = (t) => t.sobraVlr || 0;
 const faltaM = (t) => (t.faltaVlr || 0) - (geral() ? t.naoContadosVlr || 0 : 0);
 const difLiqM = (t) => sobraM(t) + faltaM(t);
 const difTotM = (t) => sobraM(t) - faltaM(t);
-const totalItens = (t) =>
-  (t.avaliados || 0) + (t.aguarda3 || 0) + (t.naoContados || 0);
+const totalItens = (t) => (t.avaliados || 0) + (t.aguarda3 || 0) + (t.naoContados || 0);
 
 function acurItens(t) {
   const base = geral() ? totalItens(t) : t.avaliados;
@@ -651,9 +568,7 @@ function acurItens(t) {
 function acurValor(t) {
   // Geral: o valor ainda nao conferido (nao contados + aguardam 3a) conta como nao acurado, igual aos itens.
   const base = geral() ? t.valorErp : t.valorErpAvaliado;
-  const erro =
-    t.difAbsolutaVlr +
-    (geral() ? (t.naoContadosVlr || 0) + (t.aguarda3Vlr || 0) : 0);
+  const erro = t.difAbsolutaVlr + (geral() ? (t.naoContadosVlr || 0) + (t.aguarda3Vlr || 0) : 0);
   return base ? Math.round(Math.max(0, 10000 * (1 - erro / base))) / 100 : null;
 }
 
@@ -677,16 +592,8 @@ function seletorAcuracidade() {
       },
     });
   return el("div", { class: "seletor-seg" }, [
-    botao(
-      "geral",
-      "Geral",
-      "Acuracidade sobre o estoque todo: itens não contados entram na base",
-    ),
-    botao(
-      "contados",
-      "Contados",
-      "Acuracidade só sobre os itens já avaliados (com contagem final)",
-    ),
+    botao("geral", "Geral", "Acuracidade sobre o estoque todo: itens não contados entram na base"),
+    botao("contados", "Contados", "Acuracidade só sobre os itens já avaliados (com contagem final)"),
   ]);
 }
 
@@ -695,85 +602,32 @@ function cartoesErpEmpresa(t) {
     cartao(
       "Acuracidade por itens",
       fmtPct(acurItens(t)),
-      geral()
-        ? fmt(t.iguais) +
-            " de " +
-            fmt(totalItens(t)) +
-            " itens do estoque batem com o ERP"
-        : fmt(t.iguais) +
-            " de " +
-            fmt(t.avaliados) +
-            " itens avaliados batem com o ERP",
+      geral() ? fmt(t.iguais) + " de " + fmt(totalItens(t)) + " itens do estoque batem com o ERP" : fmt(t.iguais) + " de " + fmt(t.avaliados) + " itens avaliados batem com o ERP",
     ),
     cartao(
       "Acuracidade por valor",
       fmtPct(acurValor(t)),
-      geral()
-        ? "sobre " +
-            fmtR(t.valorErp) +
-            " do estoque total (não conferido conta como erro)"
-        : "sobre " + fmtR(t.valorErpAvaliado) + " em itens avaliados",
+      geral() ? "sobre " + fmtR(t.valorErp) + " do estoque total (não conferido conta como erro)" : "sobre " + fmtR(t.valorErpAvaliado) + " em itens avaliados",
     ),
-    cartao(
-      "Diferença líquida",
-      comSinal(difLiqM(t)),
-      "sobra − falta",
-      false,
-      sinal(difLiqM(t)),
-    ),
+    cartao("Diferença líquida", comSinal(difLiqM(t)), "sobra − falta", false, sinal(difLiqM(t))),
     cartao("Sobras", fmtR(sobraM(t)), "contado a mais que o ERP", true, "pos"),
-    cartao(
-      "Faltas",
-      fmtR(faltaM(t)),
-      geral()
-        ? "contado a menos que o ERP + itens não contados"
-        : "contado a menos que o ERP",
-      true,
-      "neg",
-    ),
-    cartao(
-      "Diferença total",
-      fmtR(difTotM(t)),
-      "sobras + faltas, sem compensar uma com a outra",
-      true,
-    ),
-    cartao(
-      "Aguardam 3ª contagem",
-      fmt(t.aguarda3),
-      "ainda sem valor final",
-      true,
-    ),
-    cartao(
-      "Não contados",
-      fmt(t.naoContados),
-      fmtR(t.naoContadosVlr) + " em estoque no ERP",
-      true,
-    ),
-    cartao(
-      "Valor do estoque (ERP)",
-      fmtR(t.valorErp),
-      fmt(t.itensErp) + " itens com saldo",
-      true,
-    ),
+    cartao("Faltas", fmtR(faltaM(t)), geral() ? "contado a menos que o ERP + itens não contados" : "contado a menos que o ERP", true, "neg"),
+    cartao("Diferença total", fmtR(difTotM(t)), "sobras + faltas, sem compensar uma com a outra", true),
+    cartao("Aguardam 3ª contagem", fmt(t.aguarda3), "ainda sem valor final", true),
+    cartao("Não contados", fmt(t.naoContados), fmtR(t.naoContadosVlr) + " em estoque no ERP", true),
+    cartao("Valor do estoque (ERP)", fmtR(t.valorErp), fmt(t.itensErp) + " itens com saldo", true),
   ];
 }
 
 function desenharResumoEmpresas() {
   const ids = new Set();
-  for (const lista of [
-    dados.base,
-    dados.contagensPorEmpresa,
-    dados.saldo,
-    dados.situacaoPorEmpresa,
-  ])
-    (lista || []).forEach((x) => ids.add(x.empresa));
+  for (const lista of [dados.base, dados.contagensPorEmpresa, dados.saldo, dados.situacaoPorEmpresa]) (lista || []).forEach((x) => ids.add(x.empresa));
   const alvo = $("colunasEmpresas"); // as colunas por empresa mostram todas as empresas: o filtro de empresa não se aplica aqui
   if (!ids.size) {
     alvo.replaceChildren(
       el("div", {
         class: "msg aviso",
-        textContent:
-          "Nenhuma empresa com base, contagem ou saldo ainda. Use a aba Configurações.",
+        textContent: "Nenhuma empresa com base, contagem ou saldo ainda. Use a aba Configurações.",
       }),
     );
     return;
@@ -784,9 +638,7 @@ function desenharResumoEmpresas() {
     .map((emp) => {
       const cs = [1, 2, 3].map(
         (n) =>
-          (dados.contagensPorEmpresa || []).find(
-            (c) => c.empresa === emp && c.contagem === n,
-          ) || {
+          (dados.contagensPorEmpresa || []).find((c) => c.empresa === emp && c.contagem === n) || {
             contagem: n,
             lancamentos: 0,
             itens: 0,
@@ -794,19 +646,9 @@ function desenharResumoEmpresas() {
             ultimoEnvio: null,
           },
       );
-      const canc =
-        (
-          (dados.canceladosPorEmpresa || []).find((c) => c.empresa === emp) ||
-          {}
-        ).cancelados || 0;
-      const sit = Object.fromEntries(
-        (dados.situacaoPorEmpresa || [])
-          .filter((s) => s.empresa === emp)
-          .map((s) => [s.situacao, s.itens]),
-      );
-      const kpi = ((dados.kpis && dados.kpis.porEmpresa) || []).find(
-        (x) => x.empresa === emp,
-      );
+      const canc = ((dados.canceladosPorEmpresa || []).find((c) => c.empresa === emp) || {}).cancelados || 0;
+      const sit = Object.fromEntries((dados.situacaoPorEmpresa || []).filter((s) => s.empresa === emp).map((s) => [s.situacao, s.itens]));
+      const kpi = ((dados.kpis && dados.kpis.porEmpresa) || []).find((x) => x.empresa === emp);
       return el("div", { class: "col-emp" }, [
         el("h2", { class: "emp", textContent: "Empresa " + empNome(emp) }),
         el("h3", { textContent: "Andamento das contagens" }),
@@ -815,49 +657,24 @@ function desenharResumoEmpresas() {
             cartao(
               nomes[c.contagem],
               fmt(c.itens),
-              "itens contados · " +
-                fmt(c.lancamentos) +
-                " lançamentos · " +
-                fmt(c.pessoas) +
-                " pessoas" +
-                (c.ultimoEnvio ? " · último envio " + c.ultimoEnvio : ""),
+              "itens contados · " + fmt(c.lancamentos) + " lançamentos · " + fmt(c.pessoas) + " pessoas" + (c.ultimoEnvio ? " · último envio " + c.ultimoEnvio : ""),
             ),
           ),
-          cartao(
-            "Cancelados",
-            fmt(canc),
-            "lançamentos cancelados (ficam registrados)",
-          ),
+          cartao("Cancelados", fmt(canc), "lançamentos cancelados (ficam registrados)"),
         ]),
         el("h3", { textContent: "Situação da conferência (1ª × 2ª × 3ª)" }),
         el("div", { class: "grade" }, [
           cartao("Conferidos", fmt(sit["CONFERIDO"] || 0), "1ª = 2ª"),
-          cartao(
-            "Aguardam 3ª contagem",
-            fmt(sit["AGUARDA 3A"] || 0),
-            "1ª ≠ 2ª, ainda sem 3ª",
-          ),
-          cartao(
-            "Decididos na 3ª",
-            fmt(sit["DECIDIDO NA 3A"] || 0),
-            "1ª ≠ 2ª, 3ª lançada",
-          ),
-          cartao(
-            "Aceitos sem 3ª",
-            fmt(sit["ACEITO"] || 0),
-            "1ª ≠ 2ª, fechados pelo responsável",
-          ),
+          cartao("Aguardam 3ª contagem", fmt(sit["AGUARDA 3A"] || 0), "1ª ≠ 2ª, ainda sem 3ª"),
+          cartao("Decididos na 3ª", fmt(sit["DECIDIDO NA 3A"] || 0), "1ª ≠ 2ª, 3ª lançada"),
+          cartao("Aceitos sem 3ª", fmt(sit["ACEITO"] || 0), "1ª ≠ 2ª, fechados pelo responsável"),
         ]),
-        el("h3", { class: "cab-seg" }, [
-          el("span", { textContent: "Resultado contra o saldo do ERP" }),
-          seletorAcuracidade(),
-        ]),
+        el("h3", { class: "cab-seg" }, [el("span", { textContent: "Resultado contra o saldo do ERP" }), seletorAcuracidade()]),
         kpi
           ? el("div", { class: "grade" }, cartoesErpEmpresa(kpi))
           : el("div", {
               class: "msg aviso",
-              textContent:
-                "Saldo do ERP desta empresa ainda não congelado (aba Configurações).",
+              textContent: "Saldo do ERP desta empresa ainda não congelado (aba Configurações).",
             }),
       ]);
     });
@@ -903,13 +720,7 @@ const COLUNAS_KPI = [
 function desenharErp() {
   const k = dados.kpis || {};
   if (!k.total) {
-    mensagem(
-      $("msgErp"),
-      "aviso",
-      (dados.saldo || []).length
-        ? "Sem itens para comparar ainda."
-        : "Congele o saldo do ERP (aba Configurações) para ver acuracidade e diferença em valor.",
-    );
+    mensagem($("msgErp"), "aviso", (dados.saldo || []).length ? "Sem itens para comparar ainda." : "Congele o saldo do ERP (aba Configurações) para ver acuracidade e diferença em valor.");
     $("tabEmpresa").replaceChildren();
     $("tabDeposito").replaceChildren();
     $("tabDivErp").replaceChildren();
@@ -925,19 +736,10 @@ function desenharErp() {
         "Comparação da contagem final (1ª = 2ª, ou a 3ª quando divergem) com o saldo congelado. Acuracidade por itens = itens iguais ÷ base. Acuracidade por valor = 1 − (sobras + faltas, somadas sem compensar uma com a outra) ÷ valor da base. Base ‘Contados’ = só os itens avaliados (os que aguardam a 3ª e os não contados ficam de fora); base ‘Geral’ = o estoque todo (avaliados + aguardam a 3ª + não contados), então a acuracidade só chega perto do real quando a contagem termina.",
     }),
   );
-  tabela(
-    $("tabEmpresa"),
-    [{ titulo: "Empresa", valor: (l) => empNome(l.empresa) }, ...COLUNAS_KPI],
-    k.porEmpresa,
-    "Sem dados.",
-  ); // sem filtro de empresa: e' a comparacao entre elas
+  tabela($("tabEmpresa"), [{ titulo: "Empresa", valor: (l) => empNome(l.empresa) }, ...COLUNAS_KPI], k.porEmpresa, "Sem dados."); // sem filtro de empresa: e' a comparacao entre elas
   tabela(
     $("tabDeposito"),
-    [
-      { titulo: "Empresa", valor: (l) => empNome(l.empresa) },
-      { titulo: "Depósito", valor: (l) => depLabel(l.empresa, l.deposito) },
-      ...COLUNAS_KPI,
-    ],
+    [{ titulo: "Empresa", valor: (l) => empNome(l.empresa) }, { titulo: "Depósito", valor: (l) => depLabel(l.empresa, l.deposito) }, ...COLUNAS_KPI],
     daEmp(dados.porDeposito).slice().sort(cmpDep),
     "Sem dados.",
   );
@@ -949,15 +751,8 @@ function desenharNaoContados() {
   montarSeletorDep($("filtroDepNc"), daEmp(dados.naoContados));
   const dep = $("filtroDepNc").value;
   const todas = daEmp(dados.naoContados);
-  const linhas = todas.filter(
-    (l) => !dep || l.empresa + "|" + l.deposito === dep,
-  );
-  $("infoNc").textContent =
-    "mostrando " +
-    linhas.length +
-    " de " +
-    todas.length +
-    " (máx. 300, por valor)";
+  const linhas = todas.filter((l) => !dep || l.empresa + "|" + l.deposito === dep);
+  $("infoNc").textContent = "mostrando " + linhas.length + " de " + todas.length + " (máx. 300, por valor)";
   tabela(
     $("tabNaoContados"),
     [
@@ -971,20 +766,14 @@ function desenharNaoContados() {
       { titulo: "Valor", valor: (l) => fmtR(l.valorErp), num: true },
     ],
     linhas,
-    todas.length
-      ? "Nenhum item para o depósito escolhido."
-      : "Nenhum item com saldo ficou sem contagem.",
+    todas.length ? "Nenhum item para o depósito escolhido." : "Nenhum item com saldo ficou sem contagem.",
   );
 }
 
 function linhasDifErp() {
   const t = $("filtroErp").value.trim().toLowerCase();
   const dep = $("filtroDepErp").value;
-  return daEmp(dados.divergenciasErp).filter(
-    (l) =>
-      (!dep || l.empresa + "|" + l.deposito === dep) &&
-      contem(l, t, ["codItem", "mascara", "descricao", "deposito"]),
-  );
+  return daEmp(dados.divergenciasErp).filter((l) => (!dep || l.empresa + "|" + l.deposito === dep) && contem(l, t, ["codItem", "mascara", "descricao", "deposito"]));
 }
 
 // Ordem natural dos depositos: por empresa e depois pelo numero (1, 3, 19, 22... e nao 1, 19, 22, 3).
@@ -1006,30 +795,21 @@ function montarSeletorDep(sel, linhasExtras) {
   const varias = new Set(ordenados.map((d) => d.empresa)).size > 1;
   const lista = ordenados.map((d) => ({
     v: d.empresa + "|" + d.deposito,
-    t:
-      (varias ? empNome(d.empresa) + " · " : "") +
-      depLabel(d.empresa, d.deposito),
+    t: (varias ? empNome(d.empresa) + " · " : "") + depLabel(d.empresa, d.deposito),
   }));
   const chave = lista.map((x) => x.v + x.t).join(";");
   if (sel.dataset.pronto === chave) return;
   const atual = sel.value;
-  sel.replaceChildren(
-    el("option", { value: "", textContent: "Todos os depósitos" }),
-    ...lista.map((x) => el("option", { value: x.v, textContent: x.t })),
-  );
+  sel.replaceChildren(el("option", { value: "", textContent: "Todos os depósitos" }), ...lista.map((x) => el("option", { value: x.v, textContent: x.t })));
   sel.value = lista.some((x) => x.v === atual) ? atual : "";
   sel.dataset.pronto = chave;
 }
 
-function desenharDifErp() {
+function desenharDifErp(voltaPrimeira) {
+  if (voltaPrimeira) delete paginas.tabDivErp;
   montarSeletorDep($("filtroDepErp"), daEmp(dados.divergenciasErp));
   const linhas = linhasDifErp();
-  $("infoErp").textContent =
-    "mostrando " +
-    linhas.length +
-    " de " +
-    daEmp(dados.divergenciasErp).length +
-    " (máx. 500, por valor)";
+  $("infoErp").textContent = "mostrando " + linhas.length + " de " + daEmp(dados.divergenciasErp).length + " (máx. 500, por valor)";
   tabela(
     $("tabDivErp"),
     [
@@ -1064,21 +844,12 @@ function desenharDifErp() {
       },
       {
         titulo: "Origem",
-        valor: (l) =>
-          etiqueta(
-            l.situacao === "CONFERIDO"
-              ? "1ª = 2ª"
-              : l.situacao === "ACEITO"
-                ? "Aceito manual"
-                : "3ª contagem",
-            l.situacao === "CONFERIDO" ? "ok" : "aviso",
-          ),
+        valor: (l) => etiqueta(l.situacao === "CONFERIDO" ? "1ª = 2ª" : l.situacao === "ACEITO" ? "Aceito manual" : "3ª contagem", l.situacao === "CONFERIDO" ? "ok" : "aviso"),
       },
     ],
     linhas,
-    daEmp(dados.divergenciasErp).length
-      ? "Nenhum resultado para o filtro."
-      : "Nenhuma diferença contra o ERP até agora.",
+    daEmp(dados.divergenciasErp).length ? "Nenhum resultado para o filtro." : "Nenhuma diferença contra o ERP até agora.",
+    true,
   );
 }
 
@@ -1100,19 +871,11 @@ const ICONES_PAINEL = {
   Ajuste: "scale-balanced",
   "Top 10": "ranking-star",
 };
-const fa = (nome, extra) =>
-  el("i", { class: "fa-solid fa-" + nome + (extra ? " " + extra : "") });
+const fa = (nome, extra) => el("i", { class: "fa-solid fa-" + nome + (extra ? " " + extra : "") });
 function dashPainel(titulo, sub, filhos, largo) {
   const chave = Object.keys(ICONES_PAINEL).find((k) => titulo.startsWith(k));
-  const h3 = el("h3", {}, [
-    chave ? fa(ICONES_PAINEL[chave]) : "",
-    " " + titulo,
-  ]);
-  return el("div", { class: "dash-painel" + (largo ? " largo" : "") }, [
-    h3,
-    el("div", { class: "sub", textContent: sub || "" }),
-    ...[].concat(filhos),
-  ]);
+  const h3 = el("h3", {}, [chave ? fa(ICONES_PAINEL[chave]) : "", " " + titulo]);
+  return el("div", { class: "dash-painel" + (largo ? " largo" : "") }, [h3, el("div", { class: "sub", textContent: sub || "" }), ...[].concat(filhos)]);
 }
 
 const NS = "http://www.w3.org/2000/svg";
@@ -1120,8 +883,7 @@ function svg(tag, attrs, filhos) {
   const e = document.createElementNS(NS, tag);
   for (const [k, v] of Object.entries(attrs || {})) {
     // var(--x) não funciona em atributo de apresentação em todo navegador: vai para o style
-    if ((k === "fill" || k === "stroke") && String(v).startsWith("var("))
-      e.style.setProperty(k, v);
+    if ((k === "fill" || k === "stroke") && String(v).startsWith("var(")) e.style.setProperty(k, v);
     else e.setAttribute(k, v);
   }
   for (const f of [].concat(filhos || [])) e.append(f);
@@ -1134,14 +896,7 @@ const COR = {
   nc: "var(--text2)",
   prim: "var(--accent)",
 };
-const corAcur = (v) =>
-  v === null || v === undefined
-    ? COR.nc
-    : v >= 98
-      ? COR.ok
-      : v >= 90
-        ? COR.aviso
-        : COR.erro;
+const corAcur = (v) => (v === null || v === undefined ? COR.nc : v >= 98 ? COR.ok : v >= 90 ? COR.aviso : COR.erro);
 
 // Anel de progresso (0-100) com o valor no centro.
 function anel(pct, cor, texto, tam) {
@@ -1211,13 +966,7 @@ function rosca(segs, centro) {
           fill: "none",
           stroke: x.cor,
           "stroke-width": 30,
-          "stroke-dasharray":
-            Math.max(
-              0,
-              len - (segs.filter((y) => y.valor > 0).length > 1 ? 1.5 : 0),
-            ) +
-            " " +
-            c,
+          "stroke-dasharray": Math.max(0, len - (segs.filter((y) => y.valor > 0).length > 1 ? 1.5 : 0)) + " " + c,
           "stroke-dashoffset": -acum,
           transform: "rotate(-90 100 100)",
           class: "fatia",
@@ -1294,11 +1043,7 @@ function barraLinha(rotulo, segmentos, valorTexto, dica) {
         }),
       ),
   );
-  return el("div", { class: "barra-linha" }, [
-    el("span", { class: "rot", title: rotulo, textContent: rotulo }),
-    barra,
-    el("span", { class: "val", textContent: valorTexto }),
-  ]);
+  return el("div", { class: "barra-linha" }, [el("span", { class: "rot", title: rotulo, textContent: rotulo }), barra, el("span", { class: "val", textContent: valorTexto })]);
 }
 
 function legenda(itens) {
@@ -1317,18 +1062,13 @@ function desenharDashboard() {
     alvo.replaceChildren(
       el("div", {
         class: "msg aviso",
-        textContent: (dados.saldo || []).length
-          ? "Sem itens para comparar ainda."
-          : "Congele o saldo do ERP (aba Configurações) para ver o dashboard.",
+        textContent: (dados.saldo || []).length ? "Sem itens para comparar ainda." : "Congele o saldo do ERP (aba Configurações) para ver o dashboard.",
       }),
     );
     return;
   }
   const filtro = empFiltro();
-  const t =
-    filtro === null
-      ? k.total
-      : (k.porEmpresa || []).find((x) => x.empresa === filtro);
+  const t = filtro === null ? k.total : (k.porEmpresa || []).find((x) => x.empresa === filtro);
   const deps = daEmp(dados.porDeposito).slice().sort(cmpDep);
   if (!t || !deps.length) {
     alvo.replaceChildren(
@@ -1346,101 +1086,33 @@ function desenharDashboard() {
       class: "dash-vazio",
       textContent: "Nenhum depósito com contagem final ainda.",
     });
-  const rotDep = (d) =>
-    (filtro === null ? "E" + d.empresa + " · " : "") +
-    depLabel(d.empresa, d.deposito);
+  const rotDep = (d) => (filtro === null ? "E" + d.empresa + " · " : "") + depLabel(d.empresa, d.deposito);
   const total = totalItens(t);
   const errados = Math.max(0, (t.avaliados || 0) - (t.iguais || 0));
   const pcT = (n) => (total ? (100 * n) / total : 0);
   const pctAjuste = t.valorErp ? (100 * difTotM(t)) / t.valorErp : null;
   const concluido = total ? (100 * (t.avaliados || 0)) / total : null;
 
-  const cab = el("div", { class: "dash-cab" }, [
-    el("h2", {}, [
-      fa("gauge-high"),
-      " Dashboard" + (filtro === null ? "" : " — empresa " + empNome(filtro)),
-    ]),
-    seletorAcuracidade(),
-  ]);
+  const cab = el("div", { class: "dash-cab" }, [el("h2", {}, [fa("gauge-high"), " Dashboard" + (filtro === null ? "" : " — empresa " + empNome(filtro))]), seletorAcuracidade()]);
 
   const ai = acurItens(t),
     av = acurValor(t);
   // Em "Geral" os não contados já estão nas Faltas; aqui fica só o que ainda depende da 3ª contagem.
-  const naoConf = geral()
-    ? t.aguarda3Vlr || 0
-    : (t.naoContadosVlr || 0) + (t.aguarda3Vlr || 0);
+  const naoConf = geral() ? t.aguarda3Vlr || 0 : (t.naoContadosVlr || 0) + (t.aguarda3Vlr || 0);
   const cartoes = el("div", { class: "kpis" }, [
-    kpi(
-      "bullseye",
-      corAcur(ai),
-      "Acuracidade por itens",
-      fmtPct(ai),
-      fmt(t.iguais) +
-        " de " +
-        fmt(geral() ? total : t.avaliados) +
-        " itens batem com o ERP",
-      "",
-      anel(ai, corAcur(ai), pct1(ai)),
-    ),
-    kpi(
-      "coins",
-      corAcur(av),
-      "Acuracidade por valor",
-      fmtPct(av),
-      "sobre " + fmtR(geral() ? t.valorErp : t.valorErpAvaliado),
-      "",
-      anel(av, corAcur(av), pct1(av)),
-    ),
-    kpi(
-      "list-check",
-      COR.prim,
-      "Contagem concluída",
-      fmtPct(concluido),
-      fmt(t.avaliados) + " de " + fmt(total) + " itens com resultado final",
-      "",
-      anel(concluido, COR.prim, pct1(concluido)),
-    ),
-    kpi(
-      "wallet",
-      difLiqM(t) >= 0 ? COR.ok : COR.erro,
-      "Ajuste líquido a lançar",
-      comSinal(difLiqM(t)),
-      "sobras − faltas",
-      sinal(difLiqM(t)),
-    ),
-    kpi(
-      "arrow-trend-up",
-      COR.ok,
-      "Sobras",
-      fmtR(sobraM(t)),
-      "ajuste de entrada",
-      "pos",
-    ),
-    kpi(
-      "arrow-trend-down",
-      COR.erro,
-      "Faltas",
-      fmtR(faltaM(t)),
-      geral() ? "ajuste de saída (inclui não contados)" : "ajuste de saída",
-      "neg",
-    ),
-    kpi(
-      "scale-balanced",
-      COR.prim,
-      "Ajuste total (sobras + faltas)",
-      fmtR(difTotM(t)),
-      (pctAjuste === null ? "" : fmtPct(pctAjuste) + " do estoque · ") +
-        "sem compensar sobra com falta",
-    ),
+    kpi("bullseye", corAcur(ai), "Acuracidade por itens", fmtPct(ai), fmt(t.iguais) + " de " + fmt(geral() ? total : t.avaliados) + " itens batem com o ERP", "", anel(ai, corAcur(ai), pct1(ai))),
+    kpi("coins", corAcur(av), "Acuracidade por valor", fmtPct(av), "sobre " + fmtR(geral() ? t.valorErp : t.valorErpAvaliado), "", anel(av, corAcur(av), pct1(av))),
+    kpi("list-check", COR.prim, "Contagem concluída", fmtPct(concluido), fmt(t.avaliados) + " de " + fmt(total) + " itens com resultado final", "", anel(concluido, COR.prim, pct1(concluido))),
+    kpi("wallet", difLiqM(t) >= 0 ? COR.ok : COR.erro, "Ajuste líquido a lançar", comSinal(difLiqM(t)), "sobras − faltas", sinal(difLiqM(t))),
+    kpi("arrow-trend-up", COR.ok, "Sobras", fmtR(sobraM(t)), "ajuste de entrada", "pos"),
+    kpi("arrow-trend-down", COR.erro, "Faltas", fmtR(faltaM(t)), geral() ? "ajuste de saída (inclui não contados)" : "ajuste de saída", "neg"),
+    kpi("scale-balanced", COR.prim, "Ajuste total (sobras + faltas)", fmtR(difTotM(t)), (pctAjuste === null ? "" : fmtPct(pctAjuste) + " do estoque · ") + "sem compensar sobra com falta"),
     kpi(
       "hourglass-half",
       COR.aviso,
       geral() ? "Aguardam 3ª contagem (valor)" : "Valor ainda não conferido",
       fmtR(naoConf),
-      geral()
-        ? fmt(t.aguarda3 || 0) + " itens sem valor final, fora das faltas"
-        : fmt((t.naoContados || 0) + (t.aguarda3 || 0)) +
-            " itens (não contados + aguardam 3ª)",
+      geral() ? fmt(t.aguarda3 || 0) + " itens sem valor final, fora das faltas" : fmt((t.naoContados || 0) + (t.aguarda3 || 0)) + " itens (não contados + aguardam 3ª)",
     ),
   ]);
 
@@ -1497,14 +1169,7 @@ function desenharDashboard() {
           [
             {
               pct: v || 0,
-              cls:
-                v === null
-                  ? "c-nc"
-                  : v >= 98
-                    ? "c-ok"
-                    : v >= 90
-                      ? "c-aviso"
-                      : "c-erro",
+              cls: v === null ? "c-nc" : v >= 98 ? "c-ok" : v >= 90 ? "c-aviso" : "c-erro",
             },
           ],
           pct1(v),
@@ -1538,23 +1203,14 @@ function desenharDashboard() {
           },
         ],
         fmtR(mod) + (totAj ? " · " + pct1((100 * mod) / totAj) : ""),
-        "Sobra " +
-          fmtR(sob) +
-          " · Falta " +
-          fmtR(-fal) +
-          " · líquido " +
-          comSinal(sob - fal),
+        "Sobra " + fmtR(sob) + " · Falta " + fmtR(-fal) + " · líquido " + comSinal(sob - fal),
       );
     });
 
   // 4) andamento por deposito (itens avaliados / aguardam 3a / nao contados)
   const barrasAndamento = ativos
     .map((d) => ({ d, tot: totalItens(d) }))
-    .sort(
-      (a, b) =>
-        (a.d.avaliados || 0) / (a.tot || 1) -
-        (b.d.avaliados || 0) / (b.tot || 1),
-    )
+    .sort((a, b) => (a.d.avaliados || 0) / (a.tot || 1) - (b.d.avaliados || 0) / (b.tot || 1))
     .map(({ d, tot }) =>
       barraLinha(
         rotDep(d),
@@ -1629,44 +1285,28 @@ function desenharDashboard() {
     cab,
     cartoes,
     el("div", { class: "dash-grade" }, [
-      dashPainel(
-        "Situação dos itens",
-        "Quantidade de itens por resultado (base: estoque todo)",
-        statusLinhas,
-      ),
-      dashPainel(
-        "Andamento por depósito",
-        "Quanto de cada depósito já tem resultado final (menos concluído primeiro)" +
-          notaOcultos,
-        [
-          ...(barrasAndamento.length ? barrasAndamento : [vazio()]),
-          legenda([
-            ["prim", "Avaliados"],
-            ["aviso", "Aguardam 3ª"],
-            ["nc", "Não contados"],
-          ]),
-        ],
-      ),
+      dashPainel("Situação dos itens", "Quantidade de itens por resultado (base: estoque todo)", statusLinhas),
+      dashPainel("Andamento por depósito", "Quanto de cada depósito já tem resultado final (menos concluído primeiro)" + notaOcultos, [
+        ...(barrasAndamento.length ? barrasAndamento : [vazio()]),
+        legenda([
+          ["prim", "Avaliados"],
+          ["aviso", "Aguardam 3ª"],
+          ["nc", "Não contados"],
+        ]),
+      ]),
       dashPainel(
         "Acuracidade por itens (%)",
-        "Itens que batem com o ERP, base: " +
-          base +
-          " — verde ≥ 98%, amarelo ≥ 90% (pior primeiro)" +
-          notaOcultos,
+        "Itens que batem com o ERP, base: " + base + " — verde ≥ 98%, amarelo ≥ 90% (pior primeiro)" + notaOcultos,
         barrasAcur((d) => acurItens(d), "Itens"),
       ),
       dashPainel(
         "Acuracidade por valor (%)",
-        "1 − ajuste total ÷ valor, base: " +
-          base +
-          " (pior primeiro)" +
-          notaOcultos,
+        "1 − ajuste total ÷ valor, base: " + base + " (pior primeiro)" + notaOcultos,
         barrasAcur((d) => acurValor(d), "Valor"),
       ),
       dashPainel(
         "Ajuste em R$ por depósito",
-        "Sobra + falta de cada depósito (sem compensar uma com a outra) e a parte dele no ajuste total (maior primeiro)" +
-          notaOcultos,
+        "Sobra + falta de cada depósito (sem compensar uma com a outra) e a parte dele no ajuste total (maior primeiro)" + notaOcultos,
         [
           ...(barrasAjuste.length ? barrasAjuste : [vazio()]),
           legenda([
@@ -1678,16 +1318,7 @@ function desenharDashboard() {
       ),
       dashPainel(
         "Top 10 itens com maior diferença em R$",
-        top.length
-          ? "Somam " +
-              fmtR(somaTop) +
-              " (sobras e faltas somadas)" +
-              (difTotM(t)
-                ? " (" +
-                  pct1((100 * somaTop) / difTotM(t)) +
-                  " do ajuste total)"
-                : "")
-          : "",
+        top.length ? "Somam " + fmtR(somaTop) + " (sobras e faltas somadas)" + (difTotM(t) ? " (" + pct1((100 * somaTop) / difTotM(t)) + " do ajuste total)" : "") : "",
         tabTop,
         true,
       ),
@@ -1696,9 +1327,7 @@ function desenharDashboard() {
 }
 
 // ---- exportacao completa (.xlsx por empresa, uma aba por deposito) ----------------------------------------------------
-const LARGURAS_EXPORTACAO = [
-  8, 10, 16, 18, 42, 8, 16, 24, 11, 10, 10, 10, 11, 12, 10, 12, 12, 28,
-];
+const LARGURAS_EXPORTACAO = [8, 10, 16, 18, 42, 8, 16, 24, 11, 10, 10, 10, 11, 12, 10, 12, 12, 28];
 function nomeAba(texto, usados) {
   let base =
     String(texto)
@@ -1706,8 +1335,7 @@ function nomeAba(texto, usados) {
       .trim()
       .slice(0, 31) || "Aba";
   let nome = base;
-  for (let i = 2; usados.has(nome.toLowerCase()); i++)
-    nome = base.slice(0, 31 - String(i).length - 1) + " " + i;
+  for (let i = 2; usados.has(nome.toLowerCase()); i++) nome = base.slice(0, 31 - String(i).length - 1) + " " + i;
   usados.add(nome.toLowerCase());
   return nome;
 }
@@ -1720,21 +1348,11 @@ const ESTILO_STATUS = {
   "NAO CONTADO": "st_nc",
   "NAO CADASTRADO": "st_ncad",
 };
-const qtdCel = (v, dif) =>
-  v === null || v === undefined
-    ? null
-    : { v, s: (dif ? "dif_" : "qtd_") + (Number.isInteger(v) ? "i" : "d") };
-const brlCel = (v, s) =>
-  v === null || v === undefined ? null : { v, s: s || "brl" };
+const qtdCel = (v, dif) => (v === null || v === undefined ? null : { v, s: (dif ? "dif_" : "qtd_") + (Number.isInteger(v) ? "i" : "d") });
+const brlCel = (v, s) => (v === null || v === undefined ? null : { v, s: s || "brl" });
 function celulasDaLinha(l, cab) {
   const col = (nome) => cab.indexOf(nome);
-  const qtds = [
-    "Saldo ERP",
-    "1ª contagem",
-    "2ª contagem",
-    "3ª contagem",
-    "Quantidade final",
-  ].map(col);
+  const qtds = ["Saldo ERP", "1ª contagem", "2ª contagem", "3ª contagem", "Quantidade final"].map(col);
   const iDif = col("Diferença (final − ERP)");
   const iCusto = col("Custo");
   const iValor = col("Valor ERP");
@@ -1758,46 +1376,18 @@ function abasDaExportacao(r) {
     if (!porDep.has(dep)) porDep.set(dep, []);
     porDep.get(dep).push(l);
   }
-  const deps = [...porDep.keys()].sort((a, b) =>
-    a.localeCompare(b, "pt-BR", { numeric: true }),
-  );
-  const STATUS = [
-    "CERTO",
-    "ERRADO",
-    "AGUARDA 3A",
-    "NAO CONTADO",
-    "NAO CADASTRADO",
-    "SEM SALDO ERP",
-  ];
+  const deps = [...porDep.keys()].sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true }));
+  const STATUS = ["CERTO", "ERRADO", "AGUARDA 3A", "NAO CONTADO", "NAO CADASTRADO", "SEM SALDO ERP"];
   const resumo = deps.map((dep) => {
     const linhas = porDep.get(dep);
     const conta = (s) => linhas.filter((l) => l[idxStatus] === s).length;
     const dif = linhas.reduce((t, l) => t + (l[idxDifVlr] || 0), 0);
-    return [
-      dep,
-      depLabel(r.empresa, dep).replace(dep + " · ", ""),
-      linhas.length,
-      ...STATUS.map(conta),
-      Math.round(dif * 100) / 100,
-    ];
+    return [dep, depLabel(r.empresa, dep).replace(dep + " · ", ""), linhas.length, ...STATUS.map(conta), Math.round(dif * 100) / 100];
   });
-  const total = resumo.reduce(
-    (t, l) => t.map((v, i) => (i < 2 ? v : (v || 0) + (l[i] || 0))),
-    ["", "TOTAL", ...new Array(STATUS.length + 2).fill(0)],
-  );
+  const total = resumo.reduce((t, l) => t.map((v, i) => (i < 2 ? v : (v || 0) + (l[i] || 0))), ["", "TOTAL", ...new Array(STATUS.length + 2).fill(0)]);
   const linhasResumo = [
-    ...resumo.map((l) =>
-      l.map((v, i) =>
-        i < 2 ? v : i === l.length - 1 ? brlCel(v) : qtdCel(v, false),
-      ),
-    ),
-    total.map((v, i) =>
-      i === 1
-        ? { v, s: "tot_txt" }
-        : i === 0
-          ? { v: "", s: "tot_txt" }
-          : { v, s: i === total.length - 1 ? "tot_brl" : "tot_int" },
-    ),
+    ...resumo.map((l) => l.map((v, i) => (i < 2 ? v : i === l.length - 1 ? brlCel(v) : qtdCel(v, false)))),
+    total.map((v, i) => (i === 1 ? { v, s: "tot_txt" } : i === 0 ? { v: "", s: "tot_txt" } : { v, s: i === total.length - 1 ? "tot_brl" : "tot_int" })),
   ];
   const usados = new Set(["resumo"]);
   return [
@@ -1809,10 +1399,7 @@ function abasDaExportacao(r) {
       semGrade: true,
     },
     ...deps.map((dep) => ({
-      nome: nomeAba(
-        dep + " " + depLabel(r.empresa, dep).replace(dep + " · ", ""),
-        usados,
-      ),
+      nome: nomeAba(dep + " " + depLabel(r.empresa, dep).replace(dep + " · ", ""), usados),
       cab: r.cabecalho,
       semGrade: true,
       larg: LARGURAS_EXPORTACAO,
@@ -1822,23 +1409,16 @@ function abasDaExportacao(r) {
 }
 async function baixarExportacao(empresa, botao) {
   botao.disabled = true;
-  $("infoCompleto").textContent =
-    "Gerando a lista da empresa " + empresa + "...";
+  $("infoCompleto").textContent = "Gerando a lista da empresa " + empresa + "...";
   try {
     const r = await api("/inventario/api/exportar?empresa=" + empresa);
     const blob = window.XlsxSimples.montar(abasDaExportacao(r));
-    const nome =
-      "inventario-empresa-" +
-      empresa +
-      "-" +
-      r.geradoEm.replace(/[-: ]/g, "").slice(0, 12) +
-      ".xlsx";
+    const nome = "inventario-empresa-" + empresa + "-" + r.geradoEm.replace(/[-: ]/g, "").slice(0, 12) + ".xlsx";
     const a = el("a", { href: URL.createObjectURL(blob), download: nome });
     document.body.append(a);
     a.click();
     a.remove();
-    $("infoCompleto").textContent =
-      "Arquivo baixado: " + nome + " (" + fmt(r.linhas.length) + " linhas)";
+    $("infoCompleto").textContent = "Arquivo baixado: " + nome + " (" + fmt(r.linhas.length) + " linhas)";
   } catch (e) {
     $("infoCompleto").textContent = "Não foi possível baixar: " + e.message;
   } finally {
@@ -1847,15 +1427,7 @@ async function baixarExportacao(empresa, botao) {
 }
 
 function montarBotoesExportar() {
-  const ids = [
-    ...new Set(
-      [
-        ...(dados.base || []),
-        ...(dados.saldo || []),
-        ...(dados.contagensPorEmpresa || []),
-      ].map((x) => x.empresa),
-    ),
-  ].sort((a, b) => a - b);
+  const ids = [...new Set([...(dados.base || []), ...(dados.saldo || []), ...(dados.contagensPorEmpresa || [])].map((x) => x.empresa))].sort((a, b) => a - b);
   const alvo = $("botoesExportar");
   if (alvo.dataset.pronto === ids.join(",")) return;
   alvo.replaceChildren(
@@ -1879,19 +1451,7 @@ function montarBotoesExportar() {
 }
 
 function baixarCsvErp() {
-  const cab = [
-    "empresa",
-    "deposito",
-    "codigo",
-    "mascara",
-    "descricao",
-    "saldo_erp",
-    "contado",
-    "dif_qtd",
-    "custo",
-    "dif_valor",
-    "origem",
-  ];
+  const cab = ["empresa", "deposito", "codigo", "mascara", "descricao", "saldo_erp", "contado", "dif_qtd", "custo", "dif_valor", "origem"];
   const num = (n) => String(n ?? "").replace(".", ",");
   const txt = (v) => '"' + String(v ?? "").replace(/"/g, '""') + '"';
   const linhas = linhasDifErp().map((l) =>
@@ -1933,8 +1493,8 @@ $("tema").onclick = () => {
     /* sem storage */
   }
 };
-$("filtroDiv").oninput = () => dados && desenharDivergencias();
-$("filtroDepDiv").onchange = () => dados && desenharDivergencias();
+$("filtroDiv").oninput = () => dados && desenharDivergencias(true);
+$("filtroDepDiv").onchange = () => dados && desenharDivergencias(true);
 $("filtroEmpresa").onchange = () => {
   try {
     localStorage.setItem("inv_empresa", $("filtroEmpresa").value);
@@ -1947,10 +1507,7 @@ $("filtroEmpresa").onchange = () => {
   // "So pendentes": esconde o que ja foi resolvido (decidido na 3a ou aceito); a escolha fica guardada no navegador.
   const botao = $("soPendentes");
   try {
-    botao.setAttribute(
-      "aria-pressed",
-      localStorage.getItem("inv_so_pend") === "1" ? "true" : "false",
-    );
+    botao.setAttribute("aria-pressed", localStorage.getItem("inv_so_pend") === "1" ? "true" : "false");
   } catch (e) {
     /* sem storage */
   }
@@ -1962,51 +1519,82 @@ $("filtroEmpresa").onchange = () => {
     } catch (e) {
       /* sem storage */
     }
-    if (dados) desenharDivergencias();
+    if (dados) desenharDivergencias(true);
   };
 }
-$("filtroErp").oninput = () =>
-  dados && dados.kpis && dados.kpis.total && desenharDifErp();
-$("filtroDepErp").onchange = () =>
-  dados && dados.kpis && dados.kpis.total && desenharDifErp();
+$("filtroErp").oninput = () => dados && dados.kpis && dados.kpis.total && desenharDifErp(true);
+$("filtroDepErp").onchange = () => dados && dados.kpis && dados.kpis.total && desenharDifErp(true);
 $("baixarErp").onclick = () => dados && baixarCsvErp();
-$("filtroDepNc").onchange = () =>
-  dados && dados.kpis && dados.kpis.total && desenharNaoContados();
+
+// Duplo clique numa linha de "Diferenças contra o ERP": quem contou, em que corredor, quando e quanto.
+async function abrirDetalheItem(l) {
+  const dlg = $("detDialogo");
+  const mascara = l.mascara === "-" ? "" : l.mascara;
+  $("detTitulo").textContent = l.codItem + (mascara ? " · " + mascara : "") + (l.descricao ? " — " + l.descricao : "");
+  $("detSub").textContent = empNome(l.empresa) + " · depósito " + depLabel(l.empresa, l.deposito);
+  $("detTotais").textContent = "";
+  $("detTabela").replaceChildren(el("div", { class: "vazio", textContent: "Carregando..." }));
+  delete ordens.detTabela;
+  if (!dlg.open) dlg.showModal();
+  try {
+    const q = new URLSearchParams({
+      empresa: l.empresa,
+      deposito: l.deposito,
+      codItem: l.codItem,
+      mascara: l.mascara,
+    });
+    const r = await api("/inventario/api/contagens-item?" + q);
+    const lista = r.lancamentos || [];
+    tabela(
+      $("detTabela"),
+      [
+        { titulo: "Contagem", valor: (x) => x.contagem + "ª" },
+        { titulo: "Corredor", valor: (x) => x.corredor },
+        { titulo: "Quantidade", valor: (x) => fmt(x.qtd), num: true },
+        {
+          titulo: "Quem contou",
+          valor: (x) => x.contador + (x.cancelado ? " (cancelado)" : ""),
+        },
+        { titulo: "Quando", valor: (x) => x.registrado },
+        { titulo: "Enviado", valor: (x) => x.enviado },
+        { titulo: "Aparelho", valor: (x) => x.dispositivo || "" },
+      ],
+      lista,
+      "Nenhum lançamento encontrado.",
+    );
+    const soma = {};
+    for (const x of lista) if (!x.cancelado) soma[x.contagem] = (soma[x.contagem] || 0) + x.qtd;
+    $("detTotais").textContent =
+      Object.keys(soma)
+        .map((n) => "Total da " + n + "ª contagem: " + fmt(soma[n]))
+        .join(" · ") + (lista.some((x) => x.cancelado) ? " (cancelados não entram)" : "");
+  } catch (e) {
+    $("detTabela").replaceChildren(el("div", { class: "vazio", textContent: e.message }));
+  }
+}
+$("tabDivErp").ondblclick = (ev) => {
+  const tr = ev.target.closest("tbody tr");
+  if (tr && tr.linha) abrirDetalheItem(tr.linha);
+};
+$("detFechar").onclick = () => $("detDialogo").close();
+$("detDialogo").onclick = (ev) => {
+  if (ev.target === ev.currentTarget) ev.currentTarget.close(); // clique no fundo escuro
+};
+$("filtroDepNc").onchange = () => dados && dados.kpis && dados.kpis.total && desenharNaoContados();
 $("filtroCor").oninput = () => dados && desenharCorredores();
 
 $("gerar").onclick = async () => {
   const empresas = marcadas("empB");
-  if (!empresas.length)
-    return mensagem($("msgBase"), "aviso", "Marque ao menos uma empresa.");
-  if (
-    !confirm(
-      "Recarregar a base de itens das empresas " +
-        empresas.join(", ") +
-        "?\nAs contagens já lançadas não são alteradas.",
-    )
-  )
-    return;
+  if (!empresas.length) return mensagem($("msgBase"), "aviso", "Marque ao menos uma empresa.");
+  if (!confirm("Recarregar a base de itens das empresas " + empresas.join(", ") + "?\nAs contagens já lançadas não são alteradas.")) return;
   $("gerar").disabled = true;
-  mensagem(
-    $("msgBase"),
-    "info",
-    "Lendo o ERP e gravando a base... pode levar alguns minutos.",
-  );
+  mensagem($("msgBase"), "info", "Lendo o ERP e gravando a base... pode levar alguns minutos.");
   try {
     const r = await api("/inventario/api/base/gerar", {
       method: "POST",
       body: JSON.stringify({ empresas }),
     });
-    const partes = Object.entries(r.itensPorEmpresa).map(
-      ([e, v]) =>
-        "empresa " +
-        e +
-        ": " +
-        fmt(v.codigos) +
-        " códigos (" +
-        fmt(v.comMascara) +
-        " máscaras)",
-    );
+    const partes = Object.entries(r.itensPorEmpresa).map(([e, v]) => "empresa " + e + ": " + fmt(v.codigos) + " códigos (" + fmt(v.comMascara) + " máscaras)");
     mensagem($("msgBase"), "ok", "Base carregada — " + partes.join(" · "));
     atualizar();
   } catch (e) {
@@ -2018,50 +1606,22 @@ $("gerar").onclick = async () => {
 
 $("congelar").onclick = async () => {
   const empresas = marcadas("empS");
-  if (!empresas.length)
-    return mensagem($("msgSaldo"), "aviso", "Marque ao menos uma empresa.");
-  if (
-    !confirm(
-      "Congelar o saldo e o custo do ERP das empresas " +
-        empresas.join(", ") +
-        "?\nConfirme que o ERP está PARADO. Substitui o retrato anterior (as contagens não são alteradas).",
-    )
-  )
-    return;
+  if (!empresas.length) return mensagem($("msgSaldo"), "aviso", "Marque ao menos uma empresa.");
+  if (!confirm("Congelar o saldo e o custo do ERP das empresas " + empresas.join(", ") + "?\nConfirme que o ERP está PARADO. Substitui o retrato anterior (as contagens não são alteradas).")) return;
   $("congelar").disabled = true;
-  mensagem(
-    $("msgSaldo"),
-    "info",
-    "Lendo saldo e custo no ERP... pode levar alguns minutos.",
-  );
+  mensagem($("msgSaldo"), "info", "Lendo saldo e custo no ERP... pode levar alguns minutos.");
   try {
     const r = await api("/inventario/api/saldo/congelar", {
       method: "POST",
       body: JSON.stringify({ empresas }),
     });
     const partes = Object.entries(r.saldoPorEmpresa).map(
-      ([e, v]) =>
-        "empresa " +
-        e +
-        ": " +
-        fmt(v.linhas) +
-        " linhas em " +
-        fmt(v.depositos) +
-        " depósitos, " +
-        fmt(v.itens) +
-        " itens (" +
-        fmt(v.semCusto) +
-        " sem custo)",
+      ([e, v]) => "empresa " + e + ": " + fmt(v.linhas) + " linhas em " + fmt(v.depositos) + " depósitos, " + fmt(v.itens) + " itens (" + fmt(v.semCusto) + " sem custo)",
     );
     mensagem(
       $("msgSaldo"),
-      r.saldoPorEmpresa &&
-        Object.values(r.saldoPorEmpresa).some((v) => v.semCusto)
-        ? "aviso"
-        : "ok",
-      "Saldo congelado — " +
-        partes.join(" · ") +
-        ". Item sem custo entra com R$ 0,00 na diferença.",
+      r.saldoPorEmpresa && Object.values(r.saldoPorEmpresa).some((v) => v.semCusto) ? "aviso" : "ok",
+      "Saldo congelado — " + partes.join(" · ") + ". Item sem custo entra com R$ 0,00 na diferença.",
     );
     atualizar();
   } catch (e) {
@@ -2081,9 +1641,7 @@ iniciar();
   const abas = document.getElementById("abas");
   if (!abas) return;
   function mostrar(id) {
-    abas
-      .querySelectorAll("button")
-      .forEach((b) => b.classList.toggle("ativa", b.dataset.aba === id));
+    abas.querySelectorAll("button").forEach((b) => b.classList.toggle("ativa", b.dataset.aba === id));
     document.querySelectorAll(".aba").forEach((s) => (s.hidden = s.id !== id));
     try {
       localStorage.setItem("inv_aba", id);

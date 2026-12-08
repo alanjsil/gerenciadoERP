@@ -1043,6 +1043,32 @@ def criar_router_inventario(db_cursor, log_evento=None, rota_api=None):
                 "saldo": saldo, "kpis": kpis, "porDeposito": resumo_dep,
                 "divergenciasErp": div_erp, "naoContados": nao_contados}
 
+    @app.get("/inventario/api/contagens-item")
+    @rota_api
+    def inventario_contagens_item(req: Request, empresa: int, deposito: str, codItem: str, mascara: str = SEM_MASCARA):
+        """Lancamentos de um item num deposito (quem contou, em que corredor, quando e quanto), para o detalhe do painel.
+        Mesma sessao do painel: o resultado das contagens nao pode chegar a quem conta."""
+        exigir_sessao(req, "ver")
+        if empresa not in EMPRESAS_PERMITIDAS:
+            raise HTTPException(status_code=400, detail="Empresa inválida.")
+        conn = obter_conexao_leitura()
+        try:
+            conn.call_timeout = 60000
+            cur = conn.cursor()
+            cur.execute(
+                """SELECT NR_CONTAGEM, CORREDOR, QTD, CONTADOR, DISPOSITIVO, DT_REGISTRO, DT_SYNC, CANCELADO
+                     FROM MAZI_CONSUMO.INV_CONTAGEM
+                    WHERE COD_EMPRESA = :emp AND COD_DEPOSITO = :dep AND COD_ITEM = :cod AND MASCARA = :masc
+                    ORDER BY NR_CONTAGEM, CORREDOR, DT_REGISTRO""",
+                {"emp": empresa, "dep": deposito, "cod": codItem, "masc": mascara})
+            colunas = ["contagem", "corredor", "qtd", "contador", "dispositivo", "registrado", "enviado", "cancelado"]
+            linhas = [dict(zip(colunas, [_json(v) for v in r])) for r in cur.fetchall()]
+        finally:
+            conn.close()
+        for l in linhas:
+            l["cancelado"] = l["cancelado"] == "S"
+        return {"lancamentos": linhas}
+
     # Ajustes no Focco depois da contagem (transferencia + acerto para mais), ver inventario_ajustes.py
     try:
         from inventario_ajustes import registrar_rotas_ajustes
