@@ -63,9 +63,19 @@ class MainActivity : Activity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // tema do app (mesmo do Gerenciador): escolhido em Sessao; define tambem o tema dos dialogos/spinners
+        val escuro = Store(this).tema != "light"
+        Cor.aplicar(escuro)
+        setTheme(if (escuro) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar)
         super.onCreate(savedInstanceState)
         db = Db(this)
         store = Store(this)
+        window.statusBarColor = Cor.fundo
+        window.navigationBarColor = Cor.cartao
+        if (Build.VERSION.SDK_INT >= 30) {
+            val claro = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (escuro) 0 else claro, claro)
+        }
 
         val raiz = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Cor.fundo) }
         conteudo = FrameLayout(this)
@@ -206,7 +216,11 @@ class MainActivity : Activity() {
             mostrar(0)
         })
         // Servidor e chave ficam atras do PIN da TI
-        c.addView(botao("Área da TI", principal = false) { acessoSupervisor() }.apply { (layoutParams as LinearLayout.LayoutParams).topMargin = dp(28) })
+        c.addView(botao("Tema: ${if (Cor.escuro) "Escuro" else "Claro"} (tocar para trocar)", principal = false) {
+            store.tema = if (Cor.escuro) "light" else "dark"
+            recreate()
+        }.apply { (layoutParams as LinearLayout.LayoutParams).topMargin = dp(28) })
+        c.addView(botao("Área da TI", principal = false) { acessoSupervisor() })
         return rolagem(c)
     }
 
@@ -217,7 +231,7 @@ class MainActivity : Activity() {
         val s = store.sessao!!
         val c = coluna()
         c.addView(titulo("Lançar contagem"))
-        c.addView(faixa(s.resumo, Cor.primaria, Color.parseColor("#E8F0F8")))
+        c.addView(faixa(s.resumo, Cor.primaria, Cor.infoFundo))
         val pend = texto("", 13f, Cor.suave)
         c.addView(pend)
 
@@ -581,7 +595,7 @@ class MainActivity : Activity() {
         val s = store.sessao!!
         val c = coluna()
         c.addView(titulo("Últimos lançamentos"))
-        c.addView(faixa(s.resumo, Cor.primaria, Color.parseColor("#E8F0F8")))
+        c.addView(faixa(s.resumo, Cor.primaria, Cor.infoFundo))
         val lista = db.ultimos(s, 50)
         if (lista.isEmpty()) c.addView(texto("Nenhum lançamento nesta sessão.", 16f, Cor.suave).apply { setPadding(0, dp(16), 0, 0) })
         for (l in lista) {
@@ -624,7 +638,7 @@ class MainActivity : Activity() {
         resumo.addView(texto("Última sincronização: ${store.ultimaSync.ifEmpty { "nunca" }}", 14f, Cor.suave))
         resumo.addView(texto("Base da empresa ${s.empresa}: ${db.contarItens(s.empresa)} itens (${store.ultimaBase.ifEmpty { "nunca baixada" }})", 14f, Cor.suave))
         c.addView(resumo)
-        if (mensagem.isNotEmpty()) c.addView(faixa(mensagem, Cor.primaria, Color.parseColor("#E8F0F8")))
+        if (mensagem.isNotEmpty()) c.addView(faixa(mensagem, Cor.primaria, Cor.infoFundo))
         c.addView(botao(if (sincronizando) "Enviando..." else "Sincronizar agora") { sincronizar(silencioso = false) })
         c.addView(botao("Atualizar base de itens", principal = false) { atualizarBase() })
         c.addView(botao("Exportar CSV (contingência)", principal = false) { exportarCsv() })

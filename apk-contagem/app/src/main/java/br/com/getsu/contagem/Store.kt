@@ -81,6 +81,11 @@ class Store(ctx: Context) {
         get() = p.getBoolean("teclado_num", true)
         set(v) = p.edit().putBoolean("teclado_num", v).apply()
 
+    /** "dark" (padrao) ou "light": os mesmos valores de mazi_tema do Gerenciador. */
+    var tema: String
+        get() = p.getString("tema", "dark") ?: "dark"
+        set(v) = p.edit().putString("tema", v).apply()
+
     var ultimaSync: String
         get() = p.getString("ultima_sync", "") ?: ""
         set(v) = p.edit().putString("ultima_sync", v).apply()

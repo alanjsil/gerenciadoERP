@@ -21,6 +21,14 @@ Este arquivo orienta o Claude Code (claude.ai/code) ao trabalhar com o código d
 > apps (`_raizes_web` em `main.py`), então **nome de arquivo .css/.js deve ser único entre os apps**. CSS/JS que estavam inline nos HTMLs agora são
 > arquivos (`inventario.css/js`, `corredores.css/js`, `ordens-abertas.css/js`, `etiquetas.css`, `pg404*.{css,js}`, `*-tema.js`, `mobile-init.js`).
 
+## Identidade visual (obrigatório em toda tela nova ou alterada)
+
+Todas as telas (web em `web/*` e apps Android) usam as cores do Gerenciador: tokens em `web/shared/css/mazi-tokens.css`
+(escuro padrão, claro via `data-theme="light"`; tema em `localStorage["mazi_tema"]`, `web/shared/js/mazi-tema.js`).
+Página nova: carregue `mazi-tema.js` e `mazi-tokens.css` antes do seu CSS e use só `var(--...)`, nunca hex, `#fff` ou
+`prefers-color-scheme` (exceção: o que é impresso). App Android: paleta em código com os mesmos hex (`Paleta` no `apk-baixa`,
+`Cor` no `apk-contagem`), escuro por padrão, tema escolhido no app. Checklist completo na skill `identidade-visual`.
+
 ## O que é isto
 
 "Gerenciador MAZI" — um dashboard interno de PPCP/MRP que lê dados ao vivo de um ERP Focco3i/Otimiza

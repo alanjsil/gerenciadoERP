@@ -3,6 +3,8 @@
 
 - *.py  -> py_compile (um erro de sintaxe em main.py derruba o serviço inteiro).
 - web/*/js/**/*.js (fora de vendor) -> ESLint (se node_modules existir) ou `node --check`.
+- web/**/*.{css,html,js} (apps novos) -> scripts/checar_cores.py: cor fixa quebra a identidade visual
+  (usar os tokens de web/shared/css/mazi-tokens.css; ver a skill identidade-visual).
 
 Se a validação falhar, sai com código 2 e escreve o erro no stderr; o Claude Code
 devolve essa mensagem ao Claude para ele corrigir na hora. Qualquer outra
@@ -16,6 +18,16 @@ import sys
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[2]
+
+def comandos_para(caminho: Path):
+    cmds = []
+    c = comando_para(caminho)
+    if c:
+        cmds.append(c)
+    rel = caminho.relative_to(RAIZ).as_posix()
+    if rel.startswith("web/") and "/vendor/" not in rel and caminho.suffix in (".css", ".html", ".js"):
+        cmds.append([sys.executable, str(RAIZ / "scripts" / "checar_cores.py"), str(caminho)])
+    return cmds
 
 def comando_para(caminho: Path):
     rel = caminho.relative_to(RAIZ).as_posix()
@@ -40,22 +52,23 @@ def main() -> int:
         return 0
     caminho = Path(bruto).resolve()
     try:
-        cmd = comando_para(caminho)
+        cmds = comandos_para(caminho)
     except ValueError:  # fora do projeto
         return 0
-    if cmd is None or not caminho.exists():
+    if not cmds or not caminho.exists():
         return 0
-    try:
-        r = subprocess.run(
-            cmd, cwd=RAIZ, capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=60,
-        )
-    except (FileNotFoundError, subprocess.TimeoutExpired):
-        return 0
-    if r.returncode != 0:
-        saida = (r.stdout + r.stderr).strip()
-        print(f"[hook] Falha de validação em {caminho.name}:\n{saida}", file=sys.stderr)
-        return 2
+    for cmd in cmds:
+        try:
+            r = subprocess.run(
+                cmd, cwd=RAIZ, capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=60,
+            )
+        except (FileNotFoundError, subprocess.TimeoutExpired):
+            continue
+        if r.returncode != 0:
+            saida = (r.stdout + r.stderr).strip()
+            print(f"[hook] Falha de validação em {caminho.name}:\n{saida}", file=sys.stderr)
+            return 2
     return 0
 
 if __name__ == "__main__":

@@ -13,20 +13,37 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/** Paleta e helpers das telas (montadas em codigo, como no MAZI Baixa; campos grandes para uso com uma mao: RNF04). */
+/**
+ * Paleta e helpers das telas (montadas em codigo, como no MAZI Baixa; campos grandes para uso com uma mao: RNF04).
+ * Mesmas cores do Gerenciador (gerenciador.css / mobile.css): escuro por padrao, claro opcional.
+ * Chame Cor.aplicar(escuro) antes de montar qualquer tela.
+ */
 object Cor {
-    val fundo = Color.parseColor("#F4F5F7")
-    val cartao = Color.WHITE
-    val primaria = Color.parseColor("#1F4E79")
-    val texto = Color.parseColor("#1B1F23")
-    val suave = Color.parseColor("#5F6B76")
-    val ok = Color.parseColor("#2E7D32")
-    val okFundo = Color.parseColor("#E6F4EA")
-    val erro = Color.parseColor("#C62828")
-    val erroFundo = Color.parseColor("#FDECEA")
-    val aviso = Color.parseColor("#8A5A00")
-    val avisoFundo = Color.parseColor("#FFF4D6")
-    val linha = Color.parseColor("#D9DEE3")
+    var escuro = true
+        private set
+    var fundo = 0; var cartao = 0; var primaria = 0; var texto = 0; var suave = 0
+    var ok = 0; var okFundo = 0; var erro = 0; var erroFundo = 0
+    var aviso = 0; var avisoFundo = 0; var infoFundo = 0; var linha = 0
+
+    init { aplicar(true) }
+
+    fun aplicar(escuro: Boolean) {
+        this.escuro = escuro
+        fun c(h: String) = Color.parseColor(h)
+        fundo = c(if (escuro) "#0F1117" else "#F4F5F8")
+        cartao = c(if (escuro) "#1A1D27" else "#FFFFFF")
+        linha = c(if (escuro) "#2A2D3A" else "#DDE1E8")
+        texto = c(if (escuro) "#E4E4E7" else "#262A33")
+        suave = c(if (escuro) "#9CA3AF" else "#666E7D")
+        primaria = c(if (escuro) "#3B82F6" else "#2563EB")
+        infoFundo = if (escuro) Color.argb(41, 59, 130, 246) else Color.argb(26, 37, 99, 235)
+        ok = c(if (escuro) "#22C55E" else "#15803D")
+        okFundo = if (escuro) Color.argb(36, 34, 197, 94) else Color.argb(26, 21, 128, 61)
+        erro = c(if (escuro) "#F87171" else "#B91C1C")
+        erroFundo = if (escuro) Color.argb(36, 239, 68, 68) else Color.argb(23, 220, 38, 38)
+        aviso = c(if (escuro) "#FBBF24" else "#92400E")
+        avisoFundo = if (escuro) Color.argb(36, 234, 179, 8) else Color.argb(26, 161, 98, 7)
+    }
 }
 
 fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()

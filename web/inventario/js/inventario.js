@@ -707,11 +707,15 @@ function dashPainel(titulo, sub, filhos, largo) {
 const NS = "http://www.w3.org/2000/svg";
 function svg(tag, attrs, filhos) {
   const e = document.createElementNS(NS, tag);
-  for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    // var(--x) não funciona em atributo de apresentação em todo navegador: vai para o style
+    if ((k === "fill" || k === "stroke") && String(v).startsWith("var(")) e.style.setProperty(k, v);
+    else e.setAttribute(k, v);
+  }
   for (const f of [].concat(filhos || [])) e.append(f);
   return e;
 }
-const COR = { ok: "#43a047", erro: "#e53935", aviso: "#f9a825", nc: "#90a4ae", prim: "#1f4e79" };
+const COR = { ok: "var(--green)", erro: "var(--red)", aviso: "var(--yellow)", nc: "var(--text2)", prim: "var(--accent)" };
 const corAcur = (v) => (v === null || v === undefined ? COR.nc : v >= 98 ? COR.ok : v >= 90 ? COR.aviso : COR.erro);
 
 // Anel de progresso (0-100) com o valor no centro.
@@ -720,9 +724,9 @@ function anel(pct, cor, texto, tam) {
     c = 2 * Math.PI * r,
     v = Math.max(0, Math.min(100, pct || 0));
   return svg("svg", { viewBox: "0 0 100 100", width: tam || 96, height: tam || 96, class: "anel" }, [
-    svg("circle", { cx: 50, cy: 50, r, fill: "none", stroke: "#e6e9ed", "stroke-width": 11 }),
+    svg("circle", { cx: 50, cy: 50, r, fill: "none", stroke: "var(--border)", "stroke-width": 11 }),
     svg("circle", { cx: 50, cy: 50, r, fill: "none", stroke: cor, "stroke-width": 11, "stroke-linecap": "round", "stroke-dasharray": (c * v) / 100 + " " + c, transform: "rotate(-90 50 50)" }),
-    svg("text", { x: 50, y: 56, "text-anchor": "middle", "font-size": 19, "font-weight": 700, fill: "#1b1f23" }, [document.createTextNode(texto)]),
+    svg("text", { x: 50, y: 56, "text-anchor": "middle", "font-size": 19, "font-weight": 700, fill: "var(--text)" }, [document.createTextNode(texto)]),
   ]);
 }
 
@@ -756,10 +760,10 @@ function rosca(segs, centro) {
       return e;
     });
   return svg("svg", { viewBox: "0 0 200 200", class: "rosca" }, [
-    svg("circle", { cx: 100, cy: 100, r, fill: "none", stroke: "#eceff2", "stroke-width": 30 }),
+    svg("circle", { cx: 100, cy: 100, r, fill: "none", stroke: "var(--border)", "stroke-width": 30 }),
     ...fatias,
-    svg("text", { x: 100, y: 102, "text-anchor": "middle", "font-size": 30, "font-weight": 700, fill: "#1b1f23" }, [document.createTextNode(centro[0])]),
-    svg("text", { x: 100, y: 124, "text-anchor": "middle", "font-size": 12, fill: "#5f6b76" }, [document.createTextNode(centro[1])]),
+    svg("text", { x: 100, y: 102, "text-anchor": "middle", "font-size": 30, "font-weight": 700, fill: "var(--text)" }, [document.createTextNode(centro[0])]),
+    svg("text", { x: 100, y: 124, "text-anchor": "middle", "font-size": 12, fill: "var(--text2)" }, [document.createTextNode(centro[1])]),
   ]);
 }
 
