@@ -51,6 +51,12 @@ class Api(servidor: String, private val chave: String) {
 
     fun saude() { chamar("GET", "/api/health", leituraMs = 8000) }
 
+    /** Nomes das empresas (id -> nome), do mesmo /api/empresas do Gerenciador. */
+    fun empresas(): List<Pair<Int, String>> {
+        val arr = JSONArray(chamar("GET", "/api/empresas", leituraMs = 15000))
+        return (0 until arr.length()).map { val o = arr.getJSONObject(it); o.getInt("id") to o.optString("nome") }
+    }
+
     fun depositos(empresa: Int): List<Pair<String, String>> {
         val arr = JSONArray(chamar("GET", "/api/inventario/depositos?empresa_id=$empresa"))
         return (0 until arr.length()).map { val o = arr.getJSONObject(it); o.getString("codigo") to o.optString("descricao") }

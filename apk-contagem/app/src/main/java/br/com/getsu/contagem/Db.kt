@@ -94,15 +94,20 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "contagem.db", null, 2) {
             arrayOf(empresa.toString(), cod)
         ).use { c -> generateSequence { if (c.moveToNext()) c.getString(0) else null }.toList() }
 
-    /** Sugestoes enquanto digita: primeiro os codigos que comecam com o texto; depois (3+ letras) os que o contem na descricao. */
+    /**
+     * Sugestoes enquanto digita (busca parcial): 1) codigos que comecam com o texto; 2) codigos que o CONTEM em qualquer
+     * ponto, ignorando os pontos (digitar 3052 acha 30.010.3052; 30010 acha 30.010.xxxx), a partir de 2 caracteres;
+     * 3) descricao que o contem, a partir de 3.
+     */
     fun sugestoes(empresa: Int, texto: String, limite: Int): List<Sugestao> {
         val t = texto.trim()
         if (t.isEmpty()) return emptyList()
+        val semPonto = "INSTR(REPLACE(UPPER(cod), '.', ''), REPLACE(UPPER(?), '.', '')) > 0"
         return readableDatabase.rawQuery(
             "SELECT cod, MIN(descricao) FROM item WHERE empresa = ? AND " +
-                "(SUBSTR(UPPER(cod), 1, ?) = UPPER(?) OR (? >= 3 AND INSTR(UPPER(descricao), UPPER(?)) > 0)) " +
-                "GROUP BY cod ORDER BY CASE WHEN SUBSTR(UPPER(cod), 1, ?) = UPPER(?) THEN 0 ELSE 1 END, cod LIMIT $limite",
-            arrayOf(empresa.toString(), t.length.toString(), t, t.length.toString(), t, t.length.toString(), t)
+                "(SUBSTR(UPPER(cod), 1, ?) = UPPER(?) OR (LENGTH(?) >= 2 AND $semPonto) OR (LENGTH(?) >= 3 AND INSTR(UPPER(descricao), UPPER(?)) > 0)) " +
+                "GROUP BY cod ORDER BY CASE WHEN SUBSTR(UPPER(cod), 1, ?) = UPPER(?) THEN 0 WHEN $semPonto THEN 1 ELSE 2 END, cod LIMIT $limite",
+            arrayOf(empresa.toString(), t.length.toString(), t, t, t, t, t, t.length.toString(), t, t)
         ).use { c -> generateSequence { if (c.moveToNext()) Sugestao(c.getString(0), c.getString(1) ?: "") else null }.toList() }
     }
 

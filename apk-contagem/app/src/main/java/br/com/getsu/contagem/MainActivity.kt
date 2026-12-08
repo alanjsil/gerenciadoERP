@@ -149,6 +149,9 @@ class MainActivity : Activity() {
         val c = coluna()
         c.addView(titulo("Sessão"))
         val atual = store.sessao
+        if (store.servidor.isEmpty()) {
+            c.addView(faixa("Servidor não configurado. A TI deve configurar em \"Área da TI\".", Cor.aviso, Cor.avisoFundo))
+        }
 
         c.addView(rotulo("Seu nome"))
         val nome = campo("Nome do contador", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS)
@@ -156,80 +159,33 @@ class MainActivity : Activity() {
         c.addView(nome)
 
         c.addView(rotulo("Empresa"))
-        var srvRef: EditText? = null
-        var chvRef: EditText? = null
-        fun srvTexto() = srvRef?.text?.toString() ?: store.servidor
-        fun chvTexto() = chvRef?.text?.toString() ?: store.chave
         val spEmp = Spinner(this)
-        spEmp.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, empresas.map { "Empresa $it" })
+        spEmp.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, empresas.map { store.nomeEmpresa(it) })
         spEmp.setSelection(empresas.indexOf(atual?.empresa ?: store.empresaPadrao).coerceAtLeast(0))
         c.addView(spEmp, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
+        // Nomes das empresas: baixa em segundo plano ao abrir a tela (se o servidor ja esta definido) e refaz a lista
+        if (store.servidor.isNotEmpty()) Thread {
+            try {
+                store.salvarEmpresas(Api(store.servidor, store.chave).empresas())
+                runOnUiThread {
+                    val pos = spEmp.selectedItemPosition
+                    spEmp.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, empresas.map { store.nomeEmpresa(it) })
+                    spEmp.setSelection(pos)
+                }
+                // Depositos de todas as empresas, para a tela Lancar escolher mesmo sem rede
+                for (e in empresas) try { store.salvarDepositos(e, Api(store.servidor, store.chave).depositos(e)) } catch (x: Exception) { }
+            } catch (e: Exception) { /* sem rede: fica com o nome guardado ou "Empresa N" */ }
+        }.start()
 
-        c.addView(rotulo("Depósito (só da lista)"))
-        val spDep = Spinner(this, Spinner.MODE_DIALOG)
-        spDep.background = fundoArredondado(Cor.cartao, Cor.linha)
-        var codsDep: List<String> = emptyList()
-        fun carregarDepositos(selecionar: String? = null) {
-            val emp = empresas[spEmp.selectedItemPosition]
-            val lista = store.depositos(emp)
-            codsDep = lista.map { it.first }
-            val rotulos = listOf(if (lista.isEmpty()) "Sem depósitos: toque em Baixar depósitos" else "Selecione o depósito…") +
-                lista.map { if (it.second.isEmpty()) it.first else "${it.first} · ${it.second}" }
-            spDep.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, rotulos)
-            val idx = codsDep.indexOf(selecionar ?: "")
-            spDep.setSelection(if (idx >= 0) idx + 1 else 0)
-        }
-        carregarDepositos(atual?.deposito)
-        spEmp.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(p: android.widget.AdapterView<*>?, v: View?, pos: Int, id: Long) = carregarDepositos()
-            override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
-        }
-        c.addView(spDep, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
-        val msgDep = texto("", 13f, Cor.suave)
-        c.addView(botao("Baixar depósitos do servidor", principal = false) {
-            val end = srvTexto().trim()
-            if (end.isEmpty()) return@botao avisar("Servidor", "Informe o endereço do servidor abaixo antes.")
-            val emp = empresas[spEmp.selectedItemPosition]
-            msgDep.text = "Baixando…"
-            Thread {
-                var m: String
-                try {
-                    val l = Api(end, chvTexto()).depositos(emp)
-                    store.salvarDepositos(emp, l)
-                    m = "${l.size} depósitos da empresa $emp."
-                    runOnUiThread { carregarDepositos(codsDep.getOrNull(spDep.selectedItemPosition - 1)) }
-                } catch (e: ErroApi) { m = "Falha: ${e.message}" } catch (e: Exception) { m = "Falha: $e" }
-                runOnUiThread { msgDep.text = m }
-            }.start()
-        }.apply { (layoutParams as LinearLayout.LayoutParams).height = dp(46) })
-        c.addView(msgDep)
-
-        c.addView(rotulo("Número da contagem"))
-        val spNr = Spinner(this)
-        spNr.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("1ª contagem", "2ª contagem", "3ª contagem"))
-        spNr.setSelection((atual?.nr ?: 1) - 1)
-        c.addView(spNr, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
-
-        c.addView(rotulo("Servidor (endereço:porta)"))
-        val srv = campo("Ex.: 192.168.0.10:8000", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
-        srv.setText(store.servidor)
-        c.addView(srv)
-        srvRef = srv
-        c.addView(rotulo("Chave do app (se houver)"))
-        val chv = campo("Chave", InputType.TYPE_CLASS_TEXT)
-        chv.setText(store.chave)
-        c.addView(chv)
-        chvRef = chv
 
         c.addView(botao("Salvar sessão e contar") {
             val nomeNorm = nome.text.toString().trim().replace(Regex("\\s+"), " ").uppercase()
             val emp = empresas[spEmp.selectedItemPosition]
-            val d = codsDep.getOrNull(spDep.selectedItemPosition - 1) ?: ""
-            val nr = spNr.selectedItemPosition + 1
+            val d = if (atual != null && atual.empresa == emp) atual.deposito else ""  // trocar de empresa zera o deposito
+            val nr = atual?.nr ?: 1
             val erro = when {
                 nomeNorm.isEmpty() -> "Informe seu nome."
                 nomeNorm.length > 60 -> "Nome com mais de 60 caracteres."
-                d.isEmpty() -> "Escolha o depósito na lista."
                 else -> null
             }
             if (erro != null) return@botao avisar("Sessão incompleta", erro)
@@ -237,8 +193,6 @@ class MainActivity : Activity() {
             // Mantem o corredor aberto se nada da sessao mudou; qualquer mudanca exige ler o QR do corredor de novo
             val mesma = atual != null && atual.contador == nomeNorm && atual.empresa == emp && atual.deposito == d && atual.nr == nr
             val nova = Sessao(nomeNorm, emp, d, if (mesma) atual!!.corredor else "", nr, if (mesma) atual!!.fechado else false)
-            store.servidor = srv.text.toString()
-            store.chave = chv.text.toString()
             store.ultimoNome = nomeNorm
             store.empresaPadrao = emp
             store.sessao = nova
@@ -248,6 +202,8 @@ class MainActivity : Activity() {
             }
             mostrar(0)
         })
+        // Servidor e chave ficam atras do PIN da TI
+        c.addView(botao("Área da TI", principal = false) { acessoSupervisor() }.apply { (layoutParams as LinearLayout.LayoutParams).topMargin = dp(28) })
         return rolagem(c)
     }
 
@@ -268,13 +224,16 @@ class MainActivity : Activity() {
         val bNovo = botao("Iniciar novo corredor") { iniciarCorredor() }
         for (b in listOf(bFechar, bNovo)) {
             b.textSize = 15f
-            b.layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f).apply { topMargin = dp(6); marginEnd = dp(if (b === bFechar) 6 else 0) }
+            b.layoutParams = LinearLayout.LayoutParams(0, dp(58), 1f).apply { marginEnd = dp(if (b === bFechar) 10 else 0) }
         }
         bFechar.isEnabled = s.corredorAberto
         bFechar.alpha = if (s.corredorAberto) 1f else 0.4f
         linhaCor.addView(bFechar); linhaCor.addView(bNovo)
-        c.addView(linhaCor)
+        // A margem fica na linha (e nao nos botoes): dentro de uma linha horizontal ela cortava o fundo dos botoes
+        linhaCor.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) }
+        if (!s.corredorAberto) c.addView(linhaCor)
         if (!s.corredorAberto) {
+            c.addView(botoesDepositoContagem(s))
             c.addView(faixa(
                 if (s.corredor.isEmpty()) "Nenhum corredor aberto. Toque em \"Iniciar novo corredor\" e leia o QR da prateleira."
                 else "Corredor ${s.corredor} fechado. Para continuar, inicie um novo corredor.",
@@ -297,7 +256,7 @@ class MainActivity : Activity() {
             imeOptions = EditorInfo.IME_ACTION_NEXT
             background = fundoArredondado(Cor.cartao, Cor.linha)
             setPadding(dp(14), 0, dp(14), 0)
-            setAdapter(SugestaoAdapter(this@MainActivity) { texto -> db.sugestoes(s.empresa, texto, 12) })
+            setAdapter(SugestaoAdapter(this@MainActivity) { texto -> db.sugestoes(s.empresa, texto, 40) })
         }
         codigo.setTextColor(Cor.texto)
         val bTec = Button(this).apply {
@@ -440,9 +399,86 @@ class MainActivity : Activity() {
         }
         qtd.setOnEditorActionListener { _, _, _ -> confirmar(); true }
         c.addView(botao("Confirmar") { confirmar() })
+        c.addView(linhaCor)  // Fechar corredor / Iniciar novo corredor ficam abaixo de Confirmar
+        c.addView(botoesDepositoContagem(s))
 
         atualizarPendentes()
         return rolagem(c)
+    }
+
+    // ====================================================================================================
+    // Area do supervisor: servidor e chave atras de PIN (evita que alguem mude o IP sem querer)
+    // ====================================================================================================
+    /** PIN fixo do supervisor (protege servidor e chave contra troca sem querer; nao e' seguranca forte). */
+    private val pinSupervisor = "853330"
+
+    private fun acessoSupervisor() {
+        val caixa = coluna().apply { setPadding(dp(20), dp(8), dp(20), 0) }
+        val pin = campo("PIN", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD)
+        caixa.addView(pin)
+        AlertDialog.Builder(this).setTitle("Área da TI").setView(caixa)
+            .setPositiveButton("Entrar") { _, _ ->
+                if (pin.text.toString() == pinSupervisor) configurarConexao() else avisar("PIN", "PIN incorreto.")
+            }.setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun configurarConexao() {
+        val caixa = coluna().apply { setPadding(dp(20), dp(8), dp(20), 0) }
+        caixa.addView(rotulo("Servidor (endereço:porta)"))
+        val srv = campo("Ex.: 192.168.0.10:8000", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        srv.setText(store.servidor)
+        caixa.addView(srv)
+        caixa.addView(rotulo("Chave do app (se houver)"))
+        val chv = campo("Chave", InputType.TYPE_CLASS_TEXT)
+        chv.setText(store.chave)
+        caixa.addView(chv)
+        AlertDialog.Builder(this).setTitle("Servidor e chave").setView(ScrollView(this).apply { addView(caixa) })
+            .setPositiveButton("Salvar e testar") { _, _ ->
+                store.servidor = srv.text.toString()
+                store.chave = chv.text.toString()
+                val api = Api(store.servidor, store.chave)
+                Toast.makeText(this, "Testando o servidor…", Toast.LENGTH_SHORT).show()
+                Thread {
+                    val msg = try { api.saude(); "Servidor respondeu. Configuração salva." } catch (e: Exception) { "Salvo, mas o servidor não respondeu: ${e.message}" }
+                    runOnUiThread { avisar("Servidor", msg); if (abaAtual == 3) mostrar(3) }
+                }.start()
+            }.setNegativeButton("Cancelar", null).show()
+    }
+
+    /** Depósito e Contagem trocam-se aqui (e não na Sessão, que fica só para nome, empresa e servidor). */
+    private fun botoesDepositoContagem(s: Sessao): View {
+        val col = coluna().apply { setPadding(0, 0, 0, 0) }
+        val rotuloDep = store.depositos(s.empresa).firstOrNull { it.first == s.deposito }
+            ?.let { if (it.second.isEmpty()) it.first else "${it.first} · ${it.second}" } ?: s.deposito
+        col.addView(botao("Depósito: " + (if (s.deposito.isEmpty()) "escolher" else rotuloDep), principal = false) { escolherDeposito() })
+        col.addView(botao("Contagem: ${s.nr}ª", principal = false) { escolherContagem() })
+        return col
+    }
+
+    /** Muda um dado da sessão; qualquer mudança exige ler o QR do corredor de novo (mesma regra da Sessão). */
+    private fun trocarSessao(depositoNovo: String? = null, nrNovo: Int? = null) {
+        val s = store.sessao ?: return
+        store.sessao = Sessao(s.contador, s.empresa, depositoNovo ?: s.deposito, "", nrNovo ?: s.nr, false)
+        itemAtual = null; naoCad = false; descNaoCad = null
+        mostrar(0)
+    }
+
+    private fun escolherDeposito() {
+        val s = store.sessao ?: return
+        val lista = store.depositos(s.empresa)
+        if (lista.isEmpty()) return avisar("Depósitos", "Sem depósitos guardados. Abra a aba Sessão com o servidor ligado para baixá-los.")
+        val rotulos = lista.map { if (it.second.isEmpty()) it.first else "${it.first} · ${it.second}" }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Depósito").setItems(rotulos) { _, i ->
+            val novo = lista[i].first
+            if (novo != s.deposito) trocarSessao(depositoNovo = novo)
+        }.setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun escolherContagem() {
+        val s = store.sessao ?: return
+        AlertDialog.Builder(this).setTitle("Contagem").setItems(arrayOf("1ª contagem", "2ª contagem", "3ª contagem")) { _, i ->
+            if (i + 1 != s.nr) trocarSessao(nrNovo = i + 1)
+        }.setNegativeButton("Cancelar", null).show()
     }
 
     // ====================================================================================================
@@ -454,6 +490,7 @@ class MainActivity : Activity() {
 
     private fun iniciarCorredor() {
         val s = store.sessao ?: return
+        if (s.deposito.isEmpty()) return avisar("Depósito", "Escolha o depósito antes de iniciar o corredor.")
         if (s.corredorAberto) {
             return avisar("Corredor aberto", "Feche o corredor ${s.corredor} antes de iniciar outro. Fechar envia os lançamentos ao servidor.")
         }

@@ -67,6 +67,15 @@ class Store(ctx: Context) {
         p.edit().putString("depositos_$empresa", arr.toString()).apply()
     }
 
+    /** Nome de cada empresa, baixado da API e guardado para uso offline (sem nome, o app mostra "Empresa N"). */
+    fun nomeEmpresa(id: Int): String = p.getString("empresa_nome_$id", null)?.takeIf { it.isNotBlank() } ?: "Empresa $id"
+
+    fun salvarEmpresas(lista: List<Pair<Int, String>>) {
+        val e = p.edit()
+        for ((id, nome) in lista) e.putString("empresa_nome_$id", nome.trim())
+        e.apply()
+    }
+
     /** Teclado do campo de codigo: true = numerico (padrao: 99% dos codigos sao so numeros). */
     var tecladoNumerico: Boolean
         get() = p.getBoolean("teclado_num", true)
