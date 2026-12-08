@@ -7,15 +7,15 @@ Este arquivo orienta o Claude Code (claude.ai/code) ao trabalhar com o código d
 > `oracle_server.py` **continua na raiz** (outros apps, como o Painel de Metas, dependem dele) e é o ponto de entrada: `python oracle_server.py`
 > (o serviço NSSM e o `iniciar.bat` não mudam). `.env`, `data/`, `logs/`, `tests/`, `servico/` também ficam na raiz.
 >
-> | Antes | Agora |
-> |---|---|
+> | Antes                                                                                                                                       | Agora              |
+> | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
 > | `public/index.html`, `public/css/{gerenciador,ordens,apontamento,login-focco}.css`, `public/js/**` (menos mobile/etiquetas), `public/html/` | `web/gerenciador/` |
-> | `public/mobile.html`, `css/mobile.css`, `js/mobile.js` | `web/mobile/` |
-> | `public/ordens.html` | `web/ordens/` |
-> | `public/etiquetas.html`, `js/etiquetas.js` | `web/etiquetas/` |
-> | `inventario/` | `web/inventario/` |
-> | `tablet/` | `web/tablet/` |
-> | `public/vendor/`, `public/icons/`, `favicon.png`, `404.html` | `web/shared/` |
+> | `public/mobile.html`, `css/mobile.css`, `js/mobile.js`                                                                                      | `web/mobile/`      |
+> | `public/ordens.html`                                                                                                                        | `web/ordens/`      |
+> | `public/etiquetas.html`, `js/etiquetas.js`                                                                                                  | `web/etiquetas/`   |
+> | `inventario/`                                                                                                                               | `web/inventario/`  |
+> | `tablet/`                                                                                                                                   | `web/tablet/`      |
+> | `public/vendor/`, `public/icons/`, `favicon.png`, `404.html`                                                                                | `web/shared/`      |
 >
 > As URLs não mudaram (`/css/`, `/js/`, `/vendor/`, `/m`, `/tablet`, `/inventario`...): o servidor procura cada `/css/x` e `/js/x` nas pastas dos
 > apps (`_raizes_web` em `main.py`), então **nome de arquivo .css/.js deve ser único entre os apps**. CSS/JS que estavam inline nos HTMLs agora são
@@ -700,8 +700,8 @@ sobe um nível (`../main.py`).
   (Relatórios > Suprimentos): rotas `/api/estoque-analise/*`, painel
   `web/gerenciador/js/janelas/relatorios-estoque.js` (`window.RelatorioEstoque`), cache em memória por
   `(empresa_id, d0, d1)` e as regras de parado/excesso/compra evitável. **Sem senha** (decisão do
-  usuário) — diferente de `/api/fiscal/faturamento-mensal`. Desde 2026-12-07 a tela é lida por pergunta (abas *Quanto
-  tenho? / O que está sobrando? / Estou comprando demais?*, conclusão no topo, tabela *Itens para agir primeiro*, % ao lado
+  usuário) — diferente de `/api/fiscal/faturamento-mensal`. Desde 2026-12-07 a tela é lida por pergunta (abas _Quanto
+  tenho? / O que está sobrando? / Estou comprando demais?_, conclusão no topo, tabela _Itens para agir primeiro_, % ao lado
   dos valores); só o front mudou, as rotas não — detalhes na seção "Leitura da tela" do doc.
 - `Claude outputs/funcao-relatorio-extrato-item.md` documenta o relatório **Extrato de Item**
   (Relatórios > Perfil do Item, movido de Suprimentos em 2026-11-09): recria a tela "Consulta Extrato de Item(ns)" do ERP a partir de

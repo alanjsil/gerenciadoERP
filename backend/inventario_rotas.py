@@ -488,14 +488,16 @@ def registrar(app, *, rota_api, log_evento, db_cursor, obter_conexao_escrita) ->
                 raise HTTPException(status_code=404, detail="Item sem contagem neste depósito.")
             if linha[0] == 0:
                 raise HTTPException(status_code=409, detail="A 1ª e a 2ª contagem já conferem; não precisa aceitar.")
+            # Binds NOMEADOS: com posicionais, o oracledb conta cada repeticao de :n como um valor a mais (DPY-4009).
             cur.execute(
                 """MERGE INTO INV_ACEITE a
-                   USING (SELECT :1 e, :2 d, :3 i, :4 m FROM DUAL) x
+                   USING (SELECT :emp e, :dep d, :cod i, :masc m FROM DUAL) x
                       ON (a.COD_EMPRESA = x.e AND a.COD_DEPOSITO = x.d AND a.COD_ITEM = x.i AND a.MASCARA = x.m)
-                    WHEN MATCHED THEN UPDATE SET a.QTD = :5, a.MOTIVO = :6, a.DT_ACEITE = SYSTIMESTAMP
+                    WHEN MATCHED THEN UPDATE SET a.QTD = :qtd, a.MOTIVO = :motivo, a.DT_ACEITE = SYSTIMESTAMP
                     WHEN NOT MATCHED THEN INSERT (COD_EMPRESA, COD_DEPOSITO, COD_ITEM, MASCARA, QTD, MOTIVO)
-                                          VALUES (x.e, x.d, x.i, x.m, :5, :6)""",
-                chave + [corpo.qtd, (corpo.motivo or "").strip() or None])
+                                          VALUES (x.e, x.d, x.i, x.m, :qtd, :motivo)""",
+                {"emp": corpo.empresa, "dep": corpo.deposito, "cod": corpo.codItem, "masc": corpo.mascara,
+                 "qtd": corpo.qtd, "motivo": (corpo.motivo or "").strip() or None})
             conn.commit()
         except Exception:
             conn.rollback()
@@ -659,14 +661,19 @@ def registrar(app, *, rota_api, log_evento, db_cursor, obter_conexao_escrita) ->
                     ["empresa", "deposito", "itensErp", "valorErp", "avaliados", "iguais", "sobraVlr", "faltaVlr",
                      "valorErpAvaliado", "aguarda3", "aguarda3Vlr", "naoContados", "naoContadosVlr"])
                 div_erp = consulta(
+                    # Todo aceite manual entra (mesmo batendo com o ERP, para ficar visivel e revisavel) e nao e cortado pelo
+                    # limite de 500: o corte pega as maiores diferencas depois deles. A ordem final e por valor.
                     f"""SELECT * FROM (
-                         SELECT e.COD_EMPRESA, e.COD_DEPOSITO, e.COD_ITEM, e.MASCARA, e.SLD_ERP, e.QTD_FINAL, e.DIF_QTD,
-                                e.CUSTO, e.DIF_VLR, e.SITUACAO,
-                                (SELECT MAX(i.DESCRICAO) FROM INV_ITEM i
-                                  WHERE i.COD_EMPRESA = e.COD_EMPRESA AND i.COD_ITEM = e.COD_ITEM) DESCRICAO
-                           FROM VW_INV_ERP e
-                          WHERE e.{filtro} AND e.QTD_FINAL IS NOT NULL AND e.DIF_QTD <> 0
-                          ORDER BY ABS(e.DIF_VLR) DESC, ABS(e.DIF_QTD) DESC) WHERE ROWNUM <= 500""",
+                         SELECT * FROM (
+                           SELECT e.COD_EMPRESA, e.COD_DEPOSITO, e.COD_ITEM, e.MASCARA, e.SLD_ERP, e.QTD_FINAL, e.DIF_QTD,
+                                  e.CUSTO, e.DIF_VLR, e.SITUACAO,
+                                  (SELECT MAX(i.DESCRICAO) FROM INV_ITEM i
+                                    WHERE i.COD_EMPRESA = e.COD_EMPRESA AND i.COD_ITEM = e.COD_ITEM) DESCRICAO
+                             FROM VW_INV_ERP e
+                            WHERE e.{filtro} AND e.QTD_FINAL IS NOT NULL AND (e.DIF_QTD <> 0 OR e.SITUACAO = 'ACEITO')
+                            ORDER BY CASE WHEN e.SITUACAO = 'ACEITO' THEN 0 ELSE 1 END,
+                                     ABS(e.DIF_VLR) DESC, ABS(e.DIF_QTD) DESC) WHERE ROWNUM <= 500)
+                         ORDER BY ABS(DIF_VLR) DESC, ABS(DIF_QTD) DESC""",
                     ["empresa", "deposito", "codItem", "mascara", "sldErp", "qtdFinal", "difQtd", "custo", "difVlr",
                      "situacao", "descricao"])
                 nao_contados = consulta(
