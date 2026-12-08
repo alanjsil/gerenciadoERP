@@ -14,6 +14,7 @@ function el(tag, props, filhos) {
   for (const f of [].concat(filhos || [])) e.append(f);
   return e;
 }
+
 const fmt = (n) => (n === null || n === undefined ? "—" : Number(n).toLocaleString("pt-BR", { maximumFractionDigits: 3 }));
 const fmtR = (n) =>
   n === null || n === undefined
@@ -33,10 +34,37 @@ const empNome = (id) => {
   const e = ((dados && dados.empresas) || []).find((x) => x.id === id);
   return id + (e && e.nome ? " · " + e.nome : "");
 };
+// Filtro global de empresa (seletor no fim da barra de abas): vale para todas as tabelas e para as colunas da aba 1.
+const empFiltro = () => {
+  const v = $("filtroEmpresa").value;
+  return v === "" ? null : Number(v);
+};
+const daEmp = (lista) => {
+  const e = empFiltro();
+  return e === null ? lista || [] : (lista || []).filter((x) => x.empresa === e);
+};
+function montarFiltroEmpresa() {
+  const sel = $("filtroEmpresa");
+  const ids = [...new Set([...(dados.base || []), ...(dados.saldo || []), ...(dados.contagensPorEmpresa || []), ...(dados.porDeposito || [])].map((x) => x.empresa))].sort((a, b) => a - b);
+  const chave = ids.map((id) => id + empNome(id)).join(";");
+  if (sel.dataset.pronto === chave) return;
+  const atual = sel.value;
+  sel.replaceChildren(el("option", { value: "", textContent: "Todas" }), ...ids.map((id) => el("option", { value: String(id), textContent: empNome(id) })));
+  let salva = "";
+  try {
+    salva = localStorage.getItem("inv_empresa") || "";
+  } catch (e) {
+    /* sem storage */
+  }
+  const quer = atual || salva;
+  sel.value = ids.some((id) => String(id) === quer) ? quer : "";
+  sel.dataset.pronto = chave;
+}
 const depLabel = (emp, cod) => {
   const d = ((dados && dados.depositos) || []).find((x) => x.empresa === emp && x.codigo === String(cod));
   return cod + (d && d.descricao ? " · " + d.descricao : "");
 };
+
 function cartao(titulo, valor, info, medio, classe) {
   return el("div", { class: "cartao" }, [
     el("div", { class: "titulo", textContent: titulo }),
@@ -47,11 +75,14 @@ function cartao(titulo, valor, info, medio, classe) {
     el("div", { class: "info", textContent: info || "" }),
   ]);
 }
+
 const sinal = (n) => (n > 0 ? "pos" : n < 0 ? "neg" : "");
 const comSinal = (n) => (n > 0 ? "+" : "") + fmtR(n);
+
 function mensagem(alvo, tipo, texto) {
   alvo.replaceChildren(el("div", { class: "msg " + tipo, textContent: texto }));
 }
+
 function etiqueta(texto, tipo) {
   return el("span", { class: "etiqueta " + tipo, textContent: texto });
 }
@@ -59,10 +90,12 @@ function etiqueta(texto, tipo) {
 // ---- tabela com cabecalho clicavel (1o clique: crescente, 2o: decrescente, 3o: volta a ordem original) ----------
 // A ordem escolhida fica guardada por tabela e por coluna e sobrevive as atualizacoes automaticas do painel.
 const ordens = {};
+
 function textoCelula(c, l) {
   const v = c.valor(l);
   return v instanceof Node ? v.textContent : String(v ?? "");
 }
+
 function numeroDe(texto) {
   const n = parseFloat(
     String(texto)
@@ -72,6 +105,7 @@ function numeroDe(texto) {
   );
   return Number.isNaN(n) ? null : n;
 }
+
 function ordenar(linhas, col, dir) {
   const itens = linhas.map((l, i) => ({
     l,
@@ -196,6 +230,7 @@ async function atualizar() {
 }
 
 function desenhar() {
+  montarFiltroEmpresa();
   const base = dados.base;
   $("cartoesBase").replaceChildren(
     ...(base.length
@@ -211,6 +246,7 @@ function desenhar() {
   desenharResumoEmpresas();
 
   montarEmpresas();
+  montarBotoesExportar();
   desenharSaldo();
   desenharErp();
   desenharDivergencias();
@@ -230,7 +266,7 @@ function desenhar() {
       { titulo: "Qtd", valor: (l) => fmt(l.qtd), num: true },
       { titulo: "Lanç.", valor: (l) => l.lancamentos, num: true },
     ],
-    dados.naoCadastrados,
+    daEmp(dados.naoCadastrados),
     "Nenhum item não cadastrado.",
   );
 }
@@ -264,6 +300,7 @@ async function aceitarItem(l) {
     alert(e.message);
   }
 }
+
 async function desfazerAceite(l) {
   if (!confirm("Desfazer o aceite de " + l.codItem + "? O item volta a aguardar a 3ª contagem.")) return;
   try {
@@ -275,10 +312,15 @@ async function desfazerAceite(l) {
 }
 
 function desenharDivergencias() {
-  montarSeletorDep($("filtroDepDiv"), dados.divergencias);
+  montarSeletorDep($("filtroDepDiv"), daEmp(dados.divergencias));
   const t = $("filtroDiv").value.trim().toLowerCase();
   const dep = $("filtroDepDiv").value;
-  const linhas = dados.divergencias.filter((l) => (!dep || l.empresa + "|" + l.deposito === dep) && contem(l, t, ["codItem", "mascara", "descricao", "deposito"]));
+  const soPend = $("soPendentes").getAttribute("aria-pressed") === "true";
+  const linhas = daEmp(dados.divergencias).filter(
+    (l) => (!dep || l.empresa + "|" + l.deposito === dep) && (!soPend || l.situacao === "AGUARDA 3A") && contem(l, t, ["codItem", "mascara", "descricao", "deposito"]),
+  );
+  const pendentes = daEmp(dados.divergencias).filter((l) => l.situacao === "AGUARDA 3A").length;
+  $("infoDiv").textContent = "mostrando " + linhas.length + " de " + daEmp(dados.divergencias).length + " · " + pendentes + " aguardando 3ª";
   tabela(
     $("tabDivergencias"),
     [
@@ -324,13 +366,13 @@ function desenharDivergencias() {
       },
     ],
     linhas,
-    dados.divergencias.length ? "Nenhum resultado para o filtro." : "Nenhuma divergência até agora.",
+    daEmp(dados.divergencias).length ? (soPend && !pendentes ? "Nenhuma divergência pendente." : "Nenhum resultado para o filtro.") : "Nenhuma divergência até agora.",
   );
 }
 
 function desenharCorredores() {
   const t = $("filtroCor").value.trim().toLowerCase();
-  const linhas = dados.corredores.filter((l) => contem(l, t, ["corredor", "deposito", "contador"]));
+  const linhas = daEmp(dados.corredores).filter((l) => contem(l, t, ["corredor", "deposito", "contador"]));
   tabela(
     $("tabCorredores"),
     [
@@ -408,16 +450,19 @@ let modoAcuracidade = (() => {
 })();
 const geral = () => modoAcuracidade === "geral";
 const totalItens = (t) => (t.avaliados || 0) + (t.aguarda3 || 0) + (t.naoContados || 0);
+
 function acurItens(t) {
   const base = geral() ? totalItens(t) : t.avaliados;
   return base ? Math.round((10000 * t.iguais) / base) / 100 : null;
 }
+
 function acurValor(t) {
   // Geral: o valor ainda nao conferido (nao contados + aguardam 3a) conta como nao acurado, igual aos itens.
   const base = geral() ? t.valorErp : t.valorErpAvaliado;
   const erro = t.difAbsolutaVlr + (geral() ? (t.naoContadosVlr || 0) + (t.aguarda3Vlr || 0) : 0);
   return base ? Math.round(Math.max(0, 10000 * (1 - erro / base))) / 100 : null;
 }
+
 function seletorAcuracidade() {
   const botao = (modo, texto, dica) =>
     el("button", {
@@ -467,6 +512,7 @@ function cartoesErpEmpresa(t) {
 function desenharResumoEmpresas() {
   const ids = new Set();
   for (const lista of [dados.base, dados.contagensPorEmpresa, dados.saldo, dados.situacaoPorEmpresa]) (lista || []).forEach((x) => ids.add(x.empresa));
+  const filtro = empFiltro();
   const alvo = $("colunasEmpresas");
   if (!ids.size) {
     alvo.replaceChildren(el("div", { class: "msg aviso", textContent: "Nenhuma empresa com base, contagem ou saldo ainda. Use a aba Configurações." }));
@@ -474,6 +520,7 @@ function desenharResumoEmpresas() {
   }
   const nomes = { 1: "1ª contagem", 2: "2ª contagem", 3: "3ª contagem" };
   const colunas = [...ids]
+    .filter((id) => filtro === null || id === filtro)
     .sort((a, b) => a - b)
     .map((emp) => {
       const cs = [1, 2, 3].map((n) => (dados.contagensPorEmpresa || []).find((c) => c.empresa === emp && c.contagem === n) || { contagem: n, lancamentos: 0, itens: 0, pessoas: 0, ultimoEnvio: null });
@@ -545,11 +592,11 @@ function desenharErp() {
         "Comparação da contagem final (1ª = 2ª, ou a 3ª quando divergem) com o saldo congelado. Acuracidade por itens = itens iguais ÷ base. Acuracidade por valor = 1 − (sobras + faltas em módulo) ÷ valor da base. Base ‘Contados’ = só os itens avaliados (os que aguardam a 3ª e os não contados ficam de fora); base ‘Geral’ = o estoque todo (avaliados + aguardam a 3ª + não contados), então a acuracidade só chega perto do real quando a contagem termina.",
     }),
   );
-  tabela($("tabEmpresa"), [{ titulo: "Empresa", valor: (l) => empNome(l.empresa) }, ...COLUNAS_KPI], k.porEmpresa, "Sem dados.");
+  tabela($("tabEmpresa"), [{ titulo: "Empresa", valor: (l) => empNome(l.empresa) }, ...COLUNAS_KPI], k.porEmpresa, "Sem dados."); // sem filtro de empresa: e' a comparacao entre elas
   tabela(
     $("tabDeposito"),
     [{ titulo: "Empresa", valor: (l) => empNome(l.empresa) }, { titulo: "Depósito", valor: (l) => depLabel(l.empresa, l.deposito) }, ...COLUNAS_KPI],
-    [...dados.porDeposito].sort(cmpDep),
+    daEmp(dados.porDeposito).slice().sort(cmpDep),
     "Sem dados.",
   );
   desenharDifErp();
@@ -565,7 +612,7 @@ function desenharErp() {
       { titulo: "Custo", valor: (l) => fmtR(l.custo), num: true },
       { titulo: "Valor", valor: (l) => fmtR(l.valorErp), num: true },
     ],
-    dados.naoContados,
+    daEmp(dados.naoContados),
     "Nenhum item com saldo ficou sem contagem.",
   );
 }
@@ -573,15 +620,16 @@ function desenharErp() {
 function linhasDifErp() {
   const t = $("filtroErp").value.trim().toLowerCase();
   const dep = $("filtroDepErp").value;
-  return dados.divergenciasErp.filter((l) => (!dep || l.empresa + "|" + l.deposito === dep) && contem(l, t, ["codItem", "mascara", "descricao", "deposito"]));
+  return daEmp(dados.divergenciasErp).filter((l) => (!dep || l.empresa + "|" + l.deposito === dep) && contem(l, t, ["codItem", "mascara", "descricao", "deposito"]));
 }
+
 // Ordem natural dos depositos: por empresa e depois pelo numero (1, 3, 19, 22... e nao 1, 19, 22, 3).
 const cmpDep = (a, b) => a.empresa - b.empresa || String(a.deposito).localeCompare(String(b.deposito), "pt-BR", { numeric: true });
 // Seletor de deposito: os que tem saldo no ERP + os que aparecem nas linhas da propria tabela; o escolhido sobrevive
 // as atualizacoes automaticas do painel.
 function montarSeletorDep(sel, linhasExtras) {
   const vistos = new Map();
-  for (const d of [...(dados.porDeposito || []), ...(linhasExtras || [])]) vistos.set(d.empresa + "|" + d.deposito, { empresa: d.empresa, deposito: d.deposito });
+  for (const d of [...daEmp(dados.porDeposito), ...(linhasExtras || [])]) vistos.set(d.empresa + "|" + d.deposito, { empresa: d.empresa, deposito: d.deposito });
   const ordenados = [...vistos.values()].sort(cmpDep);
   const varias = new Set(ordenados.map((d) => d.empresa)).size > 1;
   const lista = ordenados.map((d) => ({ v: d.empresa + "|" + d.deposito, t: (varias ? empNome(d.empresa) + " · " : "") + depLabel(d.empresa, d.deposito) }));
@@ -592,10 +640,11 @@ function montarSeletorDep(sel, linhasExtras) {
   sel.value = lista.some((x) => x.v === atual) ? atual : "";
   sel.dataset.pronto = chave;
 }
+
 function desenharDifErp() {
-  montarSeletorDep($("filtroDepErp"), dados.divergenciasErp);
+  montarSeletorDep($("filtroDepErp"), daEmp(dados.divergenciasErp));
   const linhas = linhasDifErp();
-  $("infoErp").textContent = "mostrando " + linhas.length + " de " + dados.divergenciasErp.length + " (máx. 500, por valor)";
+  $("infoErp").textContent = "mostrando " + linhas.length + " de " + daEmp(dados.divergenciasErp).length + " (máx. 500, por valor)";
   tabela(
     $("tabDivErp"),
     [
@@ -623,8 +672,77 @@ function desenharDifErp() {
       },
     ],
     linhas,
-    dados.divergenciasErp.length ? "Nenhum resultado para o filtro." : "Nenhuma diferença contra o ERP até agora.",
+    daEmp(dados.divergenciasErp).length ? "Nenhum resultado para o filtro." : "Nenhuma diferença contra o ERP até agora.",
   );
+}
+
+// ---- exportacao completa (.xlsx por empresa, uma aba por deposito) ----------------------------------------------------
+const LARGURAS_EXPORTACAO = [8, 10, 16, 18, 42, 8, 16, 24, 11, 10, 10, 10, 11, 12, 10, 12, 12, 28];
+function nomeAba(texto, usados) {
+  let base =
+    String(texto)
+      .replace(/[\\/?*[\]:]/g, " ")
+      .trim()
+      .slice(0, 31) || "Aba";
+  let nome = base;
+  for (let i = 2; usados.has(nome.toLowerCase()); i++) nome = base.slice(0, 31 - String(i).length - 1) + " " + i;
+  usados.add(nome.toLowerCase());
+  return nome;
+}
+
+function abasDaExportacao(r) {
+  const idxStatus = r.cabecalho.indexOf("Status");
+  const idxDifVlr = r.cabecalho.indexOf("Diferença R$");
+  const porDep = new Map();
+  for (const l of r.linhas) {
+    const dep = String(l[1]);
+    if (!porDep.has(dep)) porDep.set(dep, []);
+    porDep.get(dep).push(l);
+  }
+  const deps = [...porDep.keys()].sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true }));
+  const STATUS = ["CERTO", "ERRADO", "AGUARDA 3A", "NAO CONTADO", "NAO CADASTRADO", "SEM SALDO ERP"];
+  const resumo = deps.map((dep) => {
+    const linhas = porDep.get(dep);
+    const conta = (s) => linhas.filter((l) => l[idxStatus] === s).length;
+    const dif = linhas.reduce((t, l) => t + (l[idxDifVlr] || 0), 0);
+    return [dep, depLabel(r.empresa, dep).replace(dep + " · ", ""), linhas.length, ...STATUS.map(conta), Math.round(dif * 100) / 100];
+  });
+  const total = resumo.reduce((t, l) => t.map((v, i) => (i < 2 ? v : (v || 0) + (l[i] || 0))), ["", "TOTAL", ...new Array(STATUS.length + 2).fill(0)]);
+  const usados = new Set(["resumo"]);
+  return [
+    { nome: "Resumo", cab: ["Depósito", "Descrição", "Itens", ...STATUS, "Diferença R$"], larg: [10, 30, 8, 10, 10, 12, 14, 16, 16, 14], linhas: [...resumo, total] },
+    ...deps.map((dep) => ({ nome: nomeAba(dep + " " + depLabel(r.empresa, dep).replace(dep + " · ", ""), usados), cab: r.cabecalho, larg: LARGURAS_EXPORTACAO, linhas: porDep.get(dep) })),
+  ];
+}
+
+async function baixarExportacao(empresa, botao) {
+  botao.disabled = true;
+  $("infoCompleto").textContent = "Gerando a lista da empresa " + empresa + "...";
+  try {
+    const r = await api("/api/inventario/exportar?empresa=" + empresa);
+    const blob = window.XlsxSimples.montar(abasDaExportacao(r));
+    const nome = "inventario-empresa-" + empresa + "-" + r.geradoEm.replace(/[-: ]/g, "").slice(0, 12) + ".xlsx";
+    const a = el("a", { href: URL.createObjectURL(blob), download: nome });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    $("infoCompleto").textContent = "Arquivo baixado: " + nome + " (" + fmt(r.linhas.length) + " linhas)";
+  } catch (e) {
+    $("infoCompleto").textContent = "Não foi possível baixar: " + e.message;
+  } finally {
+    botao.disabled = false;
+  }
+}
+
+function montarBotoesExportar() {
+  const ids = [...new Set([...(dados.base || []), ...(dados.saldo || []), ...(dados.contagensPorEmpresa || [])].map((x) => x.empresa))].sort((a, b) => a - b);
+  const alvo = $("botoesExportar");
+  if (alvo.dataset.pronto === ids.join(",")) return;
+  alvo.replaceChildren(
+    ...ids.map((id) => el("button", { type: "button", class: "principal", textContent: "Baixar Empresa " + empNome(id) + " (.xlsx)", onclick: (ev) => baixarExportacao(id, ev.currentTarget) })),
+  );
+  if (!ids.length) alvo.replaceChildren(el("span", { class: "info", textContent: "Nenhuma empresa com base ou saldo ainda." }));
+  alvo.dataset.pronto = ids.join(",");
 }
 
 function baixarCsvErp() {
@@ -662,12 +780,40 @@ function entrar() {
   $("login").textContent = "Entrando...";
   atualizar();
 }
+
 $("entrar").onclick = entrar;
 $("senha").onkeydown = (e) => {
   if (e.key === "Enter") entrar();
 };
 $("filtroDiv").oninput = () => dados && desenharDivergencias();
 $("filtroDepDiv").onchange = () => dados && desenharDivergencias();
+$("filtroEmpresa").onchange = () => {
+  try {
+    localStorage.setItem("inv_empresa", $("filtroEmpresa").value);
+  } catch (e) {
+    /* sem storage */
+  }
+  if (dados) desenhar();
+};
+{
+  // "So pendentes": esconde o que ja foi resolvido (decidido na 3a ou aceito); a escolha fica guardada no navegador.
+  const botao = $("soPendentes");
+  try {
+    botao.setAttribute("aria-pressed", localStorage.getItem("inv_so_pend") === "1" ? "true" : "false");
+  } catch (e) {
+    /* sem storage */
+  }
+  botao.onclick = () => {
+    const liga = botao.getAttribute("aria-pressed") !== "true";
+    botao.setAttribute("aria-pressed", String(liga));
+    try {
+      localStorage.setItem("inv_so_pend", liga ? "1" : "0");
+    } catch (e) {
+      /* sem storage */
+    }
+    if (dados) desenharDivergencias();
+  };
+}
 $("filtroErp").oninput = () => dados && dados.kpis && dados.kpis.total && desenharDifErp();
 $("filtroDepErp").onchange = () => dados && dados.kpis && dados.kpis.total && desenharDifErp();
 $("baixarErp").onclick = () => dados && baixarCsvErp();

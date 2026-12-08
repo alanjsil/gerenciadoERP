@@ -350,6 +350,63 @@ def calcular_kpis(linhas: list) -> dict:
         t[c] = round(t[c], 2)
     return {**t, "acuracidadeItens": acuracidade_itens, "acuracidadeValor": acuracidade_valor}
 
+CABECALHO_EXPORTACAO = ["Empresa", "Depósito", "Código", "Máscara", "Descrição", "Unidade", "Status", "Origem do resultado",
+                        "Saldo ERP", "1ª contagem", "2ª contagem", "3ª contagem", "Quantidade final", "Diferença (final − ERP)",
+                        "Custo", "Valor ERP", "Diferença R$", "Motivo do aceite"]
+
+def classificar_exportacao(situacao, dif_qtd, nao_cadastrado: bool, tem_saldo_congelado: bool):
+    """(status, origem) de uma linha da exportacao. Funcao pura (testavel).
+    Status: CERTO | ERRADO | AGUARDA 3A | NAO CONTADO | NAO CADASTRADO | SEM SALDO ERP (empresa sem saldo congelado)."""
+    origem = {"CONFERIDO": "1ª = 2ª", "DECIDIDO NA 3A": "3ª contagem", "ACEITO": "Aceito manual"}.get(situacao, "")
+    if nao_cadastrado:
+        return "NAO CADASTRADO", origem
+    if situacao == "NAO CONTADO":
+        return "NAO CONTADO", ""
+    if situacao == "AGUARDA 3A":
+        return "AGUARDA 3A", ""
+    if not tem_saldo_congelado:
+        return "SEM SALDO ERP", origem
+    return ("CERTO" if not dif_qtd else "ERRADO"), origem
+
+def _n(v):
+    return None if v is None else round(float(v), 4)
+
+def montar_linhas_exportacao(linhas: list, empresas_com_saldo: set) -> list:
+    """Linhas do SQL de exportacao -> linhas prontas para a planilha (mesma ordem de CABECALHO_EXPORTACAO). Pura (testavel).
+    Item NAO CONTADO (tem saldo no ERP e ninguem achou) vira quantidade final 0: a diferenca e' o saldo inteiro a baixar.
+    Item que ainda aguarda a 3a contagem fica sem quantidade final (pendente)."""
+    saida = []
+    for (emp, dep, cod, masc, desc, unid, nao_cad, sld, q1, q2, q3, final, dif, custo, vlr_erp, dif_vlr, sit, motivo) in linhas:
+        status, origem = classificar_exportacao(sit, dif, nao_cad == "S", emp in empresas_com_saldo)
+        if status == "NAO CONTADO":
+            origem = "Não encontrado (final 0)"
+            f_final, f_dif, f_dif_vlr = 0.0, -float(sld or 0), -float(vlr_erp or 0)
+        elif status in ("CERTO", "ERRADO", "SEM SALDO ERP") or (status == "NAO CADASTRADO" and final is not None):
+            f_final, f_dif, f_dif_vlr = _n(final), _n(dif), _n(dif_vlr)
+        else:
+            f_final = f_dif = f_dif_vlr = None
+        saida.append([emp, dep, cod, "" if masc == SEM_MASCARA else masc, desc or "", unid or "", status, origem,
+                      _n(sld), _n(q1), _n(q2), _n(q3), f_final, f_dif, _n(custo), _n(vlr_erp), f_dif_vlr, motivo or ""])
+    return saida
+
+SQL_EXPORTACAO = """
+SELECT e.COD_EMPRESA, e.COD_DEPOSITO, e.COD_ITEM, e.MASCARA,
+       NVL((SELECT MAX(i.DESCRICAO) FROM INV_ITEM i WHERE i.COD_EMPRESA = e.COD_EMPRESA AND i.COD_ITEM = e.COD_ITEM),
+           (SELECT MAX(c.DESC_DIGITADA) FROM INV_CONTAGEM c
+             WHERE c.COD_EMPRESA = e.COD_EMPRESA AND c.COD_ITEM = e.COD_ITEM AND c.NAO_CADASTRADO = 'S')) DESCRICAO,
+       (SELECT MAX(i.UNIDADE) FROM INV_ITEM i WHERE i.COD_EMPRESA = e.COD_EMPRESA AND i.COD_ITEM = e.COD_ITEM) UNIDADE,
+       CASE WHEN EXISTS (SELECT 1 FROM INV_CONTAGEM c
+                          WHERE c.COD_EMPRESA = e.COD_EMPRESA AND c.COD_DEPOSITO = e.COD_DEPOSITO AND c.COD_ITEM = e.COD_ITEM
+                            AND c.MASCARA = e.MASCARA AND c.NAO_CADASTRADO = 'S' AND c.CANCELADO = 'N')
+            THEN 'S' ELSE 'N' END NAO_CAD,
+       e.SLD_ERP, e.QTD_1, e.QTD_2, e.QTD_3, e.QTD_FINAL, e.DIF_QTD, e.CUSTO, e.VLR_ERP, e.DIF_VLR, e.SITUACAO,
+       (SELECT MAX(a.MOTIVO) FROM INV_ACEITE a
+         WHERE a.COD_EMPRESA = e.COD_EMPRESA AND a.COD_DEPOSITO = e.COD_DEPOSITO
+           AND a.COD_ITEM = e.COD_ITEM AND a.MASCARA = e.MASCARA) MOTIVO
+  FROM VW_INV_ERP e
+ WHERE e.COD_EMPRESA = :empresa AND NOT (e.SITUACAO = 'NAO CONTADO' AND e.SLD_ERP = 0)
+ ORDER BY e.COD_EMPRESA, TO_NUMBER(REGEXP_SUBSTR(e.COD_DEPOSITO, '^\\d+')), e.COD_DEPOSITO, e.COD_ITEM, e.MASCARA"""
+
 def registrar(app, *, rota_api, log_evento, db_cursor, obter_conexao_escrita) -> None:
 
     @app.get("/api/inventario/depositos")
@@ -467,6 +524,27 @@ def registrar(app, *, rota_api, log_evento, db_cursor, obter_conexao_escrita) ->
                                 "semCusto": sum(1 for k in itens_saldo if k not in custo)}
         log_evento(f"Inventario: saldo do ERP congelado {resumo}", ip="servidor")
         return {"ok": True, "saldoPorEmpresa": resumo}
+
+    @app.get("/api/inventario/exportar")
+    @rota_api
+    def inventario_exportar(empresa: int, x_senha_inventario: str | None = Header(default=None)):
+        """Lista COMPLETA de uma empresa para lancar no ERP, sem o limite de linhas do painel: certos, errados, aguardando
+        3a, aceitos, nao contados (com saldo, final 0) e nao cadastrados. O navegador monta o .xlsx (uma aba por deposito)."""
+        exigir_senha_responsavel(x_senha_inventario)
+        if empresa not in EMPRESAS_PERMITIDAS:
+            raise HTTPException(status_code=400, detail="Empresa inválida.")
+        conn = obter_conexao_escrita()
+        try:
+            conn.call_timeout = 120000
+            cur = conn.cursor()
+            cur.execute(SQL_EXPORTACAO, {"empresa": empresa})
+            linhas = cur.fetchall()
+            cur.execute("SELECT COUNT(*) FROM INV_SALDO WHERE COD_EMPRESA = :1", [empresa])
+            com_saldo = {empresa} if cur.fetchone()[0] else set()
+        finally:
+            conn.close()
+        return {"empresa": empresa, "geradoEm": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                "cabecalho": CABECALHO_EXPORTACAO, "linhas": montar_linhas_exportacao(linhas, com_saldo)}
 
     @app.post("/api/inventario/aceite")
     @rota_api

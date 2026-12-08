@@ -533,3 +533,42 @@ def test_painel_exige_senha_do_responsavel(monkeypatch):
 def test_pagina_inventario_serve_o_html():
     from pathlib import Path
     assert (Path(inv.__file__).resolve().parent.parent / "web" / "inventario" / "index.html").exists()
+
+
+# ---- exportacao completa (CSV para lancar no ERP) --------------------------------------------------------------------
+def test_classificar_exportacao_status():
+    from inventario_rotas import classificar_exportacao as c
+    assert c("CONFERIDO", 0, False, True) == ("CERTO", "1ª = 2ª")
+    assert c("CONFERIDO", 3, False, True) == ("ERRADO", "1ª = 2ª")
+    assert c("DECIDIDO NA 3A", -2, False, True) == ("ERRADO", "3ª contagem")
+    assert c("ACEITO", 0, False, True) == ("CERTO", "Aceito manual")
+    assert c("AGUARDA 3A", None, False, True) == ("AGUARDA 3A", "")
+    assert c("NAO CONTADO", None, False, True) == ("NAO CONTADO", "")
+    assert c("CONFERIDO", 0, True, True)[0] == "NAO CADASTRADO"  # item fora da base: o status manda
+    assert c("CONFERIDO", 0, False, False)[0] == "SEM SALDO ERP"  # empresa sem saldo congelado: nao julga certo/errado
+
+
+def test_montar_linhas_exportacao():
+    from inventario_rotas import CABECALHO_EXPORTACAO, montar_linhas_exportacao
+    # (emp, dep, cod, masc, desc, unid, nao_cad, sld, q1, q2, q3, final, dif, custo, vlr_erp, dif_vlr, situacao, motivo)
+    linhas = [
+        (1, "1", "A", "-", "Item A", "UN", "N", 10, 10, 10, None, 10, 0, 1.5, 15, 0, "CONFERIDO", None),
+        (1, "1", "B", "-", "Item B", "UN", "N", 4, 5, 3, None, None, None, 2.25, 9, None, "AGUARDA 3A", None),
+        (1, "19", "C", "M1", "Item C", "UN", "N", 7, None, None, None, None, None, 2, 14, None, "NAO CONTADO", None),
+        (1, "19", "D", "-", "Digitado", None, "S", 0, 5, 5, None, 5, 5, 0, 0, 0, "CONFERIDO", None),
+        (1, "19", "E", "-", "Item E", "UN", "N", 8, 8, 9, None, 9, 1, 1.1, 8.8, 1.1, "ACEITO", "contei de novo"),
+    ]
+    tab = montar_linhas_exportacao(linhas, {1})
+    assert len(tab) == 5 and all(len(l) == len(CABECALHO_EXPORTACAO) for l in tab)
+    por_cod = {l[2]: dict(zip(CABECALHO_EXPORTACAO, l)) for l in tab}
+    a = por_cod["A"]
+    assert a["Status"] == "CERTO" and a["Quantidade final"] == 10 and a["Custo"] == 1.5 and a["Máscara"] == ""
+    b = por_cod["B"]
+    assert b["Status"] == "AGUARDA 3A" and b["Quantidade final"] is None and b["Diferença (final − ERP)"] is None  # pendente
+    c = por_cod["C"]  # nao contado = nao encontrado: final 0, a diferenca e' o saldo inteiro (qtd e R$)
+    assert c["Status"] == "NAO CONTADO" and c["Máscara"] == "M1" and c["Quantidade final"] == 0
+    assert c["Diferença (final − ERP)"] == -7 and c["Diferença R$"] == -14
+    d = por_cod["D"]
+    assert d["Status"] == "NAO CADASTRADO" and d["Quantidade final"] == 5
+    e = por_cod["E"]
+    assert e["Origem do resultado"] == "Aceito manual" and e["Motivo do aceite"] == "contei de novo"

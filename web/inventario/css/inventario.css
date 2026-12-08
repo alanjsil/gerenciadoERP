@@ -361,3 +361,32 @@ button.sec {
   background: var(--primaria);
   color: #fff;
 }
+button.alterna[aria-pressed="true"] {
+  background: var(--primaria);
+  color: #fff;
+  border-color: var(--primaria);
+}
+#cartoesBase,
+#cartoesSaldo {
+  margin-top: 12px;
+}
+.abas .filtro-emp {
+  margin-left: auto;
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--suave);
+}
+.abas .filtro-emp select {
+  padding: 6px 10px;
+  border: 1px solid var(--primaria);
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--primaria);
+  background: #fff;
+  max-width: 260px;
+}

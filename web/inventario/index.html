@@ -31,6 +31,12 @@
         <button data-aba="m3">Não cadastrados</button>
         <button data-aba="m4">Não contados</button>
         <button data-aba="m5">Configurações</button>
+        <label class="filtro-emp" title="Vale para todas as abas">
+          Empresa
+          <select id="filtroEmpresa">
+            <option value="">Todas</option>
+          </select>
+        </label>
       </nav>
 
       <section class="aba" id="m1">
@@ -69,6 +75,8 @@
           <select id="filtroDepDiv" title="Mostra só as divergências de um depósito" style="padding: 7px 10px; border: 1px solid var(--linha); border-radius: 6px; font-size: 14px; max-width: 280px">
             <option value="">Todos os depósitos</option>
           </select>
+          <button type="button" class="sec alterna" id="soPendentes" aria-pressed="false" title="Esconde os itens já decididos na 3ª ou aceitos manualmente">Só pendentes</button>
+          <span class="info" id="infoDiv" style="color: var(--suave); font-size: 13px"></span>
         </div>
         <div class="tabela" id="tabDivergencias"></div>
 
@@ -87,8 +95,21 @@
       </section>
 
       <section class="aba" id="m5" hidden>
+        <h2>Exportar resultado completo</h2>
+        <div class="cartao">
+          <div class="titulo">Lista completa para lançar no ERP (Excel)</div>
+          <div class="info">
+            Um arquivo <strong>.xlsx por empresa</strong>, com uma <strong>aba por depósito</strong> e uma aba <strong>Resumo</strong>. Traz <strong>todos</strong> os itens, sem limite de linhas:
+            certos, errados, aguardando 3ª, aceitos manualmente, não contados e não cadastrados. A coluna <strong>Status</strong> permite filtrar. Item <strong>não contado</strong> sai com quantidade
+            final <strong>0</strong> (não foi encontrado) e a diferença é o saldo inteiro; item que aguarda a 3ª fica sem quantidade final.
+          </div>
+          <div class="acoes">
+            <span id="botoesExportar" class="acoes" style="margin: 0"></span>
+            <span class="info" id="infoCompleto"></span>
+          </div>
+        </div>
+
         <h2>Base de itens (enviada aos celulares)</h2>
-        <div class="grade" id="cartoesBase"></div>
         <div class="cartao" style="margin-top: 12px">
           <div class="titulo">Carregar do ERP</div>
           <div class="info">
@@ -102,9 +123,9 @@
           </div>
           <div id="msgBase"></div>
         </div>
+        <div class="grade" id="cartoesBase"></div>
 
         <h2>Saldo e custo do ERP (retrato para comparar)</h2>
-        <div class="grade" id="cartoesSaldo"></div>
         <div class="cartao" style="margin-top: 12px">
           <div class="titulo">Congelar saldo do ERP</div>
           <div class="info">
@@ -118,9 +139,11 @@
           </div>
           <div id="msgSaldo"></div>
         </div>
+        <div class="grade" id="cartoesSaldo"></div>
       </section>
     </main>
 
+    <script src="/js/xlsx-simples.js"></script>
     <script src="/js/inventario.js"></script>
   </body>
 </html>
