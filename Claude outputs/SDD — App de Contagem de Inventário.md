@@ -1,11 +1,11 @@
 # SDD — App de Contagem de Inventário
 
-| Campo       | Valor                                         |
-| ----------- | --------------------------------------------- |
-| Versão      | 0.4 (aceite manual, saldo do ERP, exportação xlsx) |
-| Data        | 07/12/2026                                    |
-| Responsável | Alan                                          |
-| Status      | Painel e APK implementados; em validação      |
+| Campo       | Valor                                                                                 |
+| ----------- | ------------------------------------------------------------------------------------- |
+| Versão      | 0.5 (aceite manual, saldo do ERP, exportação xlsx; histórico de inventários proposto) |
+| Data        | 07/12/2026                                                                            |
+| Responsável | Alan                                                                                  |
+| Status      | Painel e APK implementados; em validação                                              |
 
 Legenda de status das decisões: **[DEFINIDO]** confirmado pelo responsável · **[PROPOSTO]** sugerido, aguardando validação · **[ABERTO]** precisa de definição.
 
@@ -92,7 +92,7 @@ A empresa fará inventário geral (duas empresas, todos os depósitos) nos dias 
 
 ### 6.5 Painel do responsável (`/inventario`)
 
-- **RF22** Página `/inventario` no Gerenciador (como `/ordens` e `/tablet`), protegida pela senha do responsável (`INVENTARIO_SENHA`; sem ela as rotas do responsável respondem 503), atualizada sozinha a cada 10 s (com opção de pausar). Tem **cinco abas**: **Andamento e resultado** (uma coluna por empresa: andamento 1ª/2ª/3ª, situação da conferência — conferidos, aguardam 3ª, decididos na 3ª, aceitos sem 3ª — e resultado contra o ERP; progresso por corredor e pessoa), **Por empresa e depósito** (comparativo por empresa, Diferenças contra o ERP, Divergências 1ª × 2ª e resumo por depósito), **Não cadastrados**, **Não contados** (itens com saldo no ERP e sem contagem) e **Configurações** (exportação, gerar base, congelar saldo). Há um filtro global de **empresa** ao lado das abas (guardado no navegador; não afeta a tabela "Por empresa", que compara as empresas) e filtros de **depósito** em ordem numérica nas Diferenças e nas Divergências. **[DEFINIDO]**
+- **RF22** Página `/inventario` no Gerenciador (como `/ordens` e `/tablet`), protegida pela senha do responsável (`INVENTARIO_SENHA`; sem ela as rotas do responsável respondem 503), atualizada sozinha a cada 10 s (com opção de pausar). Tem **seis abas**: **Andamento e resultado** (uma coluna por empresa: andamento 1ª/2ª/3ª, situação da conferência — conferidos, aguardam 3ª, decididos na 3ª, aceitos sem 3ª — e resultado contra o ERP; progresso por corredor e pessoa), **Por empresa e depósito** (comparativo por empresa, Diferenças contra o ERP, Divergências 1ª × 2ª e resumo por depósito), **Não cadastrados**, **Não contados** (itens com saldo no ERP e sem contagem) **Configurações** (exportação, gerar base, congelar saldo) e **Dashboard** (cartões de acuracidade por itens e por valor, ajuste líquido, sobras e faltas; situação dos itens; andamento, acuracidade por itens e por valor e ajuste em R$ por depósito, em barras; Top 10 itens com maior diferença em R$; alternância Geral/Contados; respeita o filtro de empresa; todos os depósitos aparecem nos gráficos, inclusive os ainda sem contagem; calculado no navegador com os dados do `/api/inventario/painel`). Há um filtro global de **empresa** ao lado das abas (guardado no navegador; não afeta a tabela "Por empresa", que compara as empresas) e filtros de **depósito** em ordem numérica nas Diferenças e nas Divergências. **[DEFINIDO]**
 - Os resultados ficam atrás da senha para não chegarem a quem conta (RN01/RN02).
 
 ### 6.6 Conferência (responsável)
@@ -104,20 +104,59 @@ A empresa fará inventário geral (duas empresas, todos os depósitos) nos dias 
 - **RF21** Exportar o resultado para lançamento no ERP: **.xlsx por empresa** (`GET /api/inventario/exportar?empresa=`), com uma aba por depósito (ordem numérica) e uma aba **Resumo**, todos os itens sem limite, coluna **Status** (CERTO, ERRADO, AGUARDA 3A, NAO CONTADO, NAO CADASTRADO, SEM SALDO ERP) com cores, formatos numéricos e de R$, sem linhas de grade e com borda fina. **Item não contado sai com quantidade final 0** (diferença = −saldo); item aguardando a 3ª sai sem quantidade final; item sem saldo e sem contagem fica fora. Também há CSV (`;`, UTF-8 com BOM) das diferenças contra o ERP, respeitando os filtros.
 - **RF23** **Aceite manual:** o responsável pode fechar uma divergência 1ª × 2ª informando a quantidade final e um motivo, sem fazer a 3ª contagem (`POST /api/inventario/aceite`; 404 se o item não tem contagem, 409 se 1ª = 2ª). É reversível (`/aceite/desfazer`, o item volta a "Aguarda 3ª"). O item aceito entra nas Diferenças contra o ERP e a tela tem o botão **Só pendentes**. **[DEFINIDO]**
 
+### 6.7 Histórico de inventários (v0.5, **[PROPOSTO]**, ainda não implementado)
+
+Motivação: hoje as tabelas `INV_CONTAGEM`, `INV_SALDO`, `INV_ACEITE` e as views `VW_INV_*` não guardam a que inventário cada linha pertence; assumem **um único inventário em andamento**. Para começar o próximo é preciso limpar tudo, e o resultado do anterior se perde. Cada inventário pode durar vários dias (o de 12/2026, por exemplo, vai de 19 a 23), então o histórico precisa de **referência** e de **período**.
+
+- **RF24** Botão **Encerrar inventário** no painel (senha do responsável, com confirmação), que **fotografa** o resultado final na tabela `INV_HISTORICO` e guarda a cópia do `.xlsx` exportado. Gravação numa só transação; a limpeza das tabelas de trabalho é um passo **separado e opcional**.
+- **RF25** Cada fechamento registra: `ID_INVENTARIO`, `REFERENCIA` (ex.: `2026-12`), `DT_INICIO` e `DT_FIM` (sugeridas pela primeira e pela última contagem, ajustáveis pelo responsável), `COD_EMPRESA`, `ENCERRADO_POR`, `DT_ENCERRAMENTO`. Uma referência por empresa não se repete.
+- **RF26** Uma linha por empresa + depósito + item + máscara, com as mesmas colunas da exportação (a origem é `VW_INV_ERP`): saldo do ERP, 1ª, 2ª e 3ª contagem, quantidade final, diferença em quantidade, custo, valor do ERP, diferença em R$, situação e motivo do aceite. O custo e o saldo ficam **congelados na data do fechamento**: o histórico não muda se o ERP mudar depois.
+- **RF27** Tela de histórico no painel: lista de inventários (referência, período, acurácia por itens e por valor, total de diferença em R$) e consulta por referência, empresa e depósito. Permite comparar inventários (valor de divergência, itens que divergem sempre).
+- **RN11** Inventário encerrado é **somente leitura**; não se edita nem reabre. Correção, se houver, entra como novo registro justificado.
+
+Esboço do modelo (a fonte única continuará sendo o `schema.sql`; quando implementado, entra também em `migration.sql`):
+
+```sql
+CREATE TABLE MAZI_CONSUMO.INV_FECHAMENTO (
+  ID_INVENTARIO   NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  REFERENCIA      VARCHAR2(20)  NOT NULL,          -- ex.: 2026-12
+  COD_EMPRESA     NUMBER(4)     NOT NULL,
+  DT_INICIO       DATE          NOT NULL,
+  DT_FIM          DATE          NOT NULL,
+  ENCERRADO_POR   VARCHAR2(60),
+  DT_ENCERRAMENTO TIMESTAMP     DEFAULT SYSTIMESTAMP NOT NULL,
+  CONSTRAINT UQ_INV_FECH UNIQUE (REFERENCIA, COD_EMPRESA)
+);
+CREATE TABLE MAZI_CONSUMO.INV_HISTORICO (
+  ID_INVENTARIO NUMBER NOT NULL REFERENCES MAZI_CONSUMO.INV_FECHAMENTO,
+  COD_DEPOSITO VARCHAR2(10) NOT NULL, COD_ITEM VARCHAR2(30) NOT NULL, MASCARA VARCHAR2(100) DEFAULT '-' NOT NULL,
+  SLD_ERP NUMBER(15,3), QTD_1 NUMBER(15,3), QTD_2 NUMBER(15,3), QTD_3 NUMBER(15,3),
+  QTD_FINAL NUMBER(15,3), DIF_QTD NUMBER(15,3), CUSTO NUMBER(15,4), VLR_ERP NUMBER(18,2), DIF_VLR NUMBER(18,2),
+  SITUACAO VARCHAR2(20), MOTIVO VARCHAR2(200),
+  CONSTRAINT PK_INV_HIST PRIMARY KEY (ID_INVENTARIO, COD_DEPOSITO, COD_ITEM, MASCARA)
+);
+```
+
+Rotas previstas (senha do responsável): `POST /api/inventario/encerrar` (`{referencia, dtInicio, dtFim}`), `GET /api/inventario/historico` e `GET /api/inventario/historico/{id}`. O `.xlsx` da cópia fica em `data/inventario/<referencia>/`.
+
+**Alternativa descartada por ora:** coluna `ID_INVENTARIO` em todas as tabelas, com as views filtrando o inventário ativo. Não precisa copiar dados, mas mexe em schema, views, rotas, painel e APK (o app teria que saber qual inventário está aberto); só vale se dois inventários rodarem ao mesmo tempo.
+
+Cuidados: antes do primeiro fechamento limpar os dados de teste de `INV_CONTAGEM` e aplicar `migration.sql` em produção; o fechamento é gravação grande, então pede confirmação.
+
 ## 7. Regras de negócio
 
-| #    | Regra                                                                                                                                        | Status   |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| RN01 | Contagem cega: contador não vê saldo do sistema                                                                                              | DEFINIDO |
-| RN02 | 2ª contagem é independente: o contador não vê a 1ª                                                                                           | DEFINIDO |
-| RN03 | 3ª contagem ocorre somente nos itens divergentes entre 1ª e 2ª                                                                               | DEFINIDO |
-| RN04 | Unidade de contagem = empresa + depósito + corredor + SKU + máscara (`-` quando o item não é configurável)                                   | DEFINIDO |
-| RN05 | Comparação principal em nível depósito + SKU + máscara; corredor é apenas detalhamento                                                       | DEFINIDO |
-| RN06 | Na 2ª contagem, as equipes trocam de corredor em relação à 1ª                                                                                | DEFINIDO |
-| RN07 | Tolerância zero: qualquer diferença ≠ 0 entre 1ª e 2ª vai para a 3ª contagem                                                                 | DEFINIDO |
+| #    | Regra                                                                                                                                                                                      | Status   |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
+| RN01 | Contagem cega: contador não vê saldo do sistema                                                                                                                                            | DEFINIDO |
+| RN02 | 2ª contagem é independente: o contador não vê a 1ª                                                                                                                                         | DEFINIDO |
+| RN03 | 3ª contagem ocorre somente nos itens divergentes entre 1ª e 2ª                                                                                                                             | DEFINIDO |
+| RN04 | Unidade de contagem = empresa + depósito + corredor + SKU + máscara (`-` quando o item não é configurável)                                                                                 | DEFINIDO |
+| RN05 | Comparação principal em nível depósito + SKU + máscara; corredor é apenas detalhamento                                                                                                     | DEFINIDO |
+| RN06 | Na 2ª contagem, as equipes trocam de corredor em relação à 1ª                                                                                                                              | DEFINIDO |
+| RN07 | Tolerância zero: qualquer diferença ≠ 0 entre 1ª e 2ª vai para a 3ª contagem                                                                                                               | DEFINIDO |
 | RN08 | O app serve para contagem e conferência; **ajuste no ERP não está validado** e fica fora da v1 (a alçada será definida se/quando ele entrar). A exportação xlsx serve ao lançamento manual | ADIADO   |
-| RN10 | O aceite manual (RF23) vale por cima da 3ª contagem; se a 1ª passar a bater com a 2ª, o aceite deixa de ter efeito | DEFINIDO |
-| RN09 | Contar sempre na unidade do cadastro; o app exibe a unidade e o contador converte antes de digitar. Sem fator de conversão                   | DEFINIDO |
+| RN10 | O aceite manual (RF23) vale por cima da 3ª contagem; se a 1ª passar a bater com a 2ª, o aceite deixa de ter efeito                                                                         | DEFINIDO |
+| RN09 | Contar sempre na unidade do cadastro; o app exibe a unidade e o contador converte antes de digitar. Sem fator de conversão                                                                 | DEFINIDO |
 
 ## 8. Arquitetura
 
@@ -210,9 +249,9 @@ Implementação em `schema.sql`: `VW_INV_TOTAL`, `VW_INV_COMPARACAO`, `VW_INV_DI
 
 ### 9.3 SQLite (celular)
 
-| Tabela       | Campos principais                                                                                                                    |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `item`       | cod_empresa, cod_item, mascara, descricao, unidade                                                                                   |
+| Tabela       | Campos principais                                                                                                                                                                                 |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `item`       | cod_empresa, cod_item, mascara, descricao, unidade                                                                                                                                                |
 | `lancamento` | id_local (PK), cod_empresa, cod_deposito, corredor, cod_item, mascara, qtd, nr_contagem, contador, cancelado, dt_registro, nao_cad, descricao, sync (0 pendente / 1 enviado / 2 recusado), motivo |
 
 ## 10. Fluxo de telas
@@ -273,3 +312,4 @@ Ainda abertas:
 3. ~~Item configurável (com máscara)~~ resolvido na v0.3: a chave de contagem inclui a máscara.
 4. A 3ª contagem precisa cobrir todos os corredores onde o item aparece, pois o total da 3ª é por depósito + SKU.
 5. Quem faz a revisão dos itens não cadastrados e como tratar no ERP.
+6. Histórico de inventários (6.7): aprovar a proposta (fotografar ao encerrar × coluna `ID_INVENTARIO`) e definir se a limpeza das tabelas de trabalho é automática ou manual.

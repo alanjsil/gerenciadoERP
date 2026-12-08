@@ -390,3 +390,251 @@ button.alterna[aria-pressed="true"] {
   background: #fff;
   max-width: 260px;
 }
+
+/* ---- Dashboard ---- */
+.dash-cab {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 8px 0 4px;
+}
+.dash-cab h2 {
+  margin: 0;
+}
+.dash-grade {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(520px, 1fr));
+  gap: 14px;
+  margin-top: 12px;
+  align-items: start;
+}
+.dash-painel {
+  background: var(--cartao);
+  border: 1px solid var(--linha);
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+.dash-painel h3 {
+  margin: 0 0 2px;
+  font-size: 14px;
+}
+.dash-painel .sub {
+  color: var(--suave);
+  font-size: 12px;
+  margin-bottom: 10px;
+}
+.dash-painel.largo {
+  grid-column: 1 / -1;
+}
+.barra-linha {
+  display: grid;
+  grid-template-columns: minmax(120px, 210px) 1fr minmax(90px, auto);
+  gap: 10px;
+  align-items: center;
+  padding: 3px 0;
+  font-size: 13px;
+}
+.barra-linha .rot {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.barra-linha .val {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.barra {
+  display: flex;
+  height: 16px;
+  background: #eceff2;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.barra > i {
+  display: block;
+  height: 100%;
+}
+.c-ok {
+  background: #43a047;
+}
+.c-erro {
+  background: #e53935;
+}
+.c-aviso {
+  background: #f9a825;
+}
+.c-nc {
+  background: #90a4ae;
+}
+.c-prim {
+  background: var(--primaria);
+}
+.barra.centro {
+  position: relative;
+}
+.legenda {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--suave);
+  margin: 8px 0 0;
+}
+.legenda i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin-right: 5px;
+  vertical-align: -1px;
+}
+.dash-vazio {
+  color: var(--suave);
+  font-size: 13px;
+  padding: 8px 0;
+}
+.dash-painel .tabela {
+  overflow-x: auto;
+}
+
+/* Dashboard: KPIs com icone, aneis e rosca */
+.dash-cab h2 i {
+  color: var(--primaria);
+  margin-right: 4px;
+}
+.dash-painel h3 i {
+  color: var(--primaria);
+  margin-right: 4px;
+}
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+.kpi {
+  --cor: var(--primaria);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: var(--cartao);
+  border: 1px solid var(--linha);
+  border-left: 5px solid var(--cor);
+  border-radius: 10px;
+  padding: 14px 16px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+.kpi-icone {
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  color: var(--cor);
+  background: color-mix(in srgb, var(--cor) 14%, #fff);
+}
+.kpi-corpo {
+  flex: 1;
+  min-width: 0;
+}
+.kpi-titulo {
+  color: var(--suave);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+.kpi-valor {
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.15;
+  margin: 2px 0;
+  font-variant-numeric: tabular-nums;
+}
+.kpi-info {
+  color: var(--suave);
+  font-size: 12px;
+}
+.kpi .anel {
+  flex: none;
+}
+.rosca-caixa {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 22px;
+  justify-content: center;
+  padding: 6px 0 2px;
+}
+.rosca {
+  width: 220px;
+  height: 220px;
+  flex: none;
+}
+.rosca .fatia {
+  transition: stroke-width 0.15s;
+}
+.rosca .fatia:hover {
+  stroke-width: 36;
+}
+.rosca-leg {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  min-width: 250px;
+}
+.rosca-leg li {
+  --cor: #888;
+  display: grid;
+  grid-template-columns: 34px 1fr auto 62px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--cor) 10%, #fff);
+  border-left: 4px solid var(--cor);
+  font-size: 14px;
+}
+.rosca-leg .leg-icone {
+  color: var(--cor);
+  font-size: 18px;
+  text-align: center;
+}
+.rosca-leg .leg-qtd {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.rosca-leg .leg-pct {
+  text-align: right;
+  color: var(--suave);
+  font-variant-numeric: tabular-nums;
+}
+/* Dashboard: listas por deposito mais compactas (sao dezenas de depositos) e em ate 3 colunas */
+.dash-grade {
+  grid-template-columns: repeat(auto-fit, minmax(440px, 1fr));
+}
+.dash-painel .barra-linha {
+  padding: 1px 0;
+  font-size: 12px;
+  grid-template-columns: minmax(110px, 170px) 1fr minmax(70px, auto);
+}
+.dash-painel .barra {
+  height: 12px;
+}
+.dash-painel.largo .barra-linha {
+  grid-template-columns: minmax(150px, 230px) 1fr minmax(130px, auto);
+}
+
+/* respiro entre a barra de abas (com o filtro de empresa) e o conteudo */
+.aba {
+  padding-top: 16px;
+}
+.abas .filtro-emp {
+  margin-bottom: 6px;
+  margin-right: 4px;
+}

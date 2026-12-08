@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Inventário — painel do responsável</title>
     <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="stylesheet" href="/vendor/fontawesome-6.5.1/css/all.min.css" />
     <link rel="stylesheet" href="/css/inventario.css" />
   </head>
   <body>
@@ -31,7 +32,8 @@
         <button data-aba="m3">Não cadastrados</button>
         <button data-aba="m4">Não contados</button>
         <button data-aba="m5">Configurações</button>
-        <label class="filtro-emp" title="Vale para todas as abas">
+        <button data-aba="m6">Dashboard</button>
+        <label class="filtro-emp" title="Filtra as tabelas e o Dashboard. Não afeta as colunas por empresa da aba Andamento e resultado">
           Empresa
           <select id="filtroEmpresa">
             <option value="">Todas</option>
@@ -40,14 +42,13 @@
       </nav>
 
       <section class="aba" id="m1">
-        <div id="msgErp"></div>
         <div class="colunas-emp" id="colunasEmpresas"></div>
-
         <h2>Progresso por corredor e pessoa</h2>
         <div class="filtro">
           <input id="filtroCor" placeholder="Filtrar por corredor, depósito ou pessoa" />
         </div>
         <div class="tabela" id="tabCorredores"></div>
+        <div id="msgErp"></div>
       </section>
 
       <section class="aba" id="m2" hidden>
@@ -91,6 +92,16 @@
 
       <section class="aba" id="m4" hidden>
         <h2>Com saldo no ERP e ainda não contados</h2>
+        <div class="grupo">
+          <select
+            id="filtroDepNc"
+            title="Mostra só os itens não contados de um depósito"
+            style="padding: 7px 10px; border: 1px solid var(--linha); border-radius: 6px; font-size: 14px; max-width: 280px"
+          >
+            <option value="">Todos os depósitos</option>
+          </select>
+          <span class="info" id="infoNc" style="color: var(--suave); font-size: 13px"></span>
+        </div>
         <div class="tabela" id="tabNaoContados"></div>
       </section>
 
@@ -140,6 +151,10 @@
           <div id="msgSaldo"></div>
         </div>
         <div class="grade" id="cartoesSaldo"></div>
+      </section>
+
+      <section class="aba" id="m6" hidden>
+        <div id="dashboard"></div>
       </section>
     </main>
 

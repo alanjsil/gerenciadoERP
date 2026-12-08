@@ -251,6 +251,7 @@ function desenhar() {
   desenharErp();
   desenharDivergencias();
   desenharCorredores();
+  desenharDashboard();
   tabela(
     $("tabNaoCad"),
     [
@@ -449,6 +450,12 @@ let modoAcuracidade = (() => {
   }
 })();
 const geral = () => modoAcuracidade === "geral";
+// Valores de ajuste conforme o modo. Em "Geral" o item NÃO CONTADO entra como falta (a exportação o lança com quantidade
+// final 0, diferença = -saldo); em "Contados" só valem os itens já avaliados. faltaVlr vem negativa do servidor.
+const sobraM = (t) => t.sobraVlr || 0;
+const faltaM = (t) => (t.faltaVlr || 0) - (geral() ? t.naoContadosVlr || 0 : 0);
+const difLiqM = (t) => sobraM(t) + faltaM(t);
+const difTotM = (t) => sobraM(t) - faltaM(t);
 const totalItens = (t) => (t.avaliados || 0) + (t.aguarda3 || 0) + (t.naoContados || 0);
 
 function acurItens(t) {
@@ -479,6 +486,7 @@ function seletorAcuracidade() {
         }
         desenharResumoEmpresas();
         desenharErp();
+        desenharDashboard();
       },
     });
   return el("div", { class: "seletor-seg" }, [
@@ -499,10 +507,10 @@ function cartoesErpEmpresa(t) {
       fmtPct(acurValor(t)),
       geral() ? "sobre " + fmtR(t.valorErp) + " do estoque total (não conferido conta como erro)" : "sobre " + fmtR(t.valorErpAvaliado) + " em itens avaliados",
     ),
-    cartao("Diferença líquida", comSinal(t.difLiquidaVlr), "sobra − falta", false, sinal(t.difLiquidaVlr)),
-    cartao("Sobras", fmtR(t.sobraVlr), "contado a mais que o ERP", true, "pos"),
-    cartao("Faltas", fmtR(t.faltaVlr), "contado a menos que o ERP", true, "neg"),
-    cartao("Diferença em módulo", fmtR(t.difAbsolutaVlr), "sobras + faltas", true),
+    cartao("Diferença líquida", comSinal(difLiqM(t)), "sobra − falta", false, sinal(difLiqM(t))),
+    cartao("Sobras", fmtR(sobraM(t)), "contado a mais que o ERP", true, "pos"),
+    cartao("Faltas", fmtR(faltaM(t)), geral() ? "contado a menos que o ERP + itens não contados" : "contado a menos que o ERP", true, "neg"),
+    cartao("Diferença total", fmtR(difTotM(t)), "sobras + faltas, sem compensar uma com a outra", true),
     cartao("Aguardam 3ª contagem", fmt(t.aguarda3), "ainda sem valor final", true),
     cartao("Não contados", fmt(t.naoContados), fmtR(t.naoContadosVlr) + " em estoque no ERP", true),
     cartao("Valor do estoque (ERP)", fmtR(t.valorErp), fmt(t.itensErp) + " itens com saldo", true),
@@ -512,15 +520,13 @@ function cartoesErpEmpresa(t) {
 function desenharResumoEmpresas() {
   const ids = new Set();
   for (const lista of [dados.base, dados.contagensPorEmpresa, dados.saldo, dados.situacaoPorEmpresa]) (lista || []).forEach((x) => ids.add(x.empresa));
-  const filtro = empFiltro();
-  const alvo = $("colunasEmpresas");
+  const alvo = $("colunasEmpresas"); // as colunas por empresa mostram todas as empresas: o filtro de empresa não se aplica aqui
   if (!ids.size) {
     alvo.replaceChildren(el("div", { class: "msg aviso", textContent: "Nenhuma empresa com base, contagem ou saldo ainda. Use a aba Configurações." }));
     return;
   }
   const nomes = { 1: "1ª contagem", 2: "2ª contagem", 3: "3ª contagem" };
   const colunas = [...ids]
-    .filter((id) => filtro === null || id === filtro)
     .sort((a, b) => a - b)
     .map((emp) => {
       const cs = [1, 2, 3].map((n) => (dados.contagensPorEmpresa || []).find((c) => c.empresa === emp && c.contagem === n) || { contagem: n, lancamentos: 0, itens: 0, pessoas: 0, ultimoEnvio: null });
@@ -562,11 +568,11 @@ const COLUNAS_KPI = [
   { titulo: "Iguais", valor: (l) => fmt(l.iguais), num: true },
   { titulo: "Acuracidade (itens)", valor: (l) => fmtPct(acurItens(l)), num: true },
   { titulo: "Acuracidade (valor)", valor: (l) => fmtPct(acurValor(l)), num: true },
-  { titulo: "Sobra", valor: (l) => fmtR(l.sobraVlr), num: true },
-  { titulo: "Falta", valor: (l) => fmtR(l.faltaVlr), num: true },
+  { titulo: "Sobra", valor: (l) => fmtR(sobraM(l)), num: true },
+  { titulo: "Falta", valor: (l) => fmtR(faltaM(l)), num: true },
   {
     titulo: "Diferença líquida",
-    valor: (l) => el("span", { class: sinal(l.difLiquidaVlr), textContent: comSinal(l.difLiquidaVlr) }),
+    valor: (l) => el("span", { class: sinal(difLiqM(l)), textContent: comSinal(difLiqM(l)) }),
     num: true,
   },
   { titulo: "Aguardam 3ª", valor: (l) => fmt(l.aguarda3), num: true },
@@ -583,13 +589,14 @@ function desenharErp() {
     $("tabDivErp").replaceChildren();
     $("tabNaoContados").replaceChildren();
     $("infoErp").textContent = "";
+    $("infoNc").textContent = "";
     return;
   }
   $("msgErp").replaceChildren(
     el("div", {
       class: "msg info",
       textContent:
-        "Comparação da contagem final (1ª = 2ª, ou a 3ª quando divergem) com o saldo congelado. Acuracidade por itens = itens iguais ÷ base. Acuracidade por valor = 1 − (sobras + faltas em módulo) ÷ valor da base. Base ‘Contados’ = só os itens avaliados (os que aguardam a 3ª e os não contados ficam de fora); base ‘Geral’ = o estoque todo (avaliados + aguardam a 3ª + não contados), então a acuracidade só chega perto do real quando a contagem termina.",
+        "Comparação da contagem final (1ª = 2ª, ou a 3ª quando divergem) com o saldo congelado. Acuracidade por itens = itens iguais ÷ base. Acuracidade por valor = 1 − (sobras + faltas, somadas sem compensar uma com a outra) ÷ valor da base. Base ‘Contados’ = só os itens avaliados (os que aguardam a 3ª e os não contados ficam de fora); base ‘Geral’ = o estoque todo (avaliados + aguardam a 3ª + não contados), então a acuracidade só chega perto do real quando a contagem termina.",
     }),
   );
   tabela($("tabEmpresa"), [{ titulo: "Empresa", valor: (l) => empNome(l.empresa) }, ...COLUNAS_KPI], k.porEmpresa, "Sem dados."); // sem filtro de empresa: e' a comparacao entre elas
@@ -600,6 +607,15 @@ function desenharErp() {
     "Sem dados.",
   );
   desenharDifErp();
+  desenharNaoContados();
+}
+
+function desenharNaoContados() {
+  montarSeletorDep($("filtroDepNc"), daEmp(dados.naoContados));
+  const dep = $("filtroDepNc").value;
+  const todas = daEmp(dados.naoContados);
+  const linhas = todas.filter((l) => !dep || l.empresa + "|" + l.deposito === dep);
+  $("infoNc").textContent = "mostrando " + linhas.length + " de " + todas.length + " (máx. 300, por valor)";
   tabela(
     $("tabNaoContados"),
     [
@@ -612,8 +628,8 @@ function desenharErp() {
       { titulo: "Custo", valor: (l) => fmtR(l.custo), num: true },
       { titulo: "Valor", valor: (l) => fmtR(l.valorErp), num: true },
     ],
-    daEmp(dados.naoContados),
-    "Nenhum item com saldo ficou sem contagem.",
+    linhas,
+    todas.length ? "Nenhum item para o depósito escolhido." : "Nenhum item com saldo ficou sem contagem.",
   );
 }
 
@@ -673,6 +689,302 @@ function desenharDifErp() {
     ],
     linhas,
     daEmp(dados.divergenciasErp).length ? "Nenhum resultado para o filtro." : "Nenhuma diferença contra o ERP até agora.",
+  );
+}
+
+// ---- Dashboard: comparativos entre depositos, percentuais, ajustes e top 10 (tudo calculado no navegador, com o que o
+// painel ja recebe: porDeposito, kpis e divergenciasErp) -----------------------------------------------------------
+const pct1 = (n) => (n === null || n === undefined ? "—" : Number(n).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%");
+
+const ICONES_PAINEL = { Situação: "chart-pie", Andamento: "bars-progress", "Acuracidade por itens": "bullseye", "Acuracidade por valor": "coins", Ajuste: "scale-balanced", "Top 10": "ranking-star" };
+const fa = (nome, extra) => el("i", { class: "fa-solid fa-" + nome + (extra ? " " + extra : "") });
+function dashPainel(titulo, sub, filhos, largo) {
+  const chave = Object.keys(ICONES_PAINEL).find((k) => titulo.startsWith(k));
+  const h3 = el("h3", {}, [chave ? fa(ICONES_PAINEL[chave]) : "", " " + titulo]);
+  return el("div", { class: "dash-painel" + (largo ? " largo" : "") }, [h3, el("div", { class: "sub", textContent: sub || "" }), ...[].concat(filhos)]);
+}
+
+const NS = "http://www.w3.org/2000/svg";
+function svg(tag, attrs, filhos) {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+  for (const f of [].concat(filhos || [])) e.append(f);
+  return e;
+}
+const COR = { ok: "#43a047", erro: "#e53935", aviso: "#f9a825", nc: "#90a4ae", prim: "#1f4e79" };
+const corAcur = (v) => (v === null || v === undefined ? COR.nc : v >= 98 ? COR.ok : v >= 90 ? COR.aviso : COR.erro);
+
+// Anel de progresso (0-100) com o valor no centro.
+function anel(pct, cor, texto, tam) {
+  const r = 42,
+    c = 2 * Math.PI * r,
+    v = Math.max(0, Math.min(100, pct || 0));
+  return svg("svg", { viewBox: "0 0 100 100", width: tam || 96, height: tam || 96, class: "anel" }, [
+    svg("circle", { cx: 50, cy: 50, r, fill: "none", stroke: "#e6e9ed", "stroke-width": 11 }),
+    svg("circle", { cx: 50, cy: 50, r, fill: "none", stroke: cor, "stroke-width": 11, "stroke-linecap": "round", "stroke-dasharray": (c * v) / 100 + " " + c, transform: "rotate(-90 50 50)" }),
+    svg("text", { x: 50, y: 56, "text-anchor": "middle", "font-size": 19, "font-weight": 700, fill: "#1b1f23" }, [document.createTextNode(texto)]),
+  ]);
+}
+
+// Rosca: segs = [{valor, cor, dica}]; centro = [linha grande, linha pequena]
+function rosca(segs, centro) {
+  const r = 70,
+    c = 2 * Math.PI * r,
+    tot = segs.reduce((s, x) => s + x.valor, 0) || 1;
+  let acum = 0;
+  const fatias = segs
+    .filter((x) => x.valor > 0)
+    .map((x) => {
+      const len = (c * x.valor) / tot;
+      const e = svg(
+        "circle",
+        {
+          cx: 100,
+          cy: 100,
+          r,
+          fill: "none",
+          stroke: x.cor,
+          "stroke-width": 30,
+          "stroke-dasharray": Math.max(0, len - (segs.filter((y) => y.valor > 0).length > 1 ? 1.5 : 0)) + " " + c,
+          "stroke-dashoffset": -acum,
+          transform: "rotate(-90 100 100)",
+          class: "fatia",
+        },
+        [svg("title", {}, [document.createTextNode(x.dica || "")])],
+      );
+      acum += len;
+      return e;
+    });
+  return svg("svg", { viewBox: "0 0 200 200", class: "rosca" }, [
+    svg("circle", { cx: 100, cy: 100, r, fill: "none", stroke: "#eceff2", "stroke-width": 30 }),
+    ...fatias,
+    svg("text", { x: 100, y: 102, "text-anchor": "middle", "font-size": 30, "font-weight": 700, fill: "#1b1f23" }, [document.createTextNode(centro[0])]),
+    svg("text", { x: 100, y: 124, "text-anchor": "middle", "font-size": 12, fill: "#5f6b76" }, [document.createTextNode(centro[1])]),
+  ]);
+}
+
+// Cartao de KPI com icone; "visual" (opcional) e' um anel que fica a direita.
+function kpi(icone, cor, titulo, valor, info, classeValor, visual) {
+  return el("div", { class: "kpi", style: "--cor:" + cor }, [
+    el("div", { class: "kpi-icone" }, [fa(icone)]),
+    el("div", { class: "kpi-corpo" }, [
+      el("div", { class: "kpi-titulo", textContent: titulo }),
+      el("div", { class: "kpi-valor " + (classeValor || ""), textContent: valor }),
+      el("div", { class: "kpi-info", textContent: info || "" }),
+    ]),
+    visual || "",
+  ]);
+}
+
+// Uma linha de barra: segmentos = [{pct (0-100), cls, dica}]
+function barraLinha(rotulo, segmentos, valorTexto, dica) {
+  const barra = el(
+    "div",
+    { class: "barra", title: dica || "" },
+    segmentos.filter((x) => x.pct > 0).map((x) => el("i", { class: x.cls, style: "width:" + Math.min(100, x.pct) + "%", title: x.dica || dica || "" })),
+  );
+  return el("div", { class: "barra-linha" }, [el("span", { class: "rot", title: rotulo, textContent: rotulo }), barra, el("span", { class: "val", textContent: valorTexto })]);
+}
+
+function legenda(itens) {
+  return el(
+    "div",
+    { class: "legenda" },
+    itens.map((x) => el("span", {}, [el("i", { class: "c-" + x[0] }), x[1]])),
+  );
+}
+
+function desenharDashboard() {
+  const alvo = $("dashboard");
+  if (!alvo) return;
+  const k = dados.kpis || {};
+  if (!k.total) {
+    alvo.replaceChildren(
+      el("div", { class: "msg aviso", textContent: (dados.saldo || []).length ? "Sem itens para comparar ainda." : "Congele o saldo do ERP (aba Configurações) para ver o dashboard." }),
+    );
+    return;
+  }
+  const filtro = empFiltro();
+  const t = filtro === null ? k.total : (k.porEmpresa || []).find((x) => x.empresa === filtro);
+  const deps = daEmp(dados.porDeposito).slice().sort(cmpDep);
+  if (!t || !deps.length) {
+    alvo.replaceChildren(el("div", { class: "msg aviso", textContent: "Sem dados desta empresa ainda." }));
+    return;
+  }
+  const ativos = deps; // todos os depósitos aparecem, inclusive os ainda sem contagem
+  const notaOcultos = "";
+  const vazio = () => el("div", { class: "dash-vazio", textContent: "Nenhum depósito com contagem final ainda." });
+  const rotDep = (d) => (filtro === null ? "E" + d.empresa + " · " : "") + depLabel(d.empresa, d.deposito);
+  const total = totalItens(t);
+  const errados = Math.max(0, (t.avaliados || 0) - (t.iguais || 0));
+  const pcT = (n) => (total ? (100 * n) / total : 0);
+  const pctAjuste = t.valorErp ? (100 * difTotM(t)) / t.valorErp : null;
+  const concluido = total ? (100 * (t.avaliados || 0)) / total : null;
+
+  const cab = el("div", { class: "dash-cab" }, [el("h2", {}, [fa("gauge-high"), " Dashboard" + (filtro === null ? "" : " — empresa " + empNome(filtro))]), seletorAcuracidade()]);
+
+  const ai = acurItens(t),
+    av = acurValor(t);
+  // Em "Geral" os não contados já estão nas Faltas; aqui fica só o que ainda depende da 3ª contagem.
+  const naoConf = geral() ? t.aguarda3Vlr || 0 : (t.naoContadosVlr || 0) + (t.aguarda3Vlr || 0);
+  const cartoes = el("div", { class: "kpis" }, [
+    kpi("bullseye", corAcur(ai), "Acuracidade por itens", fmtPct(ai), fmt(t.iguais) + " de " + fmt(geral() ? total : t.avaliados) + " itens batem com o ERP", "", anel(ai, corAcur(ai), pct1(ai))),
+    kpi("coins", corAcur(av), "Acuracidade por valor", fmtPct(av), "sobre " + fmtR(geral() ? t.valorErp : t.valorErpAvaliado), "", anel(av, corAcur(av), pct1(av))),
+    kpi("list-check", COR.prim, "Contagem concluída", fmtPct(concluido), fmt(t.avaliados) + " de " + fmt(total) + " itens com resultado final", "", anel(concluido, COR.prim, pct1(concluido))),
+    kpi("wallet", difLiqM(t) >= 0 ? COR.ok : COR.erro, "Ajuste líquido a lançar", comSinal(difLiqM(t)), "sobras − faltas", sinal(difLiqM(t))),
+    kpi("arrow-trend-up", COR.ok, "Sobras", fmtR(sobraM(t)), "ajuste de entrada", "pos"),
+    kpi("arrow-trend-down", COR.erro, "Faltas", fmtR(faltaM(t)), geral() ? "ajuste de saída (inclui não contados)" : "ajuste de saída", "neg"),
+    kpi("scale-balanced", COR.prim, "Ajuste total (sobras + faltas)", fmtR(difTotM(t)), (pctAjuste === null ? "" : fmtPct(pctAjuste) + " do estoque · ") + "sem compensar sobra com falta"),
+    kpi(
+      "hourglass-half",
+      COR.aviso,
+      geral() ? "Aguardam 3ª contagem (valor)" : "Valor ainda não conferido",
+      fmtR(naoConf),
+      geral() ? fmt(t.aguarda3 || 0) + " itens sem valor final, fora das faltas" : fmt((t.naoContados || 0) + (t.aguarda3 || 0)) + " itens (não contados + aguardam 3ª)",
+    ),
+  ]);
+
+  // 1) situacao dos itens: rosca + legenda com icones
+  const fatiasSit = [
+    { chave: "Certos", icone: "circle-check", cor: COR.ok, valor: t.iguais },
+    { chave: "Errados", icone: "circle-xmark", cor: COR.erro, valor: errados },
+    { chave: "Aguardam 3ª", icone: "rotate", cor: COR.aviso, valor: t.aguarda3 || 0 },
+    { chave: "Não contados", icone: "box-open", cor: COR.nc, valor: t.naoContados || 0 },
+  ];
+  const statusLinhas = [
+    el("div", { class: "rosca-caixa" }, [
+      rosca(
+        fatiasSit.map((f) => ({ valor: f.valor, cor: f.cor, dica: f.chave + ": " + fmt(f.valor) + " (" + pct1(pcT(f.valor)) + ")" })),
+        [fmt(total), "itens"],
+      ),
+      el(
+        "ul",
+        { class: "rosca-leg" },
+        fatiasSit.map((f) =>
+          el("li", { style: "--cor:" + f.cor }, [
+            el("span", { class: "leg-icone" }, [fa(f.icone)]),
+            el("span", { class: "leg-nome", textContent: f.chave }),
+            el("span", { class: "leg-qtd", textContent: fmt(f.valor) }),
+            el("span", { class: "leg-pct", textContent: pct1(pcT(f.valor)) }),
+          ]),
+        ),
+      ),
+    ]),
+  ];
+
+  // 2) acuracidade por deposito (pior primeiro)
+  const barrasAcur = (campo, rotulo) =>
+    ativos
+      .map((d) => ({ d, v: campo(d) }))
+      .sort((a, b) => (a.v === null) - (b.v === null) || a.v - b.v)
+      .map(({ d, v }) => barraLinha(rotDep(d), [{ pct: v || 0, cls: v === null ? "c-nc" : v >= 98 ? "c-ok" : v >= 90 ? "c-aviso" : "c-erro" }], pct1(v), rotulo + ": " + fmtPct(v)));
+  const base = geral() ? "estoque todo" : "só itens avaliados";
+
+  // 3) ajuste (R$) por deposito: sobra x falta, maior primeiro; mostra o peso no ajuste total
+  const maiorAj = Math.max(1, ...ativos.map((d) => difTotM(d)));
+  const totAj = ativos.reduce((s, d) => s + difTotM(d), 0);
+  const barrasAjuste = ativos
+    .slice()
+    .sort((a, b) => difTotM(b) - difTotM(a))
+    .map((d) => {
+      const sob = sobraM(d),
+        fal = -faltaM(d),
+        mod = sob + fal;
+      return barraLinha(
+        rotDep(d),
+        [
+          { pct: (100 * sob) / maiorAj, cls: "c-ok", dica: "Sobra " + fmtR(sob) },
+          { pct: (100 * fal) / maiorAj, cls: "c-erro", dica: "Falta " + fmtR(-fal) },
+        ],
+        fmtR(mod) + (totAj ? " · " + pct1((100 * mod) / totAj) : ""),
+        "Sobra " + fmtR(sob) + " · Falta " + fmtR(-fal) + " · líquido " + comSinal(sob - fal),
+      );
+    });
+
+  // 4) andamento por deposito (itens avaliados / aguardam 3a / nao contados)
+  const barrasAndamento = ativos
+    .map((d) => ({ d, tot: totalItens(d) }))
+    .sort((a, b) => (a.d.avaliados || 0) / (a.tot || 1) - (b.d.avaliados || 0) / (b.tot || 1))
+    .map(({ d, tot }) =>
+      barraLinha(
+        rotDep(d),
+        [
+          { pct: tot ? (100 * (d.avaliados || 0)) / tot : 0, cls: "c-prim", dica: "Avaliados: " + fmt(d.avaliados) },
+          { pct: tot ? (100 * (d.aguarda3 || 0)) / tot : 0, cls: "c-aviso", dica: "Aguardam 3ª: " + fmt(d.aguarda3) },
+          { pct: tot ? (100 * (d.naoContados || 0)) / tot : 0, cls: "c-nc", dica: "Não contados: " + fmt(d.naoContados) },
+        ],
+        pct1(tot ? (100 * (d.avaliados || 0)) / tot : null) + " · " + fmt(tot),
+      ),
+    );
+
+  // 5) top 10 itens com maior diferenca em valor (divergenciasErp ja vem ordenada por |R$|)
+  const top = daEmp(dados.divergenciasErp)
+    .filter((l) => l.difVlr)
+    .slice()
+    .sort((a, b) => Math.abs(b.difVlr) - Math.abs(a.difVlr))
+    .slice(0, 10);
+  const tabTop = el("div", { class: "tabela" });
+  tabela(
+    tabTop,
+    [
+      { titulo: "#", valor: (l) => top.indexOf(l) + 1, num: true },
+      { titulo: "Depósito", valor: (l) => rotDep(l) },
+      { titulo: "Código", valor: (l) => l.codItem },
+      { titulo: "Máscara", valor: (l) => (l.mascara === "-" ? "" : l.mascara) },
+      { titulo: "Descrição", valor: (l) => l.descricao || "", desc: true },
+      { titulo: "Saldo ERP", valor: (l) => fmt(l.sldErp), num: true },
+      { titulo: "Contado", valor: (l) => fmt(l.qtdFinal), num: true },
+      { titulo: "Dif. qtd", valor: (l) => el("span", { class: sinal(l.difQtd), textContent: (l.difQtd > 0 ? "+" : "") + fmt(l.difQtd) }), num: true },
+      { titulo: "Dif. %", valor: (l) => (l.sldErp ? fmtPct((100 * l.difQtd) / l.sldErp) : "—"), num: true },
+      { titulo: "Dif. R$", valor: (l) => el("span", { class: sinal(l.difVlr), textContent: comSinal(l.difVlr) }), num: true },
+    ],
+    top,
+    "Nenhuma diferença em valor até agora.",
+  );
+  const somaTop = top.reduce((s, l) => s + Math.abs(l.difVlr), 0);
+
+  alvo.replaceChildren(
+    cab,
+    cartoes,
+    el("div", { class: "dash-grade" }, [
+      dashPainel("Situação dos itens", "Quantidade de itens por resultado (base: estoque todo)", statusLinhas),
+      dashPainel("Andamento por depósito", "Quanto de cada depósito já tem resultado final (menos concluído primeiro)" + notaOcultos, [
+        ...(barrasAndamento.length ? barrasAndamento : [vazio()]),
+        legenda([
+          ["prim", "Avaliados"],
+          ["aviso", "Aguardam 3ª"],
+          ["nc", "Não contados"],
+        ]),
+      ]),
+      dashPainel(
+        "Acuracidade por itens (%)",
+        "Itens que batem com o ERP, base: " + base + " — verde ≥ 98%, amarelo ≥ 90% (pior primeiro)" + notaOcultos,
+        barrasAcur((d) => acurItens(d), "Itens"),
+      ),
+      dashPainel(
+        "Acuracidade por valor (%)",
+        "1 − ajuste total ÷ valor, base: " + base + " (pior primeiro)" + notaOcultos,
+        barrasAcur((d) => acurValor(d), "Valor"),
+      ),
+      dashPainel(
+        "Ajuste em R$ por depósito",
+        "Sobra + falta de cada depósito (sem compensar uma com a outra) e a parte dele no ajuste total (maior primeiro)" + notaOcultos,
+        [
+          ...(barrasAjuste.length ? barrasAjuste : [vazio()]),
+          legenda([
+            ["ok", "Sobra (entrada)"],
+            ["erro", "Falta (saída)"],
+          ]),
+        ],
+        true,
+      ),
+      dashPainel(
+        "Top 10 itens com maior diferença em R$",
+        top.length ? "Somam " + fmtR(somaTop) + " (sobras e faltas somadas)" + (difTotM(t) ? " (" + pct1((100 * somaTop) / difTotM(t)) + " do ajuste total)" : "") : "",
+        tabTop,
+        true,
+      ),
+    ]),
   );
 }
 
@@ -847,6 +1159,7 @@ $("filtroEmpresa").onchange = () => {
 $("filtroErp").oninput = () => dados && dados.kpis && dados.kpis.total && desenharDifErp();
 $("filtroDepErp").onchange = () => dados && dados.kpis && dados.kpis.total && desenharDifErp();
 $("baixarErp").onclick = () => dados && baixarCsvErp();
+$("filtroDepNc").onchange = () => dados && dados.kpis && dados.kpis.total && desenharNaoContados();
 $("filtroCor").oninput = () => dados && desenharCorredores();
 
 $("gerar").onclick = async () => {
