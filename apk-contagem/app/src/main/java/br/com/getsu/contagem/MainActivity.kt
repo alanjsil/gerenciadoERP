@@ -115,6 +115,9 @@ class MainActivity : Activity() {
             return mostrar(3)
         }
         abaAtual = i
+        // Na aba Lancar a tela nao apaga (flag da janela: nao precisa de permissao e some sozinho ao sair do app)
+        if (i == 0) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         abas.forEachIndexed { k, t ->
             t.setTextColor(if (k == i) Cor.primaria else Cor.suave)
             t.setTypeface(null, if (k == i) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
