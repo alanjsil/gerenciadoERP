@@ -690,6 +690,27 @@ function nomeAba(texto, usados) {
   return nome;
 }
 
+// Estilos do .xlsx (chaves do ESTILOS em xlsx-simples.js): numeros com milhar, dinheiro em R$ e cor por status.
+const ESTILO_STATUS = { CERTO: "st_certo", ERRADO: "st_erro", "AGUARDA 3A": "st_aguarda", "NAO CONTADO": "st_nc", "NAO CADASTRADO": "st_ncad" };
+const qtdCel = (v, dif) => (v === null || v === undefined ? null : { v, s: (dif ? "dif_" : "qtd_") + (Number.isInteger(v) ? "i" : "d") });
+const brlCel = (v, s) => (v === null || v === undefined ? null : { v, s: s || "brl" });
+function celulasDaLinha(l, cab) {
+  const col = (nome) => cab.indexOf(nome);
+  const qtds = ["Saldo ERP", "1ª contagem", "2ª contagem", "3ª contagem", "Quantidade final"].map(col);
+  const iDif = col("Diferença (final − ERP)");
+  const iCusto = col("Custo");
+  const iValor = col("Valor ERP");
+  const iDifVlr = col("Diferença R$");
+  const iStatus = col("Status");
+  return l.map((v, i) => {
+    if (qtds.includes(i)) return qtdCel(v, false);
+    if (i === iDif) return qtdCel(v, true);
+    if (i === iCusto) return brlCel(v, "brl4");
+    if (i === iValor || i === iDifVlr) return brlCel(v);
+    if (i === iStatus && ESTILO_STATUS[v]) return { v, s: ESTILO_STATUS[v] };
+    return v;
+  });
+}
 function abasDaExportacao(r) {
   const idxStatus = r.cabecalho.indexOf("Status");
   const idxDifVlr = r.cabecalho.indexOf("Diferença R$");
@@ -708,13 +729,22 @@ function abasDaExportacao(r) {
     return [dep, depLabel(r.empresa, dep).replace(dep + " · ", ""), linhas.length, ...STATUS.map(conta), Math.round(dif * 100) / 100];
   });
   const total = resumo.reduce((t, l) => t.map((v, i) => (i < 2 ? v : (v || 0) + (l[i] || 0))), ["", "TOTAL", ...new Array(STATUS.length + 2).fill(0)]);
+  const linhasResumo = [
+    ...resumo.map((l) => l.map((v, i) => (i < 2 ? v : i === l.length - 1 ? brlCel(v) : qtdCel(v, false)))),
+    total.map((v, i) => (i === 1 ? { v, s: "tot_txt" } : i === 0 ? { v: "", s: "tot_txt" } : { v, s: i === total.length - 1 ? "tot_brl" : "tot_int" })),
+  ];
   const usados = new Set(["resumo"]);
   return [
-    { nome: "Resumo", cab: ["Depósito", "Descrição", "Itens", ...STATUS, "Diferença R$"], larg: [10, 30, 8, 10, 10, 12, 14, 16, 16, 14], linhas: [...resumo, total] },
-    ...deps.map((dep) => ({ nome: nomeAba(dep + " " + depLabel(r.empresa, dep).replace(dep + " · ", ""), usados), cab: r.cabecalho, larg: LARGURAS_EXPORTACAO, linhas: porDep.get(dep) })),
+    { nome: "Resumo", cab: ["Depósito", "Descrição", "Itens", ...STATUS, "Diferença R$"], larg: [10, 30, 8, 10, 10, 12, 14, 16, 16, 14], linhas: linhasResumo, semGrade: true },
+    ...deps.map((dep) => ({
+      nome: nomeAba(dep + " " + depLabel(r.empresa, dep).replace(dep + " · ", ""), usados),
+      cab: r.cabecalho,
+      semGrade: true,
+      larg: LARGURAS_EXPORTACAO,
+      linhas: porDep.get(dep).map((l) => celulasDaLinha(l, r.cabecalho)),
+    })),
   ];
 }
-
 async function baixarExportacao(empresa, botao) {
   botao.disabled = true;
   $("infoCompleto").textContent = "Gerando a lista da empresa " + empresa + "...";

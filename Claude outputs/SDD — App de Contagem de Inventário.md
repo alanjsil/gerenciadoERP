@@ -2,10 +2,10 @@
 
 | Campo       | Valor                                         |
 | ----------- | --------------------------------------------- |
-| Versão      | 0.3 (máscara, sugestões e painel /inventario) |
+| Versão      | 0.4 (aceite manual, saldo do ERP, exportação xlsx) |
 | Data        | 07/12/2026                                    |
 | Responsável | Alan                                          |
-| Status      | Em especificação                              |
+| Status      | Painel e APK implementados; em validação      |
 
 Legenda de status das decisões: **[DEFINIDO]** confirmado pelo responsável · **[PROPOSTO]** sugerido, aguardando validação · **[ABERTO]** precisa de definição.
 
@@ -63,7 +63,7 @@ A empresa fará inventário geral (duas empresas, todos os depósitos) nos dias 
 
 ### 6.1 Identificação da sessão
 
-- **RF01** Ao abrir o app, o contador informa: **nome**, **empresa**, **depósito**, **corredor** e **nº da contagem** (1ª, 2ª ou 3ª). **[DEFINIDO]**
+- **RF01** Ao abrir o app, o contador informa: **nome**, **empresa**, **depósito**, **corredor** e **nº da contagem** (1ª, 2ª ou 3ª). O depósito é **escolhido de uma lista** (`GET /api/inventario/depositos`, só ativos, cache de 5 min) e o servidor recusa depósito inexistente na empresa. O corredor pode ser lido por **QR** (folhas geradas em `/inventario/corredores`) ou digitado. **[DEFINIDO]**
 - **RF02** Os dados da sessão ficam fixos até o contador trocá-los explicitamente.
 - **RF03** O app impede que a mesma pessoa faça a 1ª e a 2ª contagem do mesmo corredor. **[DEFINIDO]** Aplicada também no servidor na sincronização (o app é offline); o lançamento recusado volta com o motivo.
 
@@ -81,7 +81,7 @@ A empresa fará inventário geral (duas empresas, todos os depósitos) nos dias 
 ### 6.3 Funcionamento offline e sincronização
 
 - **RF11** Todos os lançamentos são gravados primeiro em SQLite local.
-- **RF12** O app sincroniza com o Oracle quando houver conexão, em segundo plano e por botão manual.
+- **RF12** O app sincroniza com o Oracle quando houver conexão, em segundo plano (a cada 60 s) e por botão manual, em lote (`POST /api/inventario/sync`; resultado por lançamento: ok, duplicado, cancelado, rejeitado ou erro; lote máximo `MAX_LOTE_SYNC`; quantidade de 0 a 999.999.999 com até 3 casas; item não cadastrado exige descrição; contador normalizado em maiúsculas).
 - **RF13** Cada lançamento tem um `id_local` (UUID gerado no celular). O banco rejeita duplicatas por esse id, tornando o reenvio idempotente.
 - **RF14** O app exibe a quantidade de registros pendentes de sincronização.
 - **RF15** O app possui botão de **exportar CSV** local como contingência. **[DEFINIDO]**
@@ -92,16 +92,17 @@ A empresa fará inventário geral (duas empresas, todos os depósitos) nos dias 
 
 ### 6.5 Painel do responsável (`/inventario`)
 
-- **RF22** Página `/inventario` no Gerenciador (como `/ordens` e `/tablet`), protegida pela senha do responsável (`INVENTARIO_SENHA`): carrega a base de itens do ERP por empresa (com máscaras) e mostra, atualizando sozinha a cada 10 s, o andamento por contagem, a situação da conferência (conferidos / aguardam 3ª / decididos na 3ª), as divergências com filtro, o progresso por corredor e pessoa e os itens não cadastrados. **[DEFINIDO]**
+- **RF22** Página `/inventario` no Gerenciador (como `/ordens` e `/tablet`), protegida pela senha do responsável (`INVENTARIO_SENHA`; sem ela as rotas do responsável respondem 503), atualizada sozinha a cada 10 s (com opção de pausar). Tem **cinco abas**: **Andamento e resultado** (uma coluna por empresa: andamento 1ª/2ª/3ª, situação da conferência — conferidos, aguardam 3ª, decididos na 3ª, aceitos sem 3ª — e resultado contra o ERP; progresso por corredor e pessoa), **Por empresa e depósito** (comparativo por empresa, Diferenças contra o ERP, Divergências 1ª × 2ª e resumo por depósito), **Não cadastrados**, **Não contados** (itens com saldo no ERP e sem contagem) e **Configurações** (exportação, gerar base, congelar saldo). Há um filtro global de **empresa** ao lado das abas (guardado no navegador; não afeta a tabela "Por empresa", que compara as empresas) e filtros de **depósito** em ordem numérica nas Diferenças e nas Divergências. **[DEFINIDO]**
 - Os resultados ficam atrás da senha para não chegarem a quem conta (RN01/RN02).
 
 ### 6.6 Conferência (responsável)
 
 - **RF17** Comparar 1ª × 2ª contagem por **empresa + depósito + SKU**, somando todos os corredores. **[DEFINIDO]**
 - **RF18** Listar divergências para a 3ª contagem, com detalhamento por corredor para direcionar a recontagem.
-- **RF19** Comparar o resultado final com o saldo do ERP por depósito + SKU, **somente após** fechar as contagens.
+- **RF19** Comparar o resultado final com o saldo do ERP por depósito + SKU + máscara. **Implementado:** o responsável **congela** saldo e custo com o ERP parado (`POST /api/inventario/saldo/congelar`, grava `INV_SALDO` e `INV_ITEM.CUSTO`; exige a base gerada; o celular nunca recebe saldo nem custo). O painel mostra Saldo ERP, Contado, Dif. qtd, Custo, Dif. R$ e a origem do resultado (1ª = 2ª, 3ª contagem, Aceito manual). **Acurácia** por itens e por valor, com alternância **Geral** (base = estoque todo; item não conferido conta como erro) ou **Contados** (só itens avaliados).
 - **RF20** Exibir progresso por corredor e por pessoa.
-- **RF21** Exportar resultado final (CSV) para lançamento no ERP.
+- **RF21** Exportar o resultado para lançamento no ERP: **.xlsx por empresa** (`GET /api/inventario/exportar?empresa=`), com uma aba por depósito (ordem numérica) e uma aba **Resumo**, todos os itens sem limite, coluna **Status** (CERTO, ERRADO, AGUARDA 3A, NAO CONTADO, NAO CADASTRADO, SEM SALDO ERP) com cores, formatos numéricos e de R$, sem linhas de grade e com borda fina. **Item não contado sai com quantidade final 0** (diferença = −saldo); item aguardando a 3ª sai sem quantidade final; item sem saldo e sem contagem fica fora. Também há CSV (`;`, UTF-8 com BOM) das diferenças contra o ERP, respeitando os filtros.
+- **RF23** **Aceite manual:** o responsável pode fechar uma divergência 1ª × 2ª informando a quantidade final e um motivo, sem fazer a 3ª contagem (`POST /api/inventario/aceite`; 404 se o item não tem contagem, 409 se 1ª = 2ª). É reversível (`/aceite/desfazer`, o item volta a "Aguarda 3ª"). O item aceito entra nas Diferenças contra o ERP e a tela tem o botão **Só pendentes**. **[DEFINIDO]**
 
 ## 7. Regras de negócio
 
@@ -114,7 +115,8 @@ A empresa fará inventário geral (duas empresas, todos os depósitos) nos dias 
 | RN05 | Comparação principal em nível depósito + SKU + máscara; corredor é apenas detalhamento                                                       | DEFINIDO |
 | RN06 | Na 2ª contagem, as equipes trocam de corredor em relação à 1ª                                                                                | DEFINIDO |
 | RN07 | Tolerância zero: qualquer diferença ≠ 0 entre 1ª e 2ª vai para a 3ª contagem                                                                 | DEFINIDO |
-| RN08 | O app serve para contagem e conferência; **ajuste no ERP não está validado** e fica fora da v1 (a alçada será definida se/quando ele entrar) | ADIADO   |
+| RN08 | O app serve para contagem e conferência; **ajuste no ERP não está validado** e fica fora da v1 (a alçada será definida se/quando ele entrar). A exportação xlsx serve ao lançamento manual | ADIADO   |
+| RN10 | O aceite manual (RF23) vale por cima da 3ª contagem; se a 1ª passar a bater com a 2ª, o aceite deixa de ter efeito | DEFINIDO |
 | RN09 | Contar sempre na unidade do cadastro; o app exibe a unidade e o contador converte antes de digitar. Sem fator de conversão                   | DEFINIDO |
 
 ## 8. Arquitetura
@@ -135,12 +137,15 @@ A empresa fará inventário geral (duas empresas, todos os depósitos) nos dias 
 - Os celulares **não** executam regra de comparação; ela fica nas views do Oracle.
 - Tecnologia do APK: **Kotlin nativo, projeto novo e separado do MAZI Baixa** (reaproveitando `Paleta`/`Ui`), minSdk 29 (Android 10+). **[DEFINIDO]**
 - Camada de comunicação: o app fala HTTP com o Gerenciador MAZI (FastAPI), rotas `/api/inventario/*` no módulo `inventario_rotas.py`; a gravação usa o pool do usuário `MAZI_CONSUMO`, sem acesso direto do celular ao Oracle. Chave opcional `INVENTARIO_CHAVE` (header `X-Inventario-Chave`) e senha do responsável `INVENTARIO_SENHA`. **[DEFINIDO]**
-- Tabelas e views no schema do `MAZI_CONSUMO` (exige `QUOTA` e `CREATE TABLE/VIEW`; ver `inventario_schema.sql`). **[DEFINIDO]**
-- Conferência do responsável: nova tela no Gerenciador MAZI (Relatórios), depois do app de contagem; até lá, SQL nas views + CSV. **[DEFINIDO]**
+- Tabelas e views no schema do `MAZI_CONSUMO` (exige `QUOTA` e `CREATE TABLE/VIEW`; ver `Claude outputs/Outros Docs/schema.sql`, seção Inventário; `migration.sql` leva bancos já existentes ao estado atual). **[DEFINIDO]**
+- Rotas: com `X-Inventario-Chave` (opcional) — `GET depositos`, `GET itens`, `POST sync`; com `X-Senha-Inventario` — `POST base/gerar`, `POST saldo/congelar`, `GET exportar`, `POST aceite`, `POST aceite/desfazer`, `GET painel`; páginas `/inventario` e `/inventario/corredores`.
+- Conferência do responsável: painel `/inventario` (RF22), já implementado. **[DEFINIDO]**
 
 ## 9. Modelo de dados
 
 ### 9.1 Oracle (12c)
+
+> **Fonte única: `schema.sql`, seção Inventário.** Os blocos SQL abaixo são a versão inicial; hoje a chave de contagem inclui a **máscara** (`INV_ITEM` tem `MASCARA` e `CUSTO`; `INV_CONTAGEM` tem `MASCARA`, `NAO_CADASTRADO`, `DESC_DIGITADA`, `DT_CANCELAMENTO`) e existem `INV_SALDO` (saldo do ERP congelado) e `INV_ACEITE` (aceite manual).
 
 ```sql
 -- Base de itens exportada para o app (apenas referência)
@@ -201,14 +206,14 @@ SELECT NVL(c1.COD_EMPRESA,  c2.COD_EMPRESA)  AS COD_EMPRESA,
    AND  c1.COD_ITEM     = c2.COD_ITEM;
 ```
 
-Implementação em `inventario_schema.sql`: `VW_INV_TOTAL`, `VW_INV_COMPARACAO`, `VW_INV_DIVERGENCIA` (só DIF ≠ 0), `VW_INV_DIVERGENCIA_CORREDOR` (RF18), `VW_INV_FINAL` (1ª = 2ª vale; senão vale a 3ª; sem 3ª fica "AGUARDA 3A") e `VW_INV_NAO_CADASTRADO`. `INV_CONTAGEM` ganhou `NAO_CADASTRADO`, `DESC_DIGITADA` e `DT_CANCELAMENTO`. A comparação com o saldo do ERP (RF19) continua **[ABERTO]**, ligada à decisão de ajuste no ERP.
+Implementação em `schema.sql`: `VW_INV_TOTAL`, `VW_INV_COMPARACAO`, `VW_INV_DIVERGENCIA` (só DIF ≠ 0), `VW_INV_DIVERGENCIA_CORREDOR` (RF18), `VW_INV_FINAL`, `VW_INV_ERP` (resultado contra o saldo, RF19) e `VW_INV_NAO_CADASTRADO`. **`VW_INV_FINAL`:** DIF = 0 → CONFERIDO; aceite manual → ACEITO (quantidade do `INV_ACEITE`); senão a 3ª → DECIDIDO NA 3A; senão AGUARDA 3A.
 
 ### 9.3 SQLite (celular)
 
 | Tabela       | Campos principais                                                                                                                    |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `item`       | cod_empresa, cod_item, descricao, unidade                                                                                            |
-| `lancamento` | id_local (PK), cod_empresa, cod_deposito, corredor, cod_item, qtd, nr_contagem, contador, cancelado, dt_registro, sincronizado (0/1) |
+| `item`       | cod_empresa, cod_item, mascara, descricao, unidade                                                                                   |
+| `lancamento` | id_local (PK), cod_empresa, cod_deposito, corredor, cod_item, mascara, qtd, nr_contagem, contador, cancelado, dt_registro, nao_cad, descricao, sync (0 pendente / 1 enviado / 2 recusado), motivo |
 
 ## 10. Fluxo de telas
 
@@ -263,8 +268,8 @@ Resolvidas na rodada de 07/12/2026: RN07, RN09, RF07, RF16, tecnologia/mecanismo
 
 Ainda abertas:
 
-1. RN08 (alçada) e RF19: se haverá ajuste no ERP e comparação com o saldo, a validar depois da conferência.
-2. Quais empresas entram (o código aceita 1, 3 e 5) e a lista de depósitos por empresa.
+1. RN08 (alçada): se haverá lançamento automático do ajuste no ERP (a comparação com o saldo, RF19, já existe).
+2. Quais empresas entram: o código aceita 1, 3 e 5, e o APK as traz fixas. A lista de depósitos já vem do ERP.
 3. ~~Item configurável (com máscara)~~ resolvido na v0.3: a chave de contagem inclui a máscara.
 4. A 3ª contagem precisa cobrir todos os corredores onde o item aparece, pois o total da 3ª é por depósito + SKU.
 5. Quem faz a revisão dos itens não cadastrados e como tratar no ERP.
