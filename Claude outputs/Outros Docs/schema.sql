@@ -249,18 +249,40 @@ SELECT c.COD_EMPRESA, c.COD_DEPOSITO, c.COD_ITEM, c.MASCARA, c.CORREDOR, c.NR_CO
  WHERE c.CANCELADO = 'N'
  GROUP BY c.COD_EMPRESA, c.COD_DEPOSITO, c.COD_ITEM, c.MASCARA, c.CORREDOR, c.NR_CONTAGEM, c.CONTADOR;
 
--- Resultado final por deposito + SKU + mascara (RF21): 1a = 2a vale; senao vale a 3a; sem 3a fica pendente.
+-- Aceite manual: o responsavel decide a quantidade final de um item que diverge entre 1a e 2a, sem fazer a 3a
+-- (pagina /inventario, "Aceitar"). Reversivel: apagar a linha volta o item para "AGUARDA 3A".
+-- Em banco que ja tem as tabelas: criar so esta tabela e rodar de novo a view abaixo.
+CREATE TABLE MAZI_CONSUMO.INV_ACEITE (
+  COD_EMPRESA  NUMBER(4)     NOT NULL,
+  COD_DEPOSITO VARCHAR2(10)  NOT NULL,
+  COD_ITEM     VARCHAR2(30)  NOT NULL,
+  MASCARA      VARCHAR2(100) DEFAULT '-' NOT NULL,
+  QTD          NUMBER(15,3)  NOT NULL,
+  MOTIVO       VARCHAR2(200),
+  DT_ACEITE    TIMESTAMP     DEFAULT SYSTIMESTAMP NOT NULL,
+  CONSTRAINT PK_INV_ACEITE PRIMARY KEY (COD_EMPRESA, COD_DEPOSITO, COD_ITEM, MASCARA)
+);
+
+-- Resultado final por deposito + SKU + mascara (RF21): 1a = 2a vale; senao vale o aceite manual, ou a 3a; sem nenhum
+-- dos dois fica pendente. SITUACAO: CONFERIDO | ACEITO | DECIDIDO NA 3A | AGUARDA 3A.
 CREATE OR REPLACE VIEW MAZI_CONSUMO.VW_INV_FINAL AS
 SELECT k.COD_EMPRESA, k.COD_DEPOSITO, k.COD_ITEM, k.MASCARA,
        k.QTD_1, k.QTD_2, k.DIF, t3.QTD_TOTAL AS QTD_3,
-       CASE WHEN k.DIF = 0 THEN k.QTD_1 ELSE t3.QTD_TOTAL END AS QTD_FINAL,
+       CASE WHEN k.DIF = 0 THEN k.QTD_1
+            WHEN a.QTD IS NOT NULL THEN a.QTD
+            ELSE t3.QTD_TOTAL END AS QTD_FINAL,
        CASE WHEN k.DIF = 0 THEN 'CONFERIDO'
+            WHEN a.QTD IS NOT NULL THEN 'ACEITO'
             WHEN t3.QTD_TOTAL IS NOT NULL THEN 'DECIDIDO NA 3A'
-            ELSE 'AGUARDA 3A' END AS SITUACAO
+            ELSE 'AGUARDA 3A' END AS SITUACAO,
+       a.MOTIVO AS MOTIVO_ACEITE
   FROM MAZI_CONSUMO.VW_INV_COMPARACAO k
   LEFT JOIN (SELECT * FROM MAZI_CONSUMO.VW_INV_TOTAL WHERE NR_CONTAGEM = 3) t3
     ON t3.COD_EMPRESA = k.COD_EMPRESA AND t3.COD_DEPOSITO = k.COD_DEPOSITO
-   AND t3.COD_ITEM = k.COD_ITEM AND t3.MASCARA = k.MASCARA;
+   AND t3.COD_ITEM = k.COD_ITEM AND t3.MASCARA = k.MASCARA
+  LEFT JOIN MAZI_CONSUMO.INV_ACEITE a
+    ON a.COD_EMPRESA = k.COD_EMPRESA AND a.COD_DEPOSITO = k.COD_DEPOSITO
+   AND a.COD_ITEM = k.COD_ITEM AND a.MASCARA = k.MASCARA;
 
 -- Itens digitados que nao existem na base (RF07), para revisao do responsavel
 CREATE OR REPLACE VIEW MAZI_CONSUMO.VW_INV_NAO_CADASTRADO AS

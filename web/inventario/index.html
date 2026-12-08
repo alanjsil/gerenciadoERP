@@ -34,15 +34,8 @@
       </nav>
 
       <section class="aba" id="m1">
-        <h2>Andamento das contagens</h2>
-        <div class="grade" id="cartoesContagem"></div>
-
-        <h2>Situação da conferência (1ª × 2ª × 3ª)</h2>
-        <div class="grade" id="cartoesSituacao"></div>
-
-        <h2>Resultado contra o saldo do ERP</h2>
         <div id="msgErp"></div>
-        <div class="grade" id="cartoesErp"></div>
+        <div class="colunas-emp" id="colunasEmpresas"></div>
 
         <h2>Progresso por corredor e pessoa</h2>
         <div class="filtro">
@@ -55,13 +48,16 @@
         <h3 style="font-size: 14px; margin: 18px 0 8px">Por empresa</h3>
         <div class="tabela" id="tabEmpresa"></div>
 
-        <h2>Diferenças contra o ERP (maiores valores primeiro)</h2>
+        <h2>Diferenças contra o ERP</h2>
         <div class="grupo">
           <input
             id="filtroErp"
             placeholder="Filtrar por código, máscara, descrição ou depósito"
             style="padding: 7px 10px; border: 1px solid var(--linha); border-radius: 6px; width: 340px; font-size: 14px"
           />
+          <select id="filtroDepErp" title="Mostra só as diferenças de um depósito" style="padding: 7px 10px; border: 1px solid var(--linha); border-radius: 6px; font-size: 14px; max-width: 280px">
+            <option value="">Todos os depósitos</option>
+          </select>
           <button class="sec" id="baixarErp">Baixar CSV</button>
           <span class="info" id="infoErp" style="color: var(--suave); font-size: 13px"></span>
         </div>
@@ -70,6 +66,9 @@
         <h2>Divergências 1ª × 2ª e itens aguardando 3ª contagem</h2>
         <div class="filtro">
           <input id="filtroDiv" placeholder="Filtrar por código, máscara ou descrição" />
+          <select id="filtroDepDiv" title="Mostra só as divergências de um depósito" style="padding: 7px 10px; border: 1px solid var(--linha); border-radius: 6px; font-size: 14px; max-width: 280px">
+            <option value="">Todos os depósitos</option>
+          </select>
         </div>
         <div class="tabela" id="tabDivergencias"></div>
 

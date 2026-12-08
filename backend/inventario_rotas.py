@@ -73,6 +73,16 @@ class LoteSync(BaseModel):
 class PedidoBase(BaseModel):
     empresas: list[int] | None = None
 
+class ChaveItem(BaseModel):
+    empresa: int
+    deposito: str = Field(min_length=1, max_length=10)
+    codItem: str = Field(min_length=1, max_length=30)
+    mascara: str = Field(default=SEM_MASCARA, max_length=100)
+
+class Aceite(ChaveItem):
+    qtd: float = Field(ge=0, le=999999999)
+    motivo: str | None = Field(default=None, max_length=200)
+
 def _chave_ok(recebida, esperada: str) -> bool:
     return hmac.compare_digest(str(recebida or ""), esperada)
 
@@ -324,7 +334,7 @@ def calcular_kpis(linhas: list) -> dict:
     Acuracidade por valor = 1 - (sobra + falta em modulo) / valor ERP dos itens avaliados.
     "Avaliado" = tem contagem final (1a=2a ou 3a lancada) e saldo ou contagem diferente de zero."""
     campos = ("itensErp", "valorErp", "avaliados", "iguais", "sobraVlr", "faltaVlr", "valorErpAvaliado",
-              "aguarda3", "naoContados", "naoContadosVlr")
+              "aguarda3", "aguarda3Vlr", "naoContados", "naoContadosVlr")
     t = {c: 0.0 for c in campos}
     for l in linhas:
         for c in campos:
@@ -336,7 +346,7 @@ def calcular_kpis(linhas: list) -> dict:
                          if t["valorErpAvaliado"] else None)
     for c in ("itensErp", "avaliados", "iguais", "aguarda3", "naoContados"):
         t[c] = int(t[c])
-    for c in ("valorErp", "sobraVlr", "faltaVlr", "valorErpAvaliado", "naoContadosVlr"):
+    for c in ("valorErp", "sobraVlr", "faltaVlr", "valorErpAvaliado", "aguarda3Vlr", "naoContadosVlr"):
         t[c] = round(t[c], 2)
     return {**t, "acuracidadeItens": acuracidade_itens, "acuracidadeValor": acuracidade_valor}
 
@@ -458,6 +468,63 @@ def registrar(app, *, rota_api, log_evento, db_cursor, obter_conexao_escrita) ->
         log_evento(f"Inventario: saldo do ERP congelado {resumo}", ip="servidor")
         return {"ok": True, "saldoPorEmpresa": resumo}
 
+    @app.post("/api/inventario/aceite")
+    @rota_api
+    def inventario_aceite(corpo: Aceite, x_senha_inventario: str | None = Header(default=None)):
+        """Aceite manual: o responsavel decide a quantidade final de um item que diverge entre 1a e 2a, sem fazer a 3a
+        contagem. Vale por cima da 3a (se houver) e some sozinho se a 1a passar a bater com a 2a. Reversivel."""
+        exigir_senha_responsavel(x_senha_inventario)
+        if corpo.empresa not in EMPRESAS_PERMITIDAS:
+            raise HTTPException(status_code=400, detail="Empresa inválida.")
+        chave = [corpo.empresa, corpo.deposito, corpo.codItem, corpo.mascara]
+        conn = obter_conexao_escrita()
+        try:
+            conn.call_timeout = 60000
+            cur = conn.cursor()
+            cur.execute("SELECT DIF FROM VW_INV_COMPARACAO WHERE COD_EMPRESA = :1 AND COD_DEPOSITO = :2 "
+                        "AND COD_ITEM = :3 AND MASCARA = :4", chave)
+            linha = cur.fetchone()
+            if linha is None:
+                raise HTTPException(status_code=404, detail="Item sem contagem neste depósito.")
+            if linha[0] == 0:
+                raise HTTPException(status_code=409, detail="A 1ª e a 2ª contagem já conferem; não precisa aceitar.")
+            cur.execute(
+                """MERGE INTO INV_ACEITE a
+                   USING (SELECT :1 e, :2 d, :3 i, :4 m FROM DUAL) x
+                      ON (a.COD_EMPRESA = x.e AND a.COD_DEPOSITO = x.d AND a.COD_ITEM = x.i AND a.MASCARA = x.m)
+                    WHEN MATCHED THEN UPDATE SET a.QTD = :5, a.MOTIVO = :6, a.DT_ACEITE = SYSTIMESTAMP
+                    WHEN NOT MATCHED THEN INSERT (COD_EMPRESA, COD_DEPOSITO, COD_ITEM, MASCARA, QTD, MOTIVO)
+                                          VALUES (x.e, x.d, x.i, x.m, :5, :6)""",
+                chave + [corpo.qtd, (corpo.motivo or "").strip() or None])
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+        log_evento(f"Inventario: aceite manual {chave} qtd={corpo.qtd}", ip="servidor")
+        return {"ok": True}
+
+    @app.post("/api/inventario/aceite/desfazer")
+    @rota_api
+    def inventario_aceite_desfazer(corpo: ChaveItem, x_senha_inventario: str | None = Header(default=None)):
+        exigir_senha_responsavel(x_senha_inventario)
+        conn = obter_conexao_escrita()
+        try:
+            conn.call_timeout = 60000
+            cur = conn.cursor()
+            cur.execute("DELETE FROM INV_ACEITE WHERE COD_EMPRESA = :1 AND COD_DEPOSITO = :2 AND COD_ITEM = :3 AND MASCARA = :4",
+                        [corpo.empresa, corpo.deposito, corpo.codItem, corpo.mascara])
+            apagados = cur.rowcount
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+        log_evento(f"Inventario: aceite desfeito {corpo.empresa}/{corpo.deposito}/{corpo.codItem}", ip="servidor")
+        return {"ok": True, "desfeitos": apagados}
+
     @app.post("/api/inventario/sync")
     @rota_api
     def inventario_sync(corpo: LoteSync, x_inventario_chave: str | None = Header(default=None)):
@@ -524,8 +591,18 @@ def registrar(app, *, rota_api, log_evento, db_cursor, obter_conexao_escrita) ->
                           COUNT(DISTINCT CONTADOR), MAX(DT_SYNC)
                      FROM INV_CONTAGEM WHERE CANCELADO = 'N' GROUP BY NR_CONTAGEM ORDER BY NR_CONTAGEM""",
                 ["contagem", "lancamentos", "itens", "pessoas", "ultimoEnvio"])
+            contagens_emp = consulta(
+                """SELECT COD_EMPRESA, NR_CONTAGEM, COUNT(*),
+                          COUNT(DISTINCT COD_DEPOSITO || '|' || COD_ITEM || '|' || MASCARA),
+                          COUNT(DISTINCT CONTADOR), MAX(DT_SYNC)
+                     FROM INV_CONTAGEM WHERE CANCELADO = 'N' GROUP BY COD_EMPRESA, NR_CONTAGEM
+                    ORDER BY COD_EMPRESA, NR_CONTAGEM""",
+                ["empresa", "contagem", "lancamentos", "itens", "pessoas", "ultimoEnvio"])
             cur.execute("SELECT COUNT(*) FROM INV_CONTAGEM WHERE CANCELADO = 'S'")
             cancelados = cur.fetchone()[0]
+            cancelados_emp = consulta(
+                "SELECT COD_EMPRESA, COUNT(*) FROM INV_CONTAGEM WHERE CANCELADO = 'S' GROUP BY COD_EMPRESA",
+                ["empresa", "cancelados"])
             corredores = consulta(
                 """SELECT * FROM (
                      SELECT COD_EMPRESA, COD_DEPOSITO, CORREDOR, NR_CONTAGEM, CONTADOR, COUNT(*),
@@ -536,14 +613,18 @@ def registrar(app, *, rota_api, log_evento, db_cursor, obter_conexao_escrita) ->
                 ["empresa", "deposito", "corredor", "contagem", "contador", "lancamentos", "itens", "qtd", "ultimoEnvio"])
             situacao = consulta(
                 "SELECT SITUACAO, COUNT(*) FROM VW_INV_FINAL GROUP BY SITUACAO ORDER BY SITUACAO", ["situacao", "itens"])
+            situacao_emp = consulta(
+                "SELECT COD_EMPRESA, SITUACAO, COUNT(*) FROM VW_INV_FINAL GROUP BY COD_EMPRESA, SITUACAO ORDER BY COD_EMPRESA, SITUACAO",
+                ["empresa", "situacao", "itens"])
             divergencias = consulta(
                 """SELECT * FROM (
                      SELECT f.COD_EMPRESA, f.COD_DEPOSITO, f.COD_ITEM, f.MASCARA, f.QTD_1, f.QTD_2, f.QTD_3, f.SITUACAO,
+                            f.QTD_FINAL, f.MOTIVO_ACEITE,
                             (SELECT MAX(i.DESCRICAO) FROM INV_ITEM i
                               WHERE i.COD_EMPRESA = f.COD_EMPRESA AND i.COD_ITEM = f.COD_ITEM) DESCRICAO
                        FROM VW_INV_FINAL f WHERE f.SITUACAO <> 'CONFERIDO'
                       ORDER BY ABS(f.DIF) DESC) WHERE ROWNUM <= 300""",
-                ["empresa", "deposito", "codItem", "mascara", "qtd1", "qtd2", "qtd3", "situacao", "descricao"])
+                ["empresa", "deposito", "codItem", "mascara", "qtd1", "qtd2", "qtd3", "situacao", "qtdFinal", "motivo", "descricao"])
             nao_cadastrados = consulta(
                 """SELECT * FROM (
                      SELECT COD_EMPRESA, COD_DEPOSITO, COD_ITEM, DESC_DIGITADA, NR_CONTAGEM, QTD, LANCAMENTOS
@@ -570,12 +651,13 @@ def registrar(app, *, rota_api, log_evento, db_cursor, obter_conexao_escrita) ->
                                NVL(SUM(CASE WHEN DIF_QTD < 0 THEN DIF_VLR END), 0),
                                NVL(SUM(CASE WHEN QTD_FINAL IS NOT NULL THEN VLR_ERP END), 0),
                                COUNT(CASE WHEN SITUACAO = 'AGUARDA 3A' THEN 1 END),
+                               NVL(SUM(CASE WHEN SITUACAO = 'AGUARDA 3A' THEN VLR_ERP END), 0),
                                COUNT(CASE WHEN SITUACAO = 'NAO CONTADO' AND SLD_ERP <> 0 THEN 1 END),
                                NVL(SUM(CASE WHEN SITUACAO = 'NAO CONTADO' THEN VLR_ERP END), 0)
                           FROM VW_INV_ERP WHERE {filtro}
                          GROUP BY COD_EMPRESA, COD_DEPOSITO ORDER BY COD_EMPRESA, COD_DEPOSITO""",
                     ["empresa", "deposito", "itensErp", "valorErp", "avaliados", "iguais", "sobraVlr", "faltaVlr",
-                     "valorErpAvaliado", "aguarda3", "naoContados", "naoContadosVlr"])
+                     "valorErpAvaliado", "aguarda3", "aguarda3Vlr", "naoContados", "naoContadosVlr"])
                 div_erp = consulta(
                     f"""SELECT * FROM (
                          SELECT e.COD_EMPRESA, e.COD_DEPOSITO, e.COD_ITEM, e.MASCARA, e.SLD_ERP, e.QTD_FINAL, e.DIF_QTD,
@@ -620,6 +702,8 @@ def registrar(app, *, rota_api, log_evento, db_cursor, obter_conexao_escrita) ->
         }
         return {"geradoEm": datetime.now().strftime("%H:%M:%S"), "base": base, "contagens": contagens,
                 "cancelados": cancelados, "corredores": corredores, "situacao": situacao,
+                "contagensPorEmpresa": contagens_emp, "canceladosPorEmpresa": cancelados_emp,
+                "situacaoPorEmpresa": situacao_emp,
                 "divergencias": divergencias, "naoCadastrados": nao_cadastrados,
                 "empresas": empresas_nomes, "depositos": depositos_nomes,
                 "saldo": saldo, "kpis": kpis, "porDeposito": resumo_dep,
