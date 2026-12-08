@@ -18,3 +18,4 @@ apk-contagem\.gradle
 apk-contagem\.kotlin
 apk-contagem\build
 backend\__pycache__
+node_modules\

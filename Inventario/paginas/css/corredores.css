@@ -1,0 +1,161 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  font-family: Arial, sans-serif;
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+.tela {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 16px;
+}
+h1 {
+  font-size: 20px;
+  margin: 0 0 4px;
+}
+p.dica {
+  color: var(--text2);
+  font-size: 13px;
+  margin: 4px 0 12px;
+}
+.cartao {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px;
+  margin-bottom: 12px;
+}
+label {
+  font-size: 13px;
+  color: var(--text2);
+  display: block;
+  margin: 8px 0 3px;
+}
+input,
+select,
+textarea {
+  font-size: 15px;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  border-radius: 6px;
+}
+textarea {
+  width: 100%;
+  height: 110px;
+  font-family: monospace;
+}
+.linha {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+button {
+  font-size: 15px;
+  padding: 8px 16px;
+  border-radius: 6px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  cursor: pointer;
+}
+button.sec {
+  background: var(--card);
+  color: var(--accent);
+}
+#aviso {
+  color: var(--red-soft-text);
+  font-size: 13px;
+  min-height: 18px;
+}
+.folha {
+  background: #fff;
+  color: #1b1f23;
+  text-align: center;
+  page-break-after: always;
+  break-after: page;
+}
+.folha .qr svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.folha .nome {
+  font-weight: 700;
+  line-height: 1;
+}
+.folha .cod {
+  font-family: monospace;
+  color: #555;
+}
+.l1 .folha {
+  width: 190mm;
+  height: 277mm;
+  padding: 10mm;
+  margin: 0 auto 12px;
+  border: 1px dashed #bbb;
+}
+.l1 .folha .qr {
+  width: 150mm;
+  margin: 6mm auto;
+}
+.l1 .folha .nome {
+  font-size: 120pt;
+}
+.l1 .folha .tit {
+  font-size: 22pt;
+}
+.l1 .folha .cod {
+  font-size: 14pt;
+}
+.l4 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 190mm;
+  margin: 0 auto;
+}
+.l4 .folha {
+  height: 138mm;
+  padding: 5mm;
+  border: 1px dashed #bbb;
+  page-break-after: auto;
+  break-after: auto;
+}
+.l4 .folha .qr {
+  width: 85mm;
+  margin: 3mm auto;
+}
+.l4 .folha .nome {
+  font-size: 56pt;
+}
+.l4 .folha .tit {
+  font-size: 13pt;
+}
+.l4 .folha .cod {
+  font-size: 9pt;
+}
+.l4 .folha:nth-child(4n) {
+  page-break-after: always;
+  break-after: page;
+}
+@media print {
+  body {
+    background: #fff;
+  }
+  .tela {
+    display: none;
+  }
+  .folha {
+    border: none !important;
+    margin: 0 !important;
+  }
+  @page {
+    size: A4;
+    margin: 8mm;
+  }
+}

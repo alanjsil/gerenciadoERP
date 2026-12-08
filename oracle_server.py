@@ -11,17 +11,18 @@ import threading
 import traceback
 import contextvars
 import urllib.parse
-import zipfile as _et_zip
-import xml.etree.ElementTree as _et_xml
+import importlib.util
 from pathlib import Path
+import zipfile as _et_zip
 from functools import wraps
 from typing import Any, cast
+import xml.etree.ElementTree as _et_xml
 from datetime import datetime, timedelta
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from contextlib import contextmanager, asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from contextlib import contextmanager, asynccontextmanager
 
 def load_env(filename=".env"):
     env_path = Path(__file__).resolve().parent / filename
@@ -46,9 +47,9 @@ DB_SID = os.environ.get("DB_SID") or None
 DB_PORT = int(os.environ.get("DB_PORT", "1521"))
 ORACLE_LIB_DIR = os.environ.get("ORACLE_LIB_DIR")
 DB_SERVICE_NAME = os.environ.get("DB_SERVICE_NAME")
-SERVER_PORT = int(os.environ.get("SERVER_PORT", "8000"))
 DB_POOL_MIN = int(os.environ.get("DB_POOL_MIN", "1"))
 DB_POOL_MAX = int(os.environ.get("DB_POOL_MAX", "20"))
+SERVER_PORT = int(os.environ.get("SERVER_PORT", "8000"))
 DB_EXPIRE_TIME_MIN = int(os.environ.get("DB_EXPIRE_TIME_MIN", "1"))
 DB_CALL_TIMEOUT_MS = int(os.environ.get("DB_CALL_TIMEOUT_MS", "180000"))
 DB_POOL_IDLE_TIMEOUT_S = int(os.environ.get("DB_POOL_IDLE_TIMEOUT_S", "300"))
@@ -399,6 +400,46 @@ else:
     except Exception as _e:
         log_evento(f"[metas] falha ao carregar o painel de {_pasta_metas}: {type(_e).__name__}: {_e}"
                    " - /metas desativado", ip="servidor", erro=True)
+#endregion
+
+#region Inventario (/inventario e /api/inventario) - projeto separado, ver Inventario/LEIA-ME.txt
+def _achar_pasta_inv():
+    _aqui = Path(__file__).resolve().parent
+    _cands = []
+    if os.environ.get("INV_PASTA"):
+        _cands.append(Path(os.environ["INV_PASTA"].strip().strip('"')))
+    _cands.append(_aqui / "Inventario")
+    _cands += [p / "Pcp" / "Inventario" for p in _aqui.parents]
+    for _p in _cands:
+        if (_p / "inventario_rotas.py").exists():
+            return _p
+    return None
+
+_pasta_inv = _achar_pasta_inv()
+if _pasta_inv is None:
+    log_evento("[inventario] inventario_rotas.py não encontrado (ajuste INV_PASTA no .env) - /inventario desativado",
+               ip="servidor", erro=True)
+else:
+    try:
+        _inv_teste = os.environ.get("INV_TESTE") == "1"  # só em desenvolvimento: ver inventario_teste.py
+        if _inv_teste:
+            sys.path.append(str(Path(__file__).resolve().parent))
+            import inventario_teste
+            inventario_teste.preparar()
+        sys.path.append(str(_pasta_inv))  # para o "import inventario_ajustes"
+        # carrega pelo caminho e com outro nome: backend/ também tem um inventario_rotas.py (versão antiga)
+        _spec = importlib.util.spec_from_file_location("inventario_portal_rotas", _pasta_inv / "inventario_rotas.py")
+        _mod_inv = importlib.util.module_from_spec(_spec)
+        sys.modules[_spec.name] = _mod_inv
+        _spec.loader.exec_module(_mod_inv)
+        app.include_router(_mod_inv.criar_router_inventario(db_cursor, log_evento, rota_api))
+        if _inv_teste:
+            app.add_middleware(inventario_teste.InventarioTeste)
+            log_evento("[inventario] MODO TESTE ligado: /invteste (só nesta máquina)", ip="servidor")
+        log_evento(f"[inventario] Inventario carregado de {_pasta_inv}", ip="servidor")
+    except Exception as _e:
+        log_evento(f"[inventario] falha ao carregar Inventario de {_pasta_inv}: {type(_e).__name__}: {_e}"
+                   " - /inventario desativado", ip="servidor", erro=True)
 #endregion
 
 #region Etiqueta PCP

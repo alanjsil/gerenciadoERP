@@ -1,12 +1,3 @@
--- =====================================================================================
--- schema.sql — UNICO script de usuarios/grants do Gerenciador MAZI no Oracle (rodar como DBA/dono do FOCCO3I).
---   1) MAZI_CONSULTA: leitura (DB_USER do .env) — SELECT nas tabelas FOCCO3I + CLI_AUX_EP_PR/WK.
---   2) MAZI_CONSUMO : escrita (DB_CONSUMO_USER do .env) — Consumo de Componentes, Apontamento de Ordens, FF_SESSION
---      e as tabelas/views do App de Contagem de Inventario (secao no fim deste arquivo, MAZI_CONSUMO.INV_*).
--- Substitui criar_user_gerenciador_mazi.sql, criar_user_consumo_mazi.sql, criar_grants_apontamento_mazi.sql e os inventario_*.sql.
--- Usuario ja existente: rode so os GRANTs novos (CREATE USER falha se ja existir).
--- =====================================================================================
-
 CREATE USER MAZI_CONSULTA IDENTIFIED BY "***SENHA-REMOVIDA***" DEFAULT TABLESPACE OTIMIZA TEMPORARY TABLESPACE TEMP QUOTA 0 ON OTIMIZA;
 GRANT CREATE SESSION TO MAZI_CONSULTA;
 GRANT SELECT  ON FOCCO3I.TUFS           TO MAZI_CONSULTA;
@@ -89,21 +80,13 @@ GRANT EXECUTE ON OTIMIZA.CLI_AUX_EP_PR       TO MAZI_CONSULTA;
 -- Se faltar algum grant, o erro aparece no teste em homologacao (ORA-00942 / ORA-06550).
 -- As triggers de TMOV_ESTQ/TDEMANDAS rodam com o direito do dono, nao precisam de grant aqui.
 -- =====================================================================================
+-- Se o MAZI_CONSUMO ja existe, rode a mao: ALTER USER MAZI_CONSUMO QUOTA UNLIMITED ON OTIMIZA;
 CREATE USER MAZI_CONSUMO IDENTIFIED BY "***SENHA-REMOVIDA***"
-  DEFAULT TABLESPACE OTIMIZA TEMPORARY TABLESPACE TEMP QUOTA 0 ON OTIMIZA;
-GRANT CREATE SESSION TO MAZI_CONSUMO;
+  DEFAULT TABLESPACE OTIMIZA TEMPORARY TABLESPACE TEMP QUOTA UNLIMITED ON OTIMIZA;
+GRANT CREATE SESSION, CREATE TABLE, CREATE VIEW TO MAZI_CONSUMO;
 
-GRANT EXECUTE ON FOCCO3I.BR_UTL_USUARIOS  TO MAZI_CONSUMO;
-
--- Pacotes de persistencia do ERP (o corpo e' ofuscado; so a especificacao e' legivel)
-GRANT EXECUTE ON FOCCO3I.DB_EST_MOV_ESTQ  TO MAZI_CONSUMO;   -- DO_INSERT (movimento de estoque)
-GRANT EXECUTE ON FOCCO3I.DB_MAN_DEMANDAS  TO MAZI_CONSUMO;   -- DO_LOCK / LOAD / DO_UPDATE (demanda)
-
--- Sequences usadas pelo bloco (o pacote nao gera ID nem LCTO)
-GRANT SELECT ON FOCCO3I.SEQ_ID_TMOV_ESTQ   TO MAZI_CONSUMO;
-GRANT SELECT ON FOCCO3I.SEQ_LCTO_MOV_ESTQ  TO MAZI_CONSUMO;
-
--- Leitura (TMOV_ESTQ%ROWTYPE, TDEMANDAS%ROWTYPE e validacoes do bloco)
+GRANT SELECT ON FOCCO3I.SEQ_ID_TMOV_ESTQ    TO MAZI_CONSUMO;
+GRANT SELECT ON FOCCO3I.SEQ_LCTO_MOV_ESTQ   TO MAZI_CONSUMO;
 GRANT SELECT ON FOCCO3I.TORDENS             TO MAZI_CONSUMO;
 GRANT SELECT ON FOCCO3I.TDEMANDAS           TO MAZI_CONSUMO;
 GRANT SELECT ON FOCCO3I.TITENS_ESTOQUE      TO MAZI_CONSUMO;
@@ -111,46 +94,29 @@ GRANT SELECT ON FOCCO3I.TITENS_PLANEJAMENTO TO MAZI_CONSUMO;
 GRANT SELECT ON FOCCO3I.TMOV_ESTQ           TO MAZI_CONSUMO;
 GRANT SELECT ON FOCCO3I.TCUSTO_ESTQ         TO MAZI_CONSUMO;
 GRANT SELECT ON FOCCO3I.TESTQ               TO MAZI_CONSUMO;
-
--- =====================================================================================
--- Apontamento de Ordens (Relatorios > PPCP > Apontamento de Ordens): grants extras do MESMO usuario de escrita.
--- Chama os pacotes oficiais DB_MAN_ORDENS_MOVTO.DO_INSERT (grava o apontamento), FOCCO3I_PRODUCAO.INCLUI_BAIXA_AUTOMATICA_APONT
--- (baixa os componentes e da entrada no produto) e FOCCO3I_PRODUCAO.EXCLUI_BAIXA_AUTOMATICA (estorno). O unico INSERT direto
--- e' em TORDENS_MOVTO_REF (motivo/causa do refugo). Detalhes: Claude outputs/funcao-apontamento-ordens.md
--- =====================================================================================
-GRANT EXECUTE ON FOCCO3I.DB_MAN_ORDENS_MOVTO TO MAZI_CONSUMO;
-GRANT EXECUTE ON FOCCO3I.FOCCO3I_PRODUCAO    TO MAZI_CONSUMO;
-
--- Sequences do bloco (o DO_INSERT nao gera o ID do apontamento nem o do refugo)
 GRANT SELECT ON FOCCO3I.SEQ_ID_TORDENS_MOVTO     TO MAZI_CONSUMO;
 GRANT SELECT ON FOCCO3I.SEQ_ID_TORDENS_MOVTO_REF TO MAZI_CONSUMO;
-
--- TORDENS_MOVTO%ROWTYPE + validacoes do bloco + estorno
 GRANT SELECT ON FOCCO3I.TORDENS_MOVTO TO MAZI_CONSUMO;
 GRANT SELECT ON FOCCO3I.TORDENS_ROT   TO MAZI_CONSUMO;
 GRANT SELECT ON FOCCO3I.TOPERACAO     TO MAZI_CONSUMO;
 GRANT SELECT ON FOCCO3I.TFUNCIONARIOS TO MAZI_CONSUMO;
+GRANT SELECT ON FOCCO3I.TUSUARIOS TO MAZI_CONSUMO;
 
--- Motivo e causa do refugo
-GRANT SELECT, INSERT ON FOCCO3I.TORDENS_MOVTO_REF TO MAZI_CONSUMO;
-
--- Nome do programa ("COLETOR") no USUARIO das movimentacoes de estoque (consumo e apontamento): o bloco chama
--- FF_SESSION.SET_FORM('COLETOR'). Sem este grant a chamada e' ignorada (a gravacao nao falha) e o campo fica "#I#...".
+GRANT EXECUTE ON FOCCO3I.DB_MAN_ORDENS_MOVTO TO MAZI_CONSUMO;
+GRANT EXECUTE ON FOCCO3I.FOCCO3I_PRODUCAO    TO MAZI_CONSUMO;
+GRANT EXECUTE ON FOCCO3I.BR_UTL_USUARIOS  TO MAZI_CONSUMO;
+GRANT EXECUTE ON FOCCO3I.DB_EST_MOV_ESTQ  TO MAZI_CONSUMO;
+GRANT EXECUTE ON FOCCO3I.DB_MAN_DEMANDAS  TO MAZI_CONSUMO;
 GRANT EXECUTE ON FOCCO3I.FF_SESSION TO MAZI_CONSUMO;
 
--- Login do Focco (js/login-focco.js + login_focco.py): confere usuario/senha em BR_UTL_USUARIOS.AUTENTICA (EXECUTE acima)
--- e le nome/situacao do usuario em TUSUARIOS (a tabela tem a coluna SENHA; o app so seleciona ID, LOGIN, NOME, ATIVO...).
-GRANT SELECT ON FOCCO3I.TUSUARIOS TO MAZI_CONSUMO;
+GRANT SELECT, INSERT ON FOCCO3I.TORDENS_MOVTO_REF TO MAZI_CONSUMO;
 
 -- =====================================================================================
 -- App de Contagem de Inventario (SDD v0.4) - tabelas e views no schema do MAZI_CONSUMO (usuario de ESCRITA).
 -- Rota /inventario + /api/inventario/* (inventario_rotas.py). Oracle 12c. Rodar como DBA, PRIMEIRO na homologacao.
 -- Objetos sempre com o schema na frente (MAZI_CONSUMO.TABELA), como FOCCO3I.TTIPOS_NF: nao depende de ALTER SESSION.
--- Unica ligacao com "OTIMIZA": e' o nome do TABLESPACE (o MAZI_CONSUMO foi criado com QUOTA 0 nele); nenhum objeto do schema OTIMIZA.
--- Quem ja criou a v0.2/v0.3: use o bloco "ATUALIZAR" no fim desta secao (so os ALTER) e rode de novo as views.
+-- Unica ligacao com "OTIMIZA": e' o nome do TABLESPACE (o MAZI_CONSUMO tem cota nele para guardar estas tabelas); nenhum objeto do schema OTIMIZA.
 -- =====================================================================================
-ALTER USER MAZI_CONSUMO QUOTA UNLIMITED ON OTIMIZA;
-GRANT CREATE TABLE, CREATE VIEW TO MAZI_CONSUMO;
 
 -- Base de itens enviada ao app (so referencia; NAO tem saldo). MASCARA: '-' quando o item nao e' configuravel; senao uma
 -- linha por mascara ativa (FOCCO3I.TMASC_ITEM). CUSTO: custo unitario do ERP gravado por "Congelar saldo" (so o painel le).
@@ -293,7 +259,7 @@ SELECT COD_EMPRESA, COD_DEPOSITO, COD_ITEM, MASCARA, MAX(DESC_DIGITADA) AS DESC_
  GROUP BY COD_EMPRESA, COD_DEPOSITO, COD_ITEM, MASCARA, NR_CONTAGEM;
 
 -- Contagem final x saldo do ERP, uma linha por deposito + item + mascara (contados e/ou com saldo).
--- SITUACAO: CONFERIDO | DECIDIDO NA 3A | AGUARDA 3A | NAO CONTADO (tem saldo no ERP e ninguem contou).
+-- SITUACAO: CONFERIDO | ACEITO | DECIDIDO NA 3A | AGUARDA 3A | NAO CONTADO (tem saldo no ERP e ninguem contou).
 -- DIF_QTD/DIF_VLR so existem quando ha contagem final (QTD_FINAL); positivo = sobra, negativo = falta.
 CREATE OR REPLACE VIEW MAZI_CONSUMO.VW_INV_ERP AS
 SELECT x.*,
@@ -317,28 +283,15 @@ SELECT x.*,
            AND  i.COD_ITEM    = NVL(f.COD_ITEM,    s.COD_ITEM)
            AND  i.MASCARA     = NVL(f.MASCARA,     s.MASCARA)) x;
 
--- ---------------------------------------------------------------------------
--- ATUALIZAR (so para quem ja tem tabelas da v0.2/v0.3; em instalacao nova NAO rodar). Depois, rodar de novo as views acima.
---   v0.2 -> v0.3 (mascara):
---     ALTER TABLE MAZI_CONSUMO.INV_ITEM ADD (MASCARA VARCHAR2(100) DEFAULT '-' NOT NULL);
---     ALTER TABLE MAZI_CONSUMO.INV_ITEM DROP CONSTRAINT PK_INV_ITEM;
---     ALTER TABLE MAZI_CONSUMO.INV_ITEM ADD CONSTRAINT PK_INV_ITEM PRIMARY KEY (COD_EMPRESA, COD_ITEM, MASCARA);
---     ALTER TABLE MAZI_CONSUMO.INV_CONTAGEM ADD (MASCARA VARCHAR2(100) DEFAULT '-' NOT NULL);
---     DROP INDEX MAZI_CONSUMO.IX_INV_CONT_BUSCA;
---     CREATE INDEX MAZI_CONSUMO.IX_INV_CONT_BUSCA
---       ON MAZI_CONSUMO.INV_CONTAGEM (COD_EMPRESA, COD_DEPOSITO, COD_ITEM, MASCARA, NR_CONTAGEM);
---   v0.3 -> v0.4 (saldo/custo do ERP): criar MAZI_CONSUMO.INV_SALDO (comando acima) e
---     ALTER TABLE MAZI_CONSUMO.INV_ITEM ADD (CUSTO NUMBER(18,4));
--- ---------------------------------------------------------------------------
-
 -- Leitura pelo usuario de consulta (painel da pagina /inventario; a leitura do ERP ja esta nos GRANTs de FOCCO3I acima)
-GRANT SELECT ON MAZI_CONSUMO.INV_ITEM                 TO MAZI_CONSULTA;
-GRANT SELECT ON MAZI_CONSUMO.INV_CONTAGEM             TO MAZI_CONSULTA;
-GRANT SELECT ON MAZI_CONSUMO.INV_SALDO                TO MAZI_CONSULTA;
-GRANT SELECT ON MAZI_CONSUMO.VW_INV_TOTAL             TO MAZI_CONSULTA;
-GRANT SELECT ON MAZI_CONSUMO.VW_INV_COMPARACAO        TO MAZI_CONSULTA;
-GRANT SELECT ON MAZI_CONSUMO.VW_INV_DIVERGENCIA       TO MAZI_CONSULTA;
+GRANT SELECT ON MAZI_CONSUMO.INV_ITEM              TO MAZI_CONSULTA;
+GRANT SELECT ON MAZI_CONSUMO.INV_CONTAGEM          TO MAZI_CONSULTA;
+GRANT SELECT ON MAZI_CONSUMO.INV_SALDO             TO MAZI_CONSULTA;
+GRANT SELECT ON MAZI_CONSUMO.VW_INV_TOTAL          TO MAZI_CONSULTA;
+GRANT SELECT ON MAZI_CONSUMO.VW_INV_COMPARACAO     TO MAZI_CONSULTA;
+GRANT SELECT ON MAZI_CONSUMO.VW_INV_DIVERGENCIA    TO MAZI_CONSULTA;
+GRANT SELECT ON MAZI_CONSUMO.VW_INV_FINAL          TO MAZI_CONSULTA;
+GRANT SELECT ON MAZI_CONSUMO.VW_INV_NAO_CADASTRADO TO MAZI_CONSULTA;
+GRANT SELECT ON MAZI_CONSUMO.VW_INV_ERP            TO MAZI_CONSULTA;
+GRANT SELECT ON MAZI_CONSUMO.INV_ACEITE            TO MAZI_CONSULTA;
 GRANT SELECT ON MAZI_CONSUMO.VW_INV_DIVERGENCIA_CORREDOR TO MAZI_CONSULTA;
-GRANT SELECT ON MAZI_CONSUMO.VW_INV_FINAL             TO MAZI_CONSULTA;
-GRANT SELECT ON MAZI_CONSUMO.VW_INV_NAO_CADASTRADO    TO MAZI_CONSULTA;
-GRANT SELECT ON MAZI_CONSUMO.VW_INV_ERP               TO MAZI_CONSULTA;

@@ -1,0 +1,39 @@
+/* Tokens de cor do Gerenciador MAZI (mesmos valores de gerenciador.css / mobile.css).
+   Escuro por padrão; claro com <html data-theme="light"> (mazi-tema.js lê localStorage "mazi_tema"). */
+:root {
+  --bg: #0f1117;
+  --card: #1a1d27;
+  --border: #2a2d3a;
+  --text: #e4e4e7;
+  --text2: #9ca3af;
+  --heading: #fff;
+  --surface-1: #1e2130;
+  --overlay: rgba(255, 255, 255, 0.06);
+  --red-soft-text: #f87171;
+  --yellow-soft-text: #fbbf24;
+  --blue-soft-text: #60a5fa;
+  --accent: #3b82f6;
+  --green: #22c55e;
+  --red: #ef4444;
+  --yellow: #eab308;
+  --on-accent: #fff;
+  color-scheme: dark;
+}
+[data-theme="light"] {
+  --bg: #f4f5f8;
+  --card: #ffffff;
+  --border: #dde1e8;
+  --text: #262a33;
+  --text2: #666e7d;
+  --heading: #14161c;
+  --surface-1: #eceef2;
+  --overlay: rgba(15, 23, 42, 0.045);
+  --red-soft-text: #b91c1c;
+  --yellow-soft-text: #92400e;
+  --blue-soft-text: #1d4ed8;
+  --accent: #2563eb;
+  --green: #15803d;
+  --red: #dc2626;
+  --yellow: #a16207;
+  color-scheme: light;
+}

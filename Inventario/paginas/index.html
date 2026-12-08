@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Inventário — painel do responsável</title>
+    <link rel="icon" type="image/png" href="/inventario/favicon.png" />
+    <link rel="stylesheet" href="/inventario/fa/css/all.min.css" />
+    <script src="/inventario/js/mazi-tema.js"></script>
+    <link rel="stylesheet" href="/inventario/css/mazi-tokens.css" />
+    <link rel="stylesheet" href="/inventario/css/inventario.css" />
+  </head>
+  <body>
+    <header>
+      <a class="link-header voltar" href="/setor.asp?id=pcp" title="Voltar para o PCP no portal">← PCP</a>
+      <h1>Inventário — painel do responsável</h1>
+      <span id="estado"><span class="ponto" id="ponto"></span><span id="textoEstado">carregando...</span></span>
+      <span id="quem" class="quem"></span>
+      <a class="link-header" href="/inventario/corredores" target="_blank" title="Gera e imprime as folhas com QR para colar nas prateleiras">Gerar QR dos corredores</a>
+      <button type="button" id="tema" class="sec tema" title="Alternar tema claro/escuro">◐</button>
+      <label style="font-size: 13px" title="O painel se atualiza sozinho a cada 10 s. Marque para congelar a tela (por exemplo, para analisar uma tabela sem ela mudar). Desmarque para voltar ao vivo."
+        ><input type="checkbox" id="pausar" /> pausar atualização automática</label
+      >
+    </header>
+
+    <div id="login">Carregando o painel...</div>
+    <div id="avisoGravacao" class="msg aviso" hidden style="margin: 12px 20px 0">
+      Gravação desativada no servidor: faltam <strong>DB_CONSUMO_USER</strong> e <strong>DB_CONSUMO_PASSWORD</strong> (usuário MAZI_CONSUMO) no .env do Gerenciador. O painel mostra o que já foi
+      gravado, mas gerar a base, congelar o saldo, aceitar e receber as contagens do app ficam bloqueados.
+    </div>
+
+    <main id="painel" hidden>
+      <nav class="abas" id="abas">
+        <button data-aba="m1" class="ativa">Andamento e resultado</button>
+        <button data-aba="m2">Por empresa e depósito</button>
+        <button data-aba="m3">Não cadastrados</button>
+        <button data-aba="m4">Não contados</button>
+        <button data-aba="m5">Configurações</button>
+        <button data-aba="m6">Dashboard</button>
+        <button data-aba="m7" id="abaAjustes" hidden>Ajustes no Focco</button>
+        <label class="filtro-emp" title="Filtra as tabelas e o Dashboard. Não afeta as colunas por empresa da aba Andamento e resultado">
+          Empresa
+          <select id="filtroEmpresa">
+            <option value="">Todas</option>
+          </select>
+        </label>
+      </nav>
+
+      <section class="aba" id="m1">
+        <div class="colunas-emp" id="colunasEmpresas"></div>
+        <h2>Progresso por corredor e pessoa</h2>
+        <div class="filtro">
+          <input id="filtroCor" placeholder="Filtrar por corredor, depósito ou pessoa" />
+        </div>
+        <div class="tabela" id="tabCorredores"></div>
+        <div id="msgErp"></div>
+      </section>
+
+      <section class="aba" id="m2" hidden>
+        <h3 style="font-size: 14px; margin: 18px 0 8px">Por empresa</h3>
+        <div class="tabela" id="tabEmpresa"></div>
+
+        <h2>Diferenças contra o ERP</h2>
+        <div class="grupo">
+          <input
+            id="filtroErp"
+            placeholder="Filtrar por código, máscara, descrição ou depósito"
+            style="padding: 7px 10px; border: 1px solid var(--linha); border-radius: 6px; width: 340px; font-size: 14px"
+          />
+          <select id="filtroDepErp" title="Mostra só as diferenças de um depósito" style="padding: 7px 10px; border: 1px solid var(--linha); border-radius: 6px; font-size: 14px; max-width: 280px">
+            <option value="">Todos os depósitos</option>
+          </select>
+          <button class="sec" id="baixarErp">Baixar CSV</button>
+          <span class="info" id="infoErp" style="color: var(--suave); font-size: 13px"></span>
+        </div>
+        <div class="tabela" id="tabDivErp"></div>
+
+        <h2>Divergências 1ª × 2ª e itens aguardando 3ª contagem</h2>
+        <div class="filtro">
+          <input id="filtroDiv" placeholder="Filtrar por código, máscara ou descrição" />
+          <select id="filtroDepDiv" title="Mostra só as divergências de um depósito" style="padding: 7px 10px; border: 1px solid var(--linha); border-radius: 6px; font-size: 14px; max-width: 280px">
+            <option value="">Todos os depósitos</option>
+          </select>
+          <button type="button" class="sec alterna" id="soPendentes" aria-pressed="false" title="Esconde os itens já decididos na 3ª ou aceitos manualmente">Só pendentes</button>
+          <span class="info" id="infoDiv" style="color: var(--suave); font-size: 13px"></span>
+        </div>
+        <div class="tabela" id="tabDivergencias"></div>
+
+        <h3 style="font-size: 14px; margin: 18px 0 8px">Por depósito</h3>
+        <div class="tabela" id="tabDeposito"></div>
+      </section>
+
+      <section class="aba" id="m3" hidden>
+        <h2>Itens não cadastrados (revisar)</h2>
+        <div class="tabela" id="tabNaoCad"></div>
+      </section>
+
+      <section class="aba" id="m4" hidden>
+        <h2>Com saldo no ERP e ainda não contados</h2>
+        <div class="grupo">
+          <select
+            id="filtroDepNc"
+            title="Mostra só os itens não contados de um depósito"
+            style="padding: 7px 10px; border: 1px solid var(--linha); border-radius: 6px; font-size: 14px; max-width: 280px"
+          >
+            <option value="">Todos os depósitos</option>
+          </select>
+          <span class="info" id="infoNc" style="color: var(--suave); font-size: 13px"></span>
+        </div>
+        <div class="tabela" id="tabNaoContados"></div>
+      </section>
+
+      <section class="aba" id="m5" hidden>
+        <h2>Exportar resultado completo</h2>
+        <div class="cartao">
+          <div class="titulo">Lista completa para lançar no ERP (Excel)</div>
+          <div class="info">
+            Um arquivo <strong>.xlsx por empresa</strong>, com uma <strong>aba por depósito</strong> e uma aba <strong>Resumo</strong>. Traz <strong>todos</strong> os itens, sem limite de linhas:
+            certos, errados, aguardando 3ª, aceitos manualmente, não contados e não cadastrados. A coluna <strong>Status</strong> permite filtrar. Item <strong>não contado</strong> sai com quantidade
+            final <strong>0</strong> (não foi encontrado) e a diferença é o saldo inteiro; item que aguarda a 3ª fica sem quantidade final.
+          </div>
+          <div class="acoes">
+            <span id="botoesExportar" class="acoes" style="margin: 0"></span>
+            <span class="info" id="infoCompleto"></span>
+          </div>
+        </div>
+
+        <h2>Base de itens (enviada aos celulares)</h2>
+        <div class="cartao" style="margin-top: 12px">
+          <div class="titulo">Carregar do ERP</div>
+          <div class="info">
+            Lê os itens ativos de cada empresa (e as máscaras dos itens configuráveis) e recria a base. Não altera nenhuma contagem já lançada. Depois, em cada celular: Sincronizar &gt; Atualizar base
+            de itens.
+          </div>
+          <div class="acoes">
+            <strong>Empresas:</strong>
+            <span id="empsBase" class="acoes" style="margin: 0"></span>
+            <button class="principal" id="gerar">Gerar / recarregar base</button>
+          </div>
+          <div id="msgBase"></div>
+        </div>
+        <div class="grade" id="cartoesBase"></div>
+
+        <h2>Saldo e custo do ERP (retrato para comparar)</h2>
+        <div class="cartao" style="margin-top: 12px">
+          <div class="titulo">Congelar saldo do ERP</div>
+          <div class="info">
+            Grava o saldo por depósito e o custo unitário de cada item. Faça com o <strong>ERP parado</strong>, depois de gerar a base. É só leitura do ERP: os celulares nunca recebem saldo nem custo
+            (contagem cega). Pode ser repetido; substitui o retrato anterior da empresa e não altera contagens.
+          </div>
+          <div class="acoes">
+            <strong>Empresas:</strong>
+            <span id="empsSaldo" class="acoes" style="margin: 0"></span>
+            <button class="principal" id="congelar">Congelar saldo do ERP</button>
+          </div>
+          <div id="msgSaldo"></div>
+        </div>
+        <div class="grade" id="cartoesSaldo"></div>
+      </section>
+
+      <section class="aba" id="m6" hidden>
+        <div id="dashboard"></div>
+      </section>
+
+      <section class="aba" id="m7" hidden>
+        <h2>Ajustes no Focco depois da contagem</h2>
+        <div class="cartao">
+          <div class="info">
+            Compara a quantidade final da contagem com o saldo congelado do ERP e monta, por item: <strong>transferência</strong> entre almoxarifados (sobra de um cobre a falta de outro),
+            <strong>puxar do almoxarifado reserva</strong> (900 na Mazi Máquinas, 100 na Mazi Automotiva) o que faltar, <strong>acerto para mais</strong> do que ainda faltar e
+            <strong>transferência da sobra para a reserva</strong>. <strong>Nunca faz acerto para menos</strong> e nunca mexe em almoxarifado de <strong>terceiros</strong>. Item aguardando a 3ª
+            contagem fica bloqueado. Os movimentos saem com a data de hoje e pedem o usuário e a senha do banco na hora de gravar (a senha não fica guardada).
+          </div>
+          <div class="acoes">
+            <label
+              >Empresa
+              <select id="ajEmpresa"></select
+            ></label>
+            <label title="Item com saldo no ERP que ninguém contou entra como encontrado zero (a sobra vai para a reserva)"
+              ><input type="checkbox" id="ajNaoContados" /> incluir não contados (final 0)</label
+            >
+            <button class="principal" id="ajCalcular">Calcular ajustes</button>
+          </div>
+          <div id="ajMsg"></div>
+        </div>
+        <div class="grupo" style="margin-top: 12px">
+          <input id="ajFiltro" placeholder="Filtrar por código, máscara ou descrição" style="padding: 7px 10px; border: 1px solid var(--linha); border-radius: 6px; width: 320px; font-size: 14px" />
+          <button class="sec" id="ajMarcarTodos">Marcar / desmarcar todos</button>
+          <button class="principal" id="ajExecutar" disabled>Executar marcados no Focco</button>
+          <span class="info" id="ajInfo" style="color: var(--suave); font-size: 13px"></span>
+        </div>
+        <div class="tabela" id="ajTabela"></div>
+        <h2>Histórico de ajustes</h2>
+        <div class="tabela" id="ajHistorico"></div>
+
+        <dialog id="ajDialogo" class="dialogo">
+          <form id="ajForm" autocomplete="off">
+            <h3 style="margin-top: 0">Gravar ajustes no Focco</h3>
+            <p id="ajResumoConf"></p>
+            <label>Usuário do banco <input id="ajUsuario" value="FOCCO3I" autocomplete="off" spellcheck="false" /></label>
+            <label>Senha <input id="ajSenha" type="password" autocomplete="new-password" /></label>
+            <p class="suave" id="ajErroConf" style="min-height: 1.2em"></p>
+            <div class="acoes">
+              <button type="button" class="sec" id="ajCancelar">Cancelar</button>
+              <button type="submit" class="principal" id="ajConfirmar">Gravar no Focco</button>
+            </div>
+          </form>
+        </dialog>
+      </section>
+    </main>
+
+    <script src="/inventario/js/xlsx-simples.js"></script>
+    <script src="/inventario/js/inventario.js"></script>
+    <script src="/inventario/js/ajustes.js"></script>
+  </body>
+</html>

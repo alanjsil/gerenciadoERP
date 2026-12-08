@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Inventário — folhas de corredor (QR)</title>
+    <link rel="icon" type="image/png" href="/inventario/favicon.png" />
+    <script src="/inventario/js/mazi-tema.js"></script>
+    <link rel="stylesheet" href="/inventario/css/mazi-tokens.css" />
+    <link rel="stylesheet" href="/inventario/css/corredores.css" />
+  </head>
+  <body>
+    <div class="tela">
+      <h1>Folhas de corredor com QR</h1>
+      <p class="dica">
+        Cada folha tem o QR <code>MZC|corredor</code> que o app lê ao tocar em “Iniciar novo corredor”. Imprima e cole na prateleira. O nome do corredor não pode se repetir entre prateleiras
+        diferentes.
+        <a href="/inventario/">← voltar ao painel</a>
+      </p>
+      <div class="cartao">
+        <div class="linha">
+          <div><label for="pref">Prefixo</label><input id="pref" size="6" placeholder="A" /></div>
+          <div><label for="de">De</label><input id="de" type="number" min="0" style="width: 80px" value="1" /></div>
+          <div><label for="ate">Até</label><input id="ate" type="number" min="0" style="width: 80px" value="20" /></div>
+          <div><label for="zeros">Dígitos</label><input id="zeros" type="number" min="1" max="4" style="width: 70px" value="1" title="2 = A01, A02…" /></div>
+          <button class="sec" id="add">Adicionar sequência</button>
+        </div>
+        <label for="lista">Corredores (um por linha ou separados por vírgula)</label>
+        <textarea id="lista" placeholder="A1&#10;A2&#10;B1&#10;CHAO-1"></textarea>
+        <div class="linha" style="margin-top: 10px">
+          <div>
+            <label for="ctx">Texto no topo (opcional)</label>
+            <input id="ctx" size="34" placeholder="Ex.: Almoxarifado — Empresa 1" />
+          </div>
+          <div>
+            <label for="layout">Folhas</label>
+            <select id="layout">
+              <option value="l1">1 por folha (grande)</option>
+              <option value="l4">4 por folha</option>
+            </select>
+          </div>
+          <button id="gerar">Gerar folhas</button>
+          <button class="sec" id="imprimir">Imprimir</button>
+        </div>
+        <div id="aviso"></div>
+      </div>
+    </div>
+    <div id="saida" class="l1"></div>
+    <script src="/inventario/js/qrcode.js"></script>
+    <script src="/inventario/js/corredores.js"></script>
+  </body>
+</html>

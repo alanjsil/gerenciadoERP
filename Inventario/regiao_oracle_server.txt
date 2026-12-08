@@ -1,0 +1,27 @@
+#region Inventario (/inventario e /api/inventario) - projeto separado, ver inventario_rotas.py
+# Arquivos em C:\sites\portal\Pcp\Inventario (ou INV_PASTA no .env). Le o Focco; grava so nas tabelas MAZI_CONSUMO.INV_*.
+def _achar_pasta_inv():
+    _aqui = Path(__file__).resolve().parent
+    _cands = []
+    if os.environ.get("INV_PASTA"):
+        _cands.append(Path(os.environ["INV_PASTA"].strip().strip('"')))
+    _cands += [p / "Pcp" / "Inventario" for p in _aqui.parents]
+    for _p in _cands:
+        if (_p / "inventario_rotas.py").exists():
+            return _p
+    return None
+
+_pasta_inv = _achar_pasta_inv()
+if _pasta_inv is None:
+    log_evento("[inventario] inventario_rotas.py nao encontrado (ajuste INV_PASTA no .env) - /inventario desativado",
+               ip="servidor", erro=True)
+else:
+    try:
+        sys.path.insert(0, str(_pasta_inv))
+        from inventario_rotas import criar_router_inventario
+        app.include_router(criar_router_inventario(db_cursor, log_evento, rota_api))
+        log_evento(f"[inventario] Inventario carregado de {_pasta_inv}", ip="servidor")
+    except Exception as _e:
+        log_evento(f"[inventario] falha ao carregar Inventario de {_pasta_inv}: {type(_e).__name__}: {_e}"
+                   " - /inventario desativado", ip="servidor", erro=True)
+#endregion

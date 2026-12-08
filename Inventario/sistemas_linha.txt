@@ -1,0 +1,1 @@
+pcp-inventario|Inventário|pcp|📦|http://portalcorporativo.mazi.com.br:8090/inventario/|Contagem de inventário · andamento, divergências e comparação com o ERP|sim

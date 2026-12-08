@@ -1,0 +1,104 @@
+INVENTÁRIO (PORTAL / SERVER04)
+==============================
+Endereço: http://portalcorporativo.mazi.com.br:8090/inventario/   (card no PCP)
+Veio do Gerenciador de Suprimentos ("Atualização 30", app de contagem SDD v0.2) e foi separado para o PCP no mesmo
+modelo dos outros painéis: pasta própria, carregada pelo Gerenciador, acesso pelo portal.
+Lê o Focco (só leitura). Grava só nas tabelas do inventário no schema MAZI_CONSUMO (INV_ITEM, INV_CONTAGEM,
+INV_SALDO, INV_ACEITE) - nada é gravado no Focco.
+
+O QUE TEM
+  Painel do responsável (/inventario/)
+    Andamento e resultado     progresso por empresa, corredor e pessoa
+    Por empresa e depósito    diferenças contra o ERP (R$), divergências 1ª x 2ª, aguardando 3ª, aceite manual
+    Não cadastrados / Não contados / Dashboard
+    Configurações             exportar Excel completo por empresa, gerar a base de itens, congelar o saldo do ERP
+  Folhas de corredor com QR (/inventario/corredores) para colar nas prateleiras ("MZC|corredor")
+  API do app de contagem (celular): /api/inventario/depositos, /itens e /sync
+
+ACESSO (substitui a senha do responsável do pacote original)
+  Sistema "pcp-inventario" no portal, sem telas por empresa.
+    ver     painel, exportação Excel e folhas de QR
+    editar  + gerar/recarregar a base, congelar o saldo do ERP e aceite manual
+  Sessão de 8 horas (INV_SESSAO_MINUTOS); ao vencer, a tela passa pelo portal de novo sozinha.
+  O app de contagem não usa o login do portal (o contador informa só o nome). Opcional: INVENTARIO_CHAVE no .env
+  exige o cabeçalho X-Inventario-Chave (a mesma chave configurada no app).
+  Contagem cega: o app nunca recebe saldo nem custo do ERP; só o painel mostra.
+
+APP DE CONTAGEM (CELULAR)
+  Não veio no pacote. Pelo código, é o app Android ("MAZI Baixa", pasta apk-baixa do projeto do Gerenciador).
+  Os endereços que ele usa continuam os mesmos: /api/inventario/depositos, /api/inventario/itens, /api/inventario/sync
+  (direto em http://server04:1666 ou pelo portal, que repassa esses três caminhos).
+
+ARQUIVOS (C:\sites\portal\Pcp\Inventario)
+  inventario_rotas.py        rotas (usado pelo Gerenciador)
+  paginas\index.html         painel do responsável
+  paginas\corredores.html    folhas com QR
+  paginas\css, paginas\js    estilos e scripts (xlsx-simples.js e qrcode.js locais, sem internet)
+  paginas\fa                 ícones (Font Awesome) do Dashboard
+  web.config                 impede o IIS de servir a pasta direto
+  sistemas_linha.txt         linha do card para o sistemas.txt do portal
+  regiao_oracle_server.txt   região para colar no oracle_server.py
+
+INSTALAÇÃO
+1) Copiar a pasta Inventario para C:\sites\portal\Pcp\Inventario (com o web.config).
+2) Gerenciador: no C:\sites\portal\Suprimentos\Gerenciador\oracle_server.py colar o conteúdo de
+   regiao_oracle_server.txt logo depois da região "Divergencias de Custo em Estruturas". Só colar a região.
+3) .env do Gerenciador (C:\sites\portal\Suprimentos\Gerenciador\.env), para poder GRAVAR:
+       DB_CONSUMO_USER=MAZI_CONSUMO
+       DB_CONSUMO_PASSWORD=<senha do usuário MAZI_CONSUMO>
+   (os mesmos nomes do Consumo de Componentes). Sem eles o painel abre e mostra o que já existe, mas gerar a base,
+   congelar o saldo, aceite manual e o envio das contagens pelo app respondem "gravação desativada".
+   A LEITURA (Focco e tabelas do inventário) é feita pelo FOCCO_CONSULTA, o usuário só-leitura do Painel de Metas
+   (METAS_DB_USER / METAS_DB_PASS, já existem no .env). Ele tem SELECT ANY TABLE, mas não grava.
+4) Proxy: no C:\sites\portal\web.config, depois da regra "Gerenciador - Divergencias de Custo":
+       <rule name="Gerenciador - Inventario (painel)" stopProcessing="true">
+           <match url="^inventario(/.*)?$" />
+           <action type="Rewrite" url="http://localhost:1666/inventario{R:1}" />
+       </rule>
+       <rule name="Gerenciador - Inventario (app de contagem)" stopProcessing="true">
+           <match url="^api/inventario/(depositos|itens|sync)$" />
+           <action type="Rewrite" url="http://localhost:1666/api/inventario/{R:1}" />
+       </rule>
+   e, depois do último <location path="...">:
+       <location path="inventario">
+           <system.webServer>
+               <httpErrors existingResponse="PassThrough" />
+           </system.webServer>
+       </location>
+5) Portal: acrescentar a linha de sistemas_linha.txt no C:\sites\portal-dados\sistemas.txt.
+   Na Administração, liberar "ver" ou "editar" no Inventário para quem vai acompanhar.
+6) Reiniciar o Gerenciador (tarefa agendada "Gerenciador - Consultas Focco": Finalizar > Executar).
+   No logs\servidor.log deve aparecer "[inventario] Inventario carregado de ...".
+7) Teste: card no PCP -> abre o painel. E
+   http://portalcorporativo.mazi.com.br:8090/Pcp/Inventario/inventario_rotas.py tem que dar "Página não encontrada".
+
+ATENÇÃO - ATUALIZAÇÃO 30 DO GERENCIADOR
+  O main.py da "Atualização 30" também registra as rotas do inventário (linhas "import inventario_rotas" /
+  "inventario_rotas.registrar(...)"). Se um dia esse main.py for instalado, tirar essas duas linhas: o inventário
+  passa a morar aqui no PCP e as rotas não podem ser registradas duas vezes.
+
+AJUSTES NO FOCCO (aba "Ajustes no Focco", só nível editar) - inventario_ajustes.py + paginas\js\ajustes.js
+  Depois da contagem, por item + máscara (quantidade final x saldo congelado):
+    1. sobra num almoxarifado cobre a falta de outro      -> transferência (tipo 112, como a FEST0106)
+    2. falta que sobrou                                    -> transfere do almox RESERVA (900 Mazi Máquinas, 100 Mazi Automotiva)
+    3. falta que ainda sobrou                              -> acerto para mais (tipo 133, como a FEST0107)
+    4. sobra que sobrou                                    -> transfere para o almox RESERVA (Castersul: só listada)
+  NUNCA faz acerto para menos (baixa do excesso é manual). Almoxarifados de TERCEIROS (tipo E ou com TERCEIRO no
+  nome) nunca entram. Item aguardando a 3ª contagem fica bloqueado. "Não contados" só entram se marcar a opção.
+  Ao gravar, pede usuário e senha do banco (FOCCO3I); a senha não é gravada. Cada item é uma transação (grava tudo
+  ou nada). Movimentos com a data do dia; no Focco o usuário sai "INVENTARIO#I#<login do portal> (portal)".
+  Se o Focco recusar (ex.: saldo ficaria negativo), o item fica com ERRO e nada dele é gravado.
+  Histórico: C:\sites\portal-dados\inventario\ajustes.jsonl (INV_AJUSTES_ARQ). Item ajustado depois do último
+  congelamento não aparece de novo para ajustar.
+  Teste na homologação (opcional, .env): INV_AJUSTE_DSN=172.168.1.102:1521/f3ites e INV_AJUSTE_BANCO=F3ITES.
+  Sem essas linhas grava no mesmo banco do Gerenciador (produção).
+
+ORDEM DE USO
+  1. Configurações > Gerar / recarregar base (empresas marcadas) -> celulares: Sincronizar > Atualizar base.
+  2. Com o ERP parado: Configurações > Congelar saldo do ERP.
+  3. Imprimir as folhas de QR dos corredores; contagens 1ª e 2ª por pessoas diferentes; 3ª só onde divergir.
+  4. Acompanhar no painel; aceite manual quando não for fazer a 3ª.
+  5. Ajustes no Focco > Calcular ajustes > conferir, marcar e gravar (ou Configurações > Baixar Empresa ... (.xlsx)).
+
+Opcional no .env: INV_DB_USER/INV_DB_PASS (outro usuário de gravação), INV_LEITURA_USER/INV_LEITURA_PASS (outro de leitura), INV_CHAVE_SESSAO (64 hex; se faltar, é derivada
+de FECHAMENTO_CHAVE_SESSAO), INV_SESSAO_MINUTOS (padrão 480), INVENTARIO_CHAVE, INV_PASTA.

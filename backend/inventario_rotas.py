@@ -31,24 +31,22 @@ Rotas:
   GET  /api/inventario/painel                   (senha) base, progresso, pessoas, divergencias, nao cadastrados,
                                                 acuracidade e diferenca em R$ contra o saldo congelado
 """
-import hmac
 import os
 import re
-import threading
+import hmac
 import time
-from datetime import datetime
+import threading
 from pathlib import Path
-
+from datetime import datetime
+from pydantic import BaseModel, Field
 from fastapi import Header, HTTPException
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, Field
 
 PASTA = Path(__file__).resolve().parent.parent / "web" / "inventario"
 SEM_MASCARA = "-"
 EMPRESAS_PERMITIDAS = (1, 3, 5)  # mesmas do /api/empresas do Gerenciador
 MAX_LOTE_SYNC = 500
 _RE_UUID = re.compile(r"^[0-9A-Fa-f\-]{8,36}$")
-
 
 class Lancamento(BaseModel):
     idLocal: str
@@ -65,7 +63,6 @@ class Lancamento(BaseModel):
     descDigitada: str | None = None
     cancelado: bool = False
     dtRegistro: str  # ISO 8601, relogio do celular
-
 
 class LoteSync(BaseModel):
     lancamentos: list[Lancamento] = Field(default_factory=list)
