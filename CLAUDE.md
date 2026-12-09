@@ -3,23 +3,24 @@
 Este arquivo orienta o Claude Code (claude.ai/code) ao trabalhar com o código deste repositório.
 
 > **Estrutura de pastas (reorganizada em 2026-12-07)** — onde o texto abaixo diz `main.py`, `login_focco.py`,
-> `tablet_rotas.py`, `inventario_rotas.py` ou `contratos_api.py`, leia `backend/<arquivo>`; onde diz `public/...`, veja a tabela.
+> `tablet_rotas.py` ou `contratos_api.py`, leia `backend/<arquivo>`; onde diz `public/...`, veja a tabela. **O Inventário não está em `backend/` nem em `web/`:
+> vive todo em `Inventario/` (ver o parágrafo "Inventário" na Arquitetura); o `backend/inventario_rotas.py` e o `web/inventario/` antigos foram removidos em 2026-12-09.**
 > `oracle_server.py` **continua na raiz** (outros apps, como o Painel de Metas, dependem dele) e é o ponto de entrada: `python oracle_server.py`
 > (o serviço NSSM e o `iniciar.bat` não mudam). `.env`, `data/`, `logs/`, `tests/`, `servico/` também ficam na raiz.
 >
-> | Antes                                                                                                                                       | Agora              |
-> | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
-> | `public/index.html`, `public/css/{gerenciador,ordens,apontamento,login-focco}.css`, `public/js/**` (menos mobile/etiquetas), `public/html/` | `web/gerenciador/` |
-> | `public/mobile.html`, `css/mobile.css`, `js/mobile.js`                                                                                      | `web/mobile/`      |
-> | `public/ordens.html`                                                                                                                        | `web/ordens/`      |
-> | `public/etiquetas.html`, `js/etiquetas.js`                                                                                                  | `web/etiquetas/`   |
-> | `inventario/`                                                                                                                               | `web/inventario/`  |
-> | `tablet/`                                                                                                                                   | `web/tablet/`      |
-> | `public/vendor/`, `public/icons/`, `favicon.png`, `404.html`                                                                                | `web/shared/`      |
+> | Antes                                                                                                                                       | Agora                                                 |
+> | ------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+> | `public/index.html`, `public/css/{gerenciador,ordens,apontamento,login-focco}.css`, `public/js/**` (menos mobile/etiquetas), `public/html/` | `web/gerenciador/`                                    |
+> | `public/mobile.html`, `css/mobile.css`, `js/mobile.js`                                                                                      | `web/mobile/`                                         |
+> | `public/ordens.html`                                                                                                                        | `web/ordens/`                                         |
+> | `public/etiquetas.html`, `js/etiquetas.js`                                                                                                  | `web/etiquetas/`                                      |
+> | `inventario/` (front antigo, removido em 2026-12-09)                                                                                        | `Inventario/paginas/` (pasta própria, fora de `web/`) |
+> | `tablet/`                                                                                                                                   | `web/tablet/`                                         |
+> | `public/vendor/`, `public/icons/`, `favicon.png`, `404.html`                                                                                | `web/shared/`                                         |
 >
 > As URLs não mudaram (`/css/`, `/js/`, `/vendor/`, `/m`, `/tablet`, `/inventario`...): o servidor procura cada `/css/x` e `/js/x` nas pastas dos
-> apps (`_raizes_web` em `main.py`), então **nome de arquivo .css/.js deve ser único entre os apps**. CSS/JS que estavam inline nos HTMLs agora são
-> arquivos (`inventario.css/js`, `corredores.css/js`, `ordens-abertas.css/js`, `etiquetas.css`, `pg404*.{css,js}`, `*-tema.js`, `mobile-init.js`).
+> apps (`_raizes_web` em `main.py`), então **nome de arquivo .css/.js deve ser único entre os apps** (o Inventário fica de fora: serve os próprios `/inventario/css|js|fa`). CSS/JS que estavam inline nos HTMLs agora são
+> arquivos (`ordens-abertas.css/js`, `etiquetas.css`, `pg404*.{css,js}`, `*-tema.js`, `mobile-init.js`).
 
 ## Identidade visual (obrigatório em toda tela nova ou alterada)
 
@@ -63,7 +64,7 @@ já está ocupada pelo serviço). Saída de console do serviço vai para `logs/s
 Frontend: arquivos estáticos simples em `web/`, servidos pelo backend em `/` — sem dev server
 separado, sem bundler, sem `npm run build`. Edite e recarregue o navegador. O `package.json` da raiz
 existe **principalmente pro lint** (`npm install` e depois `npm run lint:js`, que roda o ESLint sobre
-`web/*/js` (gerenciador, mobile, ordens, etiquetas, inventario); também tem os atalhos `npm run backup` e `npm run clear`, que chamam `servico/backup.bat` e `servico/limpar.bat`); ver `eslint.config.js`. A versão de celular é outra aplicação, autocontida — ver
+`web/*/js` (gerenciador, mobile, ordens, etiquetas; o `Inventario/paginas/js` não é coberto); também tem os atalhos `npm run backup` e `npm run clear`, que chamam `servico/backup.bat` e `servico/limpar.bat`); ver `eslint.config.js`. A versão de celular é outra aplicação, autocontida — ver
 "Frontend mobile" na Arquitetura.
 
 O servidor MCP do Oracle **não está neste repositório**: vive em `C:\oracle-mcp-server` (projeto Node/TypeScript
@@ -120,7 +121,7 @@ teste: `/api/health` (200 e 503), `/api/empresas`, `/api/ppcp/relatorio-financei
 `/api/etiquetas/ordem` e `/api/etiqueta-pcp/item`. **`test_paginas_estaticas.py` (2026-12-07, pós-reorganização em `web/`+`backend/`, offline)**:
 roteamento de `/`, `/m`, `/ordens`, `/etiquetas`, `/tablet`, `/inventario`, `/inventario/corredores` (celular x desktop, cookie `mazi_forcar_desktop`),
 `?v=<mtime>`, `_StaticComCache` (`/css`, `/js` multi-pasta, `/vendor`, `/icons`, cache imutável, path traversal), 404, `/sw.js`, toda referência
-`src`/`href` local de cada página, nomes `.css`/`.js` únicos entre apps, ausência de `public/`/`tablet/`/`inventario/` e de `.py` duplicado na raiz
+`src`/`href` local de cada página, nomes `.css`/`.js` únicos entre apps, ausência de `public/`/`tablet/` e de `.py` duplicado na raiz, e (`test_inventario_*.py`, offline, 2026-12-09: 61 de ajustes + rotas do painel/app) o módulo `Inventario/`
 (um `tablet_rotas.py` esquecido na raiz sombreava `backend/tablet_rotas.py`, porque `main.py` põe a raiz na frente do `sys.path`).
 **Ainda sem teste:** o conteúdo do front (só `node --check`/ESLint e uma checagem manual de console no navegador em 2026-12-07). Os 3 testes A/B que comparam com objetos do
 OTIMIZA (`CLI_PERFIL_PR`, `MAZ_RET_SIT_DEM_ORD_FC`) pulam sempre porque esses objetos não existem mais. **`/api/etiqueta-comercial/item`
@@ -243,7 +244,7 @@ vai também para `stderr` e para `logs/erros.log`. `_ip_atual`/`_req_id` são `c
 `_req_id` (6 hex por requisição) que permite casar "Conexao Oracle aberta"/"ERRO" com a rota certa
 quando várias abas disparam ao mesmo tempo. `logs/` não é versionado.
 
-**Escrita**: o app é quase todo somente-leitura, com seis exceções conhecidas (a sexta, o Consumo de Componentes, grava no Oracle, e o Apontamento de Ordens, de 2026-12-01, também — ver os parágrafos próprios abaixo) — o Controle de Ordens (PCP/Almoxarife: `PUT /api/controle-ordens/{num_ordem}` e `POST /api/controle-ordens/limpar`, protegidos por `X-Senha-Controle`, gravam em `data/controle-ordens/<empresa_id>/ordens.json`; a limpeza semanal das ordens já encerradas roda por `ao_iniciar`), o Calendário de
+**Escrita**: o app é quase todo somente-leitura, com seis exceções conhecidas (mais o módulo `Inventario/`, que grava em `MAZI_CONSUMO.INV_*` e, na aba Ajustes, no ERP — ver o parágrafo "Inventário"; a sexta, o Consumo de Componentes, grava no Oracle, e o Apontamento de Ordens, de 2026-12-01, também — ver os parágrafos próprios abaixo) — o Controle de Ordens (PCP/Almoxarife: `PUT /api/controle-ordens/{num_ordem}` e `POST /api/controle-ordens/limpar`, protegidos por `X-Senha-Controle`, gravam em `data/controle-ordens/<empresa_id>/ordens.json`; a limpeza semanal das ordens já encerradas roda por `ao_iniciar`), o Calendário de
 Máquinas (`POST /api/calendario-maquinas/gerar`, `DELETE /api/calendario-maquinas/snaps/{id}`, `PUT /api/calendario-maquinas/itens` e `PUT /api/calendario-maquinas/precos`, todos com senha,
 gravam só em `data/calendario-maquinas/<empresa_id>/`; ver o parágrafo do Calendário de Máquinas abaixo), `PUT
 /api/carga-maquina/config` (grava `data/carga-maquina/config.json` em disco; até 2026-10-08 ficava no `config.json` da raiz — a migração automática já rodou e foi removida em 2026-10-09; escrita atômica via arquivo temporário +
@@ -390,6 +391,27 @@ escrita atômica. Rotas (`main.py`, região do Recebimento): `GET /api/recebimen
 /api/recebimento/recebimento`, `POST /api/recebimento/marcar-enviado`. Escrita exige `X-Senha-Recebimento`, que identifica o usuário
 (`RECEB_USUARIOS`, provisório). O envio do e-mail é um `mailto:` aberto no front; o servidor só marca `enviadoEm` (corrigir uma chegada zera
 esse campo). Destinatários: `RECEB_EMAIL_PARA` no `.env` ou o padrão do código. Testes offline: `tests/test_recebimento.py`.
+
+**Inventário (`Inventario/`, pasta própria; versão única desde 2026-12-09)**: contagem de inventário (painel do responsável + API do app
+de contagem + ajustes no Focco). **Só existe esta versão**: o `backend/inventario_rotas.py` ("App de Contagem SDD", com `X-Senha-Inventario`
+e rotas do painel em `/api/inventario/*`) e o `web/inventario/` foram removidos; não os recrie nem busque neles. Arquivos: `inventario_rotas.py`
+(painel, rotas, regras de contagem), `inventario_ajustes.py` (aba "Ajustes no Focco"), `paginas/` (`index.html`, `corredores.html`, `css/`, `js/`, `fa/`),
+`LEIA-ME.txt` (instalação no portal), `web.config`, `sistemas_linha.txt`, `regiao_oracle_server.txt`. **Não é registrado pelo `main.py`:** o
+`oracle_server.py` (região `Inventario`, ~linhas 405-441) acha a pasta (`INV_PASTA` no `.env`, `<raiz>/Inventario` ou `<pai>/Pcp/Inventario`), põe-na no
+`sys.path`, carrega `inventario_rotas.py` por `spec_from_file_location("inventario_portal_rotas", ...)` e faz `include_router(criar_router_inventario(...))`;
+se falhar, só o inventário fica desativado (aviso em `logs/erros.log`). Nada em `Inventario/` importa `main`/`oracle_server`. O `import` nos testes é pelo
+caminho (`tests/_inventario_import.py`) porque `tests/inventario_rotas.py` (lista as rotas do app, não é teste) tem o mesmo nome.
+**Acesso:** painel e rotas `/inventario/api/*` pelo Portal Corporativo (sistema `pcp-inventario`; passe de uso único → cookie `inv_sessao`, HMAC, 8 h;
+níveis `ver` < `editar`; sem permissão é **403, nunca 401**, porque o IIS abriria janela de senha; a barreira real é o backend, o nível só esconde botão no
+front). `INVENTARIO_SENHA`/`X-Senha-Inventario` **não existem mais**. O app de contagem (celular, `apk-contagem/`) usa só `GET /api/inventario/depositos`,
+`GET /api/inventario/itens` e `POST /api/inventario/sync`, sem login do portal (chave opcional `INVENTARIO_CHAVE` no header `X-Inventario-Chave`);
+contagem cega: celular nunca recebe saldo nem custo. **Conexões:** leitura por usuário só-leitura (`INV_LEITURA_USER/PASS`, fallback `METAS_DB_USER/PASS`);
+gravação das tabelas `MAZI_CONSUMO.INV_*` por `DB_CONSUMO_*` (ou `INV_DB_*`); sem elas o painel abre e a gravação responde 503. **Ajustes no Focco**
+(`inventario_ajustes.py`, nível `editar`) é a terceira rota que **grava no ERP** (transferência tipo 112 e acerto para mais tipo 133, via
+`FOCCO3I.DB_EST_MOV_ESTQ.DO_INSERT`) mas com **usuário e senha do banco digitados na tela**, não com o `MAZI_CONSUMO`; histórico em `.jsonl`
+(`INV_AJUSTES_ARQ`); **ainda não rodou em produção** e há achados abertos (histórico só gravado no fim, credencial no corpo da requisição): ler
+`Claude outputs/funcao-inventario-ajustes.md` antes de tocar. Escopo e regras de negócio: `Claude outputs/SDD — App de Contagem de Inventário.md`.
+`inventario_teste.py` (raiz) é um modo de teste local (`INV_TESTE=1`, `/invteste`), só para desenvolvimento, nunca no servidor do portal.
 
 **Etiquetas da OF com QR + App Android de baixa (desde 2026-11-30)**: substitui o antigo projeto `Etiquetas/`
 (servidor próprio na porta 1667, já apagado). Análise de Ordens > "Imprimir etiquetas" (barra ou modal) abre

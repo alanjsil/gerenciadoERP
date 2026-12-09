@@ -1,7 +1,7 @@
 """Carrega os modulos do Inventario (pasta Inventario/) pelo caminho, sem depender de main/oracle_server.
 
-Por que pelo caminho: existem outros arquivos com o mesmo nome (backend/inventario_rotas.py, a versao antiga, e
-tests/inventario_rotas.py, o script que lista rotas), e um `import inventario_rotas` pego o primeiro do sys.path.
+Por que pelo caminho: existe outro arquivo com o mesmo nome (tests/inventario_rotas.py, o script que lista rotas), e um
+`import inventario_rotas` pegaria o primeiro do sys.path. (A versao antiga, backend/inventario_rotas.py, foi removida.)
 O oracle_server.py carrega do mesmo jeito (spec_from_file_location com o nome "inventario_portal_rotas").
 """
 import importlib.util

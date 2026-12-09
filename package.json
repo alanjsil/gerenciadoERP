@@ -3,7 +3,7 @@
   "private": true,
   "description": "So' devDependencies de lint pro frontend estatico em web/*/js. Nao ha build nem bundler aqui - ver CLAUDE.md.",
   "scripts": {
-    "lint:js": "eslint web/gerenciador/js web/mobile/js web/ordens/js web/etiquetas/js web/inventario/js",
+    "lint:js": "eslint web/gerenciador/js web/mobile/js web/ordens/js web/etiquetas/js",
     "backup": "cmd /c servico\\backup.bat",
     "clear": "cmd /c servico\\limpar.bat",
     "lint:tipos": "node servico/checar_tipos.js",

@@ -11,7 +11,7 @@ import pytest
 
 RAIZ = Path(__file__).resolve().parent.parent
 WEB = RAIZ / "web"
-APPS = ("gerenciador", "mobile", "ordens", "etiquetas", "inventario", "shared")
+APPS = ("gerenciador", "mobile", "ordens", "etiquetas", "shared")
 UA_CELULAR = "Mozilla/5.0 (Linux; Android 13; Pixel) Mobile Safari/537.36"
 UA_DESKTOP = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
 
@@ -32,7 +32,7 @@ def _get(client, url, ua=UA_DESKTOP, **kw):
 # ------------------------------------------------------------------ estrutura em disco
 def test_pastas_antigas_nao_existem_mais():
     # "inventario" nao entra: Inventario/ (painel do portal, carregado pelo oracle_server.py) e' legitima na raiz
-    # (e o Windows nao distingue maiusculas). O front antigo dele continua em web/inventario/.
+    # (e o Windows nao distingue maiusculas).
     for antiga in ("public", "tablet"):
         assert not (RAIZ / antiga).exists(), f"{antiga}/ deveria ter sido migrada para web/"
 

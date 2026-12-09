@@ -15,7 +15,7 @@ Tema do usuário: `localStorage["mazi_tema"]` (`dark`/`light`), aplicado por `we
 3. SVG/gráficos: `fill`/`stroke` com `var(--x)` via `style` (não como atributo). Chart.js: leia os tokens com `getComputedStyle`.
 4. Exceção: o que vai para o papel (etiquetas, folhas de QR) fica branco com texto escuro, dentro de `@media print` ou numa classe própria.
 5. Nome de `.css`/`.js` deve ser único entre os apps (ver CLAUDE.md).
-6. Referência de tela pronta: `web/ordens/` (simples) e `web/inventario/` (completa).
+6. Referência de tela pronta: `web/ordens/` (simples) e `Inventario/paginas/` (completa).
 
 ## App Android (Kotlin, telas em código)
 - Cores vêm de um objeto de paleta com os mesmos hex dos tokens (`Paleta` em `apk-baixa/.../Ui.kt`, `Cor` em `apk-contagem/.../Ui.kt`). Mudou lá, mude aqui e em `mazi-tokens.css`.

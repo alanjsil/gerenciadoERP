@@ -1,8 +1,7 @@
 """Testes offline do App de Contagem de Inventario (inventario_rotas.py): sem Oracle, com cursor falso.
 
 Rodar: pytest tests/test_inventario_rotas.py -q
-Testa Inventario/inventario_rotas.py (o modulo que o oracle_server.py carrega), nao backend/inventario_rotas.py (versao
-antiga, so no historico). O import e' pelo caminho (tests/_inventario_import.py); nao depende de main/oracle_server.
+Testa Inventario/inventario_rotas.py (o modulo que o oracle_server.py carrega; a versao antiga em backend/ foi removida). O import e' pelo caminho (tests/_inventario_import.py); nao depende de main/oracle_server.
 Rotas do painel (/inventario/api/*) exigem a sessao do portal: o teste forja o cookie assinado com INV_CHAVE_SESSAO.
 """
 import base64

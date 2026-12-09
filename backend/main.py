@@ -92,10 +92,10 @@ def favicon():
 # Cache dos arquivos estaticos no navegador:
 _CACHE_IMUTAVEL = "public, max-age=31536000, immutable"
 
-# Front-end em web/<app>/ (gerenciador, mobile, ordens, etiquetas, inventario) + web/shared/ (vendor, icons, 404, favicon).
+# Front-end em web/<app>/ (gerenciador, mobile, ordens, etiquetas) + web/shared/ (vendor, icons, 404, favicon).
 # As URLs continuam /css/..., /js/..., /vendor/..., /icons/...: cada /css e /js e' procurado nas pastas dos apps
 # (nomes de arquivo ficam unicos entre os apps; migrar_estrutura.py conferiu). tablet/ tem as proprias rotas (tablet_rotas.py).
-_APPS_WEB = ("gerenciador", "mobile", "ordens", "etiquetas", "inventario", "shared")
+_APPS_WEB = ("gerenciador", "mobile", "ordens", "etiquetas", "shared")
 
 def _raizes_web(sub: str) -> list[str]:
     return [str(_WEB / app / sub) for app in _APPS_WEB if (_WEB / app / sub).is_dir()]
