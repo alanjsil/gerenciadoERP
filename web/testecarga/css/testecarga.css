@@ -1,0 +1,24 @@
+/* /testecarga: só o que a cópia de teste acrescenta à Carga Máquina (fixar operação arrastando no Gantt).
+   Cores só por var(--...) (tokens do Gerenciador), nunca hex. */
+
+/* operação fixada à mão: contorno cheio na cor de destaque; conflito = tracejado vermelho */
+.vis-item.op-fixada {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.vis-item.op-fixada.op-fixada-conflito {
+  outline: 2px dashed var(--red);
+}
+
+/* ordem da operação clicada (as demais operações da mesma ordem) */
+.vis-item.cm-ordem-destaque {
+  box-shadow: 0 0 0 2px var(--yellow);
+}
+
+/* sinaliza que o bloco pode ser arrastado */
+.cm-gantt .vis-item:not(.vis-background) {
+  cursor: grab;
+}
+.cm-gantt .vis-item.vis-dragging {
+  cursor: grabbing;
+}

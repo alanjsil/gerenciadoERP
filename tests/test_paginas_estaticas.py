@@ -11,7 +11,7 @@ import pytest
 
 RAIZ = Path(__file__).resolve().parent.parent
 WEB = RAIZ / "web"
-APPS = ("gerenciador", "mobile", "ordens", "etiquetas", "shared")
+APPS = ("gerenciador", "mobile", "ordens", "etiquetas", "testecarga", "shared")
 UA_CELULAR = "Mozilla/5.0 (Linux; Android 13; Pixel) Mobile Safari/537.36"
 UA_DESKTOP = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
 
@@ -20,6 +20,7 @@ PAGINAS = [
     ("/m", "MAZI Mobile"),
     ("/ordens", "Ordens em aberto"),
     ("/etiquetas", "Etiquetas da OF"),
+    ("/testecarga", "Carga Máquina (teste)"),
     ("/tablet", "Tablet"),
 ]  # /inventario e /inventario/corredores ficam de fora: o painel do portal exige sessao (ver test_inventario_do_portal_*)
 _RE_REF = re.compile(r'(?:src|href)="([^"#?]+)')

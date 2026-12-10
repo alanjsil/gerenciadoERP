@@ -95,7 +95,7 @@ _CACHE_IMUTAVEL = "public, max-age=31536000, immutable"
 # Front-end em web/<app>/ (gerenciador, mobile, ordens, etiquetas) + web/shared/ (vendor, icons, 404, favicon).
 # As URLs continuam /css/..., /js/..., /vendor/..., /icons/...: cada /css e /js e' procurado nas pastas dos apps
 # (nomes de arquivo ficam unicos entre os apps; migrar_estrutura.py conferiu). tablet/ tem as proprias rotas (tablet_rotas.py).
-_APPS_WEB = ("gerenciador", "mobile", "ordens", "etiquetas", "shared")
+_APPS_WEB = ("gerenciador", "mobile", "ordens", "etiquetas", "testecarga", "shared")
 
 def _raizes_web(sub: str) -> list[str]:
     return [str(_WEB / app / sub) for app in _APPS_WEB if (_WEB / app / sub).is_dir()]
@@ -207,6 +207,13 @@ def sw_kill():
 @app.get("/ordens", response_class=HTMLResponse)
 def pagina_ordens_abertas():
     return _pagina(_WEB / "ordens" / "index.html")
+
+@app.get("/testecarga", response_class=HTMLResponse)
+def pagina_testecarga():
+    # Copia EXPERIMENTAL da Carga Maquina (web/testecarga/): fixar operacao arrastando no Gantt.
+    # Usa as mesmas rotas /api/carga-maquina/* so para LER (snapshot, cenarios, ordens, config);
+    # a copia nao grava nada no servidor. A Carga Maquina de producao (janela do Gerenciador) nao muda.
+    return _pagina(_WEB / "testecarga" / "index.html")
 
 import tablet_rotas  # tela de tablet (/tablet): front em web/tablet/
 tablet_rotas.registrar(app)
