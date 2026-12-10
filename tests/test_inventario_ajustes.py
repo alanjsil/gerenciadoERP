@@ -319,6 +319,10 @@ class CursorAj:
             self._res = [tuple(r) for r in self.cfg.get("saldo_res", [])]
         elif "FROM FOCCO3I.TALMOXARIFADOS" in s:
             self._res = [tuple(a) for a in self.cfg["almox"]]
+        elif "COUNT(*) FROM DUAL WHERE EXISTS" in s:  # o item ja teve algum movimento no Focco? (padrao: sim)
+            self._res = [(self.cfg.get("tem_movimento", 1),)]
+        elif "MAX(m.LCTO)" in s:  # ja existe movimento de INVENTARIO depois do congelamento? (padrao: nao)
+            self._res = [(self.cfg.get("lcto_ja_no_focco"),)]
         elif "SYS_CONTEXT" in s:
             self._res = [(self.cfg.get("banco", "F3ITES"),)]
         elif "FROM FOCCO3I.TITENS_EMPR ie" in s:
@@ -486,7 +490,7 @@ def test_executar_grava_transferencia_e_acerto_e_registra_historico(ambiente):
     assert (tra_b["orig"], tra_b["dest"], tra_b["qtd"]) == (900, 101, 2.0)
     assert (ace_b["dest"], ace_b["qtd"]) == (101, 1.0)
     assert tra_a["emp"] == 1 and tra_a["itestq"] == 10 and tra_a["masc"] is None
-    assert tra_a["usuario"] == "alan (portal)" and "SALDO CONGELADO EM 2026-12-08 07:00" in tra_a["obs"]
+    assert tra_a["usuario"] == "alan (portal)" and tra_a["obs"] == "INVENTARIO DEZEMBRO 2026"
     assert [m["lcto"] for m in j["resultados"][0]["movimentos"]] == [1001]
     # historico gravado (e usado como protecao contra lancar de novo)
     h = aj.ler_historico(1)

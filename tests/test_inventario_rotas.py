@@ -451,7 +451,7 @@ def test_congelar_exige_sessao_com_nivel_editar(monkeypatch):
     assert sem.post("/inventario/api/saldo/congelar", json={}).status_code == 403
     ver, conns2 = _cliente(CursorCongelar(), monkeypatch, nivel="ver")
     r = ver.post("/inventario/api/saldo/congelar", json={})
-    assert r.status_code == 403 and "consulta" in r.json()["detail"]
+    assert r.status_code == 403 and 'nível "editar"' in r.json()["detail"]
     assert conns == [] and conns2 == []
 
 
@@ -613,7 +613,7 @@ def test_sem_chave_de_sessao_o_painel_fica_bloqueado(monkeypatch):
 def test_eu_informa_nivel_e_se_grava(monkeypatch):
     cli, _ = _cliente(CursorPainel(), monkeypatch, nivel="ver")
     r = cli.get("/inventario/api/eu").json()
-    assert r == {"usuario": "alan", "nome": "Alan", "nivel": "ver", "editar": False, "gravacao": True}
+    assert r == {"usuario": "alan", "nome": "Alan", "nivel": "ver", "editar": False, "excluir": False, "gravacao": True}
 
 
 def test_pagina_sem_sessao_vai_ao_portal(monkeypatch):
