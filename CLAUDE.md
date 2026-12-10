@@ -2,6 +2,11 @@
 
 Este arquivo orienta o Claude Code (claude.ai/code) ao trabalhar com o código deste repositório.
 
+**Última revisão:** 2026-12-09 — nomes de documentos conferidos com `Claude outputs/` (prefixo `feat-`, SDDs com hífen, docs que faltavam na lista).
+
+**Índice:** [Identidade visual](#identidade-visual-obrigatório-em-toda-tela-nova-ou-alterada) · [O que é isto](#o-que-é-isto) ·
+[Comandos](#comandos) ([Testes](#testes)) · [Arquitetura](#arquitetura) · [Outro contexto do repositório](#outro-contexto-do-repositório)
+
 > **Estrutura de pastas (reorganizada em 2026-12-07)** — onde o texto abaixo diz `main.py`, `login_focco.py`,
 > `tablet_rotas.py` ou `contratos_api.py`, leia `backend/<arquivo>`; onde diz `public/...`, veja a tabela. **O Inventário não está em `backend/` nem em `web/`:
 > vive todo em `Inventario/` (ver o parágrafo "Inventário" na Arquitetura); o `backend/inventario_rotas.py` e o `web/inventario/` antigos foram removidos em 2026-12-09.**
@@ -55,7 +60,7 @@ instale manualmente se faltar. Lê as configurações de conexão do Oracle, e `
 reinício automático se o processo morrer e um watchdog que reinicia o serviço se
 `GET /api/health` falhar 3 minutos seguidos. Scripts em `servico/` (`instalar_servico.bat`,
 `registrar_watchdog.bat`, `reparar_caminhos.bat` — reaponta serviço e watchdog se a pasta mudar de lugar —, `watchdog.ps1`); histórico e motivo em
-`Claude outputs/plano-estabilidade-servidor-24x7.md`. Com o serviço instalado, "reiniciar o
+`Claude outputs/feat-plano-estabilidade-servidor-24x7.md`. Com o serviço instalado, "reiniciar o
 processo" passa a ser `nssm restart GerenciadorMazi` (ou `Restart-Service GerenciadorMazi`), não
 fechar/abrir uma janela de console — e **não** rode `python oracle_server.py` em paralelo (a porta
 já está ocupada pelo serviço). Saída de console do serviço vai para `logs/servico-stdout.log` /
@@ -112,7 +117,7 @@ pytest tests -q
   voltaram a ser testes normais (sem `xfail`; o terceiro foi removido junto com o Plano-Alvo). Se algum desses voltar a falhar depois de um
   restore/clone de banco, suspeite de objetos `INVALID` de novo antes de investigar o código.
 
-**Cobertura de testes (2026-12-07): `pytest tests -q` = 514 passam, 4 pulam, 0 `xfail`.** Testes de contrato/offline por área:
+**Cobertura de testes (2026-12-09): `pytest tests -q` = 580 passam, 4 pulam, 0 `xfail`** (contra o banco de desenvolvimento, restaurado da produção). Testes de contrato/offline por área:
 `test_controle_ordens.py` (senha por papel, marcar/desmarcar, limpeza semanal; JSON em diretório temporário),
 `test_recebimento.py`, `test_apontamento_ordens.py`, `test_consumo_componentes.py`, `test_etiquetas_qr.py`,
 `test_calendario_maquinas.py`, `test_carga_maquina_json.py` e **`test_rotas_complementares.py`**, que cobre o que antes não tinha
@@ -133,7 +138,7 @@ OTIMIZA (`CLI_PERFIL_PR`, `MAZ_RET_SIT_DEM_ORD_FC`) pulam sempre porque esses ob
 sempre com janela de 7 dias, para não varrer o razão inteiro). A fixture `amostra` ganhou
 `cod_item_extrato`, `itestq_id`, `itestq_masc`, `almox_id`, `est_dt_ini`/`est_dt_fim`. O bug do Extrato
 (data inválida voltava 500) foi corrigido em 2026-12-02: agora é 400 via `_est_parse_data`, e o `xfail` saiu. Não há teste de front
-nem da janela padrão de 365 d da Análise de Estoque (pendência 9.3).
+nem da janela padrão de 365 d da Análise de Estoque.
 
 **Testes da Origem das Demandas do MRP (2026-11-04):** `tests/test_origem_mrp.py`. Offline: `_omrp_parse_of`,
 `_omrp_montar` (a regra de inferência, com linhas sintéticas), `_omrp_consultar` com cursor falso (forma
@@ -157,7 +162,7 @@ contagem ficar estável na faixa do pool (1 a 20) e voltar ao mínimo depois da 
 ### Backend: dois arquivos — `oracle_server.py` (infra) e `main.py` (Gerenciador)
 
 Desde 2026-10-27 o backend é dividido em dois arquivos (plano e motivos em
-`Claude outputs/plano-modularizar-oracle-server.md`):
+`Claude outputs/feat-plano-modularizar-oracle-server.md`):
 
 - **`oracle_server.py` — infraestrutura, estável e reutilizável**: `load_env`, variáveis `DB_*`/pool, logs
   (`log_evento`, `log_excecao`), pool/`get_connection`/`db_cursor`/`_close_db`, `lifespan`, o `app` FastAPI e
@@ -346,7 +351,8 @@ Estorno fica na FEST0123 do ERP. **Nome do programa no estoque (2026-12-01)**: a
 `SUBSTR(FF_SESSION.OBJECT || '#I#' || USUARIO, 1, 70)`; o bloco chama `FOCCO3I.FF_SESSION.SET_FORM('COLETOR')` (dentro de
 `BEGIN … EXCEPTION WHEN OTHERS THEN NULL; END`, então falhar nunca bloqueia a baixa) e o `USUARIO` sai `COLETOR#I#…`, como a
 FEST0111 sai `FEST0111#I#…`. Exige `GRANT EXECUTE ON FOCCO3I.FF_SESSION` ao `MAZI_CONSUMO` (já em `schema.sql`); sem o grant o
-campo fica só `#I#…`. Vale também para o Apontamento de Ordens. Validado **só na homologação** (script equivalente ao ERP, bordas: item configurável,
+campo fica só `#I#…`. O `SET_FORM` também depende de `FOCCOERP_ADMIN.FF_SESSION_CTX`, que **não existe no banco de
+desenvolvimento**: lá o campo sai `#I#…` mesmo com o grant (conferido em 2026-12-09); no ERP real sai `COLETOR#I#<login>` (confirmado pelo usuário). Vale também para o Apontamento de Ordens. Validado **só na homologação** (script equivalente ao ERP, bordas: item configurável,
 saldo insuficiente, qtde > pendente); **não testar gravação contra produção**. Ainda não testado: item que aceita estoque
 negativo, vários almoxarifados na mesma OF, OFE, concorrência com o ERP aberto. Front: `public/js/janelas/relatorios-consumo.js`
 (`window.RelatorioConsumo`). Testes offline: `tests/test_consumo_componentes.py`. O doc `funcao-consumo-componentes.md` é citado
@@ -410,7 +416,7 @@ gravação das tabelas `MAZI_CONSUMO.INV_*` por `DB_CONSUMO_*` (ou `INV_DB_*`); 
 (`inventario_ajustes.py`, nível `editar`) é a terceira rota que **grava no ERP** (transferência tipo 112 e acerto para mais tipo 133, via
 `FOCCO3I.DB_EST_MOV_ESTQ.DO_INSERT`) mas com **usuário e senha do banco digitados na tela**, não com o `MAZI_CONSUMO`; histórico em `.jsonl`
 (`INV_AJUSTES_ARQ`); **ainda não rodou em produção** e há achados abertos (histórico só gravado no fim, credencial no corpo da requisição): ler
-`Claude outputs/funcao-inventario-ajustes.md` antes de tocar. Escopo e regras de negócio: `Claude outputs/SDD — App de Contagem de Inventário.md`.
+`Claude outputs/funcao-inventario-ajustes.md` antes de tocar. Escopo e regras de negócio: `Claude outputs/SDD - App de Contagem de Inventário.md`.
 `inventario_teste.py` (raiz) é um modo de teste local (`INV_TESTE=1`, `/invteste`), só para desenvolvimento, nunca no servidor do portal.
 
 **Etiquetas da OF com QR + App Android de baixa (desde 2026-11-30)**: substitui o antigo projeto `Etiquetas/`
@@ -459,7 +465,7 @@ TABLE` (sem grant option), então o `GRANT SELECT` nelas falha com ORA-01720 —
   (pedido de venda liberado/bloqueado), `DEM` (demanda de componente de ordem aberta de outro
   item), `PV` (previsão de venda), `NFS_MED3M` (média de 3 meses faturados). A maioria dos
   relatórios de "posição" soma essa view agrupada por item, `EMPR_ID`, `TMASC_ITEM_ID`. Ver
-  `função_MPS_calculos.md` para o detalhamento completo de como `/api/ppcp/mps` deriva
+  `função-MPS-calculos.md` para o detalhamento completo de como `/api/ppcp/mps` deriva
   Estoque/Ordens/Necessidade/etc. dela — reaproveite essa semântica em vez de rederivar do zero ao
   adicionar um novo relatório de planejamento.
 - **Saldo de estoque** vem das CTEs `SLD_ESTQ` (item+almox+máscara), `SLD_ESTQ_TOT` (saldo disponível
@@ -482,7 +488,7 @@ TABLE` (sem grant option), então o `GRANT SELECT` nelas falha com ORA-01720 —
   `OTIMIZA.CLI_AUX_EP_PR` (a mesma que o relatório nativo "Consulta Estrutura de Produtos" do ERP
   usa) —, que povoa a Global
   Temporary Table `OTIMIZA.CLI_AUX_EP_WK` com a árvore já explodida —
-  `_montar_estrutura_via_ep`, ver `migracao-cli-aux-ep-pr-concluida.md` para o histórico completo
+  `_montar_estrutura_via_ep`, ver `feat-migracao-cli-aux-ep-pr-concluida.md` para o histórico completo
   da migração (substituiu uma BFS manual em Python sobre `FOCCO3I.TCAD_EST_ITE`). A procedure já
   filtra sozinha vínculo pai/filho vencido (`DT_FIM` no passado) e expõe `IND_FANTASMA` por
   vínculo — cada nó da árvore é identificado pela dupla `(item_id, tmasc_item_id)`, o que resolve
@@ -538,7 +544,7 @@ TABLE` (sem grant option), então o `GRANT SELECT` nelas falha com ORA-01720 —
   toda ordem aberta) é o único endpoint que lê `FOCCO3I.TORDENS_CON` (a FK de uma linha de roteiro
   pras linhas de `TDEMANDAS` que ela consome — todo outro endpoint só lê `TDEMANDAS` achatado no
   nível da ordem) e `TOPERACAO.ORIGEM` (`'I'`/`'T'`, Interno/Terceiro — outros endpoints deixam esse
-  campo vazio, hardcoded). Ver `função_carga_máquina.md` antes de tocar nele.
+  campo vazio, hardcoded). Ver `função-carga-máquina.md` antes de tocar nele.
 
 ### Frontend: sem framework, módulos "janela"
 
@@ -603,7 +609,7 @@ compartilhado (`renderTabela`, `buscar`, `montarParametros`) conduz a tabela, or
 para todos eles. Adicionar um relatório simples novo normalmente é só acrescentar um objeto em
 `RELATORIOS`, sem escrever renderização nova.
 
-**Carregamento rápido (desde 2026-10-16)** — ver `Claude outputs/performance-carregamento-pagina.md`:
+**Carregamento rápido (desde 2026-10-16)** — ver `Claude outputs/feat-performance-carregamento-pagina.md`:
 
 - **Auto-atualização** das 5 janelas de carga em massa a cada 30 min (`AUTO_REFRESH_MS` em `window-manager.js`, uma janela por vez, chamando `recarregar()` das já montadas; com a aba do navegador escondida adia até voltar).
 
@@ -697,14 +703,15 @@ módulo da aba, sem IndexedDB e sem `MaziIndex`.
 
 ## Outro contexto do repositório
 
-**Todos os `.md` de documentação deste projeto ficam em `Claude outputs/`** (a raiz só tem o
-`CLAUDE.md`). Ao seguir um link relativo de dentro de um desses documentos para código, o caminho
-sobe um nível (`../main.py`).
+**Todos os `.md` de documentação deste projeto ficam em `Claude outputs/`** (na raiz ficam só o
+`CLAUDE.md` e o `Ações pendentes.md`). Todo doc começa com título, breve explicação, **Última revisão** e índice
+com links; menção a outro doc é link relativo. Ao seguir um link relativo de dentro de um desses documentos para
+código, o caminho sobe um nível (`../backend/main.py`, `../web/gerenciador/js/...`).
 
-- `Claude outputs/função_MPS_calculos.md` documenta as fórmulas de `/api/ppcp/mps` e a semântica de
+- `Claude outputs/função-MPS-calculos.md` documenta as fórmulas de `/api/ppcp/mps` e a semântica de
   coluna de `MAZ_PLANEJAMENTO_PRODUCAO_VW` em detalhe — leia antes de tocar em lógica de
   planejamento adjacente ao MPS.
-- `Claude outputs/função_carga_máquina.md` documenta o módulo Carga Máquina por completo: a fonte de
+- `Claude outputs/função-carga-máquina.md` documenta o módulo Carga Máquina por completo: a fonte de
   dado de `/api/carga-maquina/ordens`, o motor de agendamento fill-forward (cálculo de calendário,
   busca de vaga por pista de recurso, prioridade EDD por `DT_FINAL`), o loop de ponto-fixo de
   disponibilidade de material, o Gantt (peculiaridades do vis-timeline, setas de
@@ -718,7 +725,7 @@ sobe um nível (`../main.py`).
   de vantagem — a procedure continua em uso; Fases 3 (situação da demanda) e 4 (perfil do item) em
   aberto, a 4 bloqueada por grants que o usuário do app ainda não tem; Fase 6 (grants + documentação)
   parcial. Leia antes de mexer em qualquer coisa que toque `OTIMIZA.*` — e ver `Ações pendentes.md`.
-- `Claude outputs/migracao-cli-aux-ep-pr-concluida.md` documenta a migração do motor de explosão de
+- `Claude outputs/feat-migracao-cli-aux-ep-pr-concluida.md` documenta a migração do motor de explosão de
   estrutura para `CLI_AUX_EP_PR`/`CLI_AUX_EP_WK` (ver seção de BOM/estrutura acima) e junta o que
   antes era descrito por três correções pontuais separadas.
 - `Claude outputs/licoes-auditorias-e-correcoes.md` reúne, num arquivo só, as regras e os
@@ -744,20 +751,26 @@ sobe um nível (`../main.py`).
   lição de desempenho em `TORDENS` e o que falta (seção 10 de `Ações pendentes.md`).
 - `Claude outputs/avaliacao-ppcp-2026-11-06.md` (**arquivo ausente do repositório em 2026-12-02**) é a avaliação do sistema pelo olhar de um PPCP: o que é bom, o
   que é ruim e a ordem sugerida de melhorias, com números medidos no banco naquele dia (meça de novo antes de citar).
-- `Claude outputs/plano-estabilidade-servidor-24x7.md` documenta o diagnóstico de "o servidor para
+- `Claude outputs/feat-plano-estabilidade-servidor-24x7.md` documenta o diagnóstico de "o servidor para
   de responder depois de ficar ocioso" e as mudanças feitas em 2026-09-30 (rotas `def`, pool com
   ping/timeouts, `/api/health`, serviço NSSM + watchdog em `servico/`), com o roteiro para confirmar
   a causa se voltar a acontecer.
 - `Claude outputs/funcao-relatorio-financeiro-posicao-estrutura.md` documenta o relatório financeiro
   de posição/estrutura (`/api/ppcp/relatorio-financeiro`).
-- `Claude outputs/sugestao_producao_capacidade_calculos.md` é **proposta**, não implementação —
+- `Claude outputs/sugestao-producao-capacidade-calculos.md` é **proposta**, não implementação —
   confira o cabeçalho de status antes de assumir que algo ali existe no código.
+- `Claude outputs/funcao-apontamento-ordens.md` documenta o **Apontamento de Ordens** (receita no ERP, testes na homologação, pendências).
+- `Claude outputs/funcao-inventario-ajustes.md` documenta a aba **Ajustes no Focco** do Inventário (achados abertos; ler antes de tocar).
+- `Claude outputs/sugestao-transferencia-entre-depositos.md` é **sugestão** (decidido em 2026-12-09: sem tela dedicada no Gerenciador): receita de
+  **transferência entre depósitos** (FEST0106) provada na homologação, mais desenho de tela, rotas e SQL caso volte.
+- `Claude outputs/SDD - App de Consulta e Baixa.md` e `Claude outputs/SDD - App de Contagem de Inventário.md` são as especificações
+  dos apps Android `apk-baixa/` e `apk-contagem/` (com o painel do Inventário).
 - `Ações pendentes.md` (raiz) é o inventário consolidado do que está em aberto em todos esses
   documentos, com severidade e esforço — é o melhor ponto de partida para "o que falta fazer".
 - `Claude outputs/Outros Docs/` guarda o que não é documentação narrativa: `requirements.txt`,
   `schema.sql` (script de criação/grants do usuário de aplicação no Oracle) e
   `criar_indice_tcusto_estq_teste.sql` (índice de teste em `TCUSTO_ESTQ`).
-- `Claude outputs/plano-modularizar-oracle-server.md` documenta a divisão de 2026-10-27 em `oracle_server.py` (infra) e `main.py` (Gerenciador), o estado real dos dois arquivos e as pendências pós-divisão.
+- `Claude outputs/feat-plano-modularizar-oracle-server.md` documenta a divisão de 2026-10-27 em `oracle_server.py` (infra) e `main.py` (Gerenciador), o estado real dos dois arquivos e as pendências pós-divisão.
 - `.mcp.json` (local, não versionado; ignorado e removido do histórico em 2026-12-07 — ao clonar o repo, crie-o à mão) registra os servidores MCP deste projeto (`oracle`, `playwright`, `context7`, `rea`, `platform-tools`); o servidor do Oracle fica em `C:\oracle-mcp-server`, fora do repositório (ver Comandos).
 - `.claude/skills/novo-endpoint/` é a skill com o checklist de como adicionar uma rota GET nova e,
   opcionalmente, expô-la como relatório no frontend.

@@ -1,4 +1,37 @@
-# SDD — App de Consulta e Baixa
+# SDD — App de Consulta e Baixa (MAZI Baixa)
+
+Especificação do app Android MAZI Baixa (`apk-baixa/`): a versão de celular do Gerenciador (`/m`) num WebView e a tela nativa
+de baixa de componentes da OF no ERP, com login do Focco e leitura do QR das etiquetas. Documenta o comportamento implementado,
+as rotas usadas e as limitações em aberto.
+
+**Última revisão:** 2026-12-09 — Activities, classes Kotlin, `build.gradle.kts`, Manifest, SharedPreferences, timeouts e rotas do backend conferidos contra o código; RF05 esclarecido (o último login é pré-preenchido no diálogo da Baixa, não em Configurar); referências viraram links.
+
+## Índice
+
+- [1. Contexto](#1-contexto)
+- [2. Objetivos](#2-objetivos)
+- [3. Escopo](#3-escopo)
+- [4. Premissas e restrições](#4-premissas-e-restrições)
+- [5. Atores](#5-atores)
+- [6. Requisitos funcionais](#6-requisitos-funcionais)
+  - [6.1 Configuração do app](#61-configuração-do-app)
+  - [6.2 Consulta mobile](#62-consulta-mobile)
+  - [6.3 Consulta de OF e componentes](#63-consulta-de-of-e-componentes)
+  - [6.4 Baixa de componentes](#64-baixa-de-componentes)
+  - [6.5 Baixa de vários componentes](#65-baixa-de-vários-componentes)
+  - [6.6 Leitura de QR](#66-leitura-de-qr)
+- [7. Regras de negócio](#7-regras-de-negócio)
+- [8. Arquitetura](#8-arquitetura)
+  - [8.1 Integração HTTP](#81-integração-http)
+  - [8.2 Gravação no ERP](#82-gravação-no-erp)
+- [9. Modelo de dados e armazenamento](#9-modelo-de-dados-e-armazenamento)
+- [10. Fluxo de telas](#10-fluxo-de-telas)
+- [11. Requisitos não funcionais](#11-requisitos-não-funcionais)
+- [12. Tratamento de erros e recuperação](#12-tratamento-de-erros-e-recuperação)
+- [13. Riscos e limitações conhecidos](#13-riscos-e-limitações-conhecidos)
+- [14. Critérios de aceite](#14-critérios-de-aceite)
+- [15. Pendências para definir](#15-pendências-para-definir)
+- [16. Referências de implementação](#16-referências-de-implementação)
 
 | Campo       | Valor                                                          |
 | ----------- | -------------------------------------------------------------- |
@@ -9,7 +42,8 @@
 
 Este SDD descreve o estado encontrado no código em `apk-baixa/`. **[IMPLEMENTADO]** indica
 comportamento presente no código; **[ABERTO]** indica uma limitação ou decisão ainda sem solução
-registrada. O MAZI Baixa é distinto do App de Contagem de Inventário.
+registrada. O MAZI Baixa é distinto do App de Contagem de Inventário (ver
+[SDD - App de Contagem de Inventário](<SDD - App de Contagem de Inventário.md>)).
 
 ---
 
@@ -92,7 +126,8 @@ MAZI.
   **[IMPLEMENTADO]**
 - **RF04** O tema Escuro/Claro é salvo no aparelho e aplicado às telas nativas e à página mobile
   embutida. O padrão é escuro. **[IMPLEMENTADO]**
-- **RF05** O último login do Focco pode ser pré-preenchido; a senha não é salva. **[IMPLEMENTADO]**
+- **RF05** O último login do Focco pode ser pré-preenchido (no diálogo de login da tela de Baixa, não em
+  Configurar); a senha não é salva. **[IMPLEMENTADO]**
 
 ### 6.2 Consulta mobile
 
@@ -341,10 +376,14 @@ execução da tela.
 
 ## 16. Referências de implementação
 
-- `apk-baixa/app/src/main/java/br/com/getsu/baixa/PainelActivity.kt`
-- `apk-baixa/app/src/main/java/br/com/getsu/baixa/ConfigActivity.kt`
-- `apk-baixa/app/src/main/java/br/com/getsu/baixa/BaixaActivity.kt`
-- `apk-baixa/app/src/main/java/br/com/getsu/baixa/Api.kt`
-- `apk-baixa/app/src/main/java/br/com/getsu/baixa/Ui.kt`
-- `backend/main.py` — rotas de consumo de componentes e etiquetas da OF
-- `backend/login_focco.py` — sessão de autenticação do Focco
+- [`apk-baixa/app/src/main/java/br/com/getsu/baixa/PainelActivity.kt`](../apk-baixa/app/src/main/java/br/com/getsu/baixa/PainelActivity.kt)
+- [`apk-baixa/app/src/main/java/br/com/getsu/baixa/ConfigActivity.kt`](../apk-baixa/app/src/main/java/br/com/getsu/baixa/ConfigActivity.kt)
+- [`apk-baixa/app/src/main/java/br/com/getsu/baixa/BaixaActivity.kt`](../apk-baixa/app/src/main/java/br/com/getsu/baixa/BaixaActivity.kt)
+- [`apk-baixa/app/src/main/java/br/com/getsu/baixa/Api.kt`](../apk-baixa/app/src/main/java/br/com/getsu/baixa/Api.kt) — `Config` (SharedPreferences), `SessaoFocco`, `Api`
+- [`apk-baixa/app/src/main/java/br/com/getsu/baixa/Ui.kt`](../apk-baixa/app/src/main/java/br/com/getsu/baixa/Ui.kt) — `Paleta` e `Ui`
+- [`apk-baixa/app/build.gradle.kts`](../apk-baixa/app/build.gradle.kts) e [`AndroidManifest.xml`](../apk-baixa/app/src/main/AndroidManifest.xml)
+- [`backend/main.py`](../backend/main.py) — rotas de consumo de componentes (`/api/consumo-componentes/*`) e etiquetas da OF
+- [`backend/login_focco.py`](../backend/login_focco.py) — sessão de autenticação do Focco
+- [`web/mobile/`](../web/mobile/) — a página `/m` exibida no WebView (`index.html`, `js/mobile.js`, `css/mobile.css`)
+- Documento do Consumo de Componentes: `funcao-consumo-componentes.md` (não está no repositório); o resumo está no
+  [CLAUDE.md](../CLAUDE.md), parágrafos "Consumo de Componentes da OF" e "Etiquetas da OF com QR + App Android de baixa"

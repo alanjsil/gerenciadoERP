@@ -5,6 +5,22 @@ Para cada compra planejada (**OCP**) do último cálculo de um plano de MRP, mos
 necessidade**: a OF que consome o material, a OF que consome essa OF, e assim por diante até o produto
 final, o pedido de venda ou a demanda de topo.
 
+**Última revisão:** 2026-12-09 — caminhos atualizados (`backend/main.py`, `web/gerenciador/`); rota, constantes (`_OMRP_TTL_S`/`ORIGEM_MRP_TTL_S`,
+`_OMRP_MAX_NIVEIS`), funções `_omrp_*`, chaves de `localStorage`, `cargaToken`/timeout e nome do teste de `TORDENS` conferidos; tabela
+"Onde está" consertada (o `|` de `OCP|OFP` quebrava a coluna).
+
+## Índice
+
+- [Onde está](#onde-está)
+- [Como a origem é descoberta (a inferência)](#como-a-origem-é-descoberta-a-inferência)
+  - [Por que é "inferência"](#por-que-é-inferência)
+  - [Quão confiável é (medido nos planos 10 e 25, empresa 1)](#quão-confiável-é-medido-nos-planos-10-e-25-empresa-1)
+- [Contrato da rota](#contrato-da-rota)
+- [Desempenho: lição da busca em `TORDENS`](#desempenho-lição-da-busca-em-tordens)
+- [Frontend](#frontend)
+- [Testes](#testes)
+- [Pendências e ideias](#pendências-e-ideias)
+
 Um seletor no topo troca o assunto do relatório: **Compras planejadas (OCP)** ou **Fabricação planejada (OFP)**.
 No modo OFP a própria ordem planejada é a raiz da cadeia: seus pais são as demandas do item dela na data de
 fim (`DD` com OF → sobe de OF em OF; `DC`/`DE`/`DP`/`DI` → pedido/demanda; nenhuma → reposição de estoque).
@@ -16,15 +32,15 @@ com a correção de desempenho da consulta em `TORDENS` e com os testes.
 
 ## Onde está
 
-| Camada   | Arquivo                                                                                                                      |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------- | ---- |
-| Rota     | `main.py`, região `Rotas: Origem das demandas do MRP` — `GET /api/perfil-item/origem-mrp?plano=&empresa_id=&forcar=&tipo=OCP | OFP` |
-| Janela   | `public/js/janelas/relatorios-origem-mrp.js` (`window.RelatorioOrigemMrp`, `abrir()`/`voltar()`)                             |
-| HTML     | seção `#relatorios-origem-mrp` dentro de `#relatorios-container`, em `public/index.html` (ids com prefixo `omrp-`)           |
-| CSS      | fim de `public/css/gerenciador.css` (classes `omrp-*`; só variáveis de tema, claro e escuro)                                 |
-| Excel    | `public/js/xlsx-simples.js` (`window.XlsxSimples.montar(abas)`), gerador de .xlsx sem biblioteca, reutilizável               |
-| Registro | `relatorios.js`: `{ id: "perfilItemOrigemMrp", grupo: "Perfil do Item", dashboard: "origemMrp" }` + clique no hub            |
-| Testes   | `tests/test_origem_mrp.py`                                                                                                   |
+| Camada   | Arquivo                                                                                                                                                                      |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rota     | [backend/main.py](../backend/main.py), região `Rotas: Origem das demandas do MRP` — `GET /api/perfil-item/origem-mrp?plano=&empresa_id=&forcar=&tipo=OCP\|OFP`               |
+| Janela   | [relatorios-origem-mrp.js](../web/gerenciador/js/janelas/relatorios-origem-mrp.js) (`window.RelatorioOrigemMrp`, `abrir()`/`voltar()`)                                       |
+| HTML     | seção `#relatorios-origem-mrp` dentro de `#relatorios-container`, em [index.html](../web/gerenciador/index.html) (ids com prefixo `omrp-`)                                    |
+| CSS      | [gerenciador.css](../web/gerenciador/css/gerenciador.css) (classes `omrp-*`; só variáveis de tema, claro e escuro; arquivo minificado em uma linha)                           |
+| Excel    | [xlsx-simples.js](../web/gerenciador/js/xlsx-simples.js) (`window.XlsxSimples.montar(abas)`), gerador de .xlsx sem biblioteca, reutilizável                                   |
+| Registro | [relatorios.js](../web/gerenciador/js/janelas/relatorios.js): `{ id: "perfilItemOrigemMrp", grupo: "Perfil do Item", dashboard: "origemMrp" }` + clique no hub (`montarHub`) |
+| Testes   | [tests/test_origem_mrp.py](../tests/test_origem_mrp.py)                                                                                                                      |
 
 O relatório é do tipo "dashboard" do hub (como Análise de Estoque e Calendário de Máquinas): entrada em
 `RELATORIOS` com `dashboard: "<nome>"`, seção própria no `index.html` e módulo que expõe `abrir()`. O
@@ -105,7 +121,7 @@ Consequências para quem lê:
 ```
 
 Chaves de topo: `"OFM.222"` (OF) ou `"TIPO:referência"` (demanda sem OF). Cache em memória por
-`(plano, empresa_id, tipo)`, TTL de 300 s (`ORIGEM_MRP_TTL_S`); `forcar=1` ignora o cache (botão Atualizar).
+`(plano, empresa_id, tipo)`, TTL de 300 s (constante `_OMRP_TTL_S`, configurável por `ORIGEM_MRP_TTL_S` no `.env`); `forcar=1` ignora o cache (botão Atualizar).
 OFs citadas como demanda mas ausentes do plano são buscadas em `TORDENS` (lotes de 500) e a montagem roda de
 novo; classe e unidade vêm de `TITENS_SUPRIMENTOS`/`TGRP_CLAS_ITE`/`TITENS_ESTOQUE`/`TUNID_MED`.
 
@@ -130,7 +146,7 @@ respostas atrasadas se o plano mudar durante a carga; o timeout da chamada é de
 
 ## Testes
 
-`pytest tests/test_origem_mrp.py -q`. Offline (sem Oracle): `_omrp_parse_of`, `_omrp_montar` (cadeia
+`pytest tests/test_origem_mrp.py -q` (45 casos coletados em 2026-12-09). Offline (sem Oracle): `_omrp_parse_of`, `_omrp_montar` (cadeia
 completa, estoque, pedido/demanda, escolha da DD, topo inferido, dois pais, ciclo, teto de níveis, OF fora do
 plano), `_omrp_consultar` com cursor falso (forma da consulta e lotes de 500) e cache da rota. Ao vivo:
 contrato e invariantes, para OCP e OFP, com o plano oficial (10) (um plano grande pode levar
@@ -138,5 +154,5 @@ dezenas de segundos), plano inexistente e validação de parâmetro.
 
 ## Pendências e ideias
 
-Ver `Ações pendentes.md`, seção 10: fallback por data mais próxima (marcado como aproximado), ligação direta
+Ver [Ações pendentes](<../Ações pendentes.md>), seção 10: fallback por data mais próxima (marcado como aproximado), ligação direta
 OFM → pedido por `TORDENS.ITPDV_ID`, comparação com o pegging oficial.

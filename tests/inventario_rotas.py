@@ -8,7 +8,7 @@ Uso (na raiz do projeto):
 
 Importa oracle_server com variaveis dummy: o pool so e criado no lifespan, que o import
 nao dispara. Nao grava o modulo de origem de proposito: mover a rota de arquivo nao
-muda o inventario. Ver Claude outputs/plano-modularizar-oracle-server.md (secao 7.1).
+muda o inventario. Ver Claude outputs/feat-plano-modularizar-oracle-server.md (secao 7.1).
 """
 import inspect
 import os

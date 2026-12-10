@@ -1,19 +1,44 @@
 # Apontamento de Ordens (Relatórios > PPCP)
 
-Tela que equivale à **FPRD0201** do ERP: aponta a produção de uma operação do roteiro de uma OF. É a **segunda rota que grava
-no Oracle** do projeto (a primeira é o [Consumo de Componentes](../CLAUDE.md)) e usa o **mesmo usuário de escrita**
-(`MAZI_CONSUMO`, pool pequeno), com grants extras em `Claude outputs/Outros Docs/schema.sql`.
+Tela que equivale à **FPRD0201** do ERP: aponta a produção de uma operação do roteiro de uma OF. Este documento reúne a receita
+de gravação validada (pacotes do ERP), o estorno, as regras da tela, as rotas, os resultados da homologação e as pendências.
+
+**Última revisão:** 2026-12-09 — caminhos atualizados para `backend/` e `web/gerenciador/`; autenticação das rotas de gravação
+corrigida (login do Focco, não mais `X-Senha-Controle`); `tests/test_apontamento_ordens.py` já está no repositório (46 casos).
+
+## Índice
+
+- [1. O que é um apontamento no ERP](#1-o-que-é-um-apontamento-no-erp)
+- [2. O que acontece ao apontar (receita validada)](#2-o-que-acontece-ao-apontar-receita-validada)
+- [3. Estorno](#3-estorno)
+- [4. O que TRAVA na base de desenvolvimento (e a tela bloqueia) — decisão pendente](#4-o-que-trava-na-base-de-desenvolvimento-e-a-tela-bloqueia--decisão-pendente)
+- [5. O que o ERP NÃO valida (a validação é da tela)](#5-o-que-o-erp-não-valida-a-validação-é-da-tela)
+- [6. Hora de início e fim: o campo que a tela NÃO tem (para implementar depois)](#6-hora-de-início-e-fim-o-campo-que-a-tela-não-tem-para-implementar-depois)
+- [7. Regras da tela (`_apont_bloqueio`)](#7-regras-da-tela-_apont_bloqueio)
+- [8. Rotas (todas `def`; a gravação exige o login do Focco)](#8-rotas-todas-def-a-gravação-exige-o-login-do-focco)
+- [9. Nome do programa no estoque (`COLETOR`)](#9-nome-do-programa-no-estoque-coletor)
+- [10. Resultados na homologação (2026-12-01, Alan)](#10-resultados-na-homologação-2026-12-01-alan)
+- [11. Pendências conhecidas](#11-pendências-conhecidas)
+- [12. Como foram feitos os experimentos (para repetir)](#12-como-foram-feitos-os-experimentos-para-repetir)
+
+É a **segunda rota que grava no Oracle** do projeto (a primeira é o Consumo de Componentes, descrito na
+[seção do CLAUDE.md](../CLAUDE.md#arquitetura); o doc próprio `funcao-consumo-componentes.md` não está no repositório) e usa o
+**mesmo usuário de escrita** (`MAZI_CONSUMO`, pool pequeno), com grants extras em [schema.sql](<Outros Docs/schema.sql>).
+Pendências consolidadas em [Ações pendentes](<../Ações pendentes.md>), seção 11.
 
 Criada em 2026-11-30/12-01 a partir de **experimentos reais na base de desenvolvimento** (Oracle XE `XEPDB1`, host
 `desktop-p88bopv`) e **validada na homologação em 2026-12-01** (resultados na seção 10). **Ainda não testado na homologação:**
 final com quantidade menor que o saldo e data futura (seção 4), e a entrada de hora de início/fim (seção 6, que a tela não tem).
 **Não testar gravação contra produção** antes de fechar a seção 4.
 
-- Código: `main.py` (região `Rotas: Apontamento de ordens`), `public/js/janelas/relatorios-apontamento.js`,
-  `public/css/apontamento.css`, `public/index.html` (seção `#relatorios-apontamento`), entrada `ppcpApontamento` em `relatorios.js`.
-- Testes offline: `tests/test_apontamento_ordens.py` (36 testes; pool/cursor falsos). **Em 2026-12-01 esse arquivo não estava na pasta do
-  repositório** (está na máquina de desenvolvimento): trazer para o repositório e rodar de novo, porque o cálculo do saldo mudou
-  (`_apont_ler_contexto` devolve uma coluna a mais, o refugo das operações anteriores). Gravação real só em homologação.
+- Código: [backend/main.py](../backend/main.py) (região `Rotas: Apontamento de ordens`),
+  [relatorios-apontamento.js](../web/gerenciador/js/janelas/relatorios-apontamento.js),
+  [apontamento.css](../web/gerenciador/css/apontamento.css), [index.html](../web/gerenciador/index.html) (seção `#relatorios-apontamento`),
+  entrada `ppcpApontamento` (`dashboard: "apontamento"`) em [relatorios.js](../web/gerenciador/js/janelas/relatorios.js); login do Focco em
+  [backend/login_focco.py](../backend/login_focco.py).
+- Testes offline: [tests/test_apontamento_ordens.py](../tests/test_apontamento_ordens.py) (46 casos coletados em 2026-12-09; pool/cursor
+  falsos), já no repositório e ajustado ao saldo com refugo anterior (`test_saldo_da_operacao_desconta_refugo_anterior`). Em 2026-12-01
+  este documento registrava que ele estava só na máquina de desenvolvimento (36 testes na época). Gravação real só em homologação.
 
 ## 1. O que é um apontamento no ERP
 
@@ -29,7 +54,7 @@ Um registro em **`TORDENS_MOVTO`** ligado a **uma operação do roteiro** (`TORD
 | `DT_APONT`                                                            | data do apontamento (sem hora). `DT_INICIO`, `DT_FIM`, `HORA_INICIO`, `HORA_FIM` e `INTERVALO` ficam **nulos** no `TP` e são preenchidos no `IH` (seção 6)                                                                                                                                                                                |
 | `FUNC_ID`                                                             | `TFUNCIONARIOS.ID` (todo apontamento real tem; o ERP **aceita nulo**, a tela exige)                                                                                                                                                                                                                                                       |
 | `TEMPO` / `QTDE_HOMENS`                                               | no `TP`: `TEMPO = TORDENS_ROT.TEMPO × QUANTIDADE × NVL(TORDENS_ROT.QTDE_HOMENS,1)` em ~91% dos reais (3.716 de 4.088); o resto foi ajustado à mão. Usa **só as boas** (OF 27679610: 135 × 200 = 27.000; com o refugo seria 40.500) e **não** soma `TEMPO_PREPAR`. `QTDE_HOMENS` = o do roteiro. No `IH` o `TEMPO` está em horas (seção 6) |
-| `USUARIO`                                                             | formato `NOME (PC) / login / DOMÍNIO\PC`; a tela grava `MAZI_APONT-<usuário>` (o estorno só aceita esse prefixo, seção 3). **Não confundir** com o `USUARIO` do estoque (`TMOV_ESTQ`), que o ERP monta como `programa#I#usuário` (seção 9)                                                                                                |
+| `USUARIO`                                                             | formato `NOME (PC) / login / DOMÍNIO\PC`; a tela grava `MAZI_APONT-<login do Focco>` (o estorno só aceita esse prefixo, seção 3). **Não confundir** com o `USUARIO` do estoque (`TMOV_ESTQ`), que o ERP monta como `programa#I#usuário` (seção 9)                                                                                                |
 | `LCTO`                                                                | o **mesmo** lançamento da entrada 103 (o pacote preenche se for passado nulo)                                                                                                                                                                                                                                                             |
 | `TFUNC_APONT_ID`, `TFUN_APONT_ID`, `ORIGEM_APONT`, `TEMPO_PARADA_MAQ` | nulos (ou `TEMPO_PARADA_MAQ = 0`) **tanto na FPRD0201 quanto na tela**: nada a preencher (conferido em 2026-12-01)                                                                                                                                                                                                                        |
 
@@ -87,7 +112,7 @@ Os três casos prenderam a sessão por mais de 30 s (laço/lentidão dentro do p
 | **Data futura**                                                                      | bloqueada (validação nossa)                                   |
 | `FOCCO3I_PRODUCAO.ESTORNA_APONTAMENTO_OPER` (a função "oficial" de estorno)          | **não usada**; usa `EXCLUI_BAIXA_AUTOMATICA`                  |
 
-Toda gravação roda com `call_timeout` de 45 s e, se estourar, a conexão é descartada do pool (`pool.drop`) e a rota devolve 504.
+Toda gravação roda com `call_timeout` de 45 s (`APONT_CALL_TIMEOUT_MS`) e, se estourar, a conexão é descartada do pool (`pool.drop`) e a rota devolve 504.
 
 **Situação em 2026-12-01 (nada disso foi resolvido; o Alan deixou para o fim):**
 
@@ -155,15 +180,19 @@ o saldo ignorava o refugo anterior: na OF 27679610 (300 un; op 10 = 200 boas + 1
 a OF fecha. O `GET /api/apontamento/ordem` devolve o `refugoAnterior` de cada operação. **Não confirmado:** se a FPRD0201 também limita a
 operação N pelas **boas** da N−1 quando esta ainda está parcial (hoje a tela só desconta o refugo).
 
-## 8. Rotas (todas `def`; a gravação exige `X-Senha-Controle`, PCP **ou** almoxarife)
+## 8. Rotas (todas `def`; a gravação exige o login do Focco)
+
+Desde 2026-12-04 `apontar` e `estornar` exigem o header `X-Focco-Token` (sessão do `POST /api/login-focco`, validada por
+`login_focco.exigir_sessao`); a senha do Controle de Ordens (`X-Senha-Controle`, PCP ou almoxarife), que valia antes, deixou de valer
+nesta tela. O `usuario` não vem mais no corpo: é o login validado.
 
 | Rota                                                | O que faz                                                                                                                                         |
 | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /api/apontamento/ordem?num_ordem=&empresa_id=` | cabeçalho, operações (apontado/refugo/`refugoAnterior`/saldo/bloqueio), componentes (com `porUnidade` e estoque), histórico (60) com `estornavel` |
 | `GET /api/apontamento/funcionarios`                 | ativos da empresa; "PLANEJADOR …" por último                                                                                                      |
 | `GET /api/apontamento/refugo-opcoes`                | motivos e causas                                                                                                                                  |
-| `POST /api/apontamento/apontar`                     | `{rotId, qtde, refugo, motivoId, causaId, funcionarioId, data, final, usuario, token}`; token de idempotência 300 s                               |
-| `POST /api/apontamento/estornar`                    | `{movtoId, usuario}`                                                                                                                              |
+| `POST /api/apontamento/apontar`                     | `{rotId, qtde, refugo, motivoId, causaId, funcionarioId, data, final, token}`; token de idempotência 300 s                                        |
+| `POST /api/apontamento/estornar`                    | `{movtoId}`                                                                                                                                       |
 
 Config opcional no `.env`: `APONT_MAX_DIAS_RETRO` (31), `APONT_PERMITE_FINAL_PARCIAL` (0), `APONT_ESTORNO_QUALQUER` (0).
 O frontend reaproveita `GET /api/consumo-componentes/ordens-sugestao` para o autocomplete da OF.
@@ -178,7 +207,7 @@ diz que também altera o `CLIENT_IDENTIFIER` da sessão; o corpo é ofuscado).
 - O bloco PL/SQL do **apontamento**, do **estorno** e do **consumo de componentes** chama `FOCCO3I.FF_SESSION.SET_FORM('COLETOR')`
   logo no início, dentro de `BEGIN … EXCEPTION WHEN OTHERS THEN NULL; END`: se falhar, a gravação segue, só sem o nome. Nome curto de
   propósito (a primeira tentativa, `MAZI_APONT APONTAMENTO DE OF`, ficou longa no campo de 70 caracteres).
-- Exige `GRANT EXECUTE ON FOCCO3I.FF_SESSION TO MAZI_CONSUMO` (em `schema.sql`, script único;
+- Exige `GRANT EXECUTE ON FOCCO3I.FF_SESSION TO MAZI_CONSUMO` (em [schema.sql](<Outros Docs/schema.sql>), script único;
   os três arquivos antigos foram unificados). Sem o grant a chamada é ignorada.
 - O pool de escrita (`MAZI_CONSUMO`) só é usado para gravar, então o `SET_FORM` não contamina as rotas de leitura.
 - O filtro do estorno olha o `USUARIO` do **apontamento** (`TORDENS_MOVTO`, `MAZI_APONT-…`), não o do estoque.
@@ -208,14 +237,16 @@ com a N−1 parcial; apontamento **só de refugo** (boas = 0); entrada **154** d
   ficam certas). Comparar com a mesma OF feita 100% pela FPRD0201, com refugo: se o ERP também grava 400, é comportamento do
   gatilho; se não, é bug nosso. `QTDE_PRI_OPER` = 200 (certo).
 - **Rótulo "opcional"**: na tela a operação 20 da OF 27679610 aparece como "Interno (opcional)", mas `TORDENS_ROT.OBRIGATORIO = 1` nas duas
-  operações no banco. Conferir de onde sai o rótulo.
+  operações no banco. Conferir de onde sai o rótulo. (2026-12-09: o rótulo sai de `o.obrigatorio` em `relatorios-apontamento.js`,
+  que vem de `TORDENS_ROT.OBRIGATORIO` lido em `GET /api/apontamento/ordem`; a discrepância com o banco continua sem explicação.)
 - **Saldo × boas da operação anterior** (seção 7): confirmar na FPRD0201.
 - `TEMPO`/`QTDE_HOMENS` usam a regra observada (~91%); a FPRD0201 pode ter `CALCULA_TEMPO_APONTAMENTO` (existe, não chamei: risco de laço de calendário).
 - Apontamento só de refugo (boas = 0) é aceito pela tela, **não testado**.
 - Sem tela de apontamento no celular/app (por enquanto só o desktop).
 - Lotes/rastreabilidade (`TLOTES`, `TLEITURAS_ETIQ`, `TORDENS_MOVTO_FUNC`), paradas de máquina, inspeção e retrabalho **não** cobertos.
 - Quem pode apontar: desde 2026-12-04, qualquer usuário com login válido do Focco (`login_focco.py`); a permissão de programa do ERP não é conferida.
-- Trazer `tests/test_apontamento_ordens.py` da máquina de desenvolvimento para o repositório e ajustá-lo ao novo saldo.
+- ~~Trazer `tests/test_apontamento_ordens.py` da máquina de desenvolvimento para o repositório e ajustá-lo ao novo saldo.~~
+  **Resolvido** (conferido em 2026-12-09): o arquivo está no repositório e tem `test_saldo_da_operacao_desconta_refugo_anterior`.
 
 ## 12. Como foram feitos os experimentos (para repetir)
 

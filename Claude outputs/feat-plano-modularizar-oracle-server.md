@@ -1,5 +1,37 @@
 # Plano — Dividir o `oracle_server.py` em infraestrutura (`oracle_server.py`) e Gerenciador (`main.py`)
 
+Plano e registro da divisão de 2026-10-27 do backend em dois arquivos: [`oracle_server.py`](../oracle_server.py)
+(infraestrutura: env, pool, `db_cursor`, logs, `app`, middlewares, `/api/health`) e `main.py` (rotas e regras do
+Gerenciador, hoje em [`backend/main.py`](../backend/main.py)). Traz as regras de dependência entre os dois, como
+verificar e o estado reconciliado com o código em 2026-10-29 e em 2026-12-09.
+
+**Última revisão:** 2026-12-09 — caminhos atualizados para `backend/main.py`, `iniciar.bat` removido, imports reais do `main.py` (`_build_dsn`), pendências de 10.6 reconferidas, links e nova seção 11.
+
+## Índice
+
+- [1. Resumo executivo](#1-resumo-executivo)
+- [2. Restrições (o que não pode quebrar)](#2-restrições-o-que-não-pode-quebrar)
+  - [2.1 Funções externas (Painel de Metas e outras)](#21-funções-externas-painel-de-metas-e-outras)
+  - [2.2 Armadilha do `__main__` (por que o alias é obrigatório)](#22-armadilha-do-__main__-por-que-o-alias-é-obrigatório)
+  - [2.3 Quem importa o `oracle_server` hoje](#23-quem-importa-o-oracle_server-hoje)
+  - [2.4 Caminhos relativos ao arquivo](#24-caminhos-relativos-ao-arquivo)
+- [3. O que vai para cada arquivo](#3-o-que-vai-para-cada-arquivo)
+- [4. Regra de dependência (para manter assim)](#4-regra-de-dependência-para-manter-assim)
+- [5. Riscos](#5-riscos)
+- [6. Rollback](#6-rollback)
+- [7. Como verificar](#7-como-verificar)
+- [8. Decisões tomadas e pendências](#8-decisões-tomadas-e-pendências)
+- [9. Execução (2026-10-27)](#9-execução-2026-10-27)
+- [10. Estado em 2026-10-29](#10-estado-em-2026-10-29)
+  - [10.4 Etiqueta e Inventário no núcleo (decidido)](#104-etiqueta-e-inventário-no-núcleo-decidido)
+  - [10.6 Fora do escopo deste documento (só levantamento, nada editado)](#106-fora-do-escopo-deste-documento-só-levantamento-nada-editado)
+- [11. Estado em 2026-12-09](#11-estado-em-2026-12-09)
+
+> **Nota (2026-12-09): pastas reorganizadas.** Desde 2026-12-07 o `main.py` mora em [`backend/main.py`](../backend/main.py);
+> o `oracle_server.py` continua na raiz. Onde este plano diz `main.py`, leia `backend/main.py`; `python main.py` hoje é
+> `python backend/main.py`. O `iniciar.bat` citado abaixo foi removido do repositório (commit `ddcf67b`); os demais
+> pontos de entrada (NSSM, `.vscode/launch.json`) continuam em `oracle_server.py`. Detalhes na seção 11.
+
 Data do levantamento: 2026-10-27 (revisão 2 no mesmo dia). Fonte: leitura de `oracle_server.py` (4772 linhas, 229
 definições de nível superior), `tests/`, `iniciar.bat`, `servico/instalar_servico.bat`, `.vscode/launch.json`,
 `CLAUDE.md`, `.claude/skills/` e do contrato do Painel de Metas (`painel_metas_rotas.py`).
@@ -83,6 +115,12 @@ Como os nomes movem **inteiros** para o `main` (sem renomear), o ajuste dos test
 pasta. (Era um problema só na revisão 1, com subpasta.) Os `directory="public/..."` dos `app.mount` seguem relativos ao
 diretório de trabalho, como antes.
 
+> **Nota (2026-12-09):** isso mudou com a reorganização de 2026-12-07. O `main.py` está em `backend/` e usa
+> `RAIZ_PROJETO = Path(__file__).resolve().parent.parent` para achar `data/`, `.env` e `web/`; o `oracle_server.py`
+> (raiz) põe `backend/` no `sys.path` antes do `import main`, e o `main.py` põe a raiz no `sys.path` antes do
+> `from oracle_server import ...`. Os `app.mount` não usam mais `public/` nem caminho relativo: `/css` e `/js` procuram nas
+> pastas `web/<app>/` (`_raizes_web`), `/vendor` e `/icons` em `web/shared/`, todos com caminho absoluto a partir de `_WEB`.
+
 ---
 
 ## 3. O que vai para cada arquivo
@@ -157,7 +195,8 @@ diferença zero. (Hoje o script imprime `# total=77`; ver 10.2.)
 
 ### 7.2 Estática
 
-`python -m pyflakes oracle_server.py main.py` e `python -m py_compile oracle_server.py main.py`.
+`python -m pyflakes oracle_server.py main.py` e `python -m py_compile oracle_server.py main.py`
+(hoje: `oracle_server.py backend/main.py`).
 
 ### 7.3 Suíte ao vivo e serviço (**só na máquina do servidor**)
 
@@ -182,7 +221,7 @@ faixa do pool (1 a 20), nunca o dobro; limpeza do Controle de Ordens segue dispa
 | D3  | Falha ao carregar o Gerenciador                                        | O serviço não sobe (um `ImportError` no `main`), em vez de subir sem a API; `/metas` segue tolerante                                    |
 | D4  | Testes: reapontar ou alias?                                            | Reapontar para `main`                                                                                                                   |
 | D5  | Outras funções externas além do `/metas`                               | Recebem `db_cursor` por parâmetro; **nomes/pastas não informados** — conferir que nenhuma faz `import oracle_server` esperando as rotas |
-| D6  | Senhas fixas no código (faturamento, controle de ordens) para o `.env` | Fora do escopo; abrir item em `Ações pendentes.md`                                                                                      |
+| D6  | Senhas fixas no código (faturamento, controle de ordens) para o `.env` | Fora do escopo; abrir item em [Ações pendentes](<../Ações pendentes.md>)                                                                |
 | D7  | Renomear `main.py` (nome genérico)                                     | Mantido `main.py`; renomear só se aparecer colisão (risco na seção 5)                                                                   |
 
 ---
@@ -197,7 +236,8 @@ faixa do pool (1 a 20), nunca o dobro; limpeza do Controle de Ordens segue dispa
 import (...)`, `ao_iniciar.append(...)` e `if __name__ == "__main__"` são as únicas linhas novas.
 - `tests/conftest.py`, `test_estoque_analise.py`, `test_carga_maquina_json.py`, `test_endpoints.py`: troca de módulo.
 - `tests/inventario_rotas.py` (novo).
-- `CLAUDE.md` (seção "Backend: dois arquivos…" e o aviso de reinício) e as skills `novo-endpoint` e `testes`.
+- [`CLAUDE.md`](../CLAUDE.md) (seção "Backend: dois arquivos…" e o aviso de reinício) e as skills
+  [`novo-endpoint`](../.claude/skills/novo-endpoint/SKILL.md) e [`testes`](../.claude/skills/testes/SKILL.md).
 
 ### 9.2 Verificado aqui (sem Oracle)
 
@@ -227,8 +267,8 @@ funções externas (D5). Situação em 2026-10-29:
 | Apagar a pasta `rotas/`                                                    | **Feito**: a pasta não existe mais na raiz.                                                                  |
 | Validar na máquina do servidor (`pytest` ao vivo + reinício NSSM, 7.3)     | **Em aberto, não verificável daqui** (exige Oracle e o serviço). Rodar depois das mudanças de 10-27 a 10-29. |
 | Informar as funções externas (D5)                                          | **Em aberto**: nenhum outro módulo externo foi identificado no repositório além do `/metas`.                 |
-| Decidir o lugar das rotas de Etiqueta (núcleo "sem regra de negócio")      | **Em aberto, decisão do usuário**: ver 10.4.                                                                 |
-| Referências que ainda citam `oracle_server.py` (skill `testes`, CLAUDE.md) | **Em aberto**: ver 10.6 (só levantamento; nada foi editado).                                                 |
+| Decidir o lugar das rotas de Etiqueta (núcleo "sem regra de negócio")      | **Decidido em 2026-12-09: fica no núcleo** (ver 10.4).                                                                 |
+| Referências que ainda citam `oracle_server.py` (skill `testes`, CLAUDE.md) | **Em aberto** em 10-29 (ver 10.6). **Resolvido em 2026-12-09** (ver seção 11).                               |
 
 ---
 
@@ -269,7 +309,7 @@ A tabela de destino da seção 3 segue correta no essencial (infra no núcleo, t
 de Máquinas e Controle de Ordens são regiões novas do `main.py` (a região "Variáveis do Gerenciador" também agrega as
 constantes `ESTOQUE_ANALISE_*`), e a **Etiqueta** foi para o `oracle_server.py`.
 
-### 10.4 Divergência: Etiqueta no núcleo
+### 10.4 Etiqueta e Inventário no núcleo (decidido)
 
 O documento (seção 1, linha 1) e o `CLAUDE.md` descrevem o `oracle_server.py` como "sem regra de negócio". Hoje ele contém,
 além do `/metas`, duas rotas de aplicação: `GET /api/etiqueta-pcp/item` (consulta `FOCCO3I.TITENS`/`TITENS_EMPR` com
@@ -284,7 +324,7 @@ existem só por causa delas.
 ### 10.5 Pontos conferidos e corretos
 
 - `main.py` importa do núcleo exatamente: `app, ao_iniciar, db_cursor, log_evento, log_excecao, rota_api, _fmt_data_br,
-_linhas_com_datas_str, _ts_ms`.
+_linhas_com_datas_str, _ts_ms` (em 2026-12-09 a lista também inclui `_build_dsn`; ver seção 11).
 - `ao_iniciar` é uma lista em `oracle_server.py`, percorrida pelo `lifespan`; o `main.py` faz
   `ao_iniciar.append(iniciar_rotina_limpeza_controle_ordens)`.
 - Bloco `__main__` do `oracle_server.py`: `sys.modules.setdefault("oracle_server", sys.modules["__main__"])`, depois
@@ -295,8 +335,9 @@ _linhas_com_datas_str, _ts_ms`.
 - Testes: `conftest.py` faz `import main` e `from oracle_server import app`; `test_estoque_analise.py` usa `import main as
 srv`; `test_carga_maquina_json.py` usa `import main as oracle_server`; `test_endpoints.py` usa `from main import ...`;
   `test_extrato_item.py` usa `from oracle_server import db_cursor` (correto, é infra).
-- `iniciar.bat`, `servico/instalar_servico.bat` (`AppParameters oracle_server.py`) e `.vscode/launch.json` (`program`
-  `oracle_server.py`) continuam apontando para `oracle_server.py`, como o plano previa.
+- `iniciar.bat`, [`servico/instalar_servico.bat`](../servico/instalar_servico.bat) (`AppParameters oracle_server.py`) e `.vscode/launch.json` (`program`
+  `oracle_server.py`) continuam apontando para `oracle_server.py`, como o plano previa. (O `iniciar.bat` foi removido do
+  repositório no commit `ddcf67b`.)
 
 ### 10.6 Fora do escopo deste documento (só levantamento, nada editado)
 
@@ -305,5 +346,41 @@ srv`; `test_carga_maquina_json.py` usa `import main as oracle_server`; `test_end
 - `.claude/skills/testes/SKILL.md` (linhas 4, 24, 26, 34): ainda fala em mexer em `oracle_server.py` e em o `TestClient`
   importar `oracle_server.app`, sem citar o `main`. `novo-endpoint/SKILL.md` já cita `main.py`, mas
   `novo-endpoint/evals/evals.json` ainda pede o endpoint "em `oracle_server.py`" nos prompts.
-- `Ações pendentes.md`: itens 5.2 a 5.4, 6.1 e 6.2 apontam `oracle_server.py` como local do código, que hoje é o `main.py`.
+- [Ações pendentes](<../Ações pendentes.md>): itens de MPS e do relatório financeiro apontavam `oracle_server.py` como local do código (hoje `backend/main.py`; corrigido).
 - D5, D6 e a validação ao vivo (7.3): **não verificáveis aqui**.
+
+> **Situação em 2026-12-09:** os três primeiros itens acima foram resolvidos fora deste documento. O
+> [`CLAUDE.md`](../CLAUDE.md) passou a citar as exceções do núcleo (`/metas` e as rotas de Etiqueta) e põe `_eh_celular`
+> em `main.py`; a skill [`testes`](../.claude/skills/testes/SKILL.md) cita `main.py` e o `import main` do `conftest.py`;
+> `novo-endpoint/evals/evals.json` não cita mais `oracle_server.py`; [Ações pendentes](<../Ações pendentes.md>) só menciona
+> `oracle_server.py` como infraestrutura.
+
+## 11. Estado em 2026-12-09
+
+Conferido por leitura do código (sem rodar o servidor, o Oracle nem o `tests/inventario_rotas.py`).
+
+- **Pastas:** `main.py` em [`backend/main.py`](../backend/main.py) (junto com `login_focco.py`, `tablet_rotas.py`,
+  `contratos_api.py`); [`oracle_server.py`](../oracle_server.py) na raiz. O bloco `__main__` do `oracle_server.py` agora é:
+  alias em `sys.modules`, `sys.path.insert(0, <raiz>/backend)`, `import main`, `iniciar()`. O `backend/main.py` fecha com
+  `if __name__ == "__main__": import oracle_server; oracle_server.iniciar()`.
+- **Tamanhos:** `oracle_server.py` 638 linhas; `backend/main.py` 6591 linhas.
+- **Imports do núcleo no `main.py`:** `_build_dsn, _fmt_data_br, _linhas_com_datas_str, _ts_ms, ao_iniciar, app, db_cursor,
+  log_evento, log_excecao, rota_api`. O `_build_dsn` (novo em relação a 10.5) é infraestrutura, então segue a regra 2 da seção 4.
+- **`ao_iniciar`** continua igual: lista em `oracle_server.py`, `ao_iniciar.append(iniciar_rotina_limpeza_controle_ordens)` no `main.py`.
+- **Regiões do `oracle_server.py`:** às de 10.3 somou-se **Inventario** (carrega [`Inventario/inventario_rotas.py`](../Inventario/inventario_rotas.py)
+  por caminho e faz `include_router`, como o `/metas`). A região App e middlewares ganhou o middleware `performance_monitor`
+  (logger `api.performance`, cabeçalho `X-Process-Time`). As duas regiões de Etiqueta (10.4) continuam no núcleo.
+- **Regiões do `main.py`:** às de 10.3 somaram-se Suprimentos (Recebimento), Consumo de componentes da OF, Etiquetas da OF,
+  Apontamento de ordens, Data do último dado do ERP e Origem das demandas do MRP; "Arquivos estáticos e PWA" virou
+  "Arquivos estáticos" (o PWA saiu em 2026-11-30). O `main.py` também chama `tablet_rotas.registrar(app)` e `login_focco.registrar(app, ...)`.
+- **Testes:** `conftest.py` põe a raiz e `backend/` no `sys.path`, importa `main` e depois `from oracle_server import app`;
+  `test_estoque_analise.py` (`import main as srv`), `test_carga_maquina_json.py` (`import main as oracle_server`),
+  `test_endpoints.py` (`from main import ...`) e `test_extrato_item.py` (`from oracle_server import db_cursor`) seguem como em 10.5.
+- **Rotas:** não reconferido o total do `tests/inventario_rotas.py` (77 em 10-29); só a contagem de decoradores `@app.*`
+  (91 em `backend/main.py`, 3 em `oracle_server.py`), sem contar `tablet_rotas`, `login_focco`, `/metas` e Inventário.
+- **Comentário de código desatualizado:** o cabeçalho do `backend/main.py` ainda aponta para
+  `Claude outputs/plano-modularizar-oracle-server.md`; hoje o arquivo é este, `feat-plano-modularizar-oracle-server.md`.
+
+> **Decidido (2026-12-09):** fica como está. O carregamento do Inventário (e as rotas de Etiqueta) no `oracle_server.py`
+> é intencional: na máquina de desenvolvimento é esse arranjo que sobe o `/inventario` junto com o Gerenciador. A regra
+> "sem regra de negócio" do núcleo tem essas exceções registradas no `CLAUDE.md`.

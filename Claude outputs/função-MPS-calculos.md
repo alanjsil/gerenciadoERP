@@ -1,8 +1,22 @@
-# MPS - Plano Mestre de Produção — Cálculos e Origens
+# MPS — Plano Mestre de Produção: cálculos e origens
 
-> **Verificado em 2026-10-29** contra `ppcp_mps` em [`../main.py`](../main.py)
-> (rota `GET /api/ppcp/mps`; desde a divisão de 2026-10-27 as rotas e CTEs moram no `main.py`) e contra o relatório `ppcpMps` em
-> [`../public/js/janelas/relatorios.js`](../public/js/janelas/relatorios.js).
+Como o relatório MPS (`GET /api/ppcp/mps`) monta cada coluna: de qual view/CTE vem cada quantidade,
+a estrutura da consulta e as fórmulas de projeção, necessidade e política de lote — separando dado real
+cadastrado de fórmula adaptada que o PCP precisa validar.
+
+**Última revisão:** 2026-12-09 — fórmulas, colunas e CTEs reconferidas contra `ppcp_mps` em `backend/main.py` (sem mudança); corrigidos caminhos, o filtro de estoque disponível no item 1 e a nota sobre o comentário de `TMOV_ESTQ`, que não está mais no código.
+
+## Índice
+
+- [Fonte de dados](#fonte-de-dados)
+- [Estrutura da consulta](#estrutura-da-consulta)
+- [Colunas devolvidas (na ordem do `SELECT`)](#colunas-devolvidas-na-ordem-do-select)
+- [Colunas, cálculo e origem](#colunas-cálculo-e-origem)
+- [Resumo — dado real cadastrado vs. fórmula adaptada](#resumo--dado-real-cadastrado-vs-fórmula-adaptada)
+
+> **Verificado em 2026-10-29** contra `ppcp_mps` em [`../backend/main.py`](../backend/main.py)
+> (rota `GET /api/ppcp/mps`; desde a divisão de 2026-10-27 as rotas e CTEs moram no `main.py`, em `backend/` desde 2026-12-07) e contra o relatório `ppcpMps` em
+> [`../web/gerenciador/js/janelas/relatorios.js`](../web/gerenciador/js/janelas/relatorios.js) (antes `public/js/janelas/relatorios.js`).
 
 Relatório criado para replicar, com os dados do FOCCO3I, uma tela equivalente de outro sistema
 (Soprano/Nesher) que o usuário usa em paralelo. Não existe `.mkq` original do OTM para ele: as
@@ -35,9 +49,9 @@ Fontes:
   | `NFS_MED3M` | faturado nos últimos 3 meses ÷ 3 (`QTDE_CORRIGIDA` de `CLI_INFS_VW`, `RECEITA = 1`, `SIT_NF != 'C'`, `DT_EMIS >= ADD_MONTHS(hoje, -3)`) |
   | `NFS_MES`   | faturado no mês corrente (existe na view, **não** é usado pelo MPS)                                                                     |
 
-  A cópia em CTE **não tem** a união `TIPO='ORD_ENT'` da view real; nenhum endpoint usa esse tipo.
-  (O comentário no código diz que `TMOV_ESTQ` "não existe mais" — isso é falso: a tabela existe e o
-  Extrato de Item a usa hoje; a omissão é uma escolha, ver `Ações pendentes.md` item 5.3.)
+  A cópia em CTE **não tem** a união `TIPO='ORD_ENT'` da view real (baixas de produção, movimento `EPP`, do mês corrente).
+  Omissão intencional, conferida em 2026-12-09: toda soma sobre a view filtra o `TIPO` e nada no código lê `ORD_ENT`;
+  o único efeito seria um item com só baixa de produção no mês aparecer no MPS como linha zerada.
 
 - **`CLI_ITENS_VW`** — dados cadastrais e de planejamento do item, vindos de
   `FOCCO3I.TITENS_PLANEJAMENTO`. O endpoint lê `ITPL_CONS_MEDIO`, `ITPL_TEMPO_REP`, `ITPL_COB_SEG`,
@@ -87,7 +101,8 @@ com o total da tabela.
 
 ## Colunas, cálculo e origem
 
-1. **Estoque** — saldo atual do item em todos os almoxarifados. Item sem máscara usa `SLD_ESTQ_TOT`
+1. **Estoque** — saldo atual do item em todos os almoxarifados de estoque disponível
+   (`TALMOXARIFADOS.ESTOQUE_DISPONIVEL = 1`, filtro `S_DISP = 1` das CTEs). Item sem máscara usa `SLD_ESTQ_TOT`
    (`T_QTDE`); item com máscara usa `SLD_ESTQ_MASC` (`M_QTDE`). Regra das CTEs: último `ANO_MES` de
    `TESTQ` por almox+item+máscara, saldo zerado descartado.
 

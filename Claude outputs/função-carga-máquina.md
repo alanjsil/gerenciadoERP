@@ -1,36 +1,47 @@
 # Carga Máquina — arquitetura e cálculos
 
-Documenta o módulo **Carga Máquina** ([`../public/js/janelas/cargamaquina.js`](../public/js/janelas/cargamaquina.js)):
-um mini-APS (_Advanced Planning & Scheduling_) que calcula, **no browser**, um agendamento
-_fill-forward_ por centro de trabalho a partir das ordens de produção abertas lidas ao vivo do
-Oracle. Não usa nenhuma tabela/view de agendamento do ERP — onde cada operação cai no tempo é 100%
-calculado no cliente, a partir de dados brutos de roteiro/capacidade. O resultado do cálculo é então
-guardado como JSON no servidor (§8) para os demais usuários só consultarem.
+Documenta o módulo **Carga Máquina**: um mini-APS que calcula, no navegador, um agendamento _fill-forward_ por centro
+de trabalho a partir das ordens de produção abertas do ERP, e guarda o resultado como JSON no servidor. Ler antes de
+mexer em agendamento, disponibilidade de material ou no Gantt.
 
-Ler este documento antes de mexer em agendamento, disponibilidade de material ou no Gantt.
-
-_Última revisão completa: 2026-10-29, conferida contra [`../main.py`](../main.py) (região "Rotas: Carga
-Máquina"), [`cargamaquina.js`](../public/js/janelas/cargamaquina.js),
-[`carga-comum.js`](../public/js/carga-comum.js), `index.html` e `tests/test_carga_maquina_json.py`._
+**Última revisão:** 2026-12-09 — caminhos atualizados para `backend/` e `web/` (reorganização de 2026-12-07), nomes de
+rotas/funções/ids conferidos contra o código; corrigidos o início dos feriados padrão e a lista de funções do `CargaComum`.
 
 ## Índice
 
-1. Fonte de dados (`/api/carga-maquina/ordens`)
-2. Modelo de dados: "operação agendável"
-3. Configuração compartilhada
-4. Motor de agendamento (fill-forward) e `carga-comum.js`
-5. Checagem de disponibilidade de material
-6. Violações de prazo
-7. Setas de precedência/dependência (Gantt)
-8. Snapshot, cenários e senha
-9. Frontend: Gantt, layout, config UI
-10. Limitações conhecidas / decisões de escopo
+- [1. Fonte de dados — `GET /api/carga-maquina/ordens`](#1-fonte-de-dados--get-apicarga-maquinaordens)
+  - [Query 1 — cabeçalho da ordem](#query-1--cabeçalho-da-ordem)
+  - [Query 2 — roteiro de TODAS as ordens abertas de uma vez](#query-2--roteiro-de-todas-as-ordens-abertas-de-uma-vez)
+  - [Query 3 — componentes por operação](#query-3--componentes-por-operação)
+- [2. Modelo de dados — "operação agendável" (`construirOperacoesDeOrdens`)](#2-modelo-de-dados--operação-agendável-construiroperacoesdeordens)
+- [3. Configuração compartilhada](#3-configuração-compartilhada)
+- [4. Motor de agendamento (fill-forward) e `carga-comum.js`](#4-motor-de-agendamento-fill-forward-e-carga-comumjs)
+  - [Primitivas compartilhadas (`window.CargaComum`)](#primitivas-compartilhadas-windowcargacomum)
+  - [Busca de vaga (`primeiroSlotLivre`)](#busca-de-vaga-primeiroslotlivre)
+  - [Passe único (`executarPasseAgendamento(...)`)](#passe-único-executarpasseagendamentoops-agora-respeitarpisoerp-pisosmateriais)
+  - [Orquestrador (`calcularAgendamento`)](#orquestrador-calcularagendamento)
+- [5. Checagem de disponibilidade de material](#5-checagem-de-disponibilidade-de-material)
+- [6. Violações de prazo (`analisarViolacoes`)](#6-violações-de-prazo-analisarviolacoes)
+- [7. Setas de precedência/dependência (Gantt)](#7-setas-de-precedênciadependência-gantt)
+- [8. Snapshot, cenários e senha](#8-snapshot-cenários-e-senha)
+- [9. Frontend: Gantt, layout, config UI](#9-frontend-gantt-layout-config-ui)
+- [10. Limitações conhecidas / decisões de escopo](#10-limitações-conhecidas--decisões-de-escopo)
+
+Arquivos: frontend em [`../web/gerenciador/js/janelas/cargamaquina.js`](../web/gerenciador/js/janelas/cargamaquina.js)
+(primitivas em [`../web/gerenciador/js/carga-comum.js`](../web/gerenciador/js/carga-comum.js)), rotas em
+[`../backend/main.py`](../backend/main.py) (região "Rotas: Carga Máquina"). Um mini-APS (_Advanced Planning &
+Scheduling_) que não usa nenhuma tabela/view de agendamento do ERP — onde cada operação cai no tempo é 100% calculado
+no cliente, a partir de dados brutos de roteiro/capacidade. O resultado do cálculo é guardado como JSON no servidor
+(§8) para os demais usuários só consultarem.
+
+_Histórico: revisão completa anterior em 2026-10-29, conferida contra `main.py` (região "Rotas: Carga Máquina"),
+`cargamaquina.js`, `carga-comum.js`, `index.html` e `tests/test_carga_maquina_json.py`._
 
 ---
 
-## 1. Fonte de dados — `GET /api/carga-maquina/ordens` ([`../main.py`](../main.py), `carga_maquina_ordens`)
+## 1. Fonte de dados — `GET /api/carga-maquina/ordens`
 
-Endpoint **bulk** (3 queries, sem N+1): traz de uma vez todas as ordens de produção abertas da
+Rota `carga_maquina_ordens` em [`../backend/main.py`](../backend/main.py). Endpoint **bulk** (3 queries, sem N+1): traz de uma vez todas as ordens de produção abertas da
 empresa, cada uma com o roteiro completo e, por operação, os componentes que ela consome. Exige o
 header `X-Senha-Faturamento` (mesma senha do Faturamento; 401 se errada, via
 `_exigir_senha_faturamento_mensal`) — gerar um cálculo novo é protegido, ver §8.
@@ -135,7 +146,7 @@ se houver).
 ## 3. Configuração compartilhada
 
 A configuração mora em **um JSON no servidor** (`data/carga-maquina/config.json`, `CONFIG_PATH` em
-`main.py`), compartilhada por todos os usuários **e por todas as empresas** — trocar de empresa não
+[`../backend/main.py`](../backend/main.py)), compartilhada por todos os usuários **e por todas as empresas** — trocar de empresa não
 altera turnos, feriados nem recursos.
 
 - `GET /api/carga-maquina/config` devolve o dict inteiro (livre, sem senha).
@@ -157,7 +168,7 @@ Chaves (constantes `CHAVE_*` em `cargamaquina.js`):
 verificarMaterial}`. Padrão: `07:30-11:40` / `12:40-17:30`, `agendamento: true`,
   `pisoDtInicial: false`, `verificarMaterial: true`.
 - **`feriados`** — `[{data:"YYYY-MM-DD", nome}]`. Padrão embutido `FERIADOS_PADRAO` (nacionais de
-  nov/2026 a dez/2027), editável/restaurável pela UI. Passada essa data, a lista precisa ser estendida
+  25/12/2026 a 25/12/2027), editável/restaurável pela UI. Passada essa data, a lista precisa ser estendida
   à mão (Configurações > Carga Máquina > Feriados), senão o motor trata feriado como dia útil.
 - **`temposPadrao`** — `{"<codCentro>::<codOperacao>": segundosPorUnidade}`.
 - **`recursosCentros`** — `{codCentro: {quantidade, eficiencia, nome?, ordem?, excluido?}}`. `ordem` é
@@ -177,7 +188,7 @@ para aplicar". O cálculo é **sempre sob demanda** (botão "Calcular Carga Máq
 
 Armazenamento local (IndexedDB `MaziMRP`): só a store `cargaMaquinaSnapshot` (cache do snapshot do
 servidor, usado apenas se o servidor estiver fora do ar) é usada por este módulo. `cargaMaquinaCenarios`
-ainda é criada no upgrade do banco e continua em `STORES` de `main-logic.js` (portanto é esvaziada na
+ainda é criada no upgrade do banco e continua em `STORES` de [`main-logic.js`](../web/gerenciador/js/main-logic.js) (portanto é esvaziada na
 troca de empresa), mas ninguém a lê nem escreve — cenários vivem no servidor. `cargaMaquinaConfig` nem é
 mais criada (bancos antigos a mantêm vazia).
 
@@ -187,7 +198,7 @@ mais criada (bancos antigos a mantêm vazia).
 
 ### Primitivas compartilhadas (`window.CargaComum`)
 
-[`../public/js/carga-comum.js`](../public/js/carga-comum.js) é carregado no `index.html` antes das
+[`../web/gerenciador/js/carga-comum.js`](../web/gerenciador/js/carga-comum.js) é carregado no [`index.html`](../web/gerenciador/index.html) antes das
 janelas e concentra as primitivas **puras** de calendário, capacidade, config e material: recebem
 `turnos`/`feriados`/`recursosCentros` por parâmetro e nunca leem estado de módulo.
 
@@ -197,7 +208,7 @@ janelas e concentra as primitivas **puras** de calendário, capacidade, config e
 | Calendário (backward) | `instanteUtilAnterior`, `recuarHorasUteis`, `ultimoSlotLivreAntes` — **sem consumidor hoje**; o motor é só forward                                           |
 | Capacidade            | `recursoCentro`, `capacidadeCentroHoraria`, `primeiroSlotLivre`                                                                                              |
 | Config                | `configGet`, `configSet` (§3)                                                                                                                                |
-| Material              | `construirSaldoEstoquePorItem`, `construirComprasPendentesPorCodigo`, `resolverProducao`, `construirTimelineItem`, `saldoNoInstante`                         |
+| Material              | `construirSaldoEstoquePorItem`, `construirComprasPendentesPorCodigo`, `construirComprasVencidasPorCodigo`, `resolverProducao`, `construirTimelineItem`, `saldoNoInstante` |
 
 Em `cargamaquina.js`, `obterTurnosConfig()`, `proximoInstanteUtil(date)`, `clampFuturo`,
 `contarDiasUteis`, `recursoCentro`, `capacidadeCentroHoraria`, `paraSegundos` e `primeiroSlotLivre`
@@ -281,12 +292,11 @@ funções abaixo moram em `carga-comum.js`; `cargamaquina.js` as chama por wrapp
   quantidade `qtdePendenteNecessidade` (cai em `qtdeNecessaria` só se aquela for nula; quantidade ≤ 0 é
   ignorada). O saldo parte de um evento em `Date(0)` com o estoque atual.
 
-`construirTimelineItem` monta, por item, uma lista de eventos `{data, delta}` (saldo inicial + compras
-
-- produção + consumo), ordena por data e calcula o saldo acumulado. Se o saldo no instante em que uma
-  operação precisa do componente for negativo, procura (numa timeline alternativa, **sem** o evento de
-  consumo dessa operação) a primeira data futura em que o saldo voltaria a cobrir a necessidade — essa é
-  a `dataDisponivel` do item faltante.
+`construirTimelineItem` monta, por item, uma lista de eventos `{data, delta}` (saldo inicial + compras +
+produção + consumo), ordena por data e calcula o saldo acumulado. Se o saldo no instante em que uma
+operação precisa do componente for negativo, procura (numa timeline alternativa, **sem** o evento de
+consumo dessa operação) a primeira data futura em que o saldo voltaria a cobrir a necessidade — essa é
+a `dataDisponivel` do item faltante.
 
 **Ambiguidade de máscara**: se um código é produzido em mais de uma máscara e não há correspondência
 exata, a produção própria é **ignorada** para esse item (evita casar com a variante errada). Os
@@ -386,7 +396,7 @@ No frontend:
 - `carregarEstadoAtivo()` lê do servidor (que manda, mesmo se vazio); só cai no cache local se o
   servidor estiver indisponível, avisando que a cópia pode estar desatualizada.
 - `ativar()` da janela nunca recalcula sozinho — só carrega o snapshot; sem snapshot, mostra "Nenhum
-  cálculo salvo ainda" com o botão de calcular. Snapshot com lista vazia de operações é tratado como
+  cálculo salvo para esta empresa ainda." (`#cargamaquina-estadoSemCalculo`) com o botão de calcular. Snapshot com lista vazia de operações é tratado como
   "sem cálculo".
 - `calcularCargaMaquina(senha)` (menu Gestão > Calcular, ou o botão da tela inicial): `GET /ordens` com a
   senha → `construirOperacoesDeOrdens` → `recalcularAgendamento` → `salvarEstadoAtivo`. Sem ordens
@@ -400,24 +410,24 @@ o modal reabre com "Senha incorreta."). Dois mecanismos de modal convivem:
 
 - **Calcular** e **Salvar Tempos Padrão** usam o modal próprio da janela (`cargamaquina-modalSenhaCalculo`):
   a senha não é guardada, cada ação pede.
-- **Salvar turnos / feriados / recursos** usam o modal compartilhado `Mazi.comSenha` (CLAUDE.md): a senha
+- **Salvar turnos / feriados / recursos** usam o modal compartilhado `Mazi.comSenha` ([CLAUDE.md](../CLAUDE.md)): a senha
   aceita fica em memória até recarregar a página, então os salvamentos seguintes não pedem de novo.
 
 Ver o snapshot salvo, abrir cenários, **salvar** snapshot/cenário e excluir cenário são livres (nenhuma
 dessas rotas pede senha). **Não há controle de quem pode salvar**: qualquer um que abra a aba e salve um
 cenário sobrescreve o snapshot de todos, e não há histórico além dos cenários nomeados.
 
-Testes: `tests/test_carga_maquina_json.py` — snapshot (vazio, roundtrip, sobrescrita, isolamento por
+Testes: [`tests/test_carga_maquina_json.py`](../tests/test_carga_maquina_json.py) — snapshot (vazio, roundtrip, sobrescrita, isolamento por
 empresa, acentos, arquivo corrompido), cenários (CRUD, ordenação, índice, 404, id inválido, path
 traversal, lixeira) e senha do `PUT /config` (ausente/errada → 401, correta grava, todas as chaves
-exigem). `GET /ordens` tem só um smoke de contrato em `tests/test_endpoints.py`
+exigem). `GET /ordens` tem só um smoke de contrato em [`tests/test_endpoints.py`](../tests/test_endpoints.py)
 (`test_carga_maquina_ordens`, ao vivo no Oracle); não há teste do front/motor de agendamento.
 
 ---
 
 ## 9. Frontend: Gantt, layout, config UI
 
-**Estrutura da janela** (`index.html`, `#janela-cargamaquina`): cabeçalho com o status do snapshot e o
+**Estrutura da janela** ([`web/gerenciador/index.html`](../web/gerenciador/index.html), `#janela-cargamaquina`): cabeçalho com o status do snapshot e o
 menu **Gestão** (Calcular Carga Máquina / Salvar Cenário / Cenários Salvos), e três abas:
 
 - **Gantt** — lateral de ordens (recolhida por padrão, busca própria, não obedece aos filtros da aba
@@ -438,7 +448,7 @@ menu **Gestão** (Calcular Carga Máquina / Salvar Cenário / Cenários Salvos),
 A aba Carga só renderiza o gráfico ao ser aberta (`renderChart` no clique da aba), e o Gantt chama
 `timeline.redraw()` ao voltar.
 
-- **vis-timeline 7.7.3**, local em `public/vendor/vis-timeline-7.7.3/`, baixado **sob demanda**
+- **vis-timeline 7.7.3**, local em `web/shared/vendor/vis-timeline-7.7.3/` (servido em `/vendor/vis-timeline-7.7.3/`), baixado **sob demanda**
   (`M.LIBS.vis`/`M.LIBS.visCss`, `M.carregarScript`/`carregarCSS`) no `montar()` da janela;
   `renderTimeline` espera a lib e se redesenha. Chart.js (`M.LIBS.chart`) segue o mesmo padrão. Único
   consumidor de vis-timeline no projeto.
@@ -460,7 +470,7 @@ A aba Carga só renderiza o gráfico ao ser aberta (`renderChart` no clique da a
   Quando `fim <= início` o bloco ganha a duração mínima de 0,08 h.
 - **Tooltip**: o vis-timeline injeta o próprio estilo de `.vis-tooltip` em runtime com
   `white-space:nowrap`, o que colapsa `\n` numa linha só. Sobrescrito com `!important`
-  (`white-space: pre-line`) em `gerenciador.css`, porque a regra da lib vem depois no cascade.
+  (`white-space: pre-line`) em [`gerenciador.css`](../web/gerenciador/css/gerenciador.css), porque a regra da lib vem depois no cascade.
 - **Cor do bloco = item** (`corPorItem(op.codItem)`, `style: "background-color: ..."`). A origem
   Interno/Terceiro é só uma **faixa lateral** (`border-left`, classes `op-origem-interno` /
   `op-origem-terceiro`).
@@ -473,7 +483,7 @@ A aba Carga só renderiza o gráfico ao ser aberta (`renderChart` no clique da a
 - **Layout full-height**: diferente das outras janelas, a Carga Máquina é tipo "app": `.container`
   vira `height:100vh; display:flex; flex-direction:column; overflow:hidden`, e cada aba (`.cm-view`) é
   `flex:1` com scroll próprio (exceto a do Gantt, onde o pan é do vis-timeline). Aplicado no
-  `.container`, não no `.janela` — o `window-manager.js` alterna `.janela` via `style.display` inline,
+  `.container`, não no `.janela` — o [`window-manager.js`](../web/gerenciador/js/window-manager.js) alterna `.janela` via `style.display` inline,
   e mexer nisso quebraria a troca de abas.
 - **Config UI** (painel "Carga Máquina" em Configurações, `config-painelCargaMaquina`): três seções, cada
   uma com o próprio botão de salvar (todos pedem senha, §8):
@@ -494,6 +504,8 @@ A aba Carga só renderiza o gráfico ao ser aberta (`renderChart` no clique da a
 
 ## 10. Limitações conhecidas / decisões de escopo
 
+As pendências derivadas desta seção estão em [Ações pendentes](<../Ações pendentes.md>), seção 7.
+
 - **`CLI_PERFIL_PR` (pegging oficial do MRP) não é usado.** É uma _stored procedure_ chamada **por
   item** (não em lote); o agendamento envolve centenas de itens distintos, e `/api/perfil-item/detalhe`
   (mesma procedure) leva ~1 s por item — minutos só nessa parte a cada "Calcular". As setas de
@@ -505,7 +517,7 @@ A aba Carga só renderiza o gráfico ao ser aberta (`renderChart` no clique da a
 - **Sequenciamento único (EDD por prazo de entrega)** — sem FIFO, _critical ratio_ ou prioridade
   manual.
 - **Vigência não filtrada**: o roteiro/estrutura não é filtrado por `DT_INI`/`DT_FIM` de vigência (mesmo
-  gap documentado no `CLAUDE.md` para a Estrutura).
+  gap documentado no [CLAUDE.md](../CLAUDE.md) para a Estrutura).
 - **Quantidade usada = `QTDE_PENDENTE` da ordem** para todas as operações: o tempo de produção é
   `tempo/un × qtdePendente`, sem considerar apontamento parcial por operação (o ERP não o expõe aqui).
 - **Terceiro = Interno no motor**: operação de origem Terceiro consome capacidade de centro e calendário

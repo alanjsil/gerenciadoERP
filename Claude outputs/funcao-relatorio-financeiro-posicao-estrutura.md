@@ -1,9 +1,26 @@
 # Relatório Financeiro da Posição por Estrutura
 
+Resumo financeiro (faturamento esperado e custo das matérias-primas a comprar) gerado a partir do relatório "Posição de
+Planejamento por Estrutura": a rota `GET /api/ppcp/relatorio-financeiro`, as regras de preço/lote/unidade e a página de impressão.
+
+**Última revisão:** 2026-12-09 — caminhos atualizados (`backend/main.py`, `web/gerenciador/`); consultas, chaves da resposta e funções
+do front conferidas sem divergência; "sem teste automatizado" corrigido (há testes em `tests/test_rotas_complementares.py`).
+
+## Índice
+
+- [O que é](#o-que-é)
+- [Backend — `GET /api/ppcp/relatorio-financeiro`](#backend--get-apippcprelatorio-financeiro)
+  - [Unidade de medida: a armadilha do "preço por cento"](#unidade-de-medida-a-armadilha-do-preço-por-cento)
+  - [Regras de cálculo](#regras-de-cálculo)
+  - [Resposta](#resposta)
+- [Frontend — `relatorios.js` + `index.html`](#frontend--relatoriosjs--indexhtml)
+- [Limites conhecidos](#limites-conhecidos)
+
 > **Verificado em 2026-10-29** contra `ppcp_relatorio_financeiro` em
-> [`../main.py`](../main.py) (desde 2026-10-27 as rotas moram no `main.py`; o `oracle_server.py`
+> [`../backend/main.py`](../backend/main.py) (desde 2026-10-27 as rotas moram no `main.py`; o `oracle_server.py`
 > ficou só com a infraestrutura) e contra as funções do relatório em
-> [`../public/js/janelas/relatorios.js`](../public/js/janelas/relatorios.js).
+> [`../web/gerenciador/js/janelas/relatorios.js`](../web/gerenciador/js/janelas/relatorios.js) (caminhos atualizados em 2026-12-09,
+> depois da reorganização de pastas de 2026-12-07). Pendências em [Ações pendentes](<../Ações pendentes.md>), seção 6.
 
 ## O que é
 
@@ -27,7 +44,7 @@ aparecem no rodapé das respectivas seções.
 
 ## Backend — `GET /api/ppcp/relatorio-financeiro`
 
-Em [`../main.py`](../main.py), função `ppcp_relatorio_financeiro`, logo após os
+Em [`../backend/main.py`](../backend/main.py), função `ppcp_relatorio_financeiro`, logo após os
 helpers `_consultar_em_lotes` e `_agrupar_quantidades`.
 
 | Parâmetro     | Formato                                                 |
@@ -114,6 +131,8 @@ Fornecedores ordenados pelo subtotal, do maior para o menor. Esta rota **não** 
 
 ## Frontend — `relatorios.js` + `index.html`
 
+Arquivos: [relatorios.js](../web/gerenciador/js/janelas/relatorios.js) e [index.html](../web/gerenciador/index.html).
+
 Botão `relatorios-btnFinanceiro` na `.relatorios-toolbar` do `index.html`, ao lado do
 `relatorios-btnImprimir`. `atualizarVisibilidadeFinanceiro()` o mostra só quando o relatório atual tem
 a flag declarativa `relatorioFinanceiro: true` (hoje só `ppcpPosicaoEstrutura`) e há linhas
@@ -160,4 +179,6 @@ visualização na tela bater com a caixa do A4.
   `custo_mp_total`.
 - **O texto da seção "Sem preço cadastrado"** diz que não há NF de entrada histórica, mas o item
   também cai ali quando a NF existe e `QTDE_CORRIGIDA` é zero/nula.
-- **Não há teste automatizado** para `/api/ppcp/relatorio-financeiro` em `tests/` (nem de front).
+- ~~**Não há teste automatizado** para `/api/ppcp/relatorio-financeiro` em `tests/` (nem de front).~~ Desde 2026-12-02 há testes em
+  [tests/test_rotas_complementares.py](../tests/test_rotas_complementares.py): JSON inválido (400), listas vazias sem tocar no banco,
+  cálculo com lote mínimo/múltiplo e item sem preço (offline) e o contrato ao vivo. Continua sem teste de front.

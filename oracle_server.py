@@ -427,7 +427,7 @@ else:
             import inventario_teste
             inventario_teste.preparar()
         sys.path.append(str(_pasta_inv))  # para o "import inventario_ajustes"
-        # carrega pelo caminho e com outro nome: backend/ também tem um inventario_rotas.py (versão antiga)
+        # carrega pelo caminho e com outro nome: tests/ também tem um inventario_rotas.py (lista de rotas, não é o módulo)
         _spec = importlib.util.spec_from_file_location("inventario_portal_rotas", _pasta_inv / "inventario_rotas.py")
         _mod_inv = importlib.util.module_from_spec(_spec)
         sys.modules[_spec.name] = _mod_inv

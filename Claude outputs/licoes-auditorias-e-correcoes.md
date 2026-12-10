@@ -1,20 +1,38 @@
 # Lições das auditorias e correções (setembro/2026)
 
+Regras que continuam valendo, e o porquê delas, tiradas das auditorias e correções de setembro/outubro de 2026:
+conexão e timeout Oracle, concorrência no front, armadilhas de SQL, netting/máscara do MRP e estrutura de produto
+(vínculo vencido, item inativo, fantasma).
+
+**Última revisão:** 2026-12-09 — nomes citados conferidos contra `backend/main.py` e `web/gerenciador/js/`; corrigidos caminhos (`public/` → `web/gerenciador/`), a regra do `commit` do Perfil do Item (procedure não é mais usada), a Lista de Faltas (saiu do backend) e a lista de `setInterval`; links atualizados.
+
+## Índice
+
+- [1. Oracle: conexão, transação e timeout](#1-oracle-conexão-transação-e-timeout)
+- [2. Frontend: concorrência, estado local e código morto](#2-frontend-concorrência-estado-local-e-código-morto)
+- [3. SQL e Oracle: armadilhas que já morderam](#3-sql-e-oracle-armadilhas-que-já-morderam)
+- [4. Planejamento (MRP): regras de netting e de máscara](#4-planejamento-mrp-regras-de-netting-e-de-máscara)
+- [5. Estrutura de produto: vínculo vencido, item inativo e fantasma](#5-estrutura-de-produto-vínculo-vencido-item-inativo-e-fantasma)
+- [6. Método: como investigar sem se enganar](#6-método-como-investigar-sem-se-enganar)
+- [7. Onde está o resto](#7-onde-está-o-resto)
+
 Este documento substitui 8 arquivos de auditoria e correção de 09–10/2026
 (`AUDITORIA-2026-09-11`, `-09-12`, `-09-14-faturamento…`, `-09-18-leaks-e-timeout-fetch`,
 `correcao-estoque-zerado…`, `correcao-estrutura-vinculo-vencido-e-fantasma`,
-`correcao-netting-of-nao-gera-demanda-componentes` e `correcao-posicao-itens-mascaras-raiz-mescladas`).
+`correcao-netting-of-nao-gera-demanda-componentes` e `correcao-posicao-itens-mascaras-raiz-mescladas`; nenhum deles está mais no repositório).
 Todos os achados daqueles documentos foram examinados e concluídos (corrigidos, decididos ou
 descartados). Aqui ficam só as **regras que continuam valendo e o porquê delas**, sem número de linha e
 sem status antigo. O texto original de cada um está no histórico do git, se algum dia for preciso.
 
-Para o estado atual do código, o `CLAUDE.md` e o próprio código mandam; este documento explica as
+Para o estado atual do código, o [`CLAUDE.md`](../CLAUDE.md) e o próprio código mandam; este documento explica as
 razões por trás de decisões que não são óbvias lendo um trecho isolado.
 
 > **Nota (2026-10-27):** o antigo `oracle_server.py` foi dividido. Infraestrutura (pool,
 > `get_connection`/`db_cursor`/`_close_db`, logs, `rota_api`, `/api/health`) fica em `oracle_server.py`;
 > **todas as rotas, consultas, CTEs, constantes de faturamento e helpers de estrutura/netting ficam em
 > `main.py`**. Onde o texto original dizia "`oracle_server.py`" para regra de negócio, leia `main.py`.
+> Desde 2026-12-07, `main.py` fica em [`backend/main.py`](../backend/main.py) (`oracle_server.py` continua na raiz) e o
+> front do desktop, antes em `public/`, fica em `web/gerenciador/`.
 
 ---
 
@@ -30,20 +48,23 @@ razões por trás de decisões que não são óbvias lendo um trecho isolado.
   inválida, tabela inexistente) e conte as sessões do usuário do app em `v$session` antes e depois. Com
   o pool, o baseline **não é 0**, é o mínimo do pool; o sinal de vazamento é a contagem **crescer e não
   voltar** depois de uma rajada de erros.
-- **`commit` depois de ler a GTT, nunca antes.** Procedure que grava em tabela permanente (hoje
-  `CLI_PERFIL_PR`, que insere em `OTM_MENSAGEM`; os `conn.commit()` estão em `/api/perfil-item/listar` e
-  `/api/perfil-item/detalhe`, no `main.py`) perde o que gravou se a conexão for devolvida sem
+- **`commit` depois de ler a GTT, nunca antes.** Procedure que grava em tabela permanente (era o caso de
+  `CLI_PERFIL_PR`, que inseria em `OTM_MENSAGEM`; desde 2026-11-08 `/api/perfil-item/listar` e
+  `/api/perfil-item/detalhe` leem direto do FOCCO3I pelas CTEs `PRF_*`, sem procedure, GTT nem `conn.commit()` —
+  ver [plano-remover-dependencia-otimiza.md](plano-remover-dependencia-otimiza.md), Fase 4; a regra vale para
+  qualquer procedure+GTT nova) perde o que gravou se a conexão for devolvida sem
   `commit` (rollback implícito). Mas as GTTs do app são `ON COMMIT PRESERVE ROWS`; se fossem
   `DELETE ROWS`, commitar antes do `fetchall` apagaria os dados antes de lê-los. Por isso o `commit` vem
   depois de o resultado já estar em memória Python.
 - **Rota síncrona (`def`), não `async def`.** O driver `oracledb` é síncrono; dentro de `async def`
   uma query lenta congela o event loop inteiro, inclusive estáticos e outros usuários, e o pool nunca
-  tem mais de uma conexão em uso. Detalhes e histórico em `plano-estabilidade-servidor-24x7.md`.
+  tem mais de uma conexão em uso. Detalhes e histórico em [feat-plano-estabilidade-servidor-24x7.md](feat-plano-estabilidade-servidor-24x7.md).
 - **Timeouts em tudo que sai do processo.** Chamada ao Oracle tem `call_timeout` em toda conexão;
-  chamada HTTP externa (`FALTAS_API_URL`) tem `urlopen(..., timeout=15)`; no navegador, toda chamada à
-  API local passa por `window.Mazi.fetchComTimeout` (`AbortController`, 60 s por padrão, ajustável por
-  chamada com `opcoes.timeoutMs`; as 3 chamadas a `urlopen` da Lista de Faltas em `main.py` têm
-  `timeout=15`). `fetch()` cru em módulo de janela não deve existir; arquivo novo já
+  chamada HTTP externa tinha `urlopen(..., timeout=15)` (as 3 chamadas da Lista de Faltas, `FALTAS_API_URL`;
+  em 2026-12-09 a Lista de Faltas não existe mais no backend e não há `urlopen` em `backend/main.py` — a regra
+  vale para qualquer chamada externa nova); no navegador, toda chamada à
+  API local passa por `window.Mazi.fetchComTimeout` (`AbortController`, `FETCH_TIMEOUT_MS` = 60 s por padrão, ajustável por
+  chamada com `opcoes.timeoutMs`). `fetch()` cru em módulo de janela não deve existir; arquivo novo já
   nasce usando o wrapper. 60 s cobre os relatórios mais pesados (`carga-maquina/ordens`,
   `ppcp/posicao-estrutura`) sem parecer travado.
 
@@ -55,11 +76,13 @@ razões por trás de decisões que não são óbvias lendo um trecho isolado.
   duas buscas seguidas deixam a tela mostrando dado que não corresponde ao que está selecionado, **sem
   nenhum erro**. Já usam: `buscar` (`buscaToken`), `atualizarFaturamento` (`faturamentoToken`),
   `abrirModalItemOrigem` (`itemOrigemToken`) e o modal compartilhado de Demandas da Ordem + Perfil do
-  Item (`modalDemandasToken`), todos em `public/js/janelas/relatorios.js`. **Regra: modal que reaproveita os mesmos elementos usa um token único
+  Item (`modalDemandasToken`), todos em [`web/gerenciador/js/janelas/relatorios.js`](../web/gerenciador/js/janelas/relatorios.js). **Regra: modal que reaproveita os mesmos elementos usa um token único
   compartilhado entre todos os seus consumidores**; token por função não basta, porque uma resposta
   atrasada de uma sobrescreve o render novo da outra.
-- **Memory leak: nada encontrado, e o que foi verificado.** O único `setInterval` é o `autoRefresh` do
-  `window-manager.js` (criado uma vez em `iniciarShell`, nunca recriado); todo debounce faz
+- **Memory leak: nada encontrado, e o que foi verificado.** Na auditoria, o único `setInterval` era o `autoRefresh` do
+  `window-manager.js` (criado uma vez em `iniciarShell`, nunca recriado). Em 2026-12-09 o desktop tem três, todos
+  criados uma vez só: `autoRefresh` e `atualizarDataDadosErp`, ambos em `iniciarShell`, e o relógio dos chips de
+  sessão em `login-focco.js` (protegido por `if (!timerChips)`); todo debounce faz
   `clearTimeout` antes de reatribuir; `Chart.js` e `vis.Timeline` chamam `.destroy()` antes de recriar;
   `window-manager.js` garante que `montar()` roda uma vez por janela (listeners não se acumulam ao trocar
   de aba); caches (`MaziIndex`) vivem só enquanto o dado carregado vive; os módulos não guardam elementos
@@ -100,7 +123,7 @@ razões por trás de decisões que não são óbvias lendo um trecho isolado.
   **estoque vem de consulta dirigida pela lista de itens (`CLI_ITENS_VW`, com `LEFT JOIN` nas
   máscaras)**, OF/OC de outra consulta sobre a view, e os dois se juntam em Python por item. Para item
   configurável, soma-se o saldo de **todas** as máscaras cadastradas, não só as que aparecem na view. Hoje
-  o saldo vem das CTEs `SLD_ESTQ*` (ver `CLAUDE.md`), mas o princípio de não amarrar o estoque à view de
+  o saldo vem das CTEs `SLD_ESTQ*` (ver [`CLAUDE.md`](../CLAUDE.md)), mas o princípio de não amarrar o estoque à view de
   planejamento continua.
 - **Faturamento: valor contábil, não valor líquido do produto.** O oficial do ERP é
   `TITENS_NFS.VLR_CONTABIL` (= produto líquido + IPI + frete, mais seguro/despesas acessórias/ICMS-ST
@@ -192,11 +215,11 @@ necessidade` (uma OF aberta é motivo válido para não abrir uma ordem nova daq
 
 ## 7. Onde está o resto
 
-- Estado do código, arquitetura e regras de rota: `CLAUDE.md`.
-- Migração da explosão de estrutura para `CLI_AUX_EP_PR`: `migracao-cli-aux-ep-pr-concluida.md`.
-- Estabilidade do servidor (rotas `def`, pool, health, serviço Windows): `plano-estabilidade-servidor-24x7.md`.
-- Plano de ler só o `FOCCO3I`: `plano-remover-dependencia-otimiza.md`.
-- Divisão do backend em `oracle_server.py` + `main.py`: `plano-modularizar-oracle-server.md`.
-- Fórmulas do MPS: `função_MPS_calculos.md`; Carga Máquina: `função_carga_máquina.md`; relatório
-  financeiro: `funcao-relatorio-financeiro-posicao-estrutura.md`.
-- O que ainda está em aberto: `../Ações pendentes.md`.
+- Estado do código, arquitetura e regras de rota: [`CLAUDE.md`](../CLAUDE.md).
+- Migração da explosão de estrutura para `CLI_AUX_EP_PR`: [feat-migracao-cli-aux-ep-pr-concluida.md](feat-migracao-cli-aux-ep-pr-concluida.md).
+- Estabilidade do servidor (rotas `def`, pool, health, serviço Windows): [feat-plano-estabilidade-servidor-24x7.md](feat-plano-estabilidade-servidor-24x7.md).
+- Plano de ler só o `FOCCO3I`: [plano-remover-dependencia-otimiza.md](plano-remover-dependencia-otimiza.md).
+- Divisão do backend em `oracle_server.py` + `main.py`: [feat-plano-modularizar-oracle-server.md](feat-plano-modularizar-oracle-server.md).
+- Fórmulas do MPS: [função-MPS-calculos.md](<função-MPS-calculos.md>); Carga Máquina: [função-carga-máquina.md](<função-carga-máquina.md>); relatório
+  financeiro: [funcao-relatorio-financeiro-posicao-estrutura.md](funcao-relatorio-financeiro-posicao-estrutura.md).
+- O que ainda está em aberto: [Ações pendentes](<../Ações pendentes.md>).

@@ -1,25 +1,50 @@
 # Relatório "Extrato de Item" (Relatórios > Perfil do Item)
 
 Recria a tela **Consulta Extrato de Item(ns)** do ERP: todos os movimentos de estoque de um item, do
-mais recente para o mais antigo, com o saldo corrente de cada movimento. Versão simples (2026-10-19).
+mais recente para o mais antigo, com o saldo corrente de cada movimento. Versão simples (2026-10-19), depois
+ampliada com o modal "Dados do Movimento", o filtro por tipo de movimento e a dica de conversão de unidade da NF.
+
+**Última revisão:** 2026-12-09 — caminhos atualizados (`backend/main.py`, `web/gerenciador/`); bug da data inválida marcado como
+corrigido (400 via `_est_parse_data`, sem `xfail`); documentadas as colunas ocultas novas, a rota `/api/estoque/extrato-item/movimento`
+e os ganchos `filtrosCliente`, `marcadorCelulaFn` e `linhaDuploClique`.
+
+## Índice
+
+- [Onde está](#onde-está)
+- [Rotas (GET, `empresa_id`)](#rotas-get-empresa_id)
+- [De onde vêm os dados](#de-onde-vêm-os-dados)
+- [Regras](#regras)
+- [Frontend (ganchos novos no framework de relatórios)](#frontend-ganchos-novos-no-framework-de-relatórios)
+- [Pendências](#pendências)
+- [Armadilhas encontradas ao implementar](#armadilhas-encontradas-ao-implementar)
 
 ## Onde está
 
-- Backend: `main.py`, região `Rotas: Extrato de Item` (antes de `Rotas: Estoque`). Desde 2026-10-27 as rotas
+- Backend: [backend/main.py](../backend/main.py), região `Rotas: Extrato de Item` (antes de `Rotas: Estoque`). Desde 2026-10-27 as rotas
   moram no `main.py`; o `oracle_server.py` ficou só com a infraestrutura (`db_cursor`, `rota_api`, etc.).
-- Frontend: entrada `suprimentosExtratoItem` no array `RELATORIOS` de `public/js/janelas/relatorios.js`
+- Frontend: entrada `suprimentosExtratoItem` no array `RELATORIOS` de [relatorios.js](../web/gerenciador/js/janelas/relatorios.js)
   (grupo Perfil do Item, logo após "Origem das Demandas do MRP"; estava em Suprimentos até 2026-11-09), mais a função `carregarOpcoesAlmoxarifados`
-  perto do topo do arquivo.
-- CSS: bloco `linha-mov-*` no fim de `public/css/gerenciador.css`.
+  perto do topo do arquivo e `abrirModalMovimento` (modal "Dados do Movimento").
+- CSS: regras `#relatorios-tbody tr.linha-mov-* td` em [gerenciador.css](../web/gerenciador/css/gerenciador.css) (o arquivo é minificado
+  em uma linha).
 
 ## Rotas (GET, `empresa_id`)
 
 - `/api/estoque/extrato-item` — parâmetros: `cod_item` (obrigatório, igualdade sem diferenciar
   maiúsculas), `dt_ini`/`dt_fim` (`YYYY-MM-DD`, opcionais), `tmasc_item_id` (máscara, opcional) e
   `almox_id` (depósito, opcional). Contrato `{columns, rows, count}`. Colunas: `DT`, `ESP`,
-  `DOCUMENTO`, `ENT_SAI`, `TIPO_MOV`, `QTDE`, `VLR_UNIT`, `CUSTO_MED`, `SALDO_QTDE`, `SALDO_VLR`.
+  `DOCUMENTO`, `ENT_SAI`, `TIPO_MOV`, `QTDE`, `VLR_UNIT`, `CUSTO_MED`, `SALDO_QTDE`, `SALDO_VLR`, e depois
+  delas, ocultas no front: `MOV_ESTQ_ID` (chave do modal "Dados do Movimento"), `NF_QTDE`, `NF_QTDE_ESTQ`, `NF_FATOR`,
+  `UNID_NF`, `UNID_ESTQ` (conversão de unidade da NF de origem, via `TMOV_ESTQ.ITNFE_ID` → `TITENS_NFE`) e `ESP_DESC`
+  (descrição do tipo de movimento, usada pelo filtro "Movimento").
   Ordem: `DT DESC, LCTO DESC, MOV_ESTQ_ID DESC` (o `LCTO` é usado só para ordenar, não é devolvido).
-  `cod_item` vazio devolve 400. Params opcionais vazios (`""`) valem como ausentes (`_int_ou_none`).
+  `cod_item` vazio devolve 400; `dt_ini`/`dt_fim` inválidos devolvem 400 (`_est_parse_data`, desde 2026-12-02).
+  Params opcionais vazios (`""`) valem como ausentes (`_int_ou_none`).
+- `/api/estoque/extrato-item/movimento?mov_estq_id=` — dados de **um** movimento (janela "Dados do Movimento" do ERP, aberta
+  por duplo clique na linha): data, data do sistema, usuário (trecho antes do primeiro `" / "`, com `usuario_completo`),
+  lançamento, espécie, quantidade, custo do movimento, custo médio, lote, observação, origem e destino. Devolve
+  `{"movimento": {...}}` (não segue `{columns, rows, count}`); id inexistente = 404. Origem/destino validados contra o ERP só
+  para NFE e NFS; nas demais espécies saem dos depósitos (e da OF, quando há), **ainda não conferido** contra o ERP.
 - `/api/estoque/itens-sugestao?termo=` — autocomplete por prefixo (mínimo 2 caracteres, 15 itens) sobre
   `CLI_ITENS_VW`, **qualquer item** da empresa. Existe porque `/api/estrutura/itens-sugestao` só lista
   itens com estrutura cadastrada e deixaria de fora os comprados.
@@ -75,22 +100,31 @@ O que o framework genérico de `relatorios.js` ganhou com este relatório; qualq
   listar os depósitos do item escolhido; ao trocar de item a seleção anterior é perdida.
 - A ordenação do servidor (decrescente) é mantida: o framework começa com `ordenacao.col = -1`.
 - Cores (translúcidas, valem nos dois temas): entrada verde `rgba(34,197,94,.16)`, saída vermelho
-  `rgba(239,68,68,.14)`, transferência amarelo `rgba(234,179,8,.2)`; seletor `#relatorios-tbody tr.linha-mov-*  td`.
+  `rgba(239,68,68,.14)`, transferência amarelo `rgba(234,179,8,.2)` (no CSS minificado aparecem como `rgb(34 197 94 / .16)` etc.);
+  seletor `#relatorios-tbody tr.linha-mov-* td`.
+- Ganchos acrescentados depois da versão simples (conferidos no código em 2026-12-09):
+  - `filtrosCliente: [...]` — filtro aplicado no navegador sobre o resultado já carregado (aqui o select "Movimento", ao lado do
+    Depósito, com as espécies presentes nos dados via `opcoesDosDados`); não altera o saldo, que vem do servidor. Contêiner
+    `#relatorios-filtrosCliente` no `index.html`.
+  - `marcadorCelulaFn(linha, colunas, col)` — devolve uma dica (tooltip) para a célula; aqui marca a `QTDE` das entradas cuja NF
+    veio em outra unidade (quantidade na NF, no estoque e fator).
+  - `linhaDuploClique(linha, colunas)` + `linhaDuploCliqueDica` — ação no duplo clique da linha; aqui abre o modal
+    "Dados do Movimento" (`abrirModalMovimento`).
 
 ## Pendências
 
-- **Testes**: `tests/test_extrato_item.py` (2026-10-19) cobre as três rotas — contrato, ordem, domínio de
-  `TIPO_MOV`, `cod_item` vazio (400), item inexistente, filtros de data/máscara/depósito, params vazios e o
-  saldo do último movimento contra `TESTQ`; inclui a lista de depósitos filtrada por item (subconjunto da
-  lista completa; item inexistente = vazia). Não há teste de front (só `node --check`).
-- **Bug conhecido (teste `xfail(strict)`, ainda aberto em 2026-10-29)**: `dt_ini`/`dt_fim` inválidos (ex.:
-  `19/10/2026`) chegam ao Oracle e voltam 500 (ORA-01830/01843) em vez de 400 — a rota não valida a data.
-  O `_est_parse_data` (que devolve 400) existe em `main.py`, mas só é usado pela Análise de Estoque; seria o
-  conserto natural aqui (e ao corrigir, o `strict` faz o teste acusar e o `xfail` deve ser removido). Note também que a coluna `DT` volta como `AAAA-MM-DD HH:MM:SS`, mas o
-  filtro só aceita `AAAA-MM-DD`.
+- **Testes**: [tests/test_extrato_item.py](../tests/test_extrato_item.py) (2026-10-19; 24 casos coletados em 2026-12-09) cobre as
+  quatro rotas — contrato, ordem, domínio de `TIPO_MOV`, `cod_item` vazio (400), data inválida (400), item inexistente, filtros de
+  data/máscara/depósito, params vazios e o saldo do último movimento contra `TESTQ`; inclui a lista de depósitos filtrada por item
+  (subconjunto da lista completa; item inexistente = vazia) e o modal do movimento (contrato e 404). Não há teste de front (só `node --check`).
+- ~~**Bug conhecido (teste `xfail(strict)`, ainda aberto em 2026-10-29)**: `dt_ini`/`dt_fim` inválidos (ex.:
+  `19/10/2026`) chegam ao Oracle e voltam 500 (ORA-01830/01843) em vez de 400 — a rota não valida a data.~~
+  **Corrigido em 2026-12-02**: a rota passa as datas por `_est_parse_data` (400 com "use AAAA-MM-DD") e o `xfail` foi removido
+  (`test_extrato_data_invalida_devolve_400`). O `_est_parse_data` lê só os 10 primeiros caracteres, então um valor no formato da
+  coluna `DT` (`AAAA-MM-DD HH:MM:SS`) também é aceito (a hora é ignorada).
 - Fora do escopo da versão simples: cabeçalho da tela original (descrição, UM, Sld. Ant., Sld. Atual,
-  C. Médio Atual), filtros de Lotes, Espécies, Classificação, Lançamentos, Doc. e Agrupamento, e as
-  colunas Origem/Destino do rodapé.
+  C. Médio Atual), filtros de Lotes, Classificação, Lançamentos, Doc. e Agrupamento (o filtro de Espécies ganhou um equivalente
+  no navegador, o select "Movimento"). Origem/Destino não são colunas da tabela: aparecem só no modal "Dados do Movimento".
 - Quantidades saem com 2 casas; a tela do ERP mostra 4.
 - Mobile não ganhou esta tela.
 
