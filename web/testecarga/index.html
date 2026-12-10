@@ -1,0 +1,238 @@
+<!doctype html>
+
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Carga Máquina (teste) - Gerenciador MAZI</title>
+
+    <script src="/js/gerenciador-tema.js"></script>
+
+    <link rel="stylesheet" href="/vendor/fontawesome-6.5.1/css/all.min.css" />
+    <link rel="stylesheet" href="/css/gerenciador.css" />
+    <link rel="stylesheet" href="/css/testecarga.css" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+  </head>
+
+  <body>
+    <div id="loadingOverlay">
+      <div class="spinner"></div>
+      <p id="loadingText">Processando...</p>
+    </div>
+
+    <!-- Modal de senha do Mazi.comSenha (main-logic.js liga os eventos ao carregar). -->
+    <div class="modal-overlay" id="mazi-modalSenha">
+      <div class="modal-box modal-senha">
+        <button class="modal-close" id="mazi-fecharModalSenha" type="button">&times;</button>
+        <div class="modal-senha-icone"><i class="fa-solid fa-lock"></i></div>
+        <h2 id="mazi-senhaTitulo">Senha</h2>
+        <p class="modal-senha-texto" id="mazi-senhaTexto">Esta ação exige senha.</p>
+        <form id="mazi-formSenha" autocomplete="off">
+          <input type="password" id="mazi-senha" class="modal-senha-input" placeholder="Digite a senha" autocomplete="new-password" />
+          <span id="mazi-senhaErro" class="modal-senha-erro"></span>
+          <button class="btn-salvar modal-senha-btn" type="submit"><i class="fa-solid fa-unlock"></i> Confirmar</button>
+        </form>
+      </div>
+    </div>
+
+    <div id="appShell">
+      <main id="janelasContainer">
+        <div class="aviso-faixa" role="note">
+          <i class="fa-solid fa-flask"></i> Ambiente de teste da Carga Máquina. Lê o snapshot de produção, mas <b>não grava nada</b> no servidor: as operações fixadas ficam só neste navegador.
+          <a href="/" style="margin-left: 10px">Voltar ao Gerenciador</a>
+        </div>
+        <div id="janela-cargamaquina" class="janela">
+          <div class="cm-toast-container" id="cargamaquina-toastContainer"></div>
+
+          <div class="modal-overlay" id="cargamaquina-modalOperacao">
+            <div class="modal-card">
+              <div class="modal-header">
+                <span class="modal-header-titulo" id="cargamaquina-modalOperacaoTitulo"><i class="fa-solid fa-gears" style="color: var(--accent)"></i> Operação</span>
+                <button id="cargamaquina-fecharModalOperacao">&times;</button>
+              </div>
+              <div class="modal-body" id="cargamaquina-modalOperacaoBody"></div>
+            </div>
+          </div>
+
+          <div class="modal-overlay" id="cargamaquina-modalSalvarCenario">
+            <div class="modal-box">
+              <button class="modal-close" id="cargamaquina-fecharModalSalvarCenario">&times;</button>
+              <h2><i class="fa-solid fa-floppy-disk"></i> Salvar Cenário</h2>
+              <div class="dataline">
+                <label for="cargamaquina-nomeCenario">Nome</label>
+                <input type="text" id="cargamaquina-nomeCenario" placeholder="Ex: Cenário base" style="flex: 1" />
+              </div>
+              <div style="margin-top: 16px; display: flex; justify-content: flex-end; gap: 10px">
+                <button class="btn-salvar" id="cargamaquina-confirmarSalvarCenario" type="button">Salvar</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="modal-overlay" id="cargamaquina-modalSenhaCalculo">
+            <div class="modal-box modal-senha">
+              <button class="modal-close" id="cargamaquina-fecharModalSenhaCalculo" type="button">&times;</button>
+              <div class="modal-senha-icone">
+                <i class="fa-solid fa-lock"></i>
+              </div>
+              <h2 id="cargamaquina-senhaTitulo">Calcular Carga Máquina</h2>
+              <p class="modal-senha-texto" id="cargamaquina-senhaTexto">Gerar um novo cálculo exige senha.</p>
+              <form id="cargamaquina-formSenhaCalculo" autocomplete="off">
+                <input type="password" id="cargamaquina-senhaCalculo" class="modal-senha-input" placeholder="Digite a senha" autocomplete="new-password" />
+                <span id="cargamaquina-senhaCalculoErro" class="modal-senha-erro"></span>
+                <button class="btn-salvar modal-senha-btn" id="cargamaquina-senhaBtn" type="submit"><i class="fa-solid fa-calculator"></i> Calcular</button>
+              </form>
+            </div>
+          </div>
+
+          <div class="modal-overlay" id="cargamaquina-modalCenarios">
+            <div class="modal-card">
+              <div class="modal-header">
+                <span>Cenários Salvos</span>
+                <button id="cargamaquina-fecharModalCenarios">&times;</button>
+              </div>
+              <div class="modal-body" id="cargamaquina-listaCenarios"></div>
+            </div>
+          </div>
+
+          <div class="container">
+            <header>
+              <h1>Carga Máquina <span>TESTE</span></h1>
+              <div class="header-meta">
+                <span id="cargamaquina-statusPins" hidden style="font-weight:600;color:var(--accent)"></span> <span id="cargamaquina-statusSnapshot">Nenhum cálculo realizado ainda.</span>
+                <div class="cm-menu-wrap">
+                  <button class="btn-back" id="cargamaquina-btnGestao" type="button"><i class="fa-solid fa-bars"></i> Gestão</button>
+                  <div class="cm-menu-dropdown" id="cargamaquina-menuGestao" hidden>
+                    <button type="button" id="cargamaquina-btnCalcular"><i class="fa-solid fa-calculator"></i> Calcular Carga Máquina</button>
+                    <button type="button" id="cargamaquina-btnSoltarTodas"><i class="fa-solid fa-thumbtack"></i> Soltar todas as fixadas</button>
+                    <button type="button" id="cargamaquina-btnAbrirSalvarCenario" hidden><i class="fa-solid fa-floppy-disk"></i> Salvar Cenário</button>
+                    <button type="button" id="cargamaquina-btnAbrirCenarios"><i class="fa-solid fa-folder-open"></i> Cenários Salvos</button>
+                  </div>
+                </div>
+              </div>
+            </header>
+
+            <div id="cargamaquina-estadoVazio" class="vazio-aviso" style="display: none; padding: 60px 20px">Nenhuma ordem de produção em aberto encontrada para esta empresa.</div>
+            <div id="cargamaquina-estadoSemCalculo" style="display: none; text-align: center; padding: 60px 20px">
+              <p style="color: var(--text2); margin-bottom: 16px">Nenhum cálculo salvo para esta empresa ainda.</p>
+              <button class="browse-btn" id="cargamaquina-btnCalcularInicial" type="button">Calcular Carga Máquina</button>
+            </div>
+
+            <div id="cargamaquina-conteudo" style="display: none">
+              <div class="aviso-faixa" id="cargamaquina-avisoTempos" role="status" hidden></div>
+              <div class="cm-tabs">
+                <button class="tab-btn ativo" data-view="gantt" type="button"><i class="fa-solid fa-chart-gantt"></i> Gantt</button>
+                <button class="tab-btn" data-view="carga" type="button"><i class="fa-solid fa-industry"></i> Carga</button>
+                
+              </div>
+
+              <div class="cm-view" id="cargamaquina-viewGantt">
+                <div class="cm-gantt-shell">
+                  <div class="cm-gantt-sidebar recolhida" id="cargamaquina-sidebarOrdens">
+                    <div class="cm-sidebar-header">
+                      <input id="cargamaquina-sidebarBusca" placeholder="Buscar ordem..." />
+                      <button id="cargamaquina-toggleSidebar" type="button" title="Recolher/expandir">
+                        <i class="fa-solid fa-angles-left"></i>
+                      </button>
+                    </div>
+                    <div id="cargamaquina-sidebarLista" class="cm-sidebar-lista"></div>
+                  </div>
+                  <div class="cm-gantt-main">
+                    <div class="cm-gantt-toolbar">
+                      <button type="button" id="cargamaquina-zoomOut" title="Menos zoom">
+                        <i class="fa-solid fa-magnifying-glass-minus"></i>
+                      </button>
+                      <span id="cargamaquina-zoomLabel">100%</span>
+                      <button type="button" id="cargamaquina-zoomIn" title="Mais zoom">
+                        <i class="fa-solid fa-magnifying-glass-plus"></i>
+                      </button>
+                      <button type="button" id="cargamaquina-ganttAjustar" title="Ajustar zoom aos dados">
+                        <i class="fa-solid fa-expand"></i>
+                      </button>
+                      <button type="button" id="cargamaquina-ganttHoje" title="Ir para hoje">
+                        <i class="fa-regular fa-calendar"></i>
+                      </button>
+                      <button type="button" id="cargamaquina-ganttFullscreen" title="Tela cheia">
+                        <i class="fa-solid fa-expand"></i>
+                      </button>
+                      <div class="legenda-gantt">
+                        <span class="legenda-item"><span class="legenda-swatch legenda-cor-item"></span> Cor do bloco = item</span>
+                        <span class="legenda-item"><span class="legenda-swatch legenda-borda-interno"></span> Interno</span>
+                        <span class="legenda-item"><span class="legenda-swatch legenda-borda-terceiro"></span> Terceiro</span>
+                        <span class="legenda-item"><span class="legenda-swatch legenda-inativo"></span> Fora do turno</span>
+                        <span class="legenda-item"><span class="legenda-swatch legenda-feriado"></span> Feriado</span>
+                        <span class="legenda-item"><i class="fa-solid fa-triangle-exclamation legenda-icone" style="color: var(--red)"></i> Atraso previsto</span>
+                        <span class="legenda-item"><span class="legenda-swatch legenda-empurrada"></span> Empurrada por falta de material</span>
+                        <span class="legenda-item"><span class="legenda-swatch legenda-sem-previsao"></span> Falta de material sem previsão</span>
+                        <span class="legenda-item"><span class="legenda-dot" style="background: var(--green)"></span> Início do planejamento</span>
+                      </div>
+                    </div>
+                    <div class="cm-gantt-dica"><i class="fa-solid fa-circle-info"></i> Arraste uma operação para fixá-la em outro horário; duplo clique abre os detalhes</div>
+                    <div id="cargamaquina-gantt" class="cm-gantt"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="cm-view" id="cargamaquina-viewCarga" style="display: none">
+                <div class="filtros">
+                  <div class="filtros-esq">
+                    <div class="filtros-titulo"><i class="fa-solid fa-filter"></i> Filtros</div>
+                    <div class="atalhos-grupo">
+                      <div class="filtros-busca">
+                        <i class="fa-solid fa-magnifying-glass"></i>
+                        <input id="cargamaquina-busca" placeholder="Buscar ordem, item, centro..." />
+                      </div>
+                      <div class="dataline">
+                        <label>De</label>
+                        <input type="date" id="cargamaquina-dataDe" />
+                        <label>Até</label>
+                        <input type="date" id="cargamaquina-dataAte" />
+                      </div>
+                      <button type="button" id="cargamaquina-toggleInterno" class="atalho ativo">Interno</button>
+                      <button type="button" id="cargamaquina-toggleTerceiro" class="atalho ativo">Terceiro</button>
+                      <button class="btn-limpar" id="cargamaquina-btnLimparFiltros" type="button"><i class="fa-solid fa-xmark"></i> Limpar</button>
+                    </div>
+                  </div>
+                </div>
+                <p style="font-size: 0.78rem; color: var(--text2); margin: -6px 0 14px">
+                  <i class="fa-solid fa-circle-info"></i> Estes filtros também recortam o que aparece no Gantt — os KPIs abaixo e a Ocupação/Violações mais abaixo sempre mostram a carga completa.
+                </p>
+                <div class="resumo" id="cargamaquina-kpis">
+                  <div class="box">
+                    <div>Horas Totais</div>
+                    <h2 id="cargamaquina-kpiHoras">-</h2>
+                  </div>
+                  <div class="box">
+                    <div>Ordens</div>
+                    <h2 id="cargamaquina-kpiOrdens">-</h2>
+                  </div>
+                  <div class="box">
+                    <div>Operações</div>
+                    <h2 id="cargamaquina-kpiOperacoes">-</h2>
+                  </div>
+                  <div class="box">
+                    <div>Gargalo</div>
+                    <h2 id="cargamaquina-kpiGargalo">-</h2>
+                  </div>
+                </div>
+                <div class="cm-carga-grid">
+                  <div class="faturamento-card" style="height: 360px">
+                    <canvas id="cargamaquina-chart"></canvas>
+                  </div>
+                </div>
+                <div id="cargamaquina-ocupacao" class="cm-ocupacao-grid"></div>
+                <div id="cargamaquina-violacoes"></div>
+                <div id="cargamaquina-violacoesMaterial"></div>
+                <div id="cargamaquina-listaCentros"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <script src="/js/main-logic.js"></script>
+    <script src="/js/carga-comum.js"></script>
+    <script src="/js/cargamaquina-teste.js"></script>
+    <script src="/js/testecarga-init.js"></script>
+  </body>
+</html>

@@ -718,6 +718,8 @@ código, o caminho sobe um nível (`../backend/main.py`, `../web/gerenciador/js/
   precedência/dependência) e decisões deliberadas de escopo (sem `CLI_PERFIL_PR`, sem drag-and-drop
   de reagendamento). Leia antes de tocar em `public/js/janelas/cargamaquina.js` ou
   `/api/carga-maquina/ordens`.
+- `Claude outputs/funcao-testecarga-pin.md` documenta `/testecarga`, cópia **experimental** da Carga Máquina (`web/testecarga/`, não grava nada no servidor)
+  com fixação de operações arrastando no Gantt; a janela de produção não foi alterada.
 - `Claude outputs/plano-remover-dependencia-otimiza.md` é o plano em 6 fases para o app ler **só**
   `FOCCO3I`, sem nenhum objeto do schema OTIMIZA e sem criar objeto novo no banco. Situação em
   2026-10-02: Fase 1 (views `CLI_I*_VW`/`CLI_CONF_ITENS_VW` viradas CTE) e Fase 2 (saldo de estoque via
