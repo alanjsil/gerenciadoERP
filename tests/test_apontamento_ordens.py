@@ -102,12 +102,13 @@ def test_contexto_recusa_acima_do_saldo_e_bloqueada():
     assert e.status_code == 409
 
 
-def test_final_parcial_bloqueado_por_padrao_e_liberado_por_flag(monkeypatch):
+def test_final_parcial_bloqueado_e_liberado_conforme_a_flag(monkeypatch):
+    monkeypatch.setattr(srv, "APONT_PERMITE_FINAL_PARCIAL", False)  # não depender do .env
     p = srv._apont_parse(corpo(qtde=1, final=True), HOJE)
     e = erro_de(srv._apont_validar_contexto, ordem(), rot(), p)
     assert e.status_code == 400 and "FINAL" in e.detail
     monkeypatch.setattr(srv, "APONT_PERMITE_FINAL_PARCIAL", True)
-    srv._apont_validar_contexto(ordem(), rot(), p)  # liberado para testar na homologacao
+    srv._apont_validar_contexto(ordem(), rot(), p)  # liberado (padrao)
     # parcial sem "final" nunca foi problema
     monkeypatch.setattr(srv, "APONT_PERMITE_FINAL_PARCIAL", False)
     srv._apont_validar_contexto(ordem(), rot(), srv._apont_parse(corpo(qtde=1), HOJE))
@@ -227,9 +228,12 @@ class FakeCursorLeitura:
         pass
 
     def fetchone(self):
-        # O.ID, NUM_ORDEM, TIPO, FINAL, QTDE, QTDE_PENDENTE, R.SEQ, R.FINAL, R.APONTAMENTO, ORIGEM, DESCRICAO, APONTADO,
-        # REFUGO DAS OPERACOES ANTERIORES (0 aqui: saldo = 44 - 0 - 35 = 9)
-        return (1, 670943, "OFA", 0, 44, 9, 10, 0, 1, "I", "ACABAMENTO", 35, 0)
+        # O.ID, NUM_ORDEM, TIPO, FINAL, QTDE, QTDE_PENDENTE, R.SEQ, R.FINAL, R.APONTAMENTO, ORIGEM, DESCRICAO
+        return (1, 670943, "OFA", 0, 44, 9, 10, 0, 1, "I", "ACABAMENTO")
+
+    def fetchall(self):
+        # roteiro: R.ID, SEQ, DESCRICAO, OBRIGATORIO, APONTAMENTO, FINAL, BOAS, REFUGO, N (saldo = 44 - 35 = 9)
+        return [(676635, 10, "ACABAMENTO", 1, 1, 0, 35, 0, 1)]
 
 
 @contextmanager
@@ -273,34 +277,67 @@ def test_apontar_recusa_acima_do_saldo_sem_gravar(client, cab_senha, monkeypatch
     assert pool.log == []
 
 
-@pytest.mark.parametrize("qtde,ref_ant,apontado,saldo", [
-    (44, 0, 35, 9),      # sem refugo
-    (44, 4, 35, 5),      # o refugo das operacoes anteriores sai do lote (sem isso a OF com refugo nunca fecha)
-    (44, 0, 50, 0),      # nunca negativo
+def op(rot_id, seq, boas=0, refugo=0, final=0, n=None, obrigatorio=1, apontamento=1):
+    return {"rotId": rot_id, "seq": seq, "descricao": f"OP{seq}", "obrigatorio": obrigatorio, "apontamento": apontamento,
+            "final": final, "boas": float(boas), "refugo": float(refugo), "n": (1 if boas or refugo else 0) if n is None else n}
+
+
+@pytest.mark.parametrize("qtde,roteiro,saldo,restante", [
+    # uma operacao so'
+    (44, [op(1, 10, boas=35)], 9, 9),
+    (44, [op(1, 10, boas=50)], 0, 0),                                            # nunca negativo
+    # OF 26404693 (homologacao, 2026-12-10): 10 e 20 finalizadas com 5 de 10 -> a 30 aceita 5, nao 10
+    (10, [op(1, 10, boas=5, final=1), op(2, 20, boas=5, final=1), op(3, 30)], 5, 5),
+    (10, [op(1, 10, boas=5, final=1), op(2, 20)], 5, 5),
+    # anterior parcial SEM final: libera so' o que ela produziu, mas ainda falta o lote todo
+    (10, [op(1, 10, boas=5), op(2, 20)], 5, 10),
+    (10, [op(1, 10, boas=5), op(2, 20, boas=3)], 2, 7),
+    # anterior sem nada apontado: nada liberado
+    (10, [op(1, 10), op(2, 20)], 0, 10),
+    # refugo anterior sai do lote (OF 27679610)
+    (300, [op(1, 10, boas=200, refugo=100, final=1), op(2, 20)], 200, 200),
+    # operacao opcional ou sem apontamento nao limita a seguinte
+    (10, [op(1, 10, obrigatorio=0), op(2, 20)], 10, 10),
+    (10, [op(1, 10, apontamento=0), op(2, 20)], 10, 10),
+    (10, [op(1, 10, boas=5, final=1), op(2, 20, apontamento=0), op(3, 30)], 5, 5),
+    # finalizada sem nenhum apontamento: nao ha' quantidade para limitar
+    (10, [op(1, 10, final=1), op(2, 20)], 10, 10),
+    # operacao ja finalizada nao tem saldo
+    (10, [op(1, 10, boas=5, final=1)], 0, 0),
 ])
-def test_saldo_da_operacao_desconta_refugo_anterior(qtde, ref_ant, apontado, saldo):
-    class Cur:
-        def execute(self, sql, binds=None):
-            pass
-
-        def fetchone(self):
-            return (1, 670943, "OFA", 0, qtde, 9, 20, 0, 1, "I", "ACABAMENTO", apontado, ref_ant)
-
-    ordem, rot = srv._apont_ler_contexto(Cur(), 1, 1)
-    assert rot["saldo"] == saldo and rot["refugoAnterior"] == ref_ant
+def test_saldo_da_operacao(qtde, roteiro, saldo, restante):
+    r = srv._apont_saldos(qtde, roteiro)[roteiro[-1]["rotId"]]
+    assert (r["saldo"], r["restante"]) == (saldo, restante)
 
 
-def test_apontar_final_parcial_e_bloqueado_por_padrao(monkeypatch):
+def test_caso_da_homologacao_recusa_10_na_ultima_operacao():
+    roteiro = [op(1, 10, boas=5, final=1), op(2, 20, boas=5, final=1), op(3, 30)]
+    r = {"final": 0, "origem": "I", "apontamento": 1, **srv._apont_saldos(10, roteiro)[3]}
+    e = erro_de(srv._apont_validar_contexto, ordem(), r, {"qtde": 10, "refugo": 0, "final": True})
+    assert e.status_code == 400 and "maior que o saldo" in e.detail
+    srv._apont_validar_contexto(ordem(), r, {"qtde": 5, "refugo": 0, "final": True})
+
+
+def test_final_com_anterior_ainda_aberta_e_final_parcial(monkeypatch):
+    monkeypatch.setattr(srv, "APONT_PERMITE_FINAL_PARCIAL", False)
+    r = {"final": 0, "origem": "I", "apontamento": 1, **srv._apont_saldos(10, [op(1, 10, boas=5), op(2, 20)])[2]}
+    e = erro_de(srv._apont_validar_contexto, ordem(), r, {"qtde": 5, "refugo": 0, "final": True})
+    assert e.status_code == 400 and "FINAL" in e.detail
+    r0 = {"final": 0, "origem": "I", "apontamento": 1, **srv._apont_saldos(10, [op(1, 10), op(2, 20)])[2]}
+    assert "Aguardando a operação anterior (10 OP10)" in srv._apont_bloqueio(ordem(), r0)
+
+
+def test_apontar_final_parcial_respeita_a_flag(monkeypatch):
     ordem = {"final": 0, "tipo": "OFA"}
     rot = {"final": 0, "origem": "I", "apontamento": 1, "saldo": 9.0}
     monkeypatch.setattr(srv, "APONT_PERMITE_FINAL_PARCIAL", False)
     with pytest.raises(srv.HTTPException) as e:
         srv._apont_validar_contexto(ordem, rot, {"qtde": 5, "refugo": 0, "final": True})
-    assert e.value.status_code == 400 and "travou" in e.value.detail
+    assert e.value.status_code == 400 and "bloqueado neste servidor" in e.value.detail
     srv._apont_validar_contexto(ordem, rot, {"qtde": 9, "refugo": 0, "final": True})          # total: passa
     srv._apont_validar_contexto(ordem, rot, {"qtde": 5, "refugo": 0, "final": False})         # parcial sem Final: passa
     monkeypatch.setattr(srv, "APONT_PERMITE_FINAL_PARCIAL", True)
-    srv._apont_validar_contexto(ordem, rot, {"qtde": 5, "refugo": 0, "final": True})          # liberado pelo .env
+    srv._apont_validar_contexto(ordem, rot, {"qtde": 5, "refugo": 0, "final": True})          # liberado (padrao)
 
 
 @pytest.mark.parametrize("ordem,rot", [

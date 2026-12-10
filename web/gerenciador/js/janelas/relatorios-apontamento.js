@@ -24,10 +24,28 @@ window.RelatorioApontamento = (function () {
     var n = parseFloat(String(v === undefined || v === null ? "" : v).replace(",", "."));
     return isNaN(n) || n < 0 ? 0 : n;
   }
-  function feedback(t, erro) {
+  var msgEl = null;
+  // Mensagem da operacao: junto do painel (dentro dele quando aberto). As da busca ficam no topo, ao lado do campo da OF.
+  function feedback(t, erro, topo) {
+    var noTopo = topo || !dados || !msgEl;
     var el = $("apont-feedback");
-    el.textContent = t || "";
+    el.textContent = noTopo ? t || "" : "";
     el.style.color = erro ? "var(--red)" : "";
+    if (!msgEl) return;
+    msgEl.textContent = noTopo ? "" : t || "";
+    msgEl.className = "apont-msg" + (erro ? " erro" : "");
+    mostrarMsg();
+  }
+  function mostrarMsg() {
+    msgEl.style.display = msgEl.textContent ? "" : "none";
+    if (msgEl.textContent) msgEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  function colocarMsg() {
+    var box = $("apont-painel");
+    var acoes = box.style.display !== "none" && box.querySelector(".apont-acoes");
+    if (acoes) acoes.appendChild(msgEl);
+    else box.parentNode.insertBefore(msgEl, box);
+    mostrarMsg();
   }
   function novoToken() {
     return "a" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -111,9 +129,9 @@ window.RelatorioApontamento = (function () {
   }
   async function carregar(manterMsg) {
     var num = $("apont-ordem").value.trim();
-    if (!num) return feedback("Informe o número da OF.", !0);
+    if (!num) return feedback("Informe o número da OF.", !0, !0);
     var meu = ++token;
-    if (!manterMsg) feedback("Carregando…");
+    if (!manterMsg) feedback("Carregando…", !1, !0);
     $("apont-btnBuscar").disabled = !0;
     try {
       var res = await M.fetchComTimeout(API_BASE + "/api/apontamento/ordem?empresa_id=" + M.empresaId() + "&num_ordem=" + encodeURIComponent(num));
@@ -132,7 +150,7 @@ window.RelatorioApontamento = (function () {
       dados = null;
       opSel = null;
       desenhar();
-      feedback("Erro: " + e.message, !0);
+      feedback("Erro: " + e.message, !0, !0);
     } finally {
       if (meu === token) $("apont-btnBuscar").disabled = !1;
     }
@@ -332,6 +350,7 @@ window.RelatorioApontamento = (function () {
       box.style.display = "none";
       box.innerHTML = "";
       opSel = null;
+      colocarMsg();
       return;
     }
     var ja = box.style.display !== "none" && $("apont-qtde");
@@ -350,9 +369,12 @@ window.RelatorioApontamento = (function () {
       esc(op.descOperacao) +
       ' <small style="font-weight:400;color:var(--text2)">saldo ' +
       fmt(op.saldo) +
+      (op.restante > op.saldo + 1e-9 ? " (faltam " + fmt(op.restante) + "; o restante depende da operação anterior)" : "") +
       "</small></h3>" +
       '<div class="apont-grid">' +
-      '<div class="apont-campo"><label for="apont-qtde">Quantidade boa</label><input type="number" id="apont-qtde" min="0" step="any" value="' +
+      '<div class="apont-campo"><label for="apont-qtde">Quantidade boa</label><input type="number" id="apont-qtde" min="0" max="' +
+      esc(op.saldo) +
+      '" step="any" value="' +
       esc(vQtde) +
       '" /></div>' +
       '<div class="apont-campo"><label for="apont-refugo">Refugo</label><input type="number" id="apont-refugo" min="0" step="any" value="' +
@@ -389,6 +411,7 @@ window.RelatorioApontamento = (function () {
       '<button type="button" class="btn-secundario apont-btn-ok" id="apont-btnGravar"><i class="fa-solid fa-check"></i> Apontar</button>' +
       '<button type="button" class="btn-secundario" id="apont-btnCancelar">Cancelar</button>' +
       "</div>";
+    colocarMsg();
     atualizarPainel();
   }
   function atualizarPainel() {
@@ -400,7 +423,7 @@ window.RelatorioApontamento = (function () {
     var comRef = r > 0;
     $("apont-boxMotivo").style.display = comRef ? "" : "none";
     $("apont-boxCausa").style.display = comRef ? "" : "none";
-    if (!finalManual) $("apont-final").checked = total > 0 && total >= op.saldo - 1e-9;
+    if (!finalManual) $("apont-final").checked = total > 0 && total >= op.restante - 1e-9;
     var c = dados.cabecalho;
     var baixa = (dados.componentes || []).filter(function (x) {
       return !x.final;
@@ -439,8 +462,8 @@ window.RelatorioApontamento = (function () {
     if (total > op.saldo + 1e-9) {
       aviso = "Quantidade (boa + refugo = " + fmt(total) + ") maior que o saldo da operação (" + fmt(op.saldo) + ").";
       tipo = "erro";
-    } else if (ehFinal && total < op.saldo - 1e-9 && !dados.regras.permiteFinalParcial) {
-      aviso = "Final com quantidade menor que o saldo travou o ERP na base de desenvolvimento: aponte sem “Final” ou informe o saldo todo (" + fmt(op.saldo) + ").";
+    } else if (ehFinal && total < op.restante - 1e-9 && !dados.regras.permiteFinalParcial) {
+      aviso = "Final com quantidade menor que o saldo está bloqueado neste servidor: aponte sem “Final” ou informe tudo o que falta (" + fmt(op.restante) + ").";
       tipo = "erro";
     } else if (semEstoque.length) {
       aviso =
@@ -574,6 +597,9 @@ window.RelatorioApontamento = (function () {
   }
   function montar() {
     M = window.Mazi;
+    msgEl = document.createElement("div");
+    msgEl.style.display = "none";
+    msgEl.setAttribute("role", "status");
     $("apont-btnVoltar").addEventListener("click", voltar);
     $("apont-btnBuscar").addEventListener("click", function () {
       esconderSug();
@@ -609,6 +635,7 @@ window.RelatorioApontamento = (function () {
       opSel = Number(b.getAttribute("data-rot"));
       finalManual = !1;
       ultimoEnvio = null;
+      feedback("");
       $("apont-painel").style.display = "none";
       desenhar();
       $("apont-painel").scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -619,6 +646,7 @@ window.RelatorioApontamento = (function () {
     });
     var painel = $("apont-painel");
     painel.addEventListener("input", function (ev) {
+      feedback("");
       if (ev.target.id === "apont-final") finalManual = !0;
       atualizarPainel();
     });

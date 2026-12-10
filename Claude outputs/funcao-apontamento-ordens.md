@@ -3,7 +3,7 @@
 Tela que equivale à **FPRD0201** do ERP: aponta a produção de uma operação do roteiro de uma OF. Este documento reúne a receita
 de gravação validada (pacotes do ERP), o estorno, as regras da tela, as rotas, os resultados da homologação e as pendências.
 
-**Última revisão:** 2026-12-09 — caminhos atualizados para `backend/` e `web/gerenciador/`; autenticação das rotas de gravação
+**Última revisão:** 2026-12-10 — final parcial validado na homologação e liberado por padrão (seção 4); saldo limitado pelas operações anteriores (seção 7). Antes, em 2026-12-09: caminhos atualizados para `backend/` e `web/gerenciador/`; autenticação das rotas de gravação
 corrigida (login do Focco, não mais `X-Senha-Controle`); `tests/test_apontamento_ordens.py` já está no repositório (46 casos).
 
 ## Índice
@@ -11,7 +11,7 @@ corrigida (login do Focco, não mais `X-Senha-Controle`); `tests/test_apontament
 - [1. O que é um apontamento no ERP](#1-o-que-é-um-apontamento-no-erp)
 - [2. O que acontece ao apontar (receita validada)](#2-o-que-acontece-ao-apontar-receita-validada)
 - [3. Estorno](#3-estorno)
-- [4. O que TRAVA na base de desenvolvimento (e a tela bloqueia) — decisão pendente](#4-o-que-trava-na-base-de-desenvolvimento-e-a-tela-bloqueia--decisão-pendente)
+- [4. O que TRAVOU na base de desenvolvimento](#4-o-que-travou-na-base-de-desenvolvimento)
 - [5. O que o ERP NÃO valida (a validação é da tela)](#5-o-que-o-erp-não-valida-a-validação-é-da-tela)
 - [6. Hora de início e fim: o campo que a tela NÃO tem (para implementar depois)](#6-hora-de-início-e-fim-o-campo-que-a-tela-não-tem-para-implementar-depois)
 - [7. Regras da tela (`_apont_bloqueio`)](#7-regras-da-tela-_apont_bloqueio)
@@ -27,9 +27,9 @@ corrigida (login do Focco, não mais `X-Senha-Controle`); `tests/test_apontament
 Pendências consolidadas em [Ações pendentes](<../Ações pendentes.md>), seção 11.
 
 Criada em 2026-11-30/12-01 a partir de **experimentos reais na base de desenvolvimento** (Oracle XE `XEPDB1`, host
-`desktop-p88bopv`) e **validada na homologação em 2026-12-01** (resultados na seção 10). **Ainda não testado na homologação:**
-final com quantidade menor que o saldo e data futura (seção 4), e a entrada de hora de início/fim (seção 6, que a tela não tem).
-**Não testar gravação contra produção** antes de fechar a seção 4.
+`desktop-p88bopv`) e **validada na homologação em 2026-12-01** (resultados na seção 10). O final parcial foi validado lá em
+2026-12-10 (seção 4). **Ainda não testado na homologação:** data futura (seção 4) e a entrada de hora de início/fim (seção 6, que a
+tela não tem). **Não testar gravação contra produção.**
 
 - Código: [backend/main.py](../backend/main.py) (região `Rotas: Apontamento de ordens`),
   [relatorios-apontamento.js](../web/gerenciador/js/janelas/relatorios-apontamento.js),
@@ -101,20 +101,24 @@ Na homologação: apontamento feito **na tela** (OF 27677422) e estornado **pela
 `QTDE_ENTREGUE`/`QTDE_ULT_OPER`/`QTDE_PRI_OPER` zerados. O caminho inverso (apontamento da FPRD0201 estornado pela tela, com
 `APONT_ESTORNO_QUALQUER=1`) **não foi testado**.
 
-## 4. O que TRAVA na base de desenvolvimento (e a tela bloqueia) — decisão pendente
+## 4. O que TRAVOU na base de desenvolvimento
+
+**Atualização de 2026-12-10 (homologação, Alan; OF 26404693, 10 un):** o **final parcial** (operação finalizada com 5 de 10) funcionou
+sem travar, foi conferido no ERP e estornado pela tela e pelo ERP; a operação seguinte não aceitou 10. Passou a ser **liberado por
+padrão** (`APONT_PERMITE_FINAL_PARCIAL=0` volta a bloquear). Data futura e `ESTORNA_APONTAMENTO_OPER` seguem como estavam.
 
 Os três casos prenderam a sessão por mais de 30 s (laço/lentidão dentro do pacote; `V$SESSION` mostrava
 `SELECT ROT.* FROM TORDENS_ROT WHERE ID=:B1`, depois `db file scattered read`). Foi preciso `ALTER SYSTEM KILL SESSION`.
 
 | Caso                                                                                 | Tratamento na tela                                            |
 | ------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
-| Apontamento **final com quantidade menor que o saldo** (trava dentro do `DO_INSERT`) | bloqueado; `APONT_PERMITE_FINAL_PARCIAL=1` libera para testar |
+| Apontamento **final com quantidade menor que o saldo** (travou dentro do `DO_INSERT`) | liberado desde 2026-12-10; `APONT_PERMITE_FINAL_PARCIAL=0` bloqueia |
 | **Data futura**                                                                      | bloqueada (validação nossa)                                   |
 | `FOCCO3I_PRODUCAO.ESTORNA_APONTAMENTO_OPER` (a função "oficial" de estorno)          | **não usada**; usa `EXCLUI_BAIXA_AUTOMATICA`                  |
 
 Toda gravação roda com `call_timeout` de 45 s (`APONT_CALL_TIMEOUT_MS`) e, se estourar, a conexão é descartada do pool (`pool.drop`) e a rota devolve 504.
 
-**Situação em 2026-12-01 (nada disso foi resolvido; o Alan deixou para o fim):**
+**Situação em 2026-12-01 (histórico; o final parcial foi testado depois, ver a atualização acima):**
 
 - **Não houve teste do caso perigoso na homologação.** O "apontamento parcial" da OF 27668542 foi **sem** `Final` (`FINAL=0`, 150 de 300),
   que já funcionava na base de desenvolvimento. Final com quantidade menor que o saldo e data futura continuam sem teste lá.
@@ -173,12 +177,20 @@ Só aceita apontar se: OF aberta (`FINAL=0`), tipo **OFA/OFM**, operação não 
 `'T'` é apontada pela entrada do serviço/NF — `TORDENS_MOVTO_EXCLUI_APONT` mexe em `TORDENS_TERC`), `APONTAMENTO=1` no roteiro
 e saldo > 0.
 
-**Saldo da operação (corrigido em 2026-12-01) = `TORDENS.QTDE` − Σ refugo das operações **anteriores** (`SEQ` menor) − Σ(boas + refugo)
-da **própria** operação.** O refugo de uma operação já saiu do lote, então a seguinte só enxerga o que sobrou, como a FPRD0201. Antes
-o saldo ignorava o refugo anterior: na OF 27679610 (300 un; op 10 = 200 boas + 100 refugo) a op 20 mostrava 300 em vez de 200, o
-`Final` com 200 virava "final parcial" (bloqueado) e a OF nunca fechava. Validado na mesma OF depois da correção: a op 20 passa a 200 e
-a OF fecha. O `GET /api/apontamento/ordem` devolve o `refugoAnterior` de cada operação. **Não confirmado:** se a FPRD0201 também limita a
-operação N pelas **boas** da N−1 quando esta ainda está parcial (hoje a tela só desconta o refugo).
+**Saldo da operação (corrigido em 2026-12-10, função `_apont_saldos`, usada pela tela e pela gravação).** O pacote do ERP
+**não** valida a quantidade contra as operações anteriores, então a trava é nossa:
+
+- **lote** = `TORDENS.QTDE` − refugo das operações anteriores, limitado às boas de cada operação anterior **finalizada**;
+- **restante** = lote − (boas + refugo) da própria operação; `Final` com menos que isso é final parcial;
+- **saldo** (o que dá para apontar agora) = restante, limitado às boas da operação anterior. Sem nada nela, a operação fica
+  "Aguardando a operação anterior". Operação já finalizada tem saldo 0.
+
+Só operações obrigatórias e com apontamento limitam a seguinte. Base da regra: nos 18 meses de produção consultados em
+2026-12-10 (OFA/OFM/OFE, empresa 1, pares de operações obrigatórias) nenhuma operação teve mais boas que a anterior.
+
+**Bug que motivou a correção (homologação, OF 26404693, 10 un):** ops 10 e 20 finalizadas com 5; a tela ofereceu 10 na op 30 e o
+ERP aceitou (movimento 687485): entrada de 10 do produto com componente baixado para 5. O `GET /api/apontamento/ordem` devolve
+`saldo`, `restante` e `refugoAnterior` de cada operação. Cenário repetido na homologação em 2026-12-10 com a correção: recusou.
 
 ## 8. Rotas (todas `def`; a gravação exige o login do Focco)
 
@@ -194,7 +206,7 @@ nesta tela. O `usuario` não vem mais no corpo: é o login validado.
 | `POST /api/apontamento/apontar`                     | `{rotId, qtde, refugo, motivoId, causaId, funcionarioId, data, final, token}`; token de idempotência 300 s                                        |
 | `POST /api/apontamento/estornar`                    | `{movtoId}`                                                                                                                                       |
 
-Config opcional no `.env`: `APONT_MAX_DIAS_RETRO` (31), `APONT_PERMITE_FINAL_PARCIAL` (0), `APONT_ESTORNO_QUALQUER` (0).
+Config opcional no `.env`: `APONT_MAX_DIAS_RETRO` (31), `APONT_PERMITE_FINAL_PARCIAL` (1), `APONT_ESTORNO_QUALQUER` (0).
 O frontend reaproveita `GET /api/consumo-componentes/ordens-sugestao` para o autocomplete da OF.
 
 ## 9. Nome do programa no estoque (`COLETOR`)
@@ -222,8 +234,7 @@ diz que também altera o `CLIENT_IDENTIFIER` da sessão; o corpo é ofuscado).
 | 04    | "Validado" (registrado como o Alan informou, sem detalhe)                                                               | —                                                                                                                                                                                                                                               |
 | 05    | OF 27677422: apontada na tela e estornada pela FPRD0201                                                                 | Funcionou (seção 3)                                                                                                                                                                                                                             |
 
-Ainda por testar na homologação: final com quantidade menor que o saldo e data futura (seção 4, depende da decisão sobre sessão
-travada); mensagens de **data futura** e **mês fechado**; OF com várias operações na ordem inversa (op 20 antes da op 10) e op N
+Ainda por testar na homologação: data futura (seção 4); mensagens de **data futura** e **mês fechado**; OF com várias operações na ordem inversa (op 20 antes da op 10) e op N
 com a N−1 parcial; apontamento **só de refugo** (boas = 0); entrada **154** de sucata (item com demanda de sucata); operação de
 **terceiro**; apontar com o **ERP aberto** na mesma OF (concorrência/lock); estorno, na tela, de apontamento feito na FPRD0201
 (`APONT_ESTORNO_QUALQUER=1`); `ESTORNA_APONTAMENTO_OPER` só se quiser comparar (trava na base de desenvolvimento).
@@ -231,7 +242,7 @@ com a N−1 parcial; apontamento **só de refugo** (boas = 0); entrada **154** d
 ## 11. Pendências conhecidas
 
 - **Hora de início e fim** (seção 6): a tela não tem; implementar depois de confirmar `INTERVALO`, multiplicação por homens e meia-noite.
-- **Final parcial / data futura / sessão travada** (seção 4): decisão adiada. Enquanto isso, mantê-los bloqueados.
+- **Data futura / sessão travada** (seção 4): data futura segue bloqueada; a proteção contra sessão travada nunca foi exercitada.
 - **`QTDE_ULT_OPER` fica 400** na OF 27679610 (300 un; esperado 200). Reproduziu nos **dois** ciclos apontar → estornar → apontar de novo,
   então não parece resíduo de estorno; a causa é desconhecida (só aparece com refugo na op anterior; as OFs sem refugo
   ficam certas). Comparar com a mesma OF feita 100% pela FPRD0201, com refugo: se o ERP também grava 400, é comportamento do
