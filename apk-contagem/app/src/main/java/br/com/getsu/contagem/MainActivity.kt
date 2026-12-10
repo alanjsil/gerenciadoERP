@@ -752,16 +752,38 @@ class MainActivity : Activity() {
                 ).joinToString(";")).append('\n')
             }
             val nome = "contagem_" + SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date()) + ".csv"
-            val v = ContentValues().apply {
-                put(MediaStore.Downloads.DISPLAY_NAME, nome)
-                put(MediaStore.Downloads.MIME_TYPE, "text/csv")
-                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+            val bytes = ("\uFEFF" + sb).toByteArray(Charsets.UTF_8)
+            if (Build.VERSION.SDK_INT >= 29) {
+                val v = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, nome)
+                    put(MediaStore.Downloads.MIME_TYPE, "text/csv")
+                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                }
+                val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: throw IllegalStateException("Sem acesso a Downloads.")
+                contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
+            } else {
+                // Android 6 a 9: grava direto na pasta Downloads (precisa da permissao de armazenamento)
+                if (checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE), REQ_EXPORTAR)
+                    return
+                }
+                val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                dir.mkdirs()
+                java.io.File(dir, nome).writeBytes(bytes)
             }
-            val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: throw IllegalStateException("Sem acesso a Downloads.")
-            contentResolver.openOutputStream(uri)!!.use { it.write(("﻿" + sb).toByteArray(Charsets.UTF_8)) }
             definirMensagem("CSV salvo em Downloads: $nome (${todos.size} linhas)")
         } catch (e: Exception) {
             definirMensagem("Falha ao exportar: $e")
         }
     }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_EXPORTAR) {
+            if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) exportarCsv()
+            else definirMensagem("Sem permissao de armazenamento: nao foi possivel salvar o CSV.")
+        }
+    }
+
+    private companion object { const val REQ_EXPORTAR = 4721 }
 }

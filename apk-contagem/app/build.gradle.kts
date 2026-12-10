@@ -10,7 +10,7 @@ android {
 
     defaultConfig {
         applicationId = "br.com.getsu.contagem"
-        minSdk = 29
+        minSdk = 23
         targetSdk = 35
         versionCode = 1
         versionName = "0.1"
@@ -32,7 +32,9 @@ android {
 
 dependencies {
     // Leitor de QR dos corredores (mesma biblioteca do MAZI Baixa)
-    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    // core 3.3.0: as versoes novas do zxing core exigem API 24+ (Android 6 = API 23)
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0") { isTransitive = false }
+    implementation("com.google.zxing:core:3.3.0")
     // O CaptureManager do zxing usa androidx.core.content.ContextCompat (permissao da camera); sem isto o app fecha ao abrir o leitor
     implementation("androidx.core:core:1.13.1")
 }

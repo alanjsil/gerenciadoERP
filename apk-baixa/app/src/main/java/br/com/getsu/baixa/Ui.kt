@@ -79,7 +79,7 @@ class Ui(private val ctx: Context, val p: Paleta) {
         setHintTextColor(p.text2)
         background = fundo(p.card, 12, p.border)
         setPadding(dp(14), dp(12), dp(14), dp(12))
-        importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO
+        if (android.os.Build.VERSION.SDK_INT >= 26) importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO
     }
 
     fun coluna(pad: Int = 0) = LinearLayout(ctx).apply {
