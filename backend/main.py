@@ -4997,14 +4997,15 @@ def consumo_componentes_demanda(qr: str):
 #   3) FOCCO3I_PRODUCAO.INCLUI_BAIXA_AUTOMATICA_APONT(movto_id) baixa os componentes (TMOV_ESTQ 110, proporcional),
 #      da entrada do produto (103, so as boas), atualiza TORDENS.QTDE_ENTREGUE/PENDENTE e TDEMANDAS, e preenche o LCTO.
 # Estorno: FOCCO3I_PRODUCAO.EXCLUI_BAIXA_AUTOMATICA(movto_id) desfaz tudo E apaga o apontamento.
-# NAO usar nesta base: ESTORNA_APONTAMENTO_OPER (trava) e apontamento FINAL com quantidade menor que o saldo, nem
-# data futura (travam no DO_INSERT) - por isso a validacao abaixo bloqueia (APONT_PERMITE_FINAL_PARCIAL=1 libera p/ testar).
-# Config opcional (.env): APONT_MAX_DIAS_RETRO (31), APONT_PERMITE_FINAL_PARCIAL (0), APONT_ESTORNO_QUALQUER (0).
+# NAO usar: ESTORNA_APONTAMENTO_OPER (trava na base de desenvolvimento) nem data futura (trava no DO_INSERT; bloqueada).
+# Apontamento FINAL com quantidade menor que o saldo tambem travou na base de desenvolvimento, mas funcionou na
+# homologacao (2026-12-10): liberado por padrao. APONT_PERMITE_FINAL_PARCIAL=0 volta a bloquear.
+# Config opcional (.env): APONT_MAX_DIAS_RETRO (31), APONT_PERMITE_FINAL_PARCIAL (1), APONT_ESTORNO_QUALQUER (0).
 APONT_ORIGEM = "MAZI_APONT"
 APONT_CALL_TIMEOUT_MS = 45000
 APONT_TIPOS_ORDEM = ("OFA", "OFM")
 APONT_MAX_DIAS_RETRO = int(os.environ.get("APONT_MAX_DIAS_RETRO") or 31)
-APONT_PERMITE_FINAL_PARCIAL = (os.environ.get("APONT_PERMITE_FINAL_PARCIAL") or "") == "1"
+APONT_PERMITE_FINAL_PARCIAL = (os.environ.get("APONT_PERMITE_FINAL_PARCIAL") or "").strip() != "0"
 APONT_ESTORNO_QUALQUER = (os.environ.get("APONT_ESTORNO_QUALQUER") or "") == "1"
 _apont_tokens = {}  # token -> (instante, resposta); evita duplo clique / reenvio
 _apont_tokens_lock = threading.Lock()
@@ -5143,6 +5144,42 @@ def _apont_parse(body: dict, hoje: date | None = None) -> dict:
     }
 
 
+def _apont_saldos(qtde_of: float, roteiro: list) -> dict:
+    # Quanto cada operacao ainda aceita. Usada pela tela E pela gravacao: o pacote do ERP aceita quantidade acima do
+    # que as operacoes anteriores produziram (visto na homologacao em 2026-12-10), entao a trava e' nossa.
+    # roteiro = [{rotId, seq, descricao, obrigatorio, apontamento, final, boas, refugo, n}]
+    #   lote     = o que ainda pode chegar a operacao: qtde da OF - refugo anterior, limitado as boas de cada
+    #              operacao anterior ja FINALIZADA (finalizou com menos, o resto nao vem mais)
+    #   restante = lote - o ja apontado na propria operacao (apontar menos que isso com "Final" e' final parcial)
+    #   saldo    = o que da' para apontar AGORA: restante, limitado as boas da operacao anterior
+    # So' operacoes obrigatorias e com apontamento limitam a seguinte; o refugo de qualquer uma sai do lote.
+    saldos = {}
+    for op in roteiro:
+        anteriores = sorted((a for a in roteiro if a["seq"] < op["seq"]), key=lambda a: a["seq"])
+        lote, ref_ant, anterior = float(qtde_of), 0.0, None
+        for a in anteriores:
+            lote -= a["refugo"]
+            ref_ant += a["refugo"]
+            if a["obrigatorio"] == 1 and a["apontamento"] == 1:
+                if a["final"] == 1 and a["n"] > 0:
+                    lote = min(lote, a["boas"])
+                # operacao finalizada sem nenhum apontamento nao tem quantidade para limitar
+                if not (a["final"] == 1 and a["n"] == 0):
+                    anterior = a
+        proprio = op["boas"] + op["refugo"]
+        restante = max(lote - proprio, 0.0)
+        saldo = restante
+        if anterior is not None:
+            saldo = min(restante, max(anterior["boas"] - proprio, 0.0))
+        if op["final"] == 1:
+            saldo = restante = 0.0
+        saldos[op["rotId"]] = {
+            "saldo": round(saldo, 6), "restante": round(restante, 6), "refugoAnterior": ref_ant,
+            "anterior": f"{anterior['seq']} {anterior['descricao']}".strip() if anterior is not None and saldo < restante - 1e-9 else "",
+        }
+    return saldos
+
+
 def _apont_bloqueio(ordem: dict, rot: dict) -> str:
     # Motivo pelo qual a operacao NAO aceita apontamento ("" = aceita). Mesma regra da tela e da gravacao.
     if ordem["final"] == 1:
@@ -5156,6 +5193,8 @@ def _apont_bloqueio(ordem: dict, rot: dict) -> str:
     if rot["apontamento"] != 1:
         return "Operação sem apontamento no roteiro."
     if rot["saldo"] <= 1e-9:
+        if rot.get("anterior"):
+            return f"Aguardando a operação anterior ({rot['anterior']}): nada liberado para apontar."
         return "Sem saldo a apontar nesta operação."
     return ""
 
@@ -5167,22 +5206,36 @@ def _apont_validar_contexto(ordem: dict, rot: dict, p: dict) -> None:
     total = p["qtde"] + p["refugo"]
     if total > rot["saldo"] + 1e-9:
         raise HTTPException(status_code=400, detail=f"Quantidade (boa + refugo = {_apont_fmt(total)}) maior que o saldo da operação ({_apont_fmt(rot['saldo'])}).")
-    if p["final"] and total < rot["saldo"] - 1e-9 and not APONT_PERMITE_FINAL_PARCIAL:
+    restante = rot.get("restante", rot["saldo"])
+    if p["final"] and total < restante - 1e-9 and not APONT_PERMITE_FINAL_PARCIAL:
         raise HTTPException(status_code=400, detail=(
-            "Apontamento FINAL com quantidade menor que o saldo travou o ERP na base de desenvolvimento (laço em DO_INSERT). "
-            f"Aponte sem 'Final' ou informe o saldo todo ({_apont_fmt(rot['saldo'])}). Para liberar nos testes: APONT_PERMITE_FINAL_PARCIAL=1 no .env."))
+            "Apontamento FINAL com quantidade menor que o saldo está bloqueado neste servidor (APONT_PERMITE_FINAL_PARCIAL=0 no .env). "
+            f"Aponte sem 'Final' ou informe tudo o que falta na operação ({_apont_fmt(restante)})."))
+
+
+def _apont_ler_roteiro(cursor, ordem_id: int) -> list:
+    # Todas as operacoes da OF com o total ja apontado: o saldo de uma depende das anteriores (_apont_saldos).
+    cursor.execute("""
+        SELECT R.ID, R.SEQ, OP.DESCRICAO, R.OBRIGATORIO, R.APONTAMENTO, R.FINAL,
+               NVL(S.BOAS, 0), NVL(S.REF, 0), NVL(S.N, 0)
+          FROM FOCCO3I.TORDENS_ROT R
+          JOIN FOCCO3I.TOPERACAO OP ON OP.ID = R.OPERACAO_ID
+          LEFT JOIN (SELECT TORDEN_ROT_ID, SUM(NVL(QUANTIDADE, 0)) BOAS, SUM(NVL(QTDE_REFUGO, 0)) REF, COUNT(*) N
+                       FROM FOCCO3I.TORDENS_MOVTO
+                      WHERE TORDEN_ROT_ID IN (SELECT ID FROM FOCCO3I.TORDENS_ROT WHERE ORDEM_ID = :ordem_id)
+                      GROUP BY TORDEN_ROT_ID) S ON S.TORDEN_ROT_ID = R.ID
+         WHERE R.ORDEM_ID = :ordem_id
+         ORDER BY R.SEQ
+    """, {"ordem_id": ordem_id})
+    return [{"rotId": rid, "seq": seq, "descricao": desc or "", "obrigatorio": int(obrig or 0), "apontamento": int(apont or 0),
+             "final": int(final or 0), "boas": float(boas or 0), "refugo": float(ref or 0), "n": int(n or 0)}
+            for (rid, seq, desc, obrig, apont, final, boas, ref, n) in cursor.fetchall()]
 
 
 def _apont_ler_contexto(cursor, rot_id: int, empresa_id: int):
     cursor.execute("""
         SELECT O.ID, O.NUM_ORDEM, O.TIPO_ORDEM, O.FINAL, O.QTDE, O.QTDE_PENDENTE,
-               R.SEQ, R.FINAL, R.APONTAMENTO, OP.ORIGEM, OP.DESCRICAO,
-               (SELECT NVL(SUM(NVL(M.QUANTIDADE, 0) + NVL(M.QTDE_REFUGO, 0)), 0)
-                  FROM FOCCO3I.TORDENS_MOVTO M WHERE M.TORDEN_ROT_ID = R.ID),
-               (SELECT NVL(SUM(NVL(M2.QTDE_REFUGO, 0)), 0)
-                  FROM FOCCO3I.TORDENS_MOVTO M2
-                  JOIN FOCCO3I.TORDENS_ROT R2 ON R2.ID = M2.TORDEN_ROT_ID
-                 WHERE R2.ORDEM_ID = O.ID AND R2.SEQ < R.SEQ)
+               R.SEQ, R.FINAL, R.APONTAMENTO, OP.ORIGEM, OP.DESCRICAO
           FROM FOCCO3I.TORDENS_ROT R
           JOIN FOCCO3I.TORDENS O    ON O.ID  = R.ORDEM_ID
           JOIN FOCCO3I.TOPERACAO OP ON OP.ID = R.OPERACAO_ID
@@ -5191,12 +5244,10 @@ def _apont_ler_contexto(cursor, rot_id: int, empresa_id: int):
     r = cursor.fetchone()
     if not r:
         raise HTTPException(status_code=404, detail="Operação não encontrada para essa empresa.")
-    (oid, num, tipo, ofinal, oqtde, opend, seq, rfinal, rapont, origem, desc, apontado, ref_ant) = r
+    (oid, num, tipo, ofinal, oqtde, opend, seq, rfinal, rapont, origem, desc) = r
     ordem = {"id": oid, "numOrdem": num, "tipo": tipo, "final": int(ofinal or 0), "qtde": float(oqtde or 0), "pendente": float(opend or 0)}
-    rot = {"seq": seq, "final": int(rfinal or 0), "apontamento": int(rapont or 0), "origem": origem or "", "descricao": desc or "",
-           # o refugo das operacoes anteriores ja saiu do lote: a operacao seguinte so' enxerga o que sobrou (como a FPRD0201)
-           "refugoAnterior": float(ref_ant or 0),
-           "saldo": max(float(oqtde or 0) - float(ref_ant or 0) - float(apontado or 0), 0.0)}
+    rot = {"seq": seq, "final": int(rfinal or 0), "apontamento": int(rapont or 0), "origem": origem or "", "descricao": desc or ""}
+    rot.update(_apont_saldos(ordem["qtde"], _apont_ler_roteiro(cursor, oid))[rot_id])
     return ordem, rot
 
 
@@ -5253,17 +5304,18 @@ def apontamento_ordem(num_ordem: str, empresa_id: int = 1):
              ORDER BY R.SEQ
         """, {"ordem_id": ordem_id})
         operacoes = []
-        ref_acum = 0.0  # refugo acumulado das operacoes anteriores (ordenadas por SEQ)
-        for (rot_id, seq, cod_op, desc_op, cod_ct, desc_ct, origem, obrig, apont, rfinal, boas, ref, n, tempo, homens) in cursor.fetchall():
-            ref_anterior = ref_acum
-            ref_acum += float(ref or 0)
-            rot = {"seq": seq, "final": int(rfinal or 0), "apontamento": int(apont or 0), "origem": origem or "",
-                   "saldo": max(float(qtde or 0) - ref_anterior - float(boas or 0) - float(ref or 0), 0.0)}
+        linhas_rot = cursor.fetchall()
+        saldos = _apont_saldos(float(qtde or 0), [
+            {"rotId": l[0], "seq": l[1], "descricao": l[3] or "", "obrigatorio": int(l[7] or 0), "apontamento": int(l[8] or 0),
+             "final": int(l[9] or 0), "boas": float(l[10] or 0), "refugo": float(l[11] or 0), "n": int(l[12] or 0)}
+            for l in linhas_rot])
+        for (rot_id, seq, cod_op, desc_op, cod_ct, desc_ct, origem, obrig, apont, rfinal, boas, ref, n, tempo, homens) in linhas_rot:
+            rot = {"seq": seq, "final": int(rfinal or 0), "apontamento": int(apont or 0), "origem": origem or "", **saldos[rot_id]}
             bloqueio = _apont_bloqueio(ordem, rot)
             operacoes.append({
                 "rotId": rot_id, "seq": seq, "codOperacao": cod_op, "descOperacao": desc_op, "codCentro": cod_ct or "", "descCentro": desc_ct or "",
                 "origem": origem or "", "obrigatorio": int(obrig or 0), "apontamento": int(apont or 0), "final": int(rfinal or 0),
-                "apontado": float(boas or 0), "refugo": float(ref or 0), "refugoAnterior": ref_anterior, "saldo": rot["saldo"], "nApont": int(n or 0),
+                "apontado": float(boas or 0), "refugo": float(ref or 0), "refugoAnterior": rot["refugoAnterior"], "saldo": rot["saldo"], "restante": rot["restante"], "nApont": int(n or 0),
                 "tempoPadrao": float(tempo or 0), "homens": float(homens) if homens is not None else None,
                 "bloqueio": bloqueio, "apontavel": not bloqueio,
             })

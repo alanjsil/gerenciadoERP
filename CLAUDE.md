@@ -379,11 +379,12 @@ desenvolvimento): `DB_MAN_ORDENS_MOVTO.DO_INSERT` (LCTO nulo; **não** preencher
 soma) + `FOCCO3I_PRODUCAO.INCLUI_BAIXA_AUTOMATICA_APONT` (o ERP **baixa os componentes, proporcional a boas+refugo, e dá entrada no
 produto** sozinho). Estorno = `EXCLUI_BAIXA_AUTOMATICA` (apaga movimentos e apontamento). **Homologação:** apontamento parcial, total,
 com refugo e estorno pela FPRD0201 conferem linha a linha com o que a própria FPRD0201 grava (`TORDENS_MOVTO`, `TMOV_ESTQ` 110/103);
-a única diferença era o `USUARIO` do estoque (ver `COLETOR` no parágrafo do Consumo). **Saldo da operação desconta o refugo das
-operações anteriores** (`QTDE` − Σ refugo das SEQ menores − Σ(boas+refugo) da própria operação; sem isso a OF com refugo nunca
-fecha). **Não usar `ESTORNA_APONTAMENTO_OPER`; final com quantidade menor que o saldo e data futura travaram a base de
-desenvolvimento e continuam SEM teste na homologação** (a tela bloqueia os dois; `APONT_PERMITE_FINAL_PARCIAL=1` libera p/ testar;
-liberar só depois de decidir como tratar sessão travada/`KILL SESSION`, ver seção 4 do doc). O ERP aceita quantidade 0/negativa e
+a única diferença era o `USUARIO` do estoque (ver `COLETOR` no parágrafo do Consumo). **Saldo da operação** (`_apont_saldos`, corrigido em 2026-12-10): desconta o
+refugo anterior e não passa das boas da operação obrigatória anterior (finalizada com menos, o resto não vem mais). O pacote do ERP
+**não** valida isso: sem a trava, a op 30 aceitou 10 com as anteriores finalizadas em 5. **Final parcial** (`Final` com
+quantidade menor que o saldo): travou a base de desenvolvimento, mas **funcionou na homologação em 2026-12-10** e é liberado por
+padrão (`APONT_PERMITE_FINAL_PARCIAL=0` volta a bloquear). **Não usar `ESTORNA_APONTAMENTO_OPER`; data futura travou a base de
+desenvolvimento, continua sem teste na homologação e a tela bloqueia** (ver seção 4 do doc). O ERP aceita quantidade 0/negativa e
 apontamento sem funcionário: a validação é da tela. **A tela não tem campo de hora de início/fim:** grava sempre `TIPO_APONT='TP'`
 (tempo padrão do roteiro); a FPRD0201, quando se informam início e fim, grava `'IH'` com `DT_INICIO/DT_FIM/HORA_INICIO/HORA_FIM` e
 `TEMPO` em horas — registrado na seção 6 do doc para implementar depois. Rotas `/api/apontamento/*`, front
