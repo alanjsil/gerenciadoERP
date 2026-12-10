@@ -2,7 +2,7 @@
 rem ==========================================================================
 rem  Instala o Gerenciador MAZI (oracle_server.py) como SERVICO do Windows via
 rem  NSSM, com inicio automatico no boot e reinicio automatico se o processo
-rem  morrer. Ver "Claude outputs\plano-estabilidade-servidor-24x7.md", fase 4.
+rem  morrer. Ver "Claude outputs\feat-plano-estabilidade-servidor-24x7.md", fase 4.
 rem
 rem  Pre-requisitos:
 rem    1. Baixar o NSSM (https://nssm.cc/download), extrair e apontar NSSM

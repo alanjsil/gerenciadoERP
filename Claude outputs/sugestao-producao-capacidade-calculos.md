@@ -1,36 +1,60 @@
 # Sugestão de Produção e Capacidade — Cálculos e Consultas
 
-> **Verificado em 2026-09-30 (status reconferido em 2026-10-29):** PROPOSTA não implementada.
+Registro de uma análise ad-hoc (consulta SQL rodada à mão + planilhas) para responder "o que devemos produzir, dado o
+estoque, a venda dos últimos 3 meses e a capacidade real de produção". É **proposta não implementada**: nada disto
+existe como rota ou tela do Gerenciador MAZI.
+
+**Última revisão:** 2026-12-09 — status de "não implementado" reconferido no código (nenhuma rota/tela nova); caminhos
+atualizados para `backend/` e `web/`; lista de rotas `/api/ppcp/*` atualizada (`analise-ordens`); citação a pendências encerradas
+removida.
+
+## Índice
+
+- [1. Objetivo](#1-objetivo)
+- [2. Fontes de dados](#2-fontes-de-dados)
+  - [2.1 `MAZ_PLANEJAMENTO_PRODUCAO_VW` — tipos relevantes](#21-maz_planejamento_producao_vw--tipos-relevantes)
+- [3. Filtros de escopo (o que entra e o que fica de fora)](#3-filtros-de-escopo-o-que-entra-e-o-que-fica-de-fora)
+- [4. Capacidade de produção via `TMOV_ESTQ`](#4-capacidade-de-produção-via-tmov_estq)
+- [5. Consulta completa (Estoque + Venda 3M + Produção 3M por item)](#5-consulta-completa-estoque--venda-3m--produção-3m-por-item)
+  - [5.1 Consulta auxiliar — conferir tipos de movimento realmente usados](#51-consulta-auxiliar--conferir-tipos-de-movimento-realmente-usados)
+- [6. Fórmulas](#6-fórmulas)
+- [7. Calendário de produção (distribuição por dia)](#7-calendário-de-produção-distribuição-por-dia)
+- [8. Entregáveis gerados nesta rodada](#8-entregáveis-gerados-nesta-rodada)
+- [9. Em aberto / possíveis próximos passos](#9-em-aberto--possíveis-próximos-passos)
+
+> **Verificado em 2026-09-30 (status reconferido em 2026-10-29 e em 2026-12-09):** PROPOSTA não implementada.
 >
 > **Este documento não descreve nenhum recurso existente do Gerenciador MAZI.** É o registro de
 > uma análise feita ad-hoc (consulta SQL rodada à mão + planilhas), não uma especificação de algo
 > que esteja no código. Auditoria de 30/09/2026, reconferida em 29/10/2026 (já depois da divisão do
-> backend: rotas e CTEs agora moram em `../main.py`; o `../oracle_server.py` ficou só com infraestrutura):
+> backend: rotas e CTEs moram em [`../backend/main.py`](../backend/main.py) desde 2026-12-07; o
+> [`../oracle_server.py`](../oracle_server.py) ficou só com infraestrutura) e em 09/12/2026:
 >
-> - **Não existe endpoint.** Nenhuma rota do `../main.py` implementa essa análise
+> - **Não existe endpoint.** Nenhuma rota do [`../backend/main.py`](../backend/main.py) implementa essa análise
 >   (as rotas `/api/ppcp/*` hoje são `mps`, `planejadores`, `item-linhas-planejamento`,
->   `ordens-analise-planejador`, `ordem-demandas`, `posicao-estrutura`, `posicao-itens`,
+>   `ordens-analise-planejador`, `ordem-demandas`, `analise-ordens`, `posicao-estrutura`, `posicao-itens`,
 >   `relatorio-financeiro` e `dados-planejamento`; nada tipo `/api/ppcp/sugestao-producao` ou
 >   `/api/ppcp/capacidade`).
 > - **Não existe tela.** Nenhuma entrada do array `RELATORIOS` em
->   [`../public/js/janelas/relatorios.js`](../public/js/janelas/relatorios.js) e nenhuma janela de
->   `../public/js/janelas/` expõe isso.
+>   [`../web/gerenciador/js/janelas/relatorios.js`](../web/gerenciador/js/janelas/relatorios.js) e nenhuma janela de
+>   `../web/gerenciador/js/janelas/` expõe isso.
 > - **`TMOV_ESTQ`/`TTP_MOV_ESTQ` não são lidas por nenhuma rota _desta análise_, mas o código as
 >   usa hoje:** o relatório **Extrato de Item** (e consultas de custo/valorização de estoque) em
->   `../main.py` faz `JOIN FOCCO3I.TMOV_ESTQ` (via `TCUSTO_ESTQ.MOV_ESTQ_ID`) e
->   `FOCCO3I.TTP_MOV_ESTQ` (ver `funcao-relatorio-extrato-item.md`). Um comentário em `../main.py`
->   perto de `MAZ_PLANEJAMENTO_PRODUCAO_VW_CTE` diz que a união `TIPO='ORD_ENT'` foi omitida porque
->   `TMOV_ESTQ` "não existe mais" — **isso é falso**: a tabela existe (estrutura reconferida em
+>   `backend/main.py` faz `JOIN FOCCO3I.TMOV_ESTQ` (via `TCUSTO_ESTQ.MOV_ESTQ_ID`) e
+>   `FOCCO3I.TTP_MOV_ESTQ` (ver [funcao-relatorio-extrato-item.md](funcao-relatorio-extrato-item.md)); o Consumo de
+>   Componentes e o Apontamento de Ordens também gravam nela pelos pacotes do ERP. Até 2026-10-29 um comentário em `main.py`
+>   perto de `MAZ_PLANEJAMENTO_PRODUCAO_VW_CTE` dizia que a união `TIPO='ORD_ENT'` foi omitida porque
+>   `TMOV_ESTQ` "não existe mais" — **isso era falso**: a tabela existe (estrutura reconferida em
 >   29/10/2026 via MCP Oracle) e é lida em produção. A omissão do `ORD_ENT` na cópia-CTE é uma
 >   escolha (nenhum endpoint usa esse tipo), não consequência de a tabela ter sumido; não use esse
->   comentário como argumento contra a §4.
+>   argumento contra a §4. (Em 2026-12-09 o comentário já não está em `backend/main.py`: nenhuma menção a `ORD_ENT` nem a
+>   "não existe mais" nesse contexto.)
 > - As duas tabelas **existem** em `FOCCO3I` (confirmado em 30/09/2026 via `ALL_TABLES`; colunas
 >   usadas na §5 — `TMOV_ESTQ.DT/QTDE/ENT_SAI/TMVES_ID/EMPR_ID/ITESTQ_ID` e
 >   `TTP_MOV_ESTQ.SIGLA/DESCRICAO` — reconferidas em 29/10/2026) e o usuário restrito da aplicação
 >   **já tem `GRANT SELECT` em `FOCCO3I.TMOV_ESTQ` e `FOCCO3I.TTP_MOV_ESTQ`** (ver
->   `Outros Docs/schema.sql`; o usuário atual é `MAZI_CONSULTA`), então a
+>   [`Outros Docs/schema.sql`](<Outros Docs/schema.sql>); o usuário atual é `MAZI_CONSULTA`), então a
 >   consulta da §5 é executável como está — só nunca foi transformada em endpoint.
-> - O inventário de pendências está em `../Ações pendentes.md` §8 (itens 8.1 a 8.3 em diante).
 > - Os entregáveis da §8 (`sugestao_producao.xlsx`, `producao_x_capacidade.xlsx`, o calendário em
 >   HTML) **não estão no repositório**.
 >
@@ -38,13 +62,13 @@
 > referencia `OTIMIZA.CLI_ITENS_VW` e `OTIMIZA.MAZ_PLANEJAMENTO_PRODUCAO_VW` pelo nome real, e o
 > app **nunca** faz isso (essas views podem ficar `INVALID` e o usuário da app não tem grant nelas
 > — ORA-01720). O caminho certo é escrever a query citando os nomes **sem schema** e passar por
-> `montar_ctes(sql)`, que prefixa as cópias-CTE mantidas em `_CTES_VIEWS` no `../main.py`.
-> Ver a seção de Arquitetura do `CLAUDE.md`. Lembrar também de parametrizar `empresa_id` em vez de
+> `montar_ctes(sql)`, que prefixa as cópias-CTE mantidas em `_CTES_VIEWS` no [`../backend/main.py`](../backend/main.py).
+> Ver a seção de Arquitetura do [CLAUDE.md](../CLAUDE.md). Lembrar também de parametrizar `empresa_id` em vez de
 > fixar `1`. **O estoque também precisa mudar:** a `OTIMIZA.MAZ_RET_SLD_ESTQ_FC` usada na §2/§5 foi
 > substituída no app (2026-10-01) pelas CTEs `SLD_ESTQ`/`SLD_ESTQ_TOT`/`SLD_ESTQ_MASC` (precisam do bind
 > `:empresa_id`, colunas com prefixo `S_`/`T_`/`M_`); ao virar endpoint, não chamar a função.
 >
-> Documentação de apoio (não é endpoint do `../main.py`, foi feita direto via consulta ao
+> Documentação de apoio (não é endpoint do `backend/main.py`, foi feita direto via consulta ao
 > Oracle) para o pedido recorrente do Alan: "o que devemos produzir, dado o estoque, a venda dos
 > últimos 3 meses e a capacidade real de produção". Guardar aqui evita reconstruir o raciocínio do
 > zero a cada vez.
@@ -74,7 +98,7 @@ Cruzar três coisas por item fabricado:
 
 View com uma linha por (item, tipo). Tipos usados aqui: `NFS_MED3M` (média fat. 3m). Outros tipos
 existentes (não usados nesta análise): `PDV_LIB`, `PDV_BLQ`, `ORD`, `DEM`, `PDC`, `PV`, `NFS_MES`.
-Documentação completa desses outros tipos: ver `função_MPS_calculos.md`.
+Documentação completa desses outros tipos: ver [função-MPS-calculos.md](<função-MPS-calculos.md>).
 
 ## 3. Filtros de escopo (o que entra e o que fica de fora)
 
@@ -201,7 +225,7 @@ SELECT tm.SIGLA, tm.DESCRICAO,
 
 - **Sugestão Produção (1 mês de cobertura)** = `MAX(0, ROUND(Média Venda 3M) − Estoque Atual)`.
   Não desconta ordens de fabricação/compra já abertas (decisão explícita do Alan — se quiser
-  descontar depois, é só somar `ORD`+`PDC` de `MAZ_PLANEJAMENTO_PRODUCAO_VW`, ver `função_MPS_calculos.md`
+  descontar depois, é só somar `ORD`+`PDC` de `MAZ_PLANEJAMENTO_PRODUCAO_VW`, ver [função-MPS-calculos.md](<função-MPS-calculos.md>)
   item 2).
 - **Ritmo Produção vs Venda**:
   - `Média Produção 3M = 0` → "sem produção 3m" (fábrica não produziu esse item recentemente)

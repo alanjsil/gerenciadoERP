@@ -5,8 +5,7 @@ Duas partes:
   1. Offline - funcoes puras (_est_*) e a logica do cache, sem tocar no Oracle
      (a consulta pesada e' trocada por um dublê via monkeypatch).
   2. Ao vivo - as 9 rotas contra o Oracle, SEMPRE com janela de 7 dias: a janela
-     padrao de 365 d varre o razao de custos inteiro (minutos). Medir o tempo da
-     janela cheia e' a pendencia 9.3 de "Ações pendentes.md", nao um teste.
+     padrao de 365 d varre o razao de custos inteiro (minutos).
 
 Doc de origem: Claude outputs/funcao-relatorio-analise-estoque.md
 """

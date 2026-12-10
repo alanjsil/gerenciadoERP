@@ -1,5 +1,30 @@
 # Inventário — Ajustes no Focco (`Inventario/inventario_ajustes.py`)
 
+Investigação da aba "Ajustes no Focco" do painel do Inventário: regras de negócio, código, rotas, verificação no Oracle,
+testes e os achados/riscos abertos antes do primeiro uso em produção. Complementa o
+[SDD - App de Contagem de Inventário](<SDD - App de Contagem de Inventário.md>) (RF28).
+
+**Última revisão:** 2026-12-09 — nomes de funções, SQL, rotas, variáveis de ambiente, números de linha e contagem de testes (61) conferidos contra `Inventario/`; links e cabeçalho padronizados.
+
+## Índice
+
+- [1. O que é](#1-o-que-é)
+- [2. Onde mora](#2-onde-mora)
+- [3. Regras de negócio (definidas pelo PCP em 08/12/2026)](#3-regras-de-negócio-definidas-pelo-pcp-em-08122026)
+- [4. Estrutura do código](#4-estrutura-do-código)
+  - [Fluxo do POST](#fluxo-do-post)
+  - [Variáveis de ambiente (só nomes)](#variáveis-de-ambiente-só-nomes)
+  - [Sessão e acesso](#sessão-e-acesso)
+- [5. Front (`ajustes.js`)](#5-front-ajustesjs)
+- [6. Verificação no Oracle de produção (SELECT)](#6-verificação-no-oracle-de-produção-select)
+- [7. Testes](#7-testes)
+- [8. Achados e riscos (por prioridade)](#8-achados-e-riscos-por-prioridade)
+  - [Alta](#alta)
+  - [Média](#média)
+  - [Baixa](#baixa)
+  - [Dúvidas de negócio / pontos de atenção do ERP](#dúvidas-de-negócio--pontos-de-atenção-do-erp)
+- [9. Sugestão de ordem de correção](#9-sugestão-de-ordem-de-correção)
+
 Documento de investigação feito em 2026-12-08, por leitura do código, testes offline e consultas **somente SELECT** ao Oracle de produção.
 **Atualizado em 2026-12-09:** o inventário antigo (`backend/inventario_rotas.py` e `web/inventario/`) foi removido; `Inventario/` é a única versão
 (seção 2 reescrita). Os achados das seções 6 a 9 continuam valendo: o código do módulo não mudou.
@@ -24,22 +49,22 @@ em `_APPS_WEB`. O `main.py` não registra nada do inventário; quem carrega é o
 
 | Caminho                                                           | Papel                                                                                                                                                                                                                                                                                                                                                                                 |
 | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Inventario/inventario_ajustes.py`                                | Este módulo (lógica pura + SQL + rotas). Existe **só aqui**.                                                                                                                                                                                                                                                                                                                          |
-| `Inventario/inventario_rotas.py` (1110 linhas)                    | Painel atual; na linha ~1072 chama `registrar_rotas_ajustes` dentro de `try/except` (se falhar, só loga "ajustes no Focco desativados").                                                                                                                                                                                                                                              |
-| `Inventario/paginas/js/ajustes.js` + `index.html` (seção `#m7`)   | Front da aba.                                                                                                                                                                                                                                                                                                                                                                         |
-| `oracle_server.py` linhas ~405-441                                | Carrega a pasta: `_achar_pasta_inv()` (env `INV_PASTA`, `<raiz>/Inventario`, `<pai>/Pcp/Inventario`), `sys.path.append`, `spec_from_file_location("inventario_portal_rotas", ...)` e `include_router`. O nome alternativo do módulo era necessário só enquanto existia o `backend/inventario_rotas.py`; hoje é inofensivo, e os testes e o `test_paginas_estaticas.py` dependem dele. |
-| `inventario_teste.py` (raiz)                                      | Modo de teste local (`INV_TESTE=1`, `/invteste`); só desenvolvimento.                                                                                                                                                                                                                                                                                                                 |
-| `Inventario/LEIA-ME.txt`                                          | Instalação no portal (IIS/proxy, .env, ordem de uso). Seção "Ajustes no Focco" nas linhas 80-94.                                                                                                                                                                                                                                                                                      |
-| `tests/test_inventario_ajustes.py`, `tests/_inventario_import.py` | Testes offline.                                                                                                                                                                                                                                                                                                                                                                       |
-| `scripts/simular_contagens.py`                                    | Importa só a constante `SQL_SALDO_RESERVA`.                                                                                                                                                                                                                                                                                                                                           |
+| [`Inventario/inventario_ajustes.py`](../Inventario/inventario_ajustes.py) | Este módulo (lógica pura + SQL + rotas). Existe **só aqui**.                                                                                                                                                                                                                                                                                                                          |
+| [`Inventario/inventario_rotas.py`](../Inventario/inventario_rotas.py) (1110 linhas) | Painel atual; nas linhas ~1074-1078 importa e chama `registrar_rotas_ajustes` dentro de `try/except` (se falhar, só loga "ajustes no Focco desativados").                                                                                                                                                                                                                                              |
+| [`Inventario/paginas/js/ajustes.js`](../Inventario/paginas/js/ajustes.js) + [`index.html`](../Inventario/paginas/index.html) (seção `#m7`) | Front da aba.                                                                                                                                                                                                                                                                                                                                                                         |
+| [`oracle_server.py`](../oracle_server.py) linhas ~405-442 (região `Inventario`) | Carrega a pasta: `_achar_pasta_inv()` (env `INV_PASTA`, `<raiz>/Inventario`, `<pai>/Pcp/Inventario`), `sys.path.append`, `spec_from_file_location("inventario_portal_rotas", ...)` e `include_router`. O nome alternativo do módulo era necessário só enquanto existia o `backend/inventario_rotas.py`; hoje é inofensivo, e os testes e o `test_paginas_estaticas.py` dependem dele. (O comentário no código, linha ~430, ainda diz que `backend/` tem um `inventario_rotas.py`; está desatualizado.) |
+| [`inventario_teste.py`](../inventario_teste.py) (raiz)            | Modo de teste local (`INV_TESTE=1`, `/invteste`); só desenvolvimento.                                                                                                                                                                                                                                                                                                                 |
+| [`Inventario/LEIA-ME.txt`](../Inventario/LEIA-ME.txt)             | Instalação no portal (IIS/proxy, .env, ordem de uso). Seção "Ajustes no Focco" nas linhas 80-94.                                                                                                                                                                                                                                                                                      |
+| [`tests/test_inventario_ajustes.py`](../tests/test_inventario_ajustes.py), [`tests/_inventario_import.py`](../tests/_inventario_import.py) | Testes offline.                                                                                                                                                                                                                                                                                                                       |
+| [`scripts/simular_contagens.py`](../scripts/simular_contagens.py) | Importa só a constante `SQL_SALDO_RESERVA`.                                                                                                                                                                                                                                                                                                                                           |
 
 **Armadilhas de estrutura:**
 
 - **Resolvido em 2026-12-09:** a duplicidade `backend/inventario_rotas.py` (798 linhas) × `Inventario/inventario_rotas.py` e `web/inventario/` ×
-  `Inventario/paginas/` deixou de existir (antigos removidos; CLAUDE.md, `package.json` e testes ajustados). Ainda existe `tests/inventario_rotas.py`,
+  `Inventario/paginas/` deixou de existir (antigos removidos; [CLAUDE.md](../CLAUDE.md), [`package.json`](../package.json) e testes ajustados). Ainda existe `tests/inventario_rotas.py`,
   que **não é teste** (lista as rotas registradas) e tem o mesmo nome do módulo, por isso os testes importam pelo caminho (`tests/_inventario_import.py`).
 - `Inventario/paginas/js` fica **fora do ESLint** (`eslint.config.js` só cobre `web/*/js`; o `lint:js` não o inclui mais).
-- `scripts/simular_contagens.py` usa também `import inventario_rotas` (função `gravar`); funciona porque `main()` põe `Inventario/` no início do `sys.path`.
+- `scripts/simular_contagens.py` usa também `import inventario_rotas` (`deposito_ativo`, `processar_lancamento` e o modelo `Lancamento`; o texto anterior citava uma função `gravar`, que não é usada); funciona porque `main()` põe `Inventario/` no início do `sys.path`.
 - Nos testes, o arquivo é carregado como `inventario_portal_ajustes`, mas o `from inventario_ajustes import` dentro das rotas cria uma segunda instância
   do mesmo arquivo sob o nome `inventario_ajustes` (monkeypatch em um não afeta o outro; os testes atuais funcionam por usarem variáveis de ambiente).
 
@@ -163,4 +188,4 @@ se o ERP bloqueia a baixa da reserva quando há demanda/requisição pendente (o
 3. Limite de tentativas e decisão sobre credencial no corpo / HTTPS (S2).
 4. Front: respeitar limite de 300, filtro no "Marcar todos", mostrar detalhe do 422, recalcular após erro de rede.
 5. Testes para os itens "sem cobertura" da seção 7.
-6. ~~Atualizar o CLAUDE.md (pasta `Inventario/` e este módulo).~~ Feito em 2026-12-09 (parágrafo "Inventário" na Arquitetura).
+6. ~~Atualizar o [CLAUDE.md](../CLAUDE.md) (pasta `Inventario/` e este módulo).~~ Feito em 2026-12-09 (parágrafo "Inventário" na Arquitetura).

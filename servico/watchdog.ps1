@@ -3,7 +3,7 @@
 #  Tarefas (ver registrar_watchdog.bat). Chama /api/health; depois de
 #  $Limite falhas SEGUIDAS reinicia o servico. Cobre o caso que o NSSM nao
 #  pega sozinho: processo vivo mas sem responder (travado).
-#  Ver "Claude outputs\plano-estabilidade-servidor-24x7.md", fase 4.
+#  Ver "Claude outputs\feat-plano-estabilidade-servidor-24x7.md", fase 4.
 #
 #  Log: logs\watchdog.log. O que aparece nele:
 #    - "ok (heartbeat)"        1x por hora: prova que o watchdog esta rodando

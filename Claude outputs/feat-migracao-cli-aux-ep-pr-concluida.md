@@ -1,13 +1,30 @@
 # Migração concluída: motor de explosão de estrutura agora usa `CLI_AUX_EP_PR`/`CLI_AUX_EP_WK`
 
+Registro da troca do motor de explosão de estrutura (BOM) dos relatórios de posição — de uma BFS em Python
+sobre `FOCCO3I.TCAD_EST_ITE` para a procedure `OTIMIZA.CLI_AUX_EP_PR` do ERP —, da identidade de nó
+`(item_id, tmasc_item_id)` que veio com ela, da validação ao vivo e da investigação dos parâmetros fixos.
+
+**Última revisão:** 2026-12-09 — `_montar_estrutura_via_ep`, `_nettar_estrutura` e as rotas de posição conferidas em `backend/main.py` (sem mudança de comportamento); caminhos/links atualizados, nota do `xfail` do Extrato corrigida e comentários do código que citam o nome antigo deste documento anotados.
+
+## Índice
+
+- [O que mudou](#o-que-mudou)
+- [Identidade do nó: `(item_id, tmasc_item_id)`](#identidade-do-nó-item_id-tmasc_item_id)
+- [Validação ao vivo (pós-migração, servidor reiniciado)](#validação-ao-vivo-pós-migração-servidor-reiniciado)
+- [O que NÃO mudou](#o-que-não-mudou)
+- [Limpeza pós-migração](#limpeza-pós-migração)
+- [Pontos em aberto (não bloqueiam a migração, mas vale acompanhar)](#pontos-em-aberto-não-bloqueiam-a-migração-mas-vale-acompanhar)
+- [Nota da verificação (2026-09-30)](#nota-da-verificação-2026-09-30)
+- [Investigação do item 3.4 (2026-10-02)](#investigação-do-item-34-2026-10-02)
+
 > **Verificado em 2026-09-30:** vale hoje — a migração está no código e íntegra (procedure, GTT e identidade de nó conferidas, inclusive contra o banco). Uma imprecisão de redação na seção “Exibição” e um consumidor novo estão anotados no final.
 
 **Data:** 17/09/2026
 **Status:** implementado, validado ao vivo, endpoint de diagnóstico removido
-**Arquivo afetado:** `main.py` (`_montar_estrutura_via_ep`, `_nettar_estrutura`,
+**Arquivo afetado:** [`backend/main.py`](../backend/main.py) (`_montar_estrutura_via_ep`, `_nettar_estrutura`,
 `/api/ppcp/posicao-estrutura`, `/api/ppcp/posicao-itens`), repo "Gerenciador MAZI". (Histórico, 2026-10-27:
 até então esse código morava em `oracle_server.py`; a divisão em `oracle_server.py` — infraestrutura — e
-`main.py` — rotas e consultas — levou tudo isso para `main.py`. Números de linha deste documento foram
+`main.py` — rotas e consultas — levou tudo isso para `main.py`, que desde 2026-12-07 fica em `backend/`. Números de linha deste documento foram
 trocados por nome de função/região `#region`.)
 
 Este documento substitui, na prática, a causa raiz comum descrita em duas correções anteriores:
@@ -15,7 +32,7 @@ Este documento substitui, na prática, a causa raiz comum descrita em duas corre
 - a correção de vínculo vencido e de vínculo fantasma na explosão de estrutura
 - a separação de máscara na raiz de `/api/ppcp/posicao-itens` (continua valendo e foi generalizada — ver abaixo)
 
-(o resumo dessas correções e das regras que ficaram está em `licoes-auditorias-e-correcoes.md`)
+(o resumo dessas correções e das regras que ficaram está em [licoes-auditorias-e-correcoes.md](licoes-auditorias-e-correcoes.md))
 
 e conclui o plano que havia sido proposto (o documento de plano foi removido depois de
 implementado — este documento é o registro final).
@@ -52,7 +69,7 @@ Isso resolve, na fonte, os três problemas que antes precisavam de correção ma
 A mudança estrutural mais importante: em vez de identificar um item da árvore só pelo `item_id`,
 todo o motor (adjacência, netting, posição, consolidação) agora trata cada nó como a dupla
 `(item_id, tmasc_item_id)`. Isso generaliza, para QUALQUER nível da árvore, a mesma separação por
-máscara que antes só existia pra raiz (ver `licoes-auditorias-e-correcoes.md`, seção 4):
+máscara que antes só existia pra raiz (ver [licoes-auditorias-e-correcoes.md](licoes-auditorias-e-correcoes.md#4-planejamento-mrp-regras-de-netting-e-de-máscara), seção 4):
 
 - **Explosão/adjacência:** `_montar_estrutura_via_ep` monta `adjacencia[(item_id_pai, masc_pai)] =
 [((item_id_filho, masc_filho), cod, qtde), ...]` lendo `NULLIF(TMASC_ITEM_ID, 0)` de cada linha de
@@ -63,7 +80,7 @@ máscara que antes só existia pra raiz (ver `licoes-auditorias-e-correcoes.md`,
 - **Exibição:** ao consolidar por código pra exibição (regra de negócio inalterada: componentes
   compartilhados aparecem numa linha só, com necessidade somada), a posição agora é a SOMA de
   `pos_por_no` de todo nó distinto que compartilha aquele código — generalizando pra qualquer nível
-  da árvore o mesmo "somar em vez de sobrescrever" que already tinha sido corrigido só pra raiz.
+  da árvore o mesmo "somar em vez de sobrescrever" que já tinha sido corrigido só pra raiz.
 
 ## Validação ao vivo (pós-migração, servidor reiniciado)
 
@@ -123,7 +140,7 @@ Refeitos os mesmos três casos de teste dos fixes anteriores, direto contra o se
 
 (Histórico, 2026-09-30 — referências a `oracle_server.py` e números de linha abaixo eram do arquivo
 da época; a seção foi ajustada em 2026-10-29 para citar `main.py` e funções.) Conferido em
-[`../main.py`](../main.py) (então `oracle_server.py`), em
+[`../backend/main.py`](../backend/main.py) (então `oracle_server.py`), em
 [`../tests/test_endpoints.py`](../tests/test_endpoints.py) e contra o banco (MCP `oracle-local`,
 somente leitura):
 
@@ -152,14 +169,17 @@ TMASC_ITEM_ID)`** (bloco de consolidação de `ppcp_posicao_itens`) e soma `pos_
   ocorrência na árvore.
 - **Testes:** `tests/test_endpoints.py` não tem **nenhuma** marcação `pytest.mark`/`xfail` (reconferido em
   2026-10-29) — `test_ppcp_posicao_estrutura` e `test_ppcp_posicao_itens` são testes normais, como o
-  `CLAUDE.md` afirma; `test_plano_alvo_dados` foi removido com o Plano-Alvo. (O único `xfail` da suíte hoje
-  é o do Extrato de Item, em `tests/test_extrato_item.py`, sem relação com a estrutura.) Suíte não
+  [`CLAUDE.md`](../CLAUDE.md) afirma; `test_plano_alvo_dados` foi removido com o Plano-Alvo. (Em 2026-10-29 o único `xfail`
+  da suíte era o do Extrato de Item, em `tests/test_extrato_item.py`, sem relação com a estrutura; ele saiu em
+  2026-12-02 com a correção do bug, e em 2026-12-09 nenhum arquivo de `tests/` usa `xfail`.) Suíte não
   executada nesta auditoria: ela bate no Oracle ao vivo.
 - **`TP_QTDE` / `P_TIPO`:** ver a seção seguinte (investigados em 2026-10-02).
 - **Referência obsoleta ainda dentro do código** (não alterada nesta auditoria; reconferida em
   2026-10-29): um comentário em `ppcp_posicao_estrutura` (`main.py`) aponta para
   `claude/plano-migracao-cli-aux-ep-pr.md`, que foi removido — este documento é o substituto, hoje em
   `Claude outputs/`. (Eram duas ocorrências em `oracle_server.py`; só uma sobrou no `main.py`.)
+  > **Resolvido (2026-12-09):** os comentários de `ppcp_posicao_estrutura` e de `estrutura_listar` em
+  > `backend/main.py` agora apontam para `Claude outputs/feat-migracao-cli-aux-ep-pr-concluida.md`.
 
 ## Investigação do item 3.4 (2026-10-02)
 

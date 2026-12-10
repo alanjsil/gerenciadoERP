@@ -2,7 +2,7 @@
 # Edite este arquivo. A infraestrutura (pool Oracle, db_cursor, logs, app, middlewares, rota_api,
 # /api/health) fica em oracle_server.py e e' importada abaixo.
 # Pontos de entrada validos: "python oracle_server.py" ou "python main.py".
-# Ver Claude outputs/plano-modularizar-oracle-server.md.
+# Ver Claude outputs/feat-plano-modularizar-oracle-server.md.
 #
 # DTZ: datetime "ingenuo" (sem fuso) e' proposital aqui -- o servidor roda na hora local da fabrica
 # e as colunas DATE do Oracle nao tem fuso; misturar datetime com tz quebraria as comparacoes.
@@ -779,7 +779,7 @@ def _soma_tipos(*tipos):
 @app.get("/api/ppcp/mps")
 @rota_api
 def ppcp_mps(empresa_id: int = 1):
-    # Formulas e origem de cada coluna: funcao_MPS_calculos.md. Tres camadas porque
+    # Formulas e origem de cada coluna: Claude outputs/função-MPS-calculos.md. Tres camadas porque
     # o Oracle nao deixa um SELECT usar alias definido no proprio SELECT:
     # c (agrega a view) -> d (projecao/necessidade) -> externa (politica de lote).
     with db_cursor() as (_conn, cursor):
@@ -1380,7 +1380,7 @@ def ppcp_posicao_estrutura(cod_item: str, quantidade: float = 1, tmasc_item_id: 
         # Posicao por NO: qualquer no configuravel (mascara resolvida pela
         # procedure, não só a raiz) usa a posicao da SUA propria mascara;
         # os demais usam a posicao agregada/generica de cima. Ver
-        # claude/plano-migracao-cli-aux-ep-pr.md.
+        # Claude outputs/feat-migracao-cli-aux-ep-pr-concluida.md.
         pares_com_mascara = {(cod, no[1]) for _nivel, no, cod in resultado if no[1] is not None}
         pos_por_par, mascara_por_par = _buscar_posicoes_e_mascaras_por_par(cursor, empresa_id, pares_com_mascara)
 
@@ -1964,7 +1964,7 @@ def estrutura_mascaras_item(cod_item: str, empresa_id: int = 1):
 def estrutura_listar(empresa_id: int = 1):
     # Lista a estrutura CADASTRADA (um produto por pai/mascara, com seus componentes
     # diretos) para a janela Estrutura. Nao usa CLI_AUX_EP_PR de proposito: aqui se
-    # confere o cadastro, nao se netta necessidade (ver migracao-cli-aux-ep-pr-concluida.md).
+    # confere o cadastro, nao se netta necessidade (ver Claude outputs/feat-migracao-cli-aux-ep-pr-concluida.md).
     #
     # Fonte: FOCCO3I.TCAD_EST_ITE. PAI_ID/FILHO_ID sao TITENS.ID (item base), mas a
     # lista de componentes de um produto configurado VARIA por mascara: um vinculo pode

@@ -1,22 +1,51 @@
 # Plano — Estabilidade do servidor Gerenciador MAZI (`oracle_server.py`) para rodar 24/7
 
+Diagnóstico de "o servidor para de responder depois de ficar ocioso" e o plano executado em 2026-09-30 para rodar 24/7:
+rotas `def` fora do event loop, pool Oracle com ping/timeouts, `GET /api/health` e serviço NSSM + watchdog em
+[`servico/`](../servico/). Também traz o roteiro para confirmar a causa se o travamento voltar.
+
+**Última revisão:** 2026-12-09 — caminhos conferidos com o código (`backend/main.py`, `servico/`), links para docs e scripts, notas sobre o `iniciar.bat` e a pasta `servico/nssm-2.24/`, que não existem mais, e nova seção 6.6.
+
+## Índice
+
+- [1. Resumo executivo](#1-resumo-executivo)
+- [2. Achados detalhados](#2-achados-detalhados)
+  - [2.1 Event loop bloqueado por chamadas síncronas ao Oracle](#21-event-loop-bloqueado-por-chamadas-síncronas-ao-oracle)
+  - [2.2 Pool Oracle sem proteção contra ociosidade](#22-pool-oracle-sem-proteção-contra-ociosidade)
+  - [2.3 Sem supervisor, sem health check, sem reinício automático](#23-sem-supervisor-sem-health-check-sem-reinício-automático)
+  - [2.4 Higiene (fora da causa da queda)](#24-higiene-fora-da-causa-da-queda)
+- [3. Ordem de implementação sugerida](#3-ordem-de-implementação-sugerida)
+- [4. Como testar que melhorou](#4-como-testar-que-melhorou)
+- [5. Roteiro para confirmar a causa na próxima queda (antes de reiniciar)](#5-roteiro-para-confirmar-a-causa-na-próxima-queda-antes-de-reiniciar)
+- [6. Execução (2026-09-30)](#6-execução-2026-09-30)
+  - [6.1 O que foi alterado](#61-o-que-foi-alterado)
+  - [6.2 Onde a implementação difere da proposta (seções 2.1 a 2.3)](#62-onde-a-implementação-difere-da-proposta-seções-21-a-23)
+  - [6.3 Checklist na máquina do servidor](#63-checklist-na-máquina-do-servidor)
+  - [6.4 Validação feita antes de entregar](#64-validação-feita-antes-de-entregar)
+  - [6.5 Mudanças posteriores nos scripts (até 2026-10-29)](#65-mudanças-posteriores-nos-scripts-até-2026-10-29)
+  - [6.6 Estado em 2026-12-09](#66-estado-em-2026-12-09)
+
 Data do levantamento: 2026-09-30. Fonte: leitura de `oracle_server.py`, `.env`, `sqlnet.log` e `logs/`.
 
 > **Nota (2026-10-29): arquivos divididos.** Em 2026-10-27 o `oracle_server.py` foi dividido em dois
-> (ver `plano-modularizar-oracle-server.md`). Este plano foi escrito e executado quando havia um arquivo só;
-> onde o texto diz `oracle_server.py` para **rotas, consultas e contagem de rotas**, hoje é o `main.py`.
-> Tudo que é **infraestrutura** continua em `oracle_server.py`: `load_env`, variáveis `DB_*`, `lifespan`/pool,
+> (ver [feat-plano-modularizar-oracle-server](feat-plano-modularizar-oracle-server.md)). Este plano foi escrito e executado quando havia um arquivo só;
+> onde o texto diz `oracle_server.py` para **rotas, consultas e contagem de rotas**, hoje é o `main.py`
+> (desde a reorganização de 2026-12-07, [`backend/main.py`](../backend/main.py)).
+> Tudo que é **infraestrutura** continua em [`oracle_server.py`](../oracle_server.py), na raiz: `load_env`, variáveis `DB_*`, `lifespan`/pool,
 > `get_connection`/`db_cursor`/`_close_db`, `rota_api`, middlewares (`_log_requisicoes`, `GZipMiddleware`),
-> `/api/health` e `iniciar()`. Pontos de entrada válidos: `python oracle_server.py` (usado pelo NSSM e pelo
-> `iniciar.bat`) ou `python main.py`. Números de linha citados em versões antigas deste plano foram
+> `/api/health` e `iniciar()`. Pontos de entrada válidos: `python oracle_server.py` (usado pelo NSSM) ou
+> `python backend/main.py`. Números de linha citados em versões antigas deste plano foram
 > removidos; use o nome da função.
+>
+> **Nota (2026-12-09):** o `iniciar.bat` citado em versões anteriores desta nota foi removido do repositório
+> (commit `ddcf67b`); o serviço NSSM ([`servico/instalar_servico.bat`](../servico/instalar_servico.bat)) é o modo de produção.
 
 **Sintoma relatado:** após um período de inatividade o servidor (uvicorn, porta 1666) deixa de
 responder e é preciso derrubar e subir o processo. O esperado é rodar 24/7.<br/>
 **Status (2026-09-30):** fases 1 a 4 **implementadas** no código e nos scripts — ver a seção 6
 ("Execução"). Falta a parte que só roda na máquina do servidor: rodar a suíte `pytest`, reiniciar o
 processo e instalar o serviço/watchdog (checklist na seção 6.3). Fase 5 (ADR) não iniciada.<br/>
-**Atualização (2026-10-29):** o `CLAUDE.md` já descreve o serviço `GerenciadorMazi` e o watchdog como o
+**Atualização (2026-10-29):** o [`CLAUDE.md`](../CLAUDE.md) já descreve o serviço `GerenciadorMazi` e o watchdog como o
 modo de produção; o `reparar_caminhos.bat` (novo) e as mudanças no `watchdog.ps1` estão na seção 6.5. A
 situação da fase 0 e da fase 5 (ADR) não foi reverificada.
 
@@ -93,7 +122,7 @@ def rota_api(func):
 - `_config_cache` e `_config_lock` já usam `threading.Lock`, o que é compatível com rotas em threads.
   Vale revisar rapidamente se `_config_cache` é alterado sem lock em alguma rota.
 - Rodar `SNAPSHOT_PHASE=before pytest tests -q` **antes** e `SNAPSHOT_PHASE=after` **depois** (fluxo já descrito
-  no `CLAUDE.md`) para garantir que o formato das respostas não mudou.
+  no [`CLAUDE.md`](../CLAUDE.md)) para garantir que o formato das respostas não mudou.
 
 ---
 
@@ -285,7 +314,7 @@ As fases 1 e 2 juntas atacam a causa provável; a 4 garante que, mesmo se aparec
 2. **Concorrência:** disparar `estoque/saldo` (~5 s) e, ao mesmo tempo, abrir `/` ou `/favicon.png`. Antes, o segundo pedido
    esperava; depois, responde na hora.
 3. **Sessões:** conferir vazamento com `SELECT COUNT(*) FROM v$session WHERE UPPER(username) = UPPER('MAZI_CONSULTA')`
-   (o usuário da aplicação, `DB_USER` no `.env`; na época do plano era `Otimiza`; já indicado no `CLAUDE.md`) antes/depois; com `min=1` e `timeout=300` o número deve baixar sozinho depois de alguns minutos ocioso.
+   (o usuário da aplicação, `DB_USER` no `.env`; na época do plano era `Otimiza`; já indicado no [`CLAUDE.md`](../CLAUDE.md)) antes/depois; com `min=1` e `timeout=300` o número deve baixar sozinho depois de alguns minutos ocioso.
 4. **Queda simulada:** matar o processo `python` (ou usar `nssm stop` seguido de kill) e verificar que o serviço/watchdog o traz de volta em ~1 minuto.
 5. **Timeout:** executar uma consulta propositalmente longa e verificar que o erro chega dentro do `call_timeout` em vez de pendurar.
 
@@ -310,14 +339,14 @@ As fases 1 e 2 juntas atacam a causa provável; a 4 garante que, mesmo se aparec
 
 ### 6.1 O que foi alterado
 
-**`oracle_server.py`** (na época, arquivo único; hoje a infraestrutura abaixo continua em `oracle_server.py`
-e as rotas ficam em `main.py`)
+**`oracle_server.py`** (na época, arquivo único; hoje a infraestrutura abaixo continua em [`oracle_server.py`](../oracle_server.py)
+e as rotas ficam em [`backend/main.py`](../backend/main.py))
 
 - **Fase 2 — rotas fora do event loop.** As 38 rotas (histórico, 2026-09-30) passaram de `async def` para
   `def` (incluindo a `listar_empresas`, que então estava comentada e hoje está ativa). O `rota_api` virou
   wrapper síncrono (hoje em `oracle_server.py`). Continuam `async` só o `lifespan` e o middleware
-  `_log_requisicoes` (em `oracle_server.py`) e o handler de 404 (em `main.py`), que precisam ser. Nenhuma
-  rota usava `await`, então não houve caso especial. Estado atual: todas as rotas de `main.py` e as de
+  `_log_requisicoes` (em `oracle_server.py`) e o handler de 404 (`pagina_404_personalizada`, em `backend/main.py`), que precisam ser. Nenhuma
+  rota usava `await`, então não houve caso especial. Estado atual: todas as rotas de `backend/main.py` e as de
   `oracle_server.py` (`/api/health`, `/api/etiqueta-pcp/item`, `/api/etiqueta-comercial/item`) são `def`.
 - **Fase 1 — pool endurecido.** Parâmetros novos, todos configuráveis pelo `.env` (default entre
   parênteses): `DB_POOL_MIN` (1), `DB_POOL_MAX` (20), `DB_POOL_WAIT_TIMEOUT_MS` (30000),
@@ -332,24 +361,24 @@ e as rotas ficam em `main.py`)
   `{"ok": true, "oracle_ms", "pool": {"abertas", "em_uso", "max"}, "hora"}`, ou 503 e
   `{"ok": false, "erro", "pool"}` se o banco não responder.
 
-**Scripts novos em `servico/`** (fase 4)
+**Scripts novos em [`servico/`](../servico/)** (fase 4)
 
-- `instalar_servico.bat` instala o serviço `GerenciadorMazi` via NSSM (`AppParameters oracle_server.py`;
-  a pasta do projeto é `%~dp0..`, e o `nssm.exe` vem da pasta `servico\nssm-2.24\win64\`, já no repositório):
+- [`instalar_servico.bat`](../servico/instalar_servico.bat) instala o serviço `GerenciadorMazi` via NSSM (`AppParameters oracle_server.py`;
+  a pasta do projeto é `%~dp0..`, e o `nssm.exe` vem da pasta `servico\nssm-2.24\win64\`, que na época estava no repositório — ver a nota na seção 6.3):
   - início automático no boot;
   - reinício 5 s depois de qualquer saída do processo, mais a recuperação do próprio Windows (`sc failure`);
   - parada por Ctrl+C, para o uvicorn fechar o pool com calma;
   - `PYTHONUNBUFFERED=1`;
   - stdout/stderr em `logs/servico-*.log`, girando a cada 10 MB (inclusive com o serviço rodando, `AppRotateOnline`);
   - desliga suspensão, hibernação e desligamento de disco na tomada (`powercfg`).
-- `watchdog.ps1` chama `/api/health` (timeout de 15 s) e reinicia o serviço depois de 3 falhas seguidas
+- [`watchdog.ps1`](../servico/watchdog.ps1) chama `/api/health` (timeout de 15 s) e reinicia o serviço depois de 3 falhas seguidas
   (~3 min). O histórico vai para `logs/watchdog.log` (últimas 2000 linhas, aparado quando passa de ~300 KB).
-- `registrar_watchdog.bat` registra o watchdog no Agendador de Tarefas (tarefa `GerenciadorMazi Watchdog`),
+- [`registrar_watchdog.bat`](../servico/registrar_watchdog.bat) registra o watchdog no Agendador de Tarefas (tarefa `GerenciadorMazi Watchdog`),
   a cada 1 min, como `SYSTEM`.
-- `reparar_caminhos.bat` (novo desde a escrita deste plano, ver 6.5).
+- [`reparar_caminhos.bat`](../servico/reparar_caminhos.bat) (novo desde a escrita deste plano, ver 6.5).
 
-**Documentação:** `CLAUDE.md` (Comandos, Pool de conexões, novas seções "Rotas síncronas" e
-`/api/health`, lista de documentos; hoje também descreve o serviço NSSM e o watchdog), a skill `.claude/skills/novo-endpoint/SKILL.md` (exemplo e
+**Documentação:** [`CLAUDE.md`](../CLAUDE.md) (Comandos, Pool de conexões, novas seções "Rotas síncronas" e
+`/api/health`, lista de documentos; hoje também descreve o serviço NSSM e o watchdog), a skill [`.claude/skills/novo-endpoint/SKILL.md`](../.claude/skills/novo-endpoint/SKILL.md) (exemplo e
 regra agora usam `def`).
 
 ### 6.2 Onde a implementação difere da proposta (seções 2.1 a 2.3)
@@ -381,6 +410,12 @@ regra agora usam `def`).
    `servico\instalar_servico.bat` (hoje o NSSM 2.24 já está em `servico\nssm-2.24\` e o `.bat` aponta para
    ele; só o `PYTHON` precisa conferir). O caminho do Python veio do traceback do `erros.log`
    (`C:\Users\pcp2\AppData\Local\Python\pythoncore-3.14-64\python.exe`).
+
+   > **Nota (2026-12-09):** a pasta `servico/nssm-2.24/` saiu do repositório no commit `8ea4089` (2026-11-27) e
+   > existe só na **máquina de produção**, onde o serviço roda; `instalar_servico.bat` e `reparar_caminhos.bat`
+   > continuam apontando para `%~dp0nssm-2.24\win64\nssm.exe`. A máquina de desenvolvimento não tem o NSSM nem o
+   > serviço instalado: lá o servidor roda com `python oracle_server.py`. Numa instalação nova de produção, copie
+   > o NSSM 2.24 para essa pasta.
 6. Feche o servidor manual e rode `servico\instalar_servico.bat` como Administrador. Depois rode
    `servico\registrar_watchdog.bat`, também como Administrador.
 7. O serviço roda como `LocalSystem`. Se ele não subir por falta de acesso ao Python, ao Instant
@@ -410,16 +445,36 @@ em modo thick), a suíte `pytest` e os scripts `.bat`/`.ps1`, que não foram exe
 
 ### 6.5 Mudanças posteriores nos scripts (até 2026-10-29)
 
-- **`servico/reparar_caminhos.bat`** (novo): reaponta o serviço e o watchdog para a pasta onde o próprio
+- **[`servico/reparar_caminhos.bat`](../servico/reparar_caminhos.bat)** (novo): reaponta o serviço e o watchdog para a pasta onde o próprio
   arquivo está, para usar depois de mover/copiar a pasta do projeto (o Windows grava o caminho do
   `nssm.exe` no serviço e o NSSM grava a pasta de trabalho e os logs). Faz `sc config ... binPath=`,
   refaz `AppDirectory`/`AppStdout`/`AppStderr`/`Start`, recria a tarefa `GerenciadorMazi Watchdog` e
   reinicia o serviço. Rodar como Administrador. O `instalar_servico.bat` também deriva a pasta de
   `%~dp0..`, em vez de um caminho fixo como na proposta da seção 2.3.
-- **`servico/watchdog.ps1`** ficou mais completo que o rascunho da seção 2.3: lê `SERVER_PORT` do `.env`
+- **[`servico/watchdog.ps1`](../servico/watchdog.ps1)** ficou mais completo que o rascunho da seção 2.3: lê `SERVER_PORT` do `.env`
   (fallback 8000) e usa `127.0.0.1`; só considera falha depois de `Invoke-RestMethod` com timeout de 15 s;
   registra "lento" (> 5 s), heartbeat de hora em hora, aviso de serviço parado/inexistente (no primeiro
   minuto e a cada 30 min, sem subir serviço parado) e "servico voltou a Running"; usa
   `Restart-Service -Force`. Marcadores em `logs/watchdog.falhas` e `logs/watchdog.parado`.
 - O `/api/health` atual (em `oracle_server.py`, região "Health check") bate com a seção 6.1: 200 com
   `ok`, `oracle_ms`, `pool` (`abertas`, `em_uso`, `max`) e `hora`; 503 com `ok: false`, `erro` e `pool`.
+
+### 6.6 Estado em 2026-12-09
+
+Conferido só por leitura do código (nada rodado contra o Oracle nem no serviço):
+
+- **Pool, `call_timeout` e `/api/health`** batem com a seção 6.1: mesmas variáveis `DB_POOL_*`, `DB_EXPIRE_TIME_MIN`
+  e `DB_CALL_TIMEOUT_MS`, com os mesmos defaults; `_build_dsn()` põe `(EXPIRE_TIME=…)(TRANSPORT_CONNECT_TIMEOUT=10)` no
+  descritor; o `/api/health` devolve o que está em 6.1 e 6.5.
+- **Pastas:** o `main.py` está em [`backend/main.py`](../backend/main.py) desde 2026-12-07; o bloco `__main__` do
+  `oracle_server.py` põe `backend/` no `sys.path` antes do `import main`. O serviço continua chamando `oracle_server.py`
+  (`AppParameters oracle_server.py`, pasta `%~dp0..`), sem mudança nos scripts.
+- **Middleware que não estava neste plano, `performance_monitor`** (em `oracle_server.py`, logo depois do
+  `_log_requisicoes`): grava uma linha por requisição (menos `/api/health`) no logger `api.performance`, que escreve no
+  stderr — com o serviço, em `logs/servico-stderr.log`, girado a cada 10 MB pelo NSSM — e põe o cabeçalho
+  `X-Process-Time` na resposta.
+- O `oracle_server.py` também carrega o Inventário (região `Inventario`, pasta [`Inventario/`](../Inventario/)); se
+  falhar, só o inventário fica desativado e o servidor sobe.
+- `instalar_servico.bat` e `watchdog.ps1` ainda citam este documento pelo nome antigo
+  (`plano-estabilidade-servidor-24x7.md`) em comentários; hoje ele se chama `feat-plano-estabilidade-servidor-24x7.md`.
+- A fase 0 (suíte antes/depois) e a fase 5 (ADR) continuam sem verificação registrada.

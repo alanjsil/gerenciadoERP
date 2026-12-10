@@ -46,7 +46,7 @@ Pontos que não são opcionais:
 
 - **`def`, nunca `async def`** — o driver `oracledb` é síncrono; como `def` o FastAPI roda a rota no
   threadpool. Dentro de `async def` a consulta bloqueia o event loop e uma query lenta trava o
-  servidor inteiro para todo mundo (ver `Claude outputs/plano-estabilidade-servidor-24x7.md`). O
+  servidor inteiro para todo mundo (ver `Claude outputs/feat-plano-estabilidade-servidor-24x7.md`). O
   `@rota_api` também é síncrono e não funciona com rota `async`.
 
 - **`@rota_api`** logo abaixo de `@app.get(...)` — padroniza o tratamento de exceção (converte em
@@ -95,10 +95,10 @@ AS (...)`) que não depende do objeto compilado. Procure por `montar_ctes(` em
   árvore de componentes, reaproveite `_montar_estrutura_via_ep` (que chama a procedure
   `OTIMIZA.CLI_AUX_EP_PR` / GTT `OTIMIZA.CLI_AUX_EP_WK`) em vez de escrever uma nova BFS manual
   sobre `FOCCO3I.TCAD_EST_ITE` — essa BFS manual já existiu no repo e foi substituída de propósito
-  (ver `migracao-cli-aux-ep-pr-concluida.md`). Cada nó é identificado pela dupla `(item_id,
+  (ver `Claude outputs/feat-migracao-cli-aux-ep-pr-concluida.md`). Cada nó é identificado pela dupla `(item_id,
 tmasc_item_id)`.
 - **Relatório de "posição"** (soma de estoque/ordens/necessidade por item): se o que você está
-  construindo é mais um relatório desse tipo, releia `função_MPS_calculos.md` antes de rederivar a
+  construindo é mais um relatório desse tipo, releia `função-MPS-calculos.md` antes de rederivar a
   semântica de `MAZ_PLANEJAMENTO_PRODUCAO_VW` do zero — o `/api/ppcp/mps` já documenta como
   Estoque/Ordens/Necessidade são derivados dela por `tipo` (`ORD`, `PDC`, `PDV_LIB`/`PDV_BLQ`,
   `DEM`, `PV`, `NFS_MED3M`).

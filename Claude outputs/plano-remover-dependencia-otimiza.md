@@ -1,9 +1,36 @@
 # Plano — Gerenciador MAZI usando só FOCCO3I (sem objetos do OTIMIZA, sem criar nada no banco)
 
+Plano em 6 fases para o app ler **apenas** o schema `FOCCO3I`, sem depender de views, funções, procedures
+ou GTTs do schema OTIMIZA e sem criar objeto novo no banco. Fases 1, 2, 3, 4 e 6 concluídas; a 5
+(explosão de estrutura via `CLI_AUX_EP_PR`) foi ignorada por decisão e é a única dependência do OTIMIZA que sobra.
+
+**Última revisão:** 2026-12-09 — status de cada fase conferido contra `backend/main.py` (só `CLI_AUX_EP_PR`/`CLI_AUX_EP_WK` citam OTIMIZA fora de comentário), o `schema.sql` e os sinônimos do `MAZI_CONSULTA` no banco; caminhos e links atualizados para `backend/`/`web/`.
+
+## Índice
+
+- [Status das fases (2026-09-30)](#status-das-fases-2026-09-30)
+- [Contexto](#contexto)
+- [Inventário — o que é cada objeto e como substituir](#inventário--o-que-é-cada-objeto-e-como-substituir)
+- [Implementação, por fase (da menor para a maior dificuldade)](#implementação-por-fase-da-menor-para-a-maior-dificuldade)
+  - [Fase 1 — Views e sinônimos](#fase-1--views-e-sinônimos-itens-14--prefixos--concluída-em-2026-09-29)
+  - [Fase 2 — Saldo de estoque](#fase-2--saldo-de-estoque-item-5--concluída-em-2026-10-01)
+  - [Fase 3 — Situação da demanda](#fase-3--situação-da-demanda-item-6--concluída-em-2026-11-08)
+  - [Fase 4 — Perfil do item](#fase-4--perfil-do-item-item-7--concluída-em-2026-11-08)
+  - [Fase 5 — Estrutura](#fase-5--estrutura-item-8--ignorada-em-2026-10-01-sem-vantagem)
+  - [Fase 6 — Limpeza de permissões e documentação](#fase-6--limpeza-de-permissões-e-documentação--concluída-em-2026-11-08)
+- [Verificação](#verificação)
+
 Data do levantamento: 2026-09-23. Fonte: `ALL_SOURCE`/`ALL_VIEWS`/`DBMS_METADATA` lidos via MCP
-`oracle-local` + leitura de `oracle_server.py` (que, desde 2026-10-27, foi dividido: toda rota, consulta e
-CTE de negócio mora hoje em `main.py`; `oracle_server.py` ficou só com a infraestrutura — ver
-`plano-modularizar-oracle-server.md`).
+`oracle-local` (hoje registrado como `oracle`) + leitura de `oracle_server.py` (que, desde 2026-10-27, foi dividido: toda rota, consulta e
+CTE de negócio mora hoje em `main.py` — desde 2026-12-07, [`backend/main.py`](../backend/main.py); `oracle_server.py` ficou só com a infraestrutura, na raiz — ver
+[feat-plano-modularizar-oracle-server.md](feat-plano-modularizar-oracle-server.md)).
+
+Revisão de **2026-12-09**: `main.py` agora é `backend/main.py`. O `grep` do critério de pronto (ver
+[Verificação](#verificação)) em `backend/main.py` só acha `CLI_AUX_EP_PR`/`CLI_AUX_EP_WK` em
+`_montar_estrutura_via_ep` (Fase 5, ignorada) e comentários; `oracle_server.py` e os demais `backend/*.py` não citam
+OTIMIZA. No banco (`ALL_SYNONYMS`, lido via MCP), o `MAZI_CONSULTA` tem só 2 sinônimos, `CLI_AUX_EP_PR` e `CLI_AUX_EP_WK`,
+e o [schema.sql](<Outros Docs/schema.sql>) só concede em OTIMIZA esses dois (os usuários `MAZI_CONSULTA`/`MAZI_CONSUMO` usam o
+**tablespace** `OTIMIZA`, que não é objeto do schema).
 
 Auditoria/revisão: **2026-09-30** — cada fase foi conferida contra o código de então, e o estado
 dos grants/sinônimos foi lido do banco via MCP (`DBA_TAB_PRIVS`, `ALL_SYNONYMS`, `DBA_OBJECTS`).
@@ -14,7 +41,9 @@ CTE ou helper, passou a valer `main.py`, e os links de linha foram trocados por 
 trazem a data. O estado do banco (grants/sinônimos) **não** foi relido nesta revisão; os números de
 2026-09-30 abaixo são históricos.
 
-### Status das fases (2026-09-30)
+## Status das fases (2026-09-30)
+
+(O título guarda a data da primeira tabela; as linhas foram atualizadas até 2026-11-08 e reconferidas em 2026-12-09.)
 
 | Fase | Assunto                                                             | Status                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | ---- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -27,8 +56,11 @@ trazem a data. O estado do banco (grants/sinônimos) **não** foi relido nesta r
 
 ## Contexto
 
+> Texto de 2026-09-30 (antes das Fases 2–6). Em 2026-12-09 sobram só o grant e o sinônimo de
+> `CLI_AUX_EP_PR`/`CLI_AUX_EP_WK` (ver a revisão no topo).
+
 Hoje o usuário do app é o **`MAZI_CONSULTA`** (ver
-[Outros Docs/schema.sql](Outros%20Docs/schema.sql)) — é
+[Outros Docs/schema.sql](<Outros Docs/schema.sql>)) — é
 esse o `DB_USER` do `.env`. O nome `MAZI_APP`, usado na primeira versão deste plano, ficou só no
 histórico (commit `867d230`); o usuário atual veio dos commits `251eb96`/`987ad3c`. Ele só funciona
 porque recebe grant em objetos do schema OTIMIZA + sinônimos no próprio schema. Situação lida no
@@ -51,6 +83,11 @@ Ganho extra: o app deixa de **escrever** no banco. Hoje `CLI_PERFIL_PR` faz `INS
 SQL dinâmico concatenando `V_DESC` (parâmetro `descricao` da URL) — risco de SQL injection que
 some quando a lógica vier para o Python com bind.
 
+> **Nota (2026-12-09):** com a Fase 4 o `MAZI_CONSULTA` deixou de escrever. O app voltou a gravar no
+> ERP, mas por outro usuário e de propósito: Consumo de Componentes e Apontamento de Ordens usam o
+> `MAZI_CONSUMO` (pacotes oficiais do FOCCO3I; ver [`CLAUDE.md`](../CLAUDE.md) e
+> [funcao-apontamento-ordens.md](funcao-apontamento-ordens.md)). Isso não depende de objeto do OTIMIZA.
+
 ## Inventário — o que é cada objeto e como substituir
 
 | #   | Objeto OTIMIZA                                                                         | O que é de verdade                                                                                                                                                                    | Onde é usado                                                                                                                                                                     | Substituição                                                                                                                                                      | Dificuldade                  |
@@ -58,12 +95,12 @@ some quando a lógica vier para o Python com bind.
 | 1   | `CLI_IPDV_VW`                                                                          | view sobre `TPEDIDOS_VENDA`+`TITENS_PDV`+`TCLIENTES`+`CLI_ITENS_VW`+`TDIVISOES_VENDAS`+`TTIPOS_NF`+`TNATUREZAS_OPERACAO`+`TESTABELECIMENTOS`/`TCIDADES`/`TUFS`, `WHERE PV.TIPO='PDV'` | CTE de planejamento (`PDV_LIB`/`PDV_BLQ`)                                                                                                                                        | CTE enxuta só com as colunas usadas; **manter os INNER JOINs** (eles filtram linha)                                                                               | baixa — **feito (Fase 1)**   |
 | 2   | `CLI_IPDC_VW`                                                                          | view sobre `TPED_COMPRA`+`TPEDC_ITEM`+`TFORNECEDORES`+`CLI_ITENS_VW` (join por `ITES_ID`)                                                                                             | CTE de planejamento (`PDC`)                                                                                                                                                      | CTE enxuta                                                                                                                                                        | baixa — **feito (Fase 1)**   |
 | 3   | `CLI_INFS_VW`                                                                          | view sobre `TNFS_SAIDA`+`TCLIENTES`+`TITENS_NFS`+`TTIPOS_NF`+`CLI_ITENS_VW` (join por `ITCM_ID`)                                                                                      | CTE de planejamento (`NFS_MED3M`/`NFS_MES`)                                                                                                                                      | CTE enxuta                                                                                                                                                        | baixa — **feito (Fase 1)**   |
-| 4   | `CLI_CONF_ITENS_VW`                                                                    | view por máscara: `TMASC_ITEM` + 8 tabelas `TITENS_*_CONF` (INNER) + fallback no item-capa                                                                                            | `/api/ppcp/mps` (`ppcp_mps` em [main.py](../main.py), no `LEFT JOIN CLI_CONF_ITENS_VW`)                                                                                          | CTE `TMASC_ITEM` ⨝ `TITENS_PLAN_CONF` ⟕ `TITENS_PLANEJAMENTO` com os mesmos `COALESCE`                                                                            | baixa — **feito (Fase 1)**   |
-| 5   | `MAZ_RET_SLD_ESTQ_FC`                                                                  | função: soma `TESTQ.SLD_ATUAL` do último `ANO_MES` por item/almox/máscara, filtro `TALMOXARIFADOS.ESTOQUE_DISPONIVEL`                                                                 | 6 chamadas em 2026-09-30 (linhas 809, 852, 1032, 1292, 1294, 2664 do `oracle_server.py` de então) — **todas já viraram CTE** (Fase 2)                                            | subquery escalar sobre CTE `SLD_ESTQ` (lógica já replicada e validada em `/api/estoque/saldo`, `estoque_saldo` em [main.py](../main.py), região `Rotas: Estoque`) | média (performance)          |
-| 6   | `MAZ_RET_SIT_DEM_ORD_FC`                                                               | função: situação da demanda (0/1/3/ID da OF/−ID do roteiro)                                                                                                                           | 1 chamada, ramo `V_DEMANDA_ID` (`ppcp_ordem_demandas` em [main.py](../main.py), região `Rotas: PPCP`)                                                                            | portar para Python (pós-processamento das linhas)                                                                                                                 | média                        |
-| 7   | `CLI_PERFIL_PR` + GTT `CLI_PERFIL_WK`                                                  | procedure que monta o perfil do item de um plano de MRP                                                                                                                               | `/api/perfil-item/listar` (`perfil_item_listar`) e `/detalhe` (`perfil_item_detalhe`), em [main.py](../main.py), região `Rotas: Perfil do Item`                                  | 2 queries diretas em FOCCO3I (só o ramo `posicao=0` é usado)                                                                                                      | média                        |
-| 8   | `CLI_AUX_EP_PR` + GTT `CLI_AUX_EP_WK` (+ `CLI_SEL_FILHOS_FC`, `CLI_SEL_FILHOS_AUX_WK`) | explosão de estrutura; por baixo chama **`FOCCO3I.MAN_PLA_SELECIONA_FILHOS_ITEM`** (função nativa do ERP, 1 nível)                                                                    | `_montar_estrutura_via_ep` ([main.py](../main.py), região `Helpers de explosão de estrutura (BOM)`) → posição-estrutura, posição-itens (o plano-alvo foi removido em 2026-10-09) | recursão em Python chamando a função FOCCO3I direto num `SELECT ... FROM TABLE(...)`                                                                              | alta                         |
-| —   | sinônimos `TORDENS`, `TDEMANDAS`, `TPREV_VENDAS`                                       | tabelas FOCCO3I sem prefixo dentro de `MAZ_PLANEJAMENTO_PRODUCAO_VW_CTE`                                                                                                              | `MAZ_PLANEJAMENTO_PRODUCAO_VW_CTE` em [main.py](../main.py), região `CTEs de views (montar_ctes)`                                                                                | prefixar `FOCCO3I.`                                                                                                                                               | trivial — **feito (Fase 1)** |
+| 4   | `CLI_CONF_ITENS_VW`                                                                    | view por máscara: `TMASC_ITEM` + 8 tabelas `TITENS_*_CONF` (INNER) + fallback no item-capa                                                                                            | `/api/ppcp/mps` (`ppcp_mps` em [main.py](../backend/main.py), no `LEFT JOIN CLI_CONF_ITENS_VW`)                                                                                          | CTE `TMASC_ITEM` ⨝ `TITENS_PLAN_CONF` ⟕ `TITENS_PLANEJAMENTO` com os mesmos `COALESCE`                                                                            | baixa — **feito (Fase 1)**   |
+| 5   | `MAZ_RET_SLD_ESTQ_FC`                                                                  | função: soma `TESTQ.SLD_ATUAL` do último `ANO_MES` por item/almox/máscara, filtro `TALMOXARIFADOS.ESTOQUE_DISPONIVEL`                                                                 | 6 chamadas em 2026-09-30 (linhas 809, 852, 1032, 1292, 1294, 2664 do `oracle_server.py` de então) — **todas já viraram CTE** (Fase 2)                                            | subquery escalar sobre CTE `SLD_ESTQ` (lógica já replicada e validada em `/api/estoque/saldo`, `estoque_saldo` em [main.py](../backend/main.py), região `Rotas: Estoque`) | média (performance)          |
+| 6   | `MAZ_RET_SIT_DEM_ORD_FC`                                                               | função: situação da demanda (0/1/3/ID da OF/−ID do roteiro)                                                                                                                           | 1 chamada, ramo `V_DEMANDA_ID` (`ppcp_ordem_demandas` em [main.py](../backend/main.py), região `Rotas: PPCP`)                                                                            | portar para Python (pós-processamento das linhas)                                                                                                                 | média                        |
+| 7   | `CLI_PERFIL_PR` + GTT `CLI_PERFIL_WK`                                                  | procedure que monta o perfil do item de um plano de MRP                                                                                                                               | `/api/perfil-item/listar` (`perfil_item_listar`) e `/detalhe` (`perfil_item_detalhe`), em [main.py](../backend/main.py), região `Rotas: Perfil do Item`                                  | 2 queries diretas em FOCCO3I (só o ramo `posicao=0` é usado)                                                                                                      | média                        |
+| 8   | `CLI_AUX_EP_PR` + GTT `CLI_AUX_EP_WK` (+ `CLI_SEL_FILHOS_FC`, `CLI_SEL_FILHOS_AUX_WK`) | explosão de estrutura; por baixo chama **`FOCCO3I.MAN_PLA_SELECIONA_FILHOS_ITEM`** (função nativa do ERP, 1 nível)                                                                    | `_montar_estrutura_via_ep` ([main.py](../backend/main.py), região `Helpers de explosão de estrutura (BOM)`) → posição-estrutura, posição-itens (o plano-alvo foi removido em 2026-10-09) | recursão em Python chamando a função FOCCO3I direto num `SELECT ... FROM TABLE(...)`                                                                              | alta                         |
+| —   | sinônimos `TORDENS`, `TDEMANDAS`, `TPREV_VENDAS`                                       | tabelas FOCCO3I sem prefixo dentro de `MAZ_PLANEJAMENTO_PRODUCAO_VW_CTE`                                                                                                              | `MAZ_PLANEJAMENTO_PRODUCAO_VW_CTE` em [main.py](../backend/main.py), região `CTEs de views (montar_ctes)`                                                                                | prefixar `FOCCO3I.`                                                                                                                                               | trivial — **feito (Fase 1)** |
 
 Não usado e fica de fora: `CLI_MONTA_FILHOS_PDV_COM_PR` (só no ramo `posicao=1` do perfil, que o
 front nunca pede), `CLI_PED_COTACAO_FC`, `OTM_SPLIT`, `CLI_RET_PLANEJADOR_FC` (só serve ao filtro de
@@ -71,11 +108,11 @@ planejador, sempre `'0'` = todos) — nenhuma coluna que o app lê depende deles
 
 ## Implementação, por fase (da menor para a maior dificuldade)
 
-Antes de começar: `SNAPSHOT_PHASE=before pytest tests -q` (ver CLAUDE.md, seção Testes).
+Antes de começar: `SNAPSHOT_PHASE=before pytest tests -q` (ver [CLAUDE.md](../CLAUDE.md), seção Testes).
 
 ### Fase 1 — Views e sinônimos (itens 1–4 + prefixos) — **CONCLUÍDA em 2026-09-29**
 
-Feita como descrito abaixo (`montar_ctes` + `_CTES_VIEWS` em [main.py](../main.py), região
+Feita como descrito abaixo (`montar_ctes` + `_CTES_VIEWS` em [main.py](../backend/main.py), região
 `CTEs de views (montar_ctes)`; as strings de CTE são as constantes `CLI_ITENS_VW_CTE`,
 `CLI_IPDV_VW_CTE`, `CLI_IPDC_VW_CTE`, `CLI_INFS_VW_CTE`, `CLI_CONF_ITENS_VW_CTE` e
 `MAZ_PLANEJAMENTO_PRODUCAO_VW_CTE`). Motivo que antecipou a fase: o `MAZI_CONSULTA` não consegue receber `SELECT` nas 4 views (ORA-01720 — o
@@ -144,10 +181,17 @@ em `main.py`, com o comentário explicativo no topo da função).
 3. Medir tempo antes/depois de `/api/ppcp/mps` e das posições (a função é chamada por linha; a CTE
    deve empatar ou ganhar, mas conferir).
 
-### Fase 3 — Situação da demanda (item 6) — **CONCLUÍDA em 2026-11-08** (texto abaixo = plano original, mantido por histórico)
+### Fase 3 — Situação da demanda (item 6) — **CONCLUÍDA em 2026-11-08**
+
+(Texto abaixo = plano original, mantido por histórico.)
+
+> **Nota (2026-12-09):** além do ramo "por demanda" (`ppcp_ordem_demandas`), o ramo "por ORDEM" de
+> `MAZ_RET_SIT_DEM_ORD_FC` também foi portado para Python em 2026-11-27, em lote, para a Análise de
+> Ordens Abertas (`_sit_demanda_ordem` em [main.py](../backend/main.py), região `Rotas: PPCP`). Nenhum
+> dos dois chama a função do OTIMIZA; o nome só aparece em comentários.
 
 Só o ramo "por demanda" é usado. Portar para Python no endpoint `/api/ppcp/ordem-demandas`
-(`ppcp_ordem_demandas` em [main.py](../main.py); a chamada de `OTIMIZA.MAZ_RET_SIT_DEM_ORD_FC` está
+(`ppcp_ordem_demandas` em [main.py](../backend/main.py); a chamada de `OTIMIZA.MAZ_RET_SIT_DEM_ORD_FC` está
 no `SELECT` interno que calcula `IND` (`CASE WHEN D.FINAL = 0 AND D.QTDE_PENDENTE > 0`) e segue lá em
 2026-10-29):
 
@@ -159,10 +203,14 @@ no `SELECT` interno que calcula `IND` (`CASE WHEN D.FINAL = 0 AND D.QTDE_PENDENT
    `FINAL=1` (por `SEQ DESC`), se houver. `TP_ITEM` do filtro = o da própria demanda.
 4. A formatação da `MENSAGEM` (SQL atual) passa a ser feita sobre esse valor calculado.
 
-### Fase 4 — Perfil do item (item 7) — **CONCLUÍDA em 2026-11-08** (texto abaixo = plano original, mantido por histórico)
+### Fase 4 — Perfil do item (item 7) — **CONCLUÍDA em 2026-11-08**
+
+(Texto abaixo = plano original, mantido por histórico. Em 2026-12-09: `perfil_item_listar`/`perfil_item_detalhe`
+usam as CTEs `PRF_ITENS`, `PRF_EVT_KEYS`, `PRF_IT`, `PRF_EVT` e `PRF_WK` de `_CTES_VIEWS`, sem `SYS_CONTEXT` nem
+`conn.commit()`; o `schema.sql` já concede `SELECT` em `TMRP_PAR_ITENS`, `TCONFIG_ITENS`, `TVARIAVEIS` e `TPERFIL_ITENS`.)
 
 Estado hoje (reconferido em 2026-10-29): `CLI_PERFIL_PR` é chamada em `perfil_item_listar` e
-`perfil_item_detalhe` ([main.py](../main.py), região `Rotas: Perfil do Item`), a GTT `CLI_PERFIL_WK` é
+`perfil_item_detalhe` ([main.py](../backend/main.py), região `Rotas: Perfil do Item`), a GTT `CLI_PERFIL_WK` é
 lida 6 vezes (1 no listar, 5 no detalhe), e os 2 `SYS_CONTEXT('USERENV','SESSIONID')` + 2
 `conn.commit()` continuam no lugar. **Pré-requisito de banco**: em 2026-09-30 o `MAZI_CONSULTA`
 **não** tinha `SELECT` em `FOCCO3I.TMRP_PAR_ITENS`, `FOCCO3I.TCONFIG_ITENS` nem `FOCCO3I.TVARIAVEIS`
@@ -170,7 +218,7 @@ lida 6 vezes (1 no listar, 5 no detalhe), e os 2 `SYS_CONTEXT('USERENV','SESSION
 `schema.sql` já concede `SELECT` em `TCONFIG_ITENS` (veio com a regra de máscara
 do vínculo, 2026-10-22); `TMRP_PAR_ITENS` e `TVARIAVEIS` continuam sem grant no script.
 
-O front ([relatorios.js](../public/js/janelas/relatorios.js), relatório "Perfil do Item (por Plano)" e modal de detalhe) nunca manda `posicao`, então
+O front ([relatorios.js](../web/gerenciador/js/janelas/relatorios.js), relatório "Perfil do Item (por Plano)" e modal de detalhe) nunca manda `posicao`, então
 sempre roda o ramo `posicao=0` ("do cálculo"). Reescrever `/api/perfil-item/listar` e `/detalhe` sem
 procedure/GTT:
 
@@ -211,7 +259,7 @@ retorno `(adjacencia, no_para_cod)`:
    fantasma = `TP_ESTRUTURA='F'` → não cria aresta (mesma regra de hoje).
    Cada nó é expandido uma vez só (memo), igual ao `REGS=0` do PL/SQL.
 2. `COD_ITEM` por lote: `TITENS_EMPR`→`TITENS` para todos os `ITEMPR_ID` visitados.
-3. Os chamadores (`ppcp_posicao_estrutura` e `ppcp_posicao_itens` em [main.py](../main.py); o terceiro,
+3. Os chamadores (`ppcp_posicao_estrutura` e `ppcp_posicao_itens` em [main.py](../backend/main.py); o terceiro,
    `/api/plano-alvo/dados`, foi removido junto com o Plano-Alvo em 2026-10-09) não mudam; some a
    restrição "a GTT é truncada a cada chamada" (comentário hoje em `ppcp_posicao_itens`, acima do
    loop que explode cada raiz; o comentário do plano-alvo não existe mais).
@@ -229,13 +277,17 @@ retorno `(adjacencia, no_para_cod)`:
   `MAZI_CONSULTA` só tem `EXECUTE` em `FOCCO3I.TP_DB_TAB_FILHOS` — o grant ainda não foi feito (o
   script `schema.sql` de 2026-10-29 também só concede o `TP_DB_TAB_FILHOS`).
   Se nem isso for aceitável, plano B: voltar à BFS sobre `FOCCO3I.TCAD_EST_ITE` (motor antigo,
-  ver `migracao-cli-aux-ep-pr-concluida.md`), aceitando perder a resolução de máscara nos filhos
+  ver [feat-migracao-cli-aux-ep-pr-concluida.md](feat-migracao-cli-aux-ep-pr-concluida.md)), aceitando perder a resolução de máscara nos filhos
   configuráveis.
 
-### Fase 6 — Limpeza de permissões e documentação — **CONCLUÍDA em 2026-11-08** (texto abaixo = plano original, mantido por histórico)
+### Fase 6 — Limpeza de permissões e documentação — **CONCLUÍDA em 2026-11-08**
+
+(Texto abaixo = plano original, mantido por histórico. Em 2026-12-09 o `schema.sql` tem 297 linhas e, em OTIMIZA,
+só `SELECT ON OTIMIZA.CLI_AUX_EP_WK` e `EXECUTE ON OTIMIZA.CLI_AUX_EP_PR`; o banco tem só os 2 sinônimos
+correspondentes no `MAZI_CONSULTA`.)
 
 Não existe nenhum script novo de grants no repositório: o único `.sql` é
-[Outros Docs/schema.sql](Outros%20Docs/schema.sql) (79
+[Outros Docs/schema.sql](<Outros Docs/schema.sql>) (79
 linhas em 2026-10-29, sem numeração de seções — os grants em OTIMIZA estão nas linhas 73-79: 7 grants,
 os 6 do Contexto mais `SELECT ON OTIMIZA.CLI_INFS_VW`, resíduo que a Fase 1 tornou desnecessário; **o
 script não tem mais nenhum `CREATE SYNONYM`**, ao contrário de 2026-09-30, quando os tinha nas linhas
@@ -255,13 +307,13 @@ criados fora dele; esses 6 já **não são usados por nenhuma query** desde a Fa
      `GRANT EXECUTE ON FOCCO3I.MAN_PLA_SELECIONA_FILHOS_ITEM` (Fase 5) — nenhum existe hoje. As
      `TITENS_*_CONF` não são mais necessárias: a Fase 1 ficou com a CTE simplificada.
 2. Documentação — o que já foi e o que falta:
-   - `CLAUDE.md`: já documenta `montar_ctes`/`_CTES_VIEWS`/ORA-01720 (feito junto com a Fase 1) e
+   - [`CLAUDE.md`](../CLAUDE.md): já documenta `montar_ctes`/`_CTES_VIEWS`/ORA-01720 (feito junto com a Fase 1) e
      o saldo via CTEs `SLD_ESTQ*` (Fase 2); a seção BOM/`CLI_AUX_EP_PR` continua correta e só mudaria
      se a Fase 5 fosse feita.
-   - `.claude/skills/novo-endpoint/SKILL.md`: já orienta a usar `montar_ctes(sql)`, a registrar
+   - [`.claude/skills/novo-endpoint/SKILL.md`](../.claude/skills/novo-endpoint/SKILL.md): já orienta a usar `montar_ctes(sql)`, a registrar
      view nova em `_CTES_VIEWS` e, desde a Fase 2, a usar as CTEs `SLD_ESTQ*` em vez de
      `OTIMIZA.MAZ_RET_SLD_ESTQ_FC` (conferido em 2026-10-29).
-   - `migracao-cli-aux-ep-pr-concluida.md`: não muda, porque a Fase 5 foi ignorada.
+   - [feat-migracao-cli-aux-ep-pr-concluida.md](feat-migracao-cli-aux-ep-pr-concluida.md) (antes `migracao-cli-aux-ep-pr-concluida.md`): não muda, porque a Fase 5 foi ignorada.
 
 ## Verificação
 
@@ -272,8 +324,9 @@ criados fora dele; esses 6 já **não são usados por nenhuma query** desde a Fa
   × subquery para ~200 itens aleatórios; `CLI_AUX_EP_WK` × adjacência nova para as raízes de teste.
 - `SNAPSHOT_PHASE=after pytest tests -q` e comparar `tests/__snapshots__/before` × `after`
   (formato idêntico).
-- Critério de pronto: `grep -nE "OTIMIZA\.|CLI_AUX_EP|CLI_PERFIL|CLI_IP[DC][VC]_VW|CLI_INFS_VW|CLI_CONF_ITENS_VW|MAZ_RET_S" main.py` (os nomes `CLI_*_VW` aparecem como CTE em `_CTES_VIEWS`, o que é esperado)
-  só acha comentários (hoje ainda acha as pendências reais das Fases 3, 4 e 5). Depois do REVOKE, suíte inteira verde com o `.env` apontando para `MAZI_CONSULTA`
+- Critério de pronto: `grep -nE "OTIMIZA\.|CLI_AUX_EP|CLI_PERFIL|CLI_IP[DC][VC]_VW|CLI_INFS_VW|CLI_CONF_ITENS_VW|MAZ_RET_S" backend/main.py` (os nomes `CLI_*_VW` aparecem como CTE em `_CTES_VIEWS`, o que é esperado)
+  só acha comentários (no plano original, ainda achava as pendências reais das Fases 3, 4 e 5; em 2026-12-09 acha só
+  comentários e as duas chamadas `CLI_AUX_EP_PR`/`CLI_AUX_EP_WK` de `_montar_estrutura_via_ep`, da Fase 5 ignorada). Depois do REVOKE, suíte inteira verde com o `.env` apontando para `MAZI_CONSULTA`
   (que já é o `DB_USER` em uso desde a Fase 1).
 - Conferir que nada mais grava: `OTIMIZA.OTM_MENSAGEM` sem linha nova depois de abrir o Perfil do Item.
 - Sessões Oracle abertas (`v$session`) iguais antes/depois de forçar erros nos endpoints alterados.

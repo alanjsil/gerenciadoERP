@@ -1,5 +1,36 @@
 # SDD — App de Contagem de Inventário
 
+Especificação do inventário com contagem cega: app Android de contagem (`apk-contagem/`), painel do responsável em `/inventario`
+(pasta [`Inventario/`](../Inventario/)), tabelas/views `MAZI_CONSUMO.INV_*` e ajustes no Focco. Registra requisitos, regras de negócio,
+modelo de dados e o que ainda está em aberto.
+
+**Última revisão:** 2026-12-09 — rotas, variáveis de ambiente, abas do painel, tabelas Oracle e SQLite do APK conferidas contra o código; corrigidos nomes de colunas do SQLite e a paleta do APK (`Cor`); histórico proposto (6.7) ajustado à decisão de 2026-12-09 (sem senha do responsável, autorização pela permissão do portal no IIS, rotas em `/inventario/api/*`); menções ao `migration.sql` (aplicado e removido) retiradas; links padronizados.
+
+## Índice
+
+- [1. Contexto](#1-contexto)
+- [2. Objetivos](#2-objetivos)
+- [3. Escopo](#3-escopo)
+- [4. Premissas e restrições](#4-premissas-e-restrições)
+- [5. Atores](#5-atores)
+- [6. Requisitos funcionais](#6-requisitos-funcionais)
+  - [6.1 Identificação da sessão](#61-identificação-da-sessão)
+  - [6.2 Lançamento](#62-lançamento)
+  - [6.3 Funcionamento offline e sincronização](#63-funcionamento-offline-e-sincronização)
+  - [6.4 Carga da base](#64-carga-da-base)
+  - [6.5 Painel do responsável (`/inventario`)](#65-painel-do-responsável-inventario)
+  - [6.6 Conferência (responsável)](#66-conferência-responsável)
+  - [6.7 Histórico de inventários (proposto)](#67-histórico-de-inventários-v05-proposto-ainda-não-implementado)
+- [7. Regras de negócio](#7-regras-de-negócio)
+- [8. Arquitetura](#8-arquitetura)
+- [9. Modelo de dados](#9-modelo-de-dados)
+- [10. Fluxo de telas](#10-fluxo-de-telas)
+- [11. Requisitos não funcionais](#11-requisitos-não-funcionais)
+- [12. Calendário operacional](#12-calendário-operacional)
+- [13. Riscos e mitigação](#13-riscos-e-mitigação)
+- [14. Critérios de aceite](#14-critérios-de-aceite)
+- [15. Pendências para definir](#15-pendências-para-definir)
+
 | Campo       | Valor                                                                                                        |
 | ----------- | ------------------------------------------------------------------------------------------------------------ |
 | Versão      | 0.6 (versão única em `Inventario/`, acesso pelo portal, ajustes no Focco; histórico de inventários proposto) |
@@ -109,19 +140,19 @@ A empresa fará inventário geral (duas empresas, todos os depósitos) nos dias 
 - **RF21** Exportar o resultado para lançamento no ERP: **.xlsx por empresa** (`GET /inventario/api/exportar?empresa=` devolve a lista completa e o navegador monta o arquivo com `xlsx-simples.js`), com uma aba por depósito (ordem numérica) e uma aba **Resumo**, todos os itens sem limite, coluna **Status** (CERTO, ERRADO, AGUARDA 3A, NAO CONTADO, NAO CADASTRADO, SEM SALDO ERP) com cores, formatos numéricos e de R$, sem linhas de grade e com borda fina. **Item não contado sai com quantidade final 0** (diferença = −saldo); item aguardando a 3ª sai sem quantidade final; item sem saldo e sem contagem fica fora. Também há CSV (`;`, UTF-8 com BOM) das diferenças contra o ERP, respeitando os filtros.
 - **RF23** **Aceite manual:** o responsável pode fechar uma divergência 1ª × 2ª informando a quantidade final e um motivo, sem fazer a 3ª contagem (`POST /inventario/api/aceite`; 404 se o item não tem contagem, 409 se 1ª = 2ª). É reversível (`/inventario/api/aceite/desfazer`, o item volta a "Aguarda 3ª"). O item aceito entra nas Diferenças contra o ERP e a tela tem o botão **Só pendentes**. **[DEFINIDO]**
 
-- **RF28** **Ajustes no Focco** (aba do painel, nível `editar`; `Inventario/inventario_ajustes.py`; detalhes, achados e riscos em `funcao-inventario-ajustes.md`). Por item + máscara, compara a quantidade final com o saldo congelado de cada almoxarifado: (1) sobra num almoxarifado cobre a falta de outro por **transferência** (tipo 112, como a FEST0106); (2) falta restante puxa do almoxarifado **reserva** (900 na empresa 1, 100 na 3); (3) falta que ainda sobrar vira **acerto para mais** (tipo 133, FEST0107); (4) sobra restante é transferida para a reserva (empresa 5, sem reserva, só lista). **Nunca há acerto para menos** e almoxarifado de terceiros nunca entra. Item aguardando 3ª fica bloqueado; não contados só entram se o responsável marcar a opção. A gravação pede usuário e senha do banco (FOCCO3I) digitados na tela, faz um commit por item e registra histórico em `.jsonl`. **[DEFINIDO]** pelo PCP em 08/12/2026; **ainda não rodou em produção** (homologação F3ITES) e tem riscos abertos, ver o documento citado (histórico só gravado ao fim do lote, credencial no corpo da requisição).
+- **RF28** **Ajustes no Focco** (aba do painel, nível `editar`; [`Inventario/inventario_ajustes.py`](../Inventario/inventario_ajustes.py); detalhes, achados e riscos em [funcao-inventario-ajustes](funcao-inventario-ajustes.md)). Por item + máscara, compara a quantidade final com o saldo congelado de cada almoxarifado: (1) sobra num almoxarifado cobre a falta de outro por **transferência** (tipo 112, como a FEST0106); (2) falta restante puxa do almoxarifado **reserva** (900 na empresa 1, 100 na 3); (3) falta que ainda sobrar vira **acerto para mais** (tipo 133, FEST0107); (4) sobra restante é transferida para a reserva (empresa 5, sem reserva, só lista). **Nunca há acerto para menos** e almoxarifado de terceiros nunca entra. Item aguardando 3ª fica bloqueado; não contados só entram se o responsável marcar a opção. A gravação pede usuário e senha do banco (FOCCO3I) digitados na tela, faz um commit por item e registra histórico em `.jsonl`. **[DEFINIDO]** pelo PCP em 08/12/2026; **ainda não rodou em produção** (homologação F3ITES) e tem riscos abertos, ver o documento citado (histórico só gravado ao fim do lote, credencial no corpo da requisição).
 
 ### 6.7 Histórico de inventários (v0.5, **[PROPOSTO]**, ainda não implementado)
 
 Motivação: hoje as tabelas `INV_CONTAGEM`, `INV_SALDO`, `INV_ACEITE` e as views `VW_INV_*` não guardam a que inventário cada linha pertence; assumem **um único inventário em andamento**. Para começar o próximo é preciso limpar tudo, e o resultado do anterior se perde. Cada inventário pode durar vários dias (o de 12/2026, por exemplo, vai de 19 a 23), então o histórico precisa de **referência** e de **período**.
 
-- **RF24** Botão **Encerrar inventário** no painel (senha do responsável, com confirmação), que **fotografa** o resultado final na tabela `INV_HISTORICO` e guarda a cópia do `.xlsx` exportado. Gravação numa só transação; a limpeza das tabelas de trabalho é um passo **separado e opcional**.
+- **RF24** Botão **Encerrar inventário** no painel (liberado pela permissão do portal no IIS, sistema `pcp-inventario`, nível `editar`; sem senha do responsável; com confirmação), que **fotografa** o resultado final na tabela `INV_HISTORICO` e guarda a cópia do `.xlsx` exportado. Gravação numa só transação; a limpeza das tabelas de trabalho é um passo **separado e opcional**.
 - **RF25** Cada fechamento registra: `ID_INVENTARIO`, `REFERENCIA` (ex.: `2026-12`), `DT_INICIO` e `DT_FIM` (sugeridas pela primeira e pela última contagem, ajustáveis pelo responsável), `COD_EMPRESA`, `ENCERRADO_POR`, `DT_ENCERRAMENTO`. Uma referência por empresa não se repete.
 - **RF26** Uma linha por empresa + depósito + item + máscara, com as mesmas colunas da exportação (a origem é `VW_INV_ERP`): saldo do ERP, 1ª, 2ª e 3ª contagem, quantidade final, diferença em quantidade, custo, valor do ERP, diferença em R$, situação e motivo do aceite. O custo e o saldo ficam **congelados na data do fechamento**: o histórico não muda se o ERP mudar depois.
 - **RF27** Tela de histórico no painel: lista de inventários (referência, período, acurácia por itens e por valor, total de diferença em R$) e consulta por referência, empresa e depósito. Permite comparar inventários (valor de divergência, itens que divergem sempre).
 - **RN11** Inventário encerrado é **somente leitura**; não se edita nem reabre. Correção, se houver, entra como novo registro justificado.
 
-Esboço do modelo (a fonte única continuará sendo o `schema.sql`; quando implementado, entra também em `migration.sql`):
+Esboço do modelo (a fonte única é o [`schema.sql`](<Outros Docs/schema.sql>)):
 
 ```sql
 CREATE TABLE MAZI_CONSUMO.INV_FECHAMENTO (
@@ -144,11 +175,12 @@ CREATE TABLE MAZI_CONSUMO.INV_HISTORICO (
 );
 ```
 
-Rotas previstas (senha do responsável): `POST /api/inventario/encerrar` (`{referencia, dtInicio, dtFim}`), `GET /api/inventario/historico` e `GET /api/inventario/historico/{id}`. O `.xlsx` da cópia fica em `data/inventario/<referencia>/`.
+Rotas previstas, no prefixo do painel e com a sessão do portal (decidido em 2026-12-09: **sem senha do responsável**, a autorização vem da permissão do portal no IIS): `POST /inventario/api/encerrar` (`{referencia, dtInicio, dtFim}`, nível `editar`), `GET /inventario/api/historico` e `GET /inventario/api/historico/{id}` (nível `ver`). `/api/inventario/*` continua só para o app de contagem. A pasta da cópia do `.xlsx` fica fora de `data/`, numa variável de ambiente como a `INV_AJUSTES_ARQ` dos ajustes (nome a definir na implementação).
+
 
 **Alternativa descartada por ora:** coluna `ID_INVENTARIO` em todas as tabelas, com as views filtrando o inventário ativo. Não precisa copiar dados, mas mexe em schema, views, rotas, painel e APK (o app teria que saber qual inventário está aberto); só vale se dois inventários rodarem ao mesmo tempo.
 
-Cuidados: antes do primeiro fechamento limpar os dados de teste de `INV_CONTAGEM` e aplicar `migration.sql` em produção; o fechamento é gravação grande, então pede confirmação.
+Cuidados: antes do primeiro fechamento limpar os dados de teste de `INV_CONTAGEM` e criar as tabelas novas do `schema.sql` em produção; o fechamento é gravação grande, então pede confirmação.
 
 ## 7. Regras de negócio
 
@@ -181,9 +213,9 @@ Cuidados: antes do primeiro fechamento limpar os dados de teste de `INV_CONTAGEM
 
 - Os celulares **não** recebem saldo do ERP.
 - Os celulares **não** executam regra de comparação; ela fica nas views do Oracle.
-- Tecnologia do APK: **Kotlin nativo, projeto novo e separado do MAZI Baixa** (reaproveitando `Paleta`/`Ui`), minSdk 29 (Android 10+). **[DEFINIDO]**
-- Camada de comunicação: o app fala HTTP com o Gerenciador MAZI (FastAPI). O código mora na pasta **`Inventario/`** (`inventario_rotas.py`, `inventario_ajustes.py`, `paginas/`), que o `oracle_server.py` carrega (`INV_PASTA` no `.env` ou `<raiz>/Inventario`); o `main.py` não o registra e nada nele importa `main`/`oracle_server`. A gravação das tabelas `INV_*` usa o usuário `MAZI_CONSUMO` (`DB_CONSUMO_*` ou `INV_DB_*`; sem eles a gravação responde 503); a leitura usa um usuário só-leitura (`INV_LEITURA_*`, fallback `METAS_DB_*`). Sem acesso direto do celular ao Oracle. O app usa só `/api/inventario/*` com a chave opcional `INVENTARIO_CHAVE` (header `X-Inventario-Chave`); o painel usa a sessão do portal (RF22). A `INVENTARIO_SENHA` não existe mais. Instalação: `Inventario/LEIA-ME.txt`. **[DEFINIDO]**
-- Tabelas e views no schema do `MAZI_CONSUMO` (exige `QUOTA` e `CREATE TABLE/VIEW`; ver `Claude outputs/Outros Docs/schema.sql`, seção Inventário; `migration.sql` leva bancos já existentes ao estado atual). **[DEFINIDO]**
+- Tecnologia do APK: **Kotlin nativo, projeto novo e separado do MAZI Baixa** (`apk-contagem/`, pacote `br.com.getsu.contagem`; telas montadas em código como no Baixa, com paleta própria `Cor` em `Ui.kt` usando os mesmos hex do `Paleta` do MAZI Baixa), minSdk 29 (Android 10+). **[DEFINIDO]**
+- Camada de comunicação: o app fala HTTP com o Gerenciador MAZI (FastAPI). O código mora na pasta **[`Inventario/`](../Inventario/)** ([`inventario_rotas.py`](../Inventario/inventario_rotas.py), [`inventario_ajustes.py`](../Inventario/inventario_ajustes.py), `paginas/`), que o [`oracle_server.py`](../oracle_server.py) carrega (`INV_PASTA` no `.env` ou `<raiz>/Inventario`); o `main.py` não o registra e nada nele importa `main`/`oracle_server`. A gravação das tabelas `INV_*` usa o usuário `MAZI_CONSUMO` (`DB_CONSUMO_*` ou `INV_DB_*`; sem eles a gravação responde 503); a leitura usa um usuário só-leitura (`INV_LEITURA_*`, fallback `METAS_DB_*`). Sem acesso direto do celular ao Oracle. O app usa só `/api/inventario/*` com a chave opcional `INVENTARIO_CHAVE` (header `X-Inventario-Chave`); o painel usa a sessão do portal (RF22). A `INVENTARIO_SENHA` não existe mais. Instalação: [`Inventario/LEIA-ME.txt`](../Inventario/LEIA-ME.txt). **[DEFINIDO]**
+- Tabelas e views no schema do `MAZI_CONSUMO` (exige `QUOTA` e `CREATE TABLE/VIEW`; ver [`Claude outputs/Outros Docs/schema.sql`](<Outros Docs/schema.sql>), seção "App de Contagem de Inventario"). **[DEFINIDO]**
 - Rotas do app (`X-Inventario-Chave` opcional): `GET /api/inventario/depositos`, `GET /api/inventario/itens`, `POST /api/inventario/sync`. Rotas do responsável (sessão do portal; `ver` salvo indicação): `GET /inventario/api/eu`, `GET /inventario/api/painel`, `GET /inventario/api/exportar`, `GET /inventario/api/contagens-item`, e com `editar`: `POST /inventario/api/base/gerar`, `POST /inventario/api/saldo/congelar`, `POST /inventario/api/aceite`, `POST /inventario/api/aceite/desfazer`, `GET /inventario/api/ajustes`, `POST /inventario/api/ajustes/executar`. Páginas: `/inventario/`, `/inventario/corredores`, `/inventario/entrar` (chegada do portal).
 - Conferência do responsável: painel `/inventario` (RF22), já implementado. **[DEFINIDO]**
 
@@ -191,7 +223,7 @@ Cuidados: antes do primeiro fechamento limpar os dados de teste de `INV_CONTAGEM
 
 ### 9.1 Oracle (12c)
 
-> **Fonte única: `schema.sql`, seção Inventário.** Os blocos SQL abaixo são a versão inicial; hoje a chave de contagem inclui a **máscara** (`INV_ITEM` tem `MASCARA` e `CUSTO`; `INV_CONTAGEM` tem `MASCARA`, `NAO_CADASTRADO`, `DESC_DIGITADA`, `DT_CANCELAMENTO`) e existem `INV_SALDO` (saldo do ERP congelado) e `INV_ACEITE` (aceite manual).
+> **Fonte única: [`schema.sql`](<Outros Docs/schema.sql>), seção Inventário.** Os blocos SQL abaixo são a versão inicial; hoje a chave de contagem inclui a **máscara** (`INV_ITEM` tem `MASCARA` e `CUSTO`; `INV_CONTAGEM` tem `MASCARA`, `NAO_CADASTRADO`, `DESC_DIGITADA`, `DT_CANCELAMENTO`) e existem `INV_SALDO` (saldo do ERP congelado) e `INV_ACEITE` (aceite manual).
 
 ```sql
 -- Base de itens exportada para o app (apenas referência)
@@ -258,8 +290,10 @@ Implementação em `schema.sql`: `VW_INV_TOTAL`, `VW_INV_COMPARACAO`, `VW_INV_DI
 
 | Tabela       | Campos principais                                                                                                                                                                                 |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `item`       | cod_empresa, cod_item, mascara, descricao, unidade                                                                                                                                                |
-| `lancamento` | id_local (PK), cod_empresa, cod_deposito, corredor, cod_item, mascara, qtd, nr_contagem, contador, cancelado, dt_registro, nao_cad, descricao, sync (0 pendente / 1 enviado / 2 recusado), motivo |
+| `item`       | empresa, cod, mascara (`-` sem máscara), descricao, unidade; PK (empresa, cod, mascara)                                                                                                    |
+| `lancamento` | id_local (PK), empresa, deposito, corredor, cod_item, mascara, qtd, nr (nº da contagem), contador, nao_cad, descricao, cancelado, dt_registro, sync (0 pendente / 1 enviado / 2 recusado), motivo |
+
+Fonte: `Db.kt` em `apk-contagem/app/src/main/java/br/com/getsu/contagem/` (versão 2 do banco, que acrescentou `mascara`).
 
 ## 10. Fluxo de telas
 
@@ -314,7 +348,7 @@ Resolvidas na rodada de 07/12/2026: RN07, RN09, RF07, RF16, tecnologia/mecanismo
 
 Ainda abertas:
 
-1. RN08 (alçada): o lançamento automático existe (RF28) mas não foi validado em produção; falta definir a alçada e tratar os riscos S1 a S6 de `funcao-inventario-ajustes.md` antes de usá-lo (principalmente gravar o histórico por item, para não repetir ajuste já lançado).
+1. RN08 (alçada): o lançamento automático existe (RF28) mas não foi validado em produção; falta definir a alçada e tratar os riscos S1 a S6 de [funcao-inventario-ajustes](funcao-inventario-ajustes.md) antes de usá-lo (principalmente gravar o histórico por item, para não repetir ajuste já lançado).
 2. Quais empresas entram: o código aceita 1, 3 e 5, e o APK as traz fixas. A lista de depósitos já vem do ERP.
 3. ~~Item configurável (com máscara)~~ resolvido na v0.3: a chave de contagem inclui a máscara.
 4. A 3ª contagem precisa cobrir todos os corredores onde o item aparece, pois o total da 3ª é por depósito + SKU.
