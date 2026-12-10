@@ -34,6 +34,8 @@ Rotas:
   POST /inventario/api/base/gerar       (editar) {empresas:[1,3]} recarrega INV_ITEM a partir do ERP
   POST /inventario/api/saldo/congelar   (editar) {empresas:[1,3]} grava o retrato do saldo e do custo do ERP
   POST /inventario/api/aceite           (editar) aceite manual; /inventario/api/aceite/desfazer desfaz
+  POST /inventario/api/zerar            (excluir) {empresa, confirmacao:"ZERAR"} apaga contagens, aceites, saldo e base
+                                        da empresa; contagem de antes disso reenviada pelo celular e' recusada
   GET  /inventario/api/ajustes?empresa= (editar) plano de ajustes no Focco (inventario_ajustes.py)
   POST /inventario/api/ajustes/executar (editar) grava transferencias e acertos para mais, com usuario/senha do banco
   GET  /api/inventario/depositos?empresa_id=   (app) depositos REAIS e ativos do ERP (COD_ALMOX)
@@ -95,6 +97,33 @@ class ChaveItem(BaseModel):
 class Aceite(ChaveItem):
     qtd: float = Field(ge=0, le=999999999)
     motivo: str | None = Field(default=None, max_length=200)
+
+class PedidoZerar(BaseModel):
+    empresa: int
+    confirmacao: str = Field(max_length=20)
+
+# Zerar o inventario de uma empresa (nivel "excluir"): apaga base, saldo congelado, contagens e aceites dela no
+# MAZI_CONSUMO. Guarda QUANDO zerou num arquivo: contagem com data de antes disso que um celular reenviar e' recusada
+# (senao o teste apagado voltava na proxima sincronizacao).
+def arquivo_zerados() -> Path:
+    return Path(os.environ.get("INV_ZERADOS_ARQ") or r"C:\sites\portal-dados\inventario\zerados.json")
+
+def ler_zerados() -> dict:
+    """{empresa (int): datetime} da ultima vez que cada empresa foi zerada."""
+    try:
+        bruto = json.loads(arquivo_zerados().read_text(encoding="utf-8"))
+        return {int(k): datetime.strptime(v, "%Y-%m-%d %H:%M:%S") for k, v in bruto.items()}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}
+
+def gravar_zerado(empresa: int, quando: datetime) -> None:
+    z = {str(k): v.strftime("%Y-%m-%d %H:%M:%S") for k, v in ler_zerados().items()}
+    z[str(empresa)] = quando.strftime("%Y-%m-%d %H:%M:%S")
+    arq = arquivo_zerados()
+    arq.parent.mkdir(parents=True, exist_ok=True)
+    tmp = arq.with_suffix(".tmp")
+    tmp.write_text(json.dumps(z, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, arq)
 
 def _chave_ok(recebida, esperada: str) -> bool:
     return hmac.compare_digest(str(recebida or ""), esperada)
@@ -200,8 +229,10 @@ def _conferir_mascara(cur, l: Lancamento, mascara: str) -> str | None:
         return "Este item não tem máscara."
     return None
 
-def processar_lancamento(cur, l: Lancamento, depositos_validos: dict | None = None) -> tuple[str, str | None]:
+def processar_lancamento(cur, l: Lancamento, depositos_validos: dict | None = None,
+                         zerados: dict | None = None) -> tuple[str, str | None]:
     """Grava um lancamento. Devolve (status, motivo). status: ok | duplicado | cancelado | rejeitado.
+    zerados: {empresa: datetime} (ler_zerados) - contagem feita antes de a empresa ser zerada e' recusada.
     Nao faz commit (o chamador comita o lote)."""
     motivo = validar_lancamento(l)
     if motivo:
@@ -210,6 +241,10 @@ def processar_lancamento(cur, l: Lancamento, depositos_validos: dict | None = No
         dt = converter_data(l.dtRegistro)
     except ValueError:
         return "rejeitado", "dtRegistro inválido."
+    zerado = (zerados or {}).get(l.codEmpresa)
+    if zerado is not None and dt < zerado:
+        return "rejeitado", (f"Contagem de {dt:%d/%m/%Y %H:%M}, antes de o inventário da empresa {l.codEmpresa} ser zerado "
+                             f"({zerado:%d/%m/%Y %H:%M}): descartada. Limpe as contagens antigas do celular.")
 
     contador = normalizar_contador(l.contador)
     cur.execute("SELECT CANCELADO FROM MAZI_CONSUMO.INV_CONTAGEM WHERE ID_LOCAL = :1", [l.idLocal])
@@ -545,8 +580,8 @@ def criar_router_inventario(db_cursor, log_evento=None, rota_api=None):
             raise HTTPException(status_code=403, detail={"erro": "sessao", "entrar": ENTRADA,
                                                          "mensagem": "Sessão vencida. Abrindo pelo portal..."})
         if ORDEM_NIVEL[s["nivel"]] < ORDEM_NIVEL[nivel]:
-            raise HTTPException(status_code=403, detail="Seu acesso ao Inventário é só de consulta. "
-                                                        "Para esta operação peça nível \"editar\" ao TI.")
+            raise HTTPException(status_code=403, detail=f"Seu acesso ao Inventário não permite esta operação. "
+                                                        f"Peça nível \"{nivel}\" ao TI.")
         return s
 
     # ---- conexoes ---------------------------------------------------------------------------------------------
@@ -655,6 +690,7 @@ def criar_router_inventario(db_cursor, log_evento=None, rota_api=None):
         s = exigir_sessao(req)
         return JSONResponse({"usuario": s["usuario"], "nome": s["nome"], "nivel": s["nivel"],
                              "editar": ORDEM_NIVEL[s["nivel"]] >= ORDEM_NIVEL["editar"],
+                             "excluir": ORDEM_NIVEL[s["nivel"]] >= ORDEM_NIVEL["excluir"],
                              "gravacao": bool(ESCR_USER and ESCR_PASS)}, headers=CAB)
 
     @app.get("/api/inventario/depositos")
@@ -773,6 +809,42 @@ def criar_router_inventario(db_cursor, log_evento=None, rota_api=None):
         log_evento_inv(f"Inventario: saldo do ERP congelado por {quem} {resumo}", ip="servidor")
         return {"ok": True, "saldoPorEmpresa": resumo}
 
+    @app.post("/inventario/api/zerar")
+    @rota_api
+    def inventario_zerar(corpo: PedidoZerar, req: Request):
+        """Zera o inventario de UMA empresa (nivel "excluir"; confirmacao = "ZERAR"): apaga contagens, aceites, saldo
+        congelado e base dela, numa transacao so. Nao mexe no Focco nem no historico dos ajustes ja feitos no Focco."""
+        quem = exigir_sessao(req, "excluir")["usuario"]
+        if corpo.empresa not in EMPRESAS_PERMITIDAS:
+            raise HTTPException(status_code=400, detail="Empresa inválida.")
+        if (corpo.confirmacao or "").strip().upper() != "ZERAR":
+            raise HTTPException(status_code=400, detail='Para confirmar, digite ZERAR.')
+        quando = datetime.now().replace(microsecond=0)
+        apagados = {}
+        conn = obter_conexao_escrita()
+        try:
+            conn.call_timeout = 120000
+            cur = conn.cursor()
+            for tabela in ("INV_CONTAGEM", "INV_ACEITE", "INV_SALDO", "INV_ITEM"):
+                cur.execute(f"DELETE FROM MAZI_CONSUMO.{tabela} WHERE COD_EMPRESA = :1", [corpo.empresa])
+                apagados[tabela] = cur.rowcount
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+        aviso = None
+        try:   # depois do commit: marcador sem o apagar de fato recusaria contagens validas
+            gravar_zerado(corpo.empresa, quando)
+        except OSError as e:
+            aviso = ("Zerado, mas não foi possível gravar a data no servidor: contagem antiga reenviada por um celular "
+                     "pode voltar. Limpe as contagens dos celulares.")
+            log_evento_inv(f"Inventario: falha ao gravar {arquivo_zerados()}: {e}", ip="servidor", erro=True)
+        log_evento_inv(f"Inventario: empresa {corpo.empresa} ZERADA por {quem} {apagados}", ip="servidor")
+        return {"ok": True, "empresa": corpo.empresa, "zeradoEm": quando.strftime("%Y-%m-%d %H:%M:%S"),
+                "apagados": apagados, "aviso": aviso}
+
     @app.get("/inventario/api/exportar")
     @rota_api
     def inventario_exportar(empresa: int, req: Request):
@@ -861,13 +933,14 @@ def criar_router_inventario(db_cursor, log_evento=None, rota_api=None):
             raise HTTPException(status_code=413, detail=f"Envie no máximo {MAX_LOTE_SYNC} lançamentos por vez.")
         resultados = []
         validos = ler_depositos(db_cursor)
+        zerados = ler_zerados()
         conn = obter_conexao_escrita()
         try:
             conn.call_timeout = 120000
             cur = conn.cursor()
             for l in corpo.lancamentos:
                 try:
-                    status, motivo = processar_lancamento(cur, l, validos)
+                    status, motivo = processar_lancamento(cur, l, validos, zerados)
                 except Exception as e:  # um lancamento ruim nao derruba o lote
                     status, motivo = "erro", str(e)[:200]
                 r = {"idLocal": l.idLocal, "status": status}

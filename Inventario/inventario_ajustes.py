@@ -9,6 +9,9 @@ REGRAS (definidas pelo PCP em 08/12/2026)
   3. Falta que ainda sobrou: ACERTO PARA MAIS (entrada) no almoxarifado contado.
   4. Sobra que sobrou: transfere para o almoxarifado RESERVA. Empresa sem reserva (5): fica so listada.
   NUNCA ha acerto para menos (a baixa do excesso e' feita a mao no Focco).
+  Item + mascara SEM NENHUM movimento no Focco nao recebe acerto (09/12/2026: o saldo inicial e' em outra tela): o
+  acerto fica so listado como "sem movimento no Focco" para lancar a mao.
+  Movimentos gravados com Nr. Documento "INVENTARIO" e Motivo "INVENTARIO <MES> <ANO>" do congelamento.
   Almoxarifados de TERCEIROS (TP_ALMOX = 'E', ou com TERCEIRO na descricao) nunca entram: nem origem, nem destino.
   Item com algum almoxarifado aguardando a 3a contagem fica bloqueado ate decidir.
   Nao contado (saldo no ERP e ninguem achou) so entra se o responsavel marcar "incluir nao contados" (final 0).
@@ -19,8 +22,13 @@ GRAVACAO
   DB_EST_MOV_ESTQ.DO_INSERT (o ERP aplica as proprias regras: saldo, custo, bloqueio de negativo, log). Cada item e' uma
   transacao: ou grava todos os movimentos dele ou nenhum. Movimentos com a data do dia (DT = hoje): as quantidades sao
   DIFERENCAS (contagem - saldo congelado), entao o que se movimentou depois do congelamento nao atrapalha.
-  Historico em arquivo (INV_AJUSTES_ARQ, padrao C:\\sites\\portal-dados\\inventario\\ajustes.jsonl): item ajustado com
-  sucesso depois do ultimo congelamento nao aparece de novo (protecao contra lancar duas vezes).
+  Protecao contra lancar duas vezes (09/12/2026), em duas camadas:
+    1. Historico em arquivo (INV_AJUSTES_ARQ, padrao C:\\sites\\portal-dados\\inventario\\ajustes.jsonl), gravado com
+       fsync LOGO DEPOIS do commit de cada item (antes era so no fim da execucao: se caisse no meio, o que ja tinha ido
+       para o Focco ficava sem registro e era lancado de novo).
+    2. Conferencia no proprio Focco (nao depende do arquivo): item + mascara com movimento NRO_DOC = 'INVENTARIO'
+       depois do congelamento e' "ja esta no Focco" e nao e' gravado de novo.
+  Item repetido no mesmo pedido so vale uma vez; se a conexao cair ou o historico nao gravar, para os itens seguintes.
 
   .env opcional: INV_AJUSTE_DSN (host:porta/servico) + INV_AJUSTE_BANCO (nome do banco esperado) para apontar a gravacao
   para outro banco (teste na homologacao). Sem eles grava no mesmo banco do Gerenciador.
@@ -146,6 +154,30 @@ def montar_plano(empresa: int, linhas_inv: list, almox: dict, saldo_reserva: dic
         })
     return plano
 
+def aplicar_sem_movimento(plano: list, sem_mov: set) -> list:
+    """Item + mascara SEM NENHUM movimento no Focco nao pode receber acerto pela FEST0107 (o saldo inicial e' lancado em
+    outra tela): tira os acertos (ACE) do plano e deixa em "semMovimento" ([{"dep", "qtd"}]) para lancar a mao.
+    Funcao pura (testavel). sem_mov: {(cod, masc)}."""
+    for p in plano:
+        p.setdefault("semMovimento", [])
+        if (p["codItem"], p["mascara"]) in sem_mov:
+            p["semMovimento"] = [{"dep": m["dep"], "qtd": m["qtd"]} for m in p["movimentos"] if m["tipo"] == "ACE"]
+            p["movimentos"] = [m for m in p["movimentos"] if m["tipo"] != "ACE"]
+    return plano
+
+AVISO_SEM_MOV = "Item sem movimento no Focco: o acerto não é feito aqui, lançar manualmente no Focco."
+
+MESES = ("JANEIRO", "FEVEREIRO", "MARCO", "ABRIL", "MAIO", "JUNHO", "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO",
+         "NOVEMBRO", "DEZEMBRO")
+
+def motivo_inventario(congelado) -> str:
+    """Motivo gravado nos movimentos (OBS = "Motivo de Acerto" da FEST0107): "INVENTARIO DEZEMBRO 2026",
+    com o mes/ano do congelamento do saldo (se faltar, o mes atual)."""
+    m = re.match(r"(\d{4})-(\d{2})", str(congelado or ""))
+    hoje = datetime.now()
+    ano, mes = (int(m.group(1)), int(m.group(2))) if m and 1 <= int(m.group(2)) <= 12 else (hoje.year, hoje.month)
+    return f"INVENTARIO {MESES[mes - 1]} {ano}"
+
 _RE_ERRO_ERP = re.compile(r"¬([^¬]+)¬")
 
 def limpar_erro_oracle(texto: str) -> str:
@@ -164,12 +196,15 @@ def arquivo_historico() -> Path:
     return Path(os.environ.get("INV_AJUSTES_ARQ") or r"C:\sites\portal-dados\inventario\ajustes.jsonl")
 
 def gravar_historico(registros: list) -> None:
+    """Acrescenta e forca a gravacao no disco (fsync): chamado logo depois do commit de CADA item no Focco."""
     arq = arquivo_historico()
     with _trava_arq:
         arq.parent.mkdir(parents=True, exist_ok=True)
         with arq.open("a", encoding="utf-8") as f:
             for r in registros:
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
 
 def ler_historico(empresa: int | None = None) -> list:
     arq = arquivo_historico()
@@ -225,6 +260,74 @@ SELECT te.ID, ie.ID
 
 SQL_MASC_ID = "SELECT ID FROM FOCCO3I.TMASC_ITEM WHERE ITEMPR_ID = :itempr AND MASCARA = :masc"
 
+# item + mascara ja teve algum movimento de estoque na empresa? (indice TMOV_ESTQ_MOV_IT_I)
+SQL_TEM_MOVIMENTO = """
+SELECT COUNT(*) FROM DUAL WHERE EXISTS (
+  SELECT 1 FROM FOCCO3I.TMOV_ESTQ m
+   WHERE m.EMPR_ID = :emp AND m.ITESTQ_ID = :itestq AND NVL(m.TMASC_ITEM_ID, 0) = NVL(:masc, 0))"""
+
+def ids_item(cur, empresa: int, cod: str, masc: str):
+    """(itestq_id, tmasc_item_id | None) do item no Focco; ValueError se nao achar."""
+    cur.execute(SQL_ITEM_IDS, {"emp": empresa, "cod": cod})
+    ids = cur.fetchall()
+    if len(ids) != 1:
+        raise ValueError("item não encontrado no Focco" if not ids else "item com mais de um cadastro de estoque")
+    itestq, itempr = int(ids[0][0]), int(ids[0][1])
+    masc_id = None
+    if masc != SEM_MASCARA:
+        cur.execute(SQL_MASC_ID, {"itempr": itempr, "masc": masc})
+        m = cur.fetchone()
+        if not m:
+            raise ValueError(f"máscara {masc} não encontrada no Focco")
+        masc_id = int(m[0])
+    return itestq, masc_id
+
+# Protecao contra gravar DUAS VEZES, olhando o proprio Focco (nao depende do arquivo de historico): o portal grava todo
+# movimento com NRO_DOC = 'INVENTARIO'; se o item + mascara ja tem movimento assim depois do congelamento, ja foi
+# ajustado (pelo portal ou a mao com o mesmo documento). Usa o indice TMOV_ESTQ_MOV_IT_I (EMPR_ID, ITESTQ_ID, MASC, DT).
+SQL_JA_NO_FOCCO = """
+SELECT MAX(m.LCTO) FROM FOCCO3I.TMOV_ESTQ m
+ WHERE m.EMPR_ID = :emp AND m.ITESTQ_ID = :itestq AND NVL(m.TMASC_ITEM_ID, 0) = NVL(:masc, 0)
+   AND m.DT >= TRUNC(TO_DATE(:cong, 'YYYY-MM-DD HH24:MI:SS'))
+   AND m.DT_SIST >= TO_DATE(:cong, 'YYYY-MM-DD HH24:MI:SS')
+   AND m.NRO_DOC = 'INVENTARIO'"""
+
+def conferir_no_focco(cur, empresa: int, plano: list, congelado: str | None) -> tuple[set, dict]:
+    """Para os itens do plano com movimento a fazer, consulta o Focco e devolve (sem_mov, ja_no_focco):
+    sem_mov = {(cod, masc)} com acerto (ACE) e nenhum movimento no Focco (acerto vira manual);
+    ja_no_focco = {(cod, masc): lcto} que ja tem movimento de INVENTARIO depois do congelamento (nao grava de novo).
+    Item nao achado no cadastro fica de fora (a gravacao mostra o erro dele)."""
+    sem_mov, ja = set(), {}
+    for p in plano:
+        if not p["movimentos"] or p.get("jaAjustado") or p.get("bloqueio"):
+            continue
+        chave = (p["codItem"], p["mascara"])
+        try:
+            itestq, masc_id = ids_item(cur, empresa, chave[0], chave[1])
+        except ValueError:
+            continue
+        if congelado:
+            cur.execute(SQL_JA_NO_FOCCO, {"emp": empresa, "itestq": itestq, "masc": masc_id, "cong": str(congelado)[:19]})
+            lcto = cur.fetchone()[0]
+            if lcto is not None:
+                ja[chave] = int(lcto)
+                continue
+        if any(m["tipo"] == "ACE" for m in p["movimentos"]):
+            cur.execute(SQL_TEM_MOVIMENTO, {"emp": empresa, "itestq": itestq, "masc": masc_id})
+            if not cur.fetchone()[0]:
+                sem_mov.add(chave)
+    return sem_mov, ja
+
+def aplicar_conferencia_focco(plano: list, sem_mov: set, ja_no_focco: dict) -> list:
+    """Funcao pura (testavel): item ja lancado no Focco vira "jaAjustado" (com o lancamento); sem movimento, acerto manual."""
+    aplicar_sem_movimento(plano, sem_mov)
+    for p in plano:
+        lcto = ja_no_focco.get((p["codItem"], p["mascara"]))
+        p.setdefault("lctoFocco", None)
+        if lcto is not None:
+            p["jaAjustado"], p["lctoFocco"] = True, lcto
+    return plano
+
 PLSQL_TRANSF = """
 DECLARE
   v FOCCO3I.TMOV_ESTQ%ROWTYPE;
@@ -240,6 +343,7 @@ BEGIN
   v.QTDE          := :qtd;
   v.USUARIO       := :usuario;
   v.OBS           := :obs;
+  v.NRO_DOC       := 'INVENTARIO';
   e := v;
   v.ID := FOCCO3I.SEQ_ID_TMOV_ESTQ.NEXTVAL;
   v.ENT_SAI := 'S';
@@ -275,6 +379,7 @@ BEGIN
   v.VALOR         := 0;
   v.USUARIO       := :usuario;
   v.OBS           := :obs;
+  v.NRO_DOC       := 'INVENTARIO';
   FOCCO3I.DB_EST_MOV_ESTQ.DO_INSERT(v);
   :lcto := v.LCTO;
 END;"""
@@ -347,11 +452,12 @@ def registrar_rotas_ajustes(app, *, exigir_sessao, obter_conexao_leitura, dsn_pa
             cur = conn.cursor()
             linhas, almox, _ids, saldo_res, congelado = ler_fonte(cur, empresa, bool(naoContados))
             banco_leitura = nome_banco(cur)
+            banco = banco_esperado() or banco_leitura
+            hist = ler_historico(empresa)
+            plano = montar_plano(empresa, linhas, almox, saldo_res, ajustados_desde(hist, banco, congelado), bool(naoContados))
+            aplicar_conferencia_focco(plano, *conferir_no_focco(cur, empresa, plano, congelado))
         finally:
             conn.close()
-        banco = banco_esperado() or banco_leitura
-        hist = ler_historico(empresa)
-        plano = montar_plano(empresa, linhas, almox, saldo_res, ajustados_desde(hist, banco, congelado), bool(naoContados))
         return JSONResponse({
             "empresa": empresa, "banco": banco, "congeladoEm": congelado, "reserva": RESERVA.get(empresa),
             "itens": plano,
@@ -401,37 +507,50 @@ def registrar_rotas_ajustes(app, *, exigir_sessao, obter_conexao_leitura, dsn_pa
                 hist = ler_historico(corpo.empresa)
                 plano = montar_plano(corpo.empresa, linhas, almox, saldo_res, ajustados_desde(hist, banco, congelado),
                                      corpo.naoContados)
+                # confere no banco onde vai gravar: ja lancado com NRO_DOC INVENTARIO depois do congelamento? sem movimento?
+                aplicar_conferencia_focco(plano, *conferir_no_focco(cur, corpo.empresa, plano, congelado))
                 por_chave = {(p["codItem"], p["mascara"]): p for p in plano}
                 cur.callproc("FOCCO3I.FF_SESSION.SET_FORM", ["INVENTARIO"])
                 usuario_mov = f"{quem['usuario']} (portal)"[:60]
-                obs = f"INVENTARIO PCP - SALDO CONGELADO EM {(congelado or '')[:16]}"[:200]
-                resultados, registros = [], []
+                obs = motivo_inventario(congelado)          # "Motivo de Acerto" da FEST0107 (coluna OBS)
+                resultados, vistos, parar = [], set(), None
+
+                def registrar(res):
+                    """Historico do item gravado NA HORA (logo depois do commit dele), nao no fim da execucao: se a
+                    execucao cair no meio, o que ja foi para o Focco fica registrado e nao e' lancado de novo."""
+                    resultados.append(res)
+                    gravar_historico([{"quando": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "empresa": corpo.empresa,
+                                       "codItem": res["codItem"], "mascara": res["mascara"], "situacao": res["situacao"],
+                                       "mensagem": res["mensagem"], "movimentos": res["movimentos"],
+                                       "usuarioPortal": quem["usuario"], "usuarioBanco": corpo.usuario.strip().upper(),
+                                       "banco": banco, "congelado": congelado}])
+
                 for pedido in corpo.itens:
                     chave = (pedido.codItem.strip(), (pedido.mascara or SEM_MASCARA).strip() or SEM_MASCARA)
-                    p = por_chave.get(chave)
+                    if chave in vistos:          # o mesmo item duas vezes no pedido: so a primeira vale
+                        continue
+                    vistos.add(chave)
                     res = {"codItem": chave[0], "mascara": chave[1], "movimentos": []}
+                    if parar:
+                        resultados.append({**res, "situacao": "IGNORADO", "mensagem": "Não processado: " + parar})
+                        continue
+                    p = por_chave.get(chave)
                     if p is None:
                         res.update(situacao="IGNORADO", mensagem="Sem ajuste a fazer (já ajustado ou sem diferença).")
+                    elif p["jaAjustado"] and p.get("lctoFocco"):
+                        res.update(situacao="IGNORADO", mensagem=f"Já tem movimento de inventário no Focco depois do "
+                                                                 f"congelamento (lanç. {p['lctoFocco']}): não grava de novo.")
                     elif p["jaAjustado"]:
                         res.update(situacao="IGNORADO", mensagem="Já ajustado depois do último congelamento.")
                     elif p["bloqueio"]:
                         res.update(situacao="IGNORADO", mensagem="Bloqueado: " + p["bloqueio"] + ".")
+                    elif not p["movimentos"] and p["semMovimento"]:
+                        res.update(situacao="IGNORADO", mensagem=AVISO_SEM_MOV)
                     elif not p["movimentos"]:
                         res.update(situacao="IGNORADO", mensagem="Só sobra sem almoxarifado reserva (empresa sem 900/100).")
                     else:
                         try:
-                            cur.execute(SQL_ITEM_IDS, {"emp": corpo.empresa, "cod": chave[0]})
-                            ids = cur.fetchall()
-                            if len(ids) != 1:
-                                raise ValueError("item não encontrado no Focco" if not ids else "item com mais de um cadastro de estoque")
-                            itestq, itempr = int(ids[0][0]), int(ids[0][1])
-                            masc_id = None
-                            if chave[1] != SEM_MASCARA:
-                                cur.execute(SQL_MASC_ID, {"itempr": itempr, "masc": chave[1]})
-                                m = cur.fetchone()
-                                if not m:
-                                    raise ValueError(f"máscara {chave[1]} não encontrada no Focco")
-                                masc_id = int(m[0])
+                            itestq, masc_id = ids_item(cur, corpo.empresa, chave[0], chave[1])
                             for mv in p["movimentos"]:
                                 lcto = cur.var(int)
                                 if mv["tipo"] == "TRA":
@@ -449,18 +568,22 @@ def registrar_rotas_ajustes(app, *, exigir_sessao, obter_conexao_leitura, dsn_pa
                                                                "dest": ids_almox[mv["dep"]], "lcto": lcto})
                                 res["movimentos"].append({**mv, "lcto": lcto.getvalue()})
                             ex.commit()
-                            res.update(situacao="OK", mensagem=f"{len(res['movimentos'])} movimento(s) gravado(s).")
+                            res.update(situacao="OK", mensagem=f"{len(res['movimentos'])} movimento(s) gravado(s)."
+                                       + (" " + AVISO_SEM_MOV if p["semMovimento"] else ""))
                         except Exception as e:  # um item ruim nao derruba os outros
-                            ex.rollback()
                             msg = limpar_erro_oracle(e) if isinstance(e, oracledb.Error) else str(e)
                             res.update(situacao="ERRO", mensagem=msg, movimentos=[])
-                    resultados.append(res)
-                    registros.append({"quando": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "empresa": corpo.empresa,
-                                      "codItem": chave[0], "mascara": chave[1], "situacao": res["situacao"],
-                                      "mensagem": res["mensagem"], "movimentos": res["movimentos"],
-                                      "usuarioPortal": quem["usuario"], "usuarioBanco": corpo.usuario.strip().upper(),
-                                      "banco": banco, "congelado": congelado})
-                gravar_historico(registros)
+                            try:
+                                ex.rollback()
+                            except Exception:   # conexao caiu: nao da para seguir com os outros itens
+                                parar = "a conexão com o banco caiu. Calcule de novo antes de repetir."
+                    try:
+                        registrar(res)
+                    except OSError as e:
+                        # o item pode ja estar no Focco: para tudo (a conferencia pelo NRO_DOC ainda protege a repeticao)
+                        log(f"ajustes: FALHA ao gravar o historico ({arquivo_historico()}): {e}", ip=ip, erro=True)
+                        res["mensagem"] += " ATENÇÃO: não foi possível gravar o histórico no servidor."
+                        parar = "falha ao gravar o histórico no servidor; avise o TI."
                 resumo = {s: sum(1 for r in resultados if r["situacao"] == s) for s in ("OK", "ERRO", "IGNORADO")}
                 log(f"ajustes no Focco ({banco}) por {quem['usuario']} com o usuario {corpo.usuario.strip().upper()}: "
                     f"empresa {corpo.empresa} {resumo}", ip=ip)

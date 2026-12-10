@@ -19,6 +19,10 @@ ACESSO (substitui a senha do responsável do pacote original)
   Sistema "pcp-inventario" no portal, sem telas por empresa.
     ver     painel, exportação Excel e folhas de QR
     editar  + gerar/recarregar a base, congelar o saldo do ERP e aceite manual
+    excluir + Configurações > "Zerar inventário da empresa" (apaga contagens, aceites, saldo congelado e base de UMA
+              empresa, digitando ZERAR para confirmar; não mexe no Focco nem no histórico de ajustes). A data fica em
+              C:\sites\portal-dados\inventario\zerados.json (INV_ZERADOS_ARQ): contagem de antes disso que um celular
+              reenviar é recusada. Limpar as contagens antigas dos celulares e, depois da base nova, Atualizar base.
   Sessão de 8 horas (INV_SESSAO_MINUTOS); ao vencer, a tela passa pelo portal de novo sozinha.
   O app de contagem não usa o login do portal (o contador informa só o nome). Opcional: INVENTARIO_CHAVE no .env
   exige o cabeçalho X-Inventario-Chave (a mesma chave configurada no app).
@@ -85,11 +89,16 @@ AJUSTES NO FOCCO (aba "Ajustes no Focco", só nível editar) - inventario_ajuste
     4. sobra que sobrou                                    -> transfere para o almox RESERVA (Castersul: só listada)
   NUNCA faz acerto para menos (baixa do excesso é manual). Almoxarifados de TERCEIROS (tipo E ou com TERCEIRO no
   nome) nunca entram. Item aguardando a 3ª contagem fica bloqueado. "Não contados" só entram se marcar a opção.
-  Ao gravar, pede usuário e senha do banco (FOCCO3I); a senha não é gravada. Cada item é uma transação (grava tudo
-  ou nada). Movimentos com a data do dia; no Focco o usuário sai "INVENTARIO#I#<login do portal> (portal)".
+  Ao gravar, pede usuário e senha do banco (os dois vêm em branco; usuário com permissão de movimentar estoque,
+  ex.: FOCCO3I); nada disso é gravado. Cada item é uma transação (grava tudo
+  ou nada). Movimentos com a data do dia; no Focco o usuário sai "INVENTARIO#I#<login do portal> (portal)",
+  o Nr. Documento sai "INVENTARIO" e o Motivo de Acerto "INVENTARIO <MÊS> <ANO>" do congelamento (ex.: INVENTARIO DEZEMBRO 2026).
+  Item (+ máscara) SEM NENHUM movimento no Focco não recebe acerto pelo portal (o saldo inicial é em outra tela do
+  Focco): aparece como "sem movimento no Focco: manual", com a quantidade, para lançar à mão.
   Se o Focco recusar (ex.: saldo ficaria negativo), o item fica com ERRO e nada dele é gravado.
-  Histórico: C:\sites\portal-dados\inventario\ajustes.jsonl (INV_AJUSTES_ARQ). Item ajustado depois do último
-  congelamento não aparece de novo para ajustar.
+  Histórico: C:\sites\portal-dados\inventario\ajustes.jsonl (INV_AJUSTES_ARQ), gravado logo depois de cada item ir
+  para o Focco. Item ajustado depois do último congelamento não é lançado de novo: confere o histórico E o próprio
+  Focco (movimento com Nr. Documento INVENTARIO depois do congelamento aparece como "já está no Focco (lanç. N)").
   Teste na homologação (opcional, .env): INV_AJUSTE_DSN=172.168.1.102:1521/f3ites e INV_AJUSTE_BANCO=F3ITES.
   Sem essas linhas grava no mesmo banco do Gerenciador (produção).
 

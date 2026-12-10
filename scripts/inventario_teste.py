@@ -1,7 +1,7 @@
 """Modo de teste local do Inventário: http://localhost:1666/invteste (liga com INV_TESTE=1 no .env).
 
 Só para desenvolvimento. Não altera a pasta Inventario: troca /invteste por /inventario na ida e o contrário na volta,
-e faz o papel do Portal Corporativo gravando um passe de uso único (nível "editar").
+e faz o papel do Portal Corporativo gravando um passe de uso único (nível "excluir", que inclui "editar").
 Só responde a pedidos da própria máquina. NUNCA ligar no servidor do portal.
 """
 import os
@@ -31,7 +31,7 @@ def preparar():
 def _novo_passe() -> str:
     codigo = secrets.token_hex(16)
     validade = (datetime.now() + timedelta(minutes=1)).strftime("%Y%m%d%H%M%S")
-    texto = f"teste-local|Teste local|pcp-inventario|editar|{validade}"
+    texto = f"teste-local|Teste local|pcp-inventario|excluir|{validade}"
     (Path(os.environ["PORTAL_PASSES"]) / f"{codigo}.txt").write_text(texto, encoding="utf-16")
     return codigo
 
