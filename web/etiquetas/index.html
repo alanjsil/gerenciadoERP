@@ -7,6 +7,8 @@
     <link rel="icon" href="/icons/icon-192.png" />
     <!-- Etiquetas por OF (aberta pela Análise de Ordens): uma etiqueta por componente (demanda DD) da ordem,
          com QR assinado que o APK lê para dar baixa (Consumo de Componentes). Fonte: GET /api/etiquetas/ordem. -->
+    <script src="/js/mazi-tema.js"></script>
+    <link rel="stylesheet" href="/css/mazi-tokens.css" />
     <link rel="stylesheet" href="/css/etiquetas.css" />
     <style id="estilo-pagina"></style>
   </head>
@@ -65,9 +67,9 @@
             <div style="margin-top: 10px">
               <label for="rot">Girar na impressora</label>
               <select id="rot">
+                <option value="0" selected>Não girar (papel deitado)</option>
                 <option value="cw">90° horário (papel em pé)</option>
                 <option value="ccw">90° anti-horário (papel em pé)</option>
-                <option value="0">Não girar (papel deitado)</option>
               </select>
             </div>
             <p class="sub" id="info-papel" style="margin-top: 6px"></p>

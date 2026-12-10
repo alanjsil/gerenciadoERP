@@ -12,7 +12,6 @@ venv
 *.rar
 *.zip
 .venv
-tests
 backups
 servico
 *package*
