@@ -109,7 +109,7 @@ class PainelActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 // o "voltar" fecha o detalhe aberto na página (ela empilha o history) antes de sair do app
-                if (!falhou && web.canGoBack()) web.goBack() else finish()
+                if (!falhou && web.canGoBack()) web.goBack() else if (!Kiosk.travado(this@PainelActivity)) finish()
             }
         })
     }
@@ -125,6 +125,7 @@ class PainelActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        Kiosk.aplicar(this) // só age se o app for Device Owner (antes do desvio para Configurar)
         val p = Paleta.de(this)
         pintarBarras(p, tituloAba)
         web.setBackgroundColor(p.bg)
@@ -140,6 +141,7 @@ class PainelActivity : AppCompatActivity() {
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menu.add(0, 1, 0, "Atualizar").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
         menu.add(0, 2, 1, R.string.configurar).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        menu.add(0, 3, 2, "Quiosque…").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
         return true
     }
 
@@ -150,6 +152,7 @@ class PainelActivity : AppCompatActivity() {
                      if (r != "1") recarregar() // página antiga/sem a função: recarrega inteira
                  }
             2 -> startActivity(Intent(this, ConfigActivity::class.java))
+            3 -> Kiosk.menu(this)
             else -> return super.onOptionsItemSelected(item)
         }
         return true
