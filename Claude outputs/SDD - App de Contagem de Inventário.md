@@ -4,7 +4,7 @@ Especificação do inventário com contagem cega: app Android de contagem (`apk-
 (pasta [`Inventario/`](../Inventario/)), tabelas/views `MAZI_CONSUMO.INV_*` e ajustes no Focco. Registra requisitos, regras de negócio,
 modelo de dados e o que ainda está em aberto.
 
-**Última revisão:** 2026-12-09 — rotas, variáveis de ambiente, abas do painel, tabelas Oracle e SQLite do APK conferidas contra o código; corrigidos nomes de colunas do SQLite e a paleta do APK (`Cor`); histórico proposto (6.7) ajustado à decisão de 2026-12-09 (sem senha do responsável, autorização pela permissão do portal no IIS, rotas em `/inventario/api/*`); menções ao `migration.sql` (aplicado e removido) retiradas; links padronizados.
+**Última revisão:** 2026-12-10 — `minSdk` 23 (Android 6, LG K4), `zxing core` 3.3.0 fixado e exportação de CSV com caminho para Android 6–9. 2026-12-09 — rotas, variáveis de ambiente, abas do painel, tabelas Oracle e SQLite do APK conferidas contra o código; corrigidos nomes de colunas do SQLite e a paleta do APK (`Cor`); histórico proposto (6.7) ajustado à decisão de 2026-12-09 (sem senha do responsável, autorização pela permissão do portal no IIS, rotas em `/inventario/api/*`); menções ao `migration.sql` (aplicado e removido) retiradas; links padronizados.
 
 ## Índice
 
@@ -120,7 +120,7 @@ A empresa fará inventário geral (duas empresas, todos os depósitos) nos dias 
 - **RF12** O app sincroniza com o Oracle quando houver conexão, em segundo plano (a cada 60 s) e por botão manual, em lote (`POST /api/inventario/sync`; resultado por lançamento: ok, duplicado, cancelado, rejeitado ou erro; lote máximo `MAX_LOTE_SYNC`; quantidade de 0 a 999.999.999 com até 3 casas; item não cadastrado exige descrição; contador normalizado em maiúsculas).
 - **RF13** Cada lançamento tem um `id_local` (UUID gerado no celular). O banco rejeita duplicatas por esse id, tornando o reenvio idempotente.
 - **RF14** O app exibe a quantidade de registros pendentes de sincronização.
-- **RF15** O app possui botão de **exportar CSV** local como contingência. **[DEFINIDO]**
+- **RF15** O app possui botão de **exportar CSV** local como contingência. **[DEFINIDO]** Android 10+ grava por `MediaStore.Downloads`; Android 6–9 grava direto na pasta Downloads e pede `WRITE_EXTERNAL_STORAGE` (declarada com `maxSdkVersion=28`) na primeira exportação. O leitor de QR usa `zxing-android-embedded` 4.3.0 com `zxing core` fixado em 3.3.0 (o core novo exige API 24+).
 
 ### 6.4 Carga da base
 
@@ -213,7 +213,7 @@ Cuidados: antes do primeiro fechamento limpar os dados de teste de `INV_CONTAGEM
 
 - Os celulares **não** recebem saldo do ERP.
 - Os celulares **não** executam regra de comparação; ela fica nas views do Oracle.
-- Tecnologia do APK: **Kotlin nativo, projeto novo e separado do MAZI Baixa** (`apk-contagem/`, pacote `br.com.getsu.contagem`; telas montadas em código como no Baixa, com paleta própria `Cor` em `Ui.kt` usando os mesmos hex do `Paleta` do MAZI Baixa), minSdk 29 (Android 10+). **[DEFINIDO]**
+- Tecnologia do APK: **Kotlin nativo, projeto novo e separado do MAZI Baixa** (`apk-contagem/`, pacote `br.com.getsu.contagem`; telas montadas em código como no Baixa, com paleta própria `Cor` em `Ui.kt` usando os mesmos hex do `Paleta` do MAZI Baixa), minSdk 23 (Android 6+; era 29 até 2026-12-10, baixado para rodar no LG K4). **[DEFINIDO]**
 - Camada de comunicação: o app fala HTTP com o Gerenciador MAZI (FastAPI). O código mora na pasta **[`Inventario/`](../Inventario/)** ([`inventario_rotas.py`](../Inventario/inventario_rotas.py), [`inventario_ajustes.py`](../Inventario/inventario_ajustes.py), `paginas/`), que o [`oracle_server.py`](../oracle_server.py) carrega (`INV_PASTA` no `.env` ou `<raiz>/Inventario`); o `main.py` não o registra e nada nele importa `main`/`oracle_server`. A gravação das tabelas `INV_*` usa o usuário `MAZI_CONSUMO` (`DB_CONSUMO_*` ou `INV_DB_*`; sem eles a gravação responde 503); a leitura usa um usuário só-leitura (`INV_LEITURA_*`, fallback `METAS_DB_*`). Sem acesso direto do celular ao Oracle. O app usa só `/api/inventario/*` com a chave opcional `INVENTARIO_CHAVE` (header `X-Inventario-Chave`); o painel usa a sessão do portal (RF22). A `INVENTARIO_SENHA` não existe mais. Instalação: [`Inventario/LEIA-ME.txt`](../Inventario/LEIA-ME.txt). **[DEFINIDO]**
 - Tabelas e views no schema do `MAZI_CONSUMO` (exige `QUOTA` e `CREATE TABLE/VIEW`; ver [`Claude outputs/Outros Docs/schema.sql`](<Outros Docs/schema.sql>), seção "App de Contagem de Inventario"). **[DEFINIDO]**
 - Rotas do app (`X-Inventario-Chave` opcional): `GET /api/inventario/depositos`, `GET /api/inventario/itens`, `POST /api/inventario/sync`. Rotas do responsável (sessão do portal; `ver` salvo indicação): `GET /inventario/api/eu`, `GET /inventario/api/painel`, `GET /inventario/api/exportar`, `GET /inventario/api/contagens-item`, e com `editar`: `POST /inventario/api/base/gerar`, `POST /inventario/api/saldo/congelar`, `POST /inventario/api/aceite`, `POST /inventario/api/aceite/desfazer`, `GET /inventario/api/ajustes`, `POST /inventario/api/ajustes/executar`. Páginas: `/inventario/`, `/inventario/corredores`, `/inventario/entrar` (chegada do portal).
@@ -310,7 +310,7 @@ Fonte: `Db.kt` em `apk-contagem/app/src/main/java/br/com/getsu/contagem/` (vers�
 | RNF02 | Nenhum lançamento perdido em queda de rede ou fechamento do app (gravação síncrona no SQLite) |
 | RNF03 | Sincronização idempotente (UNIQUE em `ID_LOCAL`)                                              |
 | RNF04 | Interface otimizada para uso rápido com uma mão (campos grandes, teclado numérico)            |
-| RNF05 | Android 10 ou superior (minSdk 29) **[DEFINIDO]**                                             |
+| RNF05 | Android 6 ou superior (minSdk 23) **[DEFINIDO]**                                              |
 
 ## 12. Calendário operacional
 

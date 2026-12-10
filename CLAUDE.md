@@ -2,7 +2,7 @@
 
 Este arquivo orienta o Claude Code (claude.ai/code) ao trabalhar com o código deste repositório.
 
-**Última revisão:** 2026-12-09 — nomes de documentos conferidos com `Claude outputs/` (prefixo `feat-`, SDDs com hífen, docs que faltavam na lista).
+**Última revisão:** 2026-12-10 — apps Android (`apk-baixa`, `apk-contagem`) com `minSdk` 23 (LG K4, Android 6), WebView mínimo do painel e modo quiosque do Baixa.
 
 **Índice:** [Identidade visual](#identidade-visual-obrigatório-em-toda-tela-nova-ou-alterada) · [O que é isto](#o-que-é-isto) ·
 [Comandos](#comandos) ([Testes](#testes)) · [Arquitetura](#arquitetura) · [Outro contexto do repositório](#outro-contexto-do-repositório)
@@ -444,6 +444,22 @@ por diálogo de baixa (repetir depois de erro de rede não duplica). Servidor s�
 `http://` (`usesCleartextTraffic`). Build: Gradle 8.13 + JDK **21** (o Gradle não roda no 25) + build-tools 36:
 `$env:JAVA_HOME="C:\Program Files\Eclipse Adoptium\jdk-21.0.13.10002-hotspot"; & D:\platform-tools\gradle\bin\gradle.bat -p apk-baixa assembleDebug`.
 O `.gitignore` da raiz ignora qualquer `src/`, com exceção para `apk-baixa/app/src/`.
+**Android mínimo (2026-12-10): `minSdk` 23 (Android 6) nos dois apps** — o aparelho de chão de fábrica é o LG K4 (X230, Android 6, armeabi-v7a).
+Duas armadilhas que isso trouxe: (1) o `zxing-android-embedded` 4.3.0 está com `isTransitive = false` e o `com.google.zxing:core` fixado em **3.3.0**
+nos dois `build.gradle.kts` (o core novo exige API 24+); não "atualize" sem testar num aparelho API 23; (2) o `lintDebug` falha em chamada de API
+nova sem `Build.VERSION.SDK_INT` (foi assim que apareceram `setImportantForAutofill`, API 26, e `MediaStore.Downloads`, API 29): rode
+`assembleDebug lintDebug` antes de instalar.
+**WebView do painel (`/m`):** o `mobile.js`/`mobile.css` são JS/CSS atuais (vírgula final em chamada, etc.) e **não rodam no WebView de fábrica do K4
+(Chromium 55)**: tela vazia e `Uncaught SyntaxError` no logcat (tag `MaziPainel`). Sem Play Store no aparelho, atualize o "Android System WebView" por adb com um
+pacote do APKMirror, variante **arm-v7a, Android 6.0+** (testado com a 105.0.5195.136; confira a assinatura com `apksigner verify --print-certs`, CN=webview/Google, e
+instale com `adb install-multiple -r -d base.apk split_config.pt.apk split_config.en.apk`). Não reescreva o `/m` para navegadores antigos: afetaria todos os outros celulares.
+**Modo quiosque do Baixa (2026-12-10, `Kiosk.kt`, `KioskAdminReceiver.kt`, `App.kt`):** só age se o app for **Device Owner**; nos demais aparelhos nada muda. Ligar:
+`adb shell dpm set-device-owner br.com.getsu.baixa/.KioskAdminReceiver` (exige aparelho sem contas e com um só usuário). Faz Lock Task, libera a câmera sem diálogo,
+vira a tela inicial (`activity-alias` `.KioskHome`, desligado por padrão) e **esconde a barra de navegação em toda tela, inclusive a do leitor de QR** (modo imersivo no
+`App.kt`, porque no Android 6 o Lock Task deixa o botão Voltar; arrastar da borda de baixo a mostra por segundos). Home/Recentes/Voltar na raiz não saem do app.
+Saída: menu ⋮ > "Quiosque…" > Sair do modo / Remover Device Owner, ou `adb shell dpm remove-active-admin br.com.getsu.baixa/.KioskAdminReceiver`. A preferência `kiosk/ativo`
+persiste entre instalações (`install -r` não a apaga): se o quiosque não ligar sozinho, use "Reativar o modo quiosque". O menu "Quiosque…" é visível para qualquer usuário do app.
+**Exportar CSV do `apk-contagem`:** Android 10+ grava por `MediaStore.Downloads`; Android 6–9 grava direto em Downloads e pede `WRITE_EXTERNAL_STORAGE` (declarada com `maxSdkVersion=28`).
 
 Coisas importantes que não ficam óbvias lendo um endpoint isolado:
 

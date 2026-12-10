@@ -4,7 +4,7 @@ Especificação do app Android MAZI Baixa (`apk-baixa/`): a versão de celular d
 de baixa de componentes da OF no ERP, com login do Focco e leitura do QR das etiquetas. Documenta o comportamento implementado,
 as rotas usadas e as limitações em aberto.
 
-**Última revisão:** 2026-12-09 — Activities, classes Kotlin, `build.gradle.kts`, Manifest, SharedPreferences, timeouts e rotas do backend conferidos contra o código; RF05 esclarecido (o último login é pré-preenchido no diálogo da Baixa, não em Configurar); referências viraram links.
+**Última revisão:** 2026-12-10 — `minSdk` 23 (LG K4, Android 6), `zxing core` 3.3.0 fixado, requisito de WebView e modo quiosque (Device Owner) documentados. 2026-12-09 — Activities, classes Kotlin, `build.gradle.kts`, Manifest, SharedPreferences, timeouts e rotas do backend conferidos contra o código; RF05 esclarecido (o último login é pré-preenchido no diálogo da Baixa, não em Configurar); referências viraram links.
 
 ## Índice
 
@@ -101,8 +101,10 @@ MAZI.
 | P6  | A fila de gravação é serializada e mantida apenas em memória na tela            | IMPLEMENTADO |
 | P7  | A empresa padrão é a escolhida em Configurar; etiqueta QR determina sua empresa | IMPLEMENTADO |
 | P8  | A lista de empresas vem da API; o APK tem nomes curtos para os IDs 1, 3 e 5     | IMPLEMENTADO |
-| P9  | Android mínimo declarado: API 24; alvo/compile SDK: 35                          | IMPLEMENTADO |
+| P9  | Android mínimo declarado: API 23 (Android 6.0); alvo/compile SDK: 35            | IMPLEMENTADO |
 | P10 | A tela nativa de baixa é retrato; a captura do QR aceita orientação livre       | IMPLEMENTADO |
+| P11 | O painel `/m` exige WebView moderno (testado na 105; o Chromium 55 de fábrica do K4 não roda o `mobile.js`) | IMPLEMENTADO |
+| P12 | O modo quiosque só age se o app for Device Owner; nos demais aparelhos não muda nada | IMPLEMENTADO |
 
 ## 5. Atores
 
@@ -224,7 +226,7 @@ MAZI.
 ```
 
 - **APK:** projeto Gradle `MaziBaixa`, namespace/application ID `br.com.getsu.baixa`, Kotlin
-  nativo. Declara `minSdk 24`, `compileSdk 35`, `targetSdk 35` e JVM 17.
+  nativo. Declara `minSdk 23`, `compileSdk 35`, `targetSdk 35` e JVM 17.
 - **Telas:** `PainelActivity` contém o WebView; `ConfigActivity` configura servidor/empresa/tema;
   `BaixaActivity` implementa consulta, leitor QR e gravação.
 - **Comunicação:** `Api` usa `HttpURLConnection`, timeout de conexão de 10 s e leitura de 70 s.
@@ -236,8 +238,17 @@ MAZI.
   servidor invalida os tokens.
 - **Fila:** `ExecutorService` de uma thread envia uma baixa por vez. Jobs e tokens ficam em memória
   pela Activity.
-- **Leitor:** biblioteca ZXing `zxing-android-embedded` 4.3.0; a permissão de câmera está declarada
+- **Leitor:** biblioteca ZXing `zxing-android-embedded` 4.3.0 com `com.google.zxing:core` fixado em **3.3.0**
+  (`isTransitive = false`; o core novo exige API 24+, e o app roda no Android 6); a permissão de câmera está declarada
   no Manifest.
+- **WebView:** o `PainelActivity` depende do WebView do aparelho. No LG K4 (Android 6) o de fábrica é o Chromium 55 e
+  não executa o `mobile.js` (`SyntaxError`); é preciso atualizá-lo por adb com o pacote arm-v7a, Android 6.0+, do
+  APKMirror (conferir a assinatura Google antes; `adb install-multiple -r -d base.apk split_config.pt.apk split_config.en.apk`).
+- **Modo quiosque:** `Kiosk` (Lock Task, câmera liberada sem diálogo, `activity-alias` `.KioskHome` como tela inicial),
+  `KioskAdminReceiver` (alvo do `dpm set-device-owner`) e `App` (esconde a barra de navegação em toda tela, inclusive a do
+  leitor, via `ActivityLifecycleCallbacks`). `PainelActivity` é `singleTask` e o Voltar na raiz não sai do app enquanto
+  travado. Ativar: `adb shell dpm set-device-owner br.com.getsu.baixa/.KioskAdminReceiver` (aparelho sem contas e com um
+  só usuário). Sair: menu ⋮ > Quiosque… ou `dpm remove-active-admin`.
 - **Visual:** `Ui` e `Paleta` implementam componentes nativos e os temas escuro/claro alinhados à
   versão mobile web.
 
@@ -342,6 +353,9 @@ execução da tela.
 | Token em memória no servidor e no app            | Reinício do servidor ou processo exige novo login                                |
 | Estoque consultado pode mudar antes da baixa     | O ERP valida a situação real ao efetivar a operação                              |
 | Dependência do backend                           | Sem modo offline; consulta e baixa dependem do servidor e do Oracle              |
+| WebView desatualizado no aparelho                | `/m` abre em branco (Chromium < 58); atualizar o WebView do sistema                |
+| Menu "Quiosque…" visível a todos                 | Quem tem o aparelho consegue sair do quiosque pelo menu ⋮                        |
+| Barra de navegação volta ao arrastar da borda    | Imersivo "sticky" no Android 6; reaparece por alguns segundos                    |
 
 ## 14. Critérios de aceite
 
@@ -381,6 +395,7 @@ execução da tela.
 - [`apk-baixa/app/src/main/java/br/com/getsu/baixa/BaixaActivity.kt`](../apk-baixa/app/src/main/java/br/com/getsu/baixa/BaixaActivity.kt)
 - [`apk-baixa/app/src/main/java/br/com/getsu/baixa/Api.kt`](../apk-baixa/app/src/main/java/br/com/getsu/baixa/Api.kt) — `Config` (SharedPreferences), `SessaoFocco`, `Api`
 - [`apk-baixa/app/src/main/java/br/com/getsu/baixa/Ui.kt`](../apk-baixa/app/src/main/java/br/com/getsu/baixa/Ui.kt) — `Paleta` e `Ui`
+- [`apk-baixa/app/src/main/java/br/com/getsu/baixa/Kiosk.kt`](../apk-baixa/app/src/main/java/br/com/getsu/baixa/Kiosk.kt), [`KioskAdminReceiver.kt`](../apk-baixa/app/src/main/java/br/com/getsu/baixa/KioskAdminReceiver.kt) e [`App.kt`](../apk-baixa/app/src/main/java/br/com/getsu/baixa/App.kt) — modo quiosque
 - [`apk-baixa/app/build.gradle.kts`](../apk-baixa/app/build.gradle.kts) e [`AndroidManifest.xml`](../apk-baixa/app/src/main/AndroidManifest.xml)
 - [`backend/main.py`](../backend/main.py) — rotas de consumo de componentes (`/api/consumo-componentes/*`) e etiquetas da OF
 - [`backend/login_focco.py`](../backend/login_focco.py) — sessão de autenticação do Focco
