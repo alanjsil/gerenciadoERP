@@ -423,7 +423,7 @@ else:
     try:
         _inv_teste = os.environ.get("INV_TESTE") == "1"  # só em desenvolvimento: ver inventario_teste.py
         if _inv_teste:
-            sys.path.append(str(Path(__file__).resolve().parent))
+            sys.path.append(str(Path(__file__).resolve().parent / "scripts"))
             import inventario_teste
             inventario_teste.preparar()
         sys.path.append(str(_pasta_inv))  # para o "import inventario_ajustes"

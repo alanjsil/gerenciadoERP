@@ -417,7 +417,7 @@ gravação das tabelas `MAZI_CONSUMO.INV_*` por `DB_CONSUMO_*` (ou `INV_DB_*`); 
 `FOCCO3I.DB_EST_MOV_ESTQ.DO_INSERT`) mas com **usuário e senha do banco digitados na tela**, não com o `MAZI_CONSUMO`; histórico em `.jsonl`
 (`INV_AJUSTES_ARQ`); **ainda não rodou em produção** e há achados abertos (histórico só gravado no fim, credencial no corpo da requisição): ler
 `Claude outputs/funcao-inventario-ajustes.md` antes de tocar. Escopo e regras de negócio: `Claude outputs/SDD - App de Contagem de Inventário.md`.
-`inventario_teste.py` (raiz) é um modo de teste local (`INV_TESTE=1`, `/invteste`), só para desenvolvimento, nunca no servidor do portal.
+`scripts/inventario_teste.py` é um modo de teste local (`INV_TESTE=1`, `/invteste`), só para desenvolvimento, nunca no servidor do portal.
 
 **Etiquetas da OF com QR + App Android de baixa (desde 2026-11-30)**: substitui o antigo projeto `Etiquetas/`
 (servidor próprio na porta 1667, já apagado). Análise de Ordens > "Imprimir etiquetas" (barra ou modal) abre

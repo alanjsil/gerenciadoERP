@@ -19,3 +19,5 @@ apk-contagem\.kotlin
 apk-contagem\build
 backend\__pycache__
 node_modules\
+Inventario\__pycache__
+scripts\__pycache__

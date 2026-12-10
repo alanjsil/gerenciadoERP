@@ -13,7 +13,7 @@ from urllib.parse import quote
 
 PREFIXO = "/invteste"
 _LOCAIS = ("127.0.0.1", "::1")
-_DADOS = Path(__file__).resolve().parent / "data" / "invteste"
+_DADOS = Path(__file__).resolve().parent.parent / "data" / "invteste"
 # "/inventario" das páginas vira "/invteste"; "/api/inventario/..." (app de contagem) fica como está
 _RE_CORPO = re.compile(rb"(?<!/api)/inventario(?![\w.-])")
 

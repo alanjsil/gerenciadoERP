@@ -7,7 +7,7 @@
     "backup": "cmd /c servico\\backup.bat",
     "clear": "cmd /c servico\\limpar.bat",
     "lint:tipos": "node servico/checar_tipos.js",
-    "gerar:tipos-api": "python servico/exportar_openapi.py data/openapi.json && openapi-typescript data/openapi.json -o web/gerenciador/js/tipos/api.d.ts"
+    "gerar:tipos-api": "python scripts/exportar_openapi.py data/openapi.json && openapi-typescript data/openapi.json -o web/gerenciador/js/tipos/api.d.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",
