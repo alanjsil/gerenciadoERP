@@ -3,7 +3,7 @@ rem  Lista de itens IGNORADOS pelo backup.bat. Um padrao por linha, igual
 rem  sintaxe do robocopy /XD (pasta) e /XF (arquivo) - aceita * e ?.
 rem  Linhas em branco e iniciadas com "rem" sao ignoradas.
 rem ==========================================================================
-.git
+.git*
 data
 logs
 venv
@@ -25,3 +25,4 @@ node_modules
 *opencode.json
 *eslint.config.js
 instantclient-oracle
+apk-*

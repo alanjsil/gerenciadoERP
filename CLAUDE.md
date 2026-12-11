@@ -117,7 +117,7 @@ pytest tests -q
   voltaram a ser testes normais (sem `xfail`; o terceiro foi removido junto com o Plano-Alvo). Se algum desses voltar a falhar depois de um
   restore/clone de banco, suspeite de objetos `INVALID` de novo antes de investigar o código.
 
-**Cobertura de testes (2026-12-09): `pytest tests -q` = 580 passam, 4 pulam, 0 `xfail`** (contra o banco de desenvolvimento, restaurado da produção). Testes de contrato/offline por área:
+**Cobertura de testes (2026-12-10): `pytest tests -q` = 595 passam, 1 pula (Calendário de Máquinas sem snap no banco de desenvolvimento), 0 `xfail`** (contra o banco de desenvolvimento, restaurado da produção). Testes de contrato/offline por área:
 `test_controle_ordens.py` (senha por papel, marcar/desmarcar, limpeza semanal; JSON em diretório temporário),
 `test_recebimento.py`, `test_apontamento_ordens.py`, `test_consumo_componentes.py`, `test_etiquetas_qr.py`,
 `test_calendario_maquinas.py`, `test_carga_maquina_json.py` e **`test_rotas_complementares.py`**, que cobre o que antes não tinha
@@ -128,8 +128,7 @@ roteamento de `/`, `/m`, `/ordens`, `/etiquetas`, `/tablet`, `/inventario`, `/in
 `?v=<mtime>`, `_StaticComCache` (`/css`, `/js` multi-pasta, `/vendor`, `/icons`, cache imutável, path traversal), 404, `/sw.js`, toda referência
 `src`/`href` local de cada página, nomes `.css`/`.js` únicos entre apps, ausência de `public/`/`tablet/` e de `.py` duplicado na raiz, e (`test_inventario_*.py`, offline, 2026-12-09: 61 de ajustes + rotas do painel/app) o módulo `Inventario/`
 (um `tablet_rotas.py` esquecido na raiz sombreava `backend/tablet_rotas.py`, porque `main.py` põe a raiz na frente do `sys.path`).
-**Ainda sem teste:** o conteúdo do front (só `node --check`/ESLint e uma checagem manual de console no navegador em 2026-12-07). Os 3 testes A/B que comparam com objetos do
-OTIMIZA (`CLI_PERFIL_PR`, `MAZ_RET_SIT_DEM_ORD_FC`) pulam sempre porque esses objetos não existem mais. **`/api/etiqueta-comercial/item`
+**Ainda sem teste:** o conteúdo do front (só `node --check`/ESLint e uma checagem manual de console no navegador em 2026-12-07). Os 3 testes A/B contra objetos do OTIMIZA (`CLI_PERFIL_PR`, `MAZ_RET_SIT_DEM_ORD_FC`) foram removidos em 2026-12-10: os objetos não existem mais e o app não os usa. **`/api/etiqueta-comercial/item`
 (Etiqueta Loja do Mecânico) não é deste projeto** — é do portal de etiquetas/Metas e o usuário da aplicação não tem `SELECT` em
 `FOCCO3I.TCAD_COD_BARRA` (ORA-00942 ao vivo); por isso **não é testada aqui**, e isso não é pendência.
 
