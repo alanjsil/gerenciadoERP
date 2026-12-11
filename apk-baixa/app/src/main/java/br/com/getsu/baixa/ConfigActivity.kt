@@ -2,6 +2,9 @@ package br.com.getsu.baixa
 
 import android.os.Bundle
 import android.text.InputType
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import androidx.activity.OnBackPressedCallback
@@ -17,6 +20,7 @@ class ConfigActivity : AppCompatActivity() {
 
     companion object {
         /** Os mesmos nomes curtos de EMPRESAS em public/js/mobile.js (a API devolve a razão social). */
+        private const val PIN = "197312"
         val NOMES_CURTOS = mapOf(1 to "Mazi Máquinas", 3 to "Mazi Automotiva", 5 to "Castersul")
     }
 
@@ -27,6 +31,8 @@ class ConfigActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         cfg = Config(this)
+        liberado = savedInstanceState?.getBoolean("pin_ok") == true || !cfg.completa
+        ui = Ui(this, Paleta.de(this))
         montar()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             // sem configuração não há o que mostrar: voltar sai do app em vez de reabrir esta tela em loop
@@ -37,31 +43,65 @@ class ConfigActivity : AppCompatActivity() {
         if (cfg.completa) carregarEmpresas(cfg.servidor)
     }
 
+    private var liberado = false
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("pin_ok", liberado) // recreate() do tema não pede o PIN de novo
+    }
+
+    /** "Área da TI" (servidor e quiosque) só abre com o PIN; no primeiro uso, sem configuração, já vem aberta. */
+    private fun pedirPin(aoLiberar: () -> Unit) {
+        val p = ui.p
+        val box = ui.coluna(18).apply { background = ui.fundo(p.card, 20, p.border) }
+        box.addView(ui.texto("PIN de configuração", 17f, p.heading, true))
+        val ed = ui.campo("PIN").apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            imeOptions = EditorInfo.IME_ACTION_DONE
+        }
+        box.addView(ed, ui.lp(topo = 12))
+        val erro = ui.texto("", 14f, p.redText)
+        box.addView(erro, ui.lp(topo = 6))
+        val linha = ui.linha()
+        val btCancelar = ui.botao("Cancelar")
+        val btOk = ui.botao("Entrar", primario = true)
+        linha.addView(btCancelar, LinearLayout.LayoutParams(0, ui.dp(52), 1f))
+        linha.addView(btOk, LinearLayout.LayoutParams(0, ui.dp(52), 1.4f).apply { marginStart = ui.dp(10) })
+        box.addView(linha, ui.lp(topo = 8))
+        val dlg = android.app.Dialog(this).apply {
+            setContentView(box)
+            window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            window?.setLayout((resources.displayMetrics.widthPixels * 0.92).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+            window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+        }
+        fun conferir() {
+            if (ed.text.toString() == PIN) {
+                liberado = true
+                dlg.dismiss()
+                aoLiberar()
+            } else {
+                erro.text = "PIN incorreto."
+                ed.setText("")
+            }
+        }
+        btCancelar.setOnClickListener { dlg.cancel() }
+        btOk.setOnClickListener { conferir() }
+        ed.setOnEditorActionListener { _, a, _ -> if (a == EditorInfo.IME_ACTION_DONE) { conferir(); true } else false }
+        dlg.show()
+        ed.requestFocus()
+    }
+
     private fun montar() {
-        ui = Ui(this, Paleta.de(this))
         val p = ui.p
         pintarBarras(p, getString(R.string.configurar))
         val col = ui.coluna(16)
 
         fun rotulo(t: String, topo: Int = 16) = col.addView(ui.texto(t, 13f, p.text2, true), ui.lp(topo = topo, baixo = 6))
 
-        rotulo("ENDEREÇO DO GERENCIADOR", 4)
-        val edServidor = ui.campo("http://192.168.0.10:3000").apply {
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            setText(cfg.servidor)
-        }
-        col.addView(edServidor)
-        col.addView(
-            ui.texto("O login do Focco (usuário e senha do ERP) é pedido só ao baixar; consultar OF e etiquetas não precisa.", 13f, p.text2),
-            ui.lp(topo = 10)
-        )
+        val boxTi = ui.coluna()
+        fun rotuloTi(t: String, topo: Int = 16) = boxTi.addView(ui.texto(t, 13f, p.text2, true), ui.lp(topo = topo, baixo = 6))
 
-        val txStatus = ui.texto("", 14f, p.text2)
-        val btSalvar = ui.botao("Testar e salvar", primario = true)
-        col.addView(btSalvar, ui.lp(topo = 18))
-        col.addView(txStatus, ui.lp(topo = 10))
-
-        rotulo("EMPRESA", 26)
+        rotulo("EMPRESA", 4)
         boxEmpresa = ui.coluna()
         col.addView(boxEmpresa)
         desenharEmpresas(listOf(cfg.empresaId to (cfg.empresaNome.ifEmpty { "Empresa ${cfg.empresaId}" })))
@@ -71,6 +111,32 @@ class ConfigActivity : AppCompatActivity() {
             cfg.tema = t
             recreate() // repinta esta tela; a página e a Baixa leem o tema ao voltar
         })
+
+        val btTi = ui.botao("Área da TI")
+        col.addView(btTi, ui.lp(topo = 28))
+        col.addView(boxTi)
+        fun abrirTi() { liberado = true; btTi.visibility = android.view.View.GONE; boxTi.visibility = android.view.View.VISIBLE }
+        btTi.setOnClickListener { pedirPin { abrirTi() } }
+        if (liberado) abrirTi() else boxTi.visibility = android.view.View.GONE
+
+        rotuloTi("ENDEREÇO DO GERENCIADOR", 26)
+        val edServidor = ui.campo("http://192.168.0.10:3000").apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setText(cfg.servidor)
+        }
+        boxTi.addView(edServidor)
+        boxTi.addView(
+            ui.texto("O login do Focco (usuário e senha do ERP) é pedido só ao baixar; consultar OF e etiquetas não precisa.", 13f, p.text2),
+            ui.lp(topo = 10)
+        )
+
+        val txStatus = ui.texto("", 14f, p.text2)
+        val btSalvar = ui.botao("Testar e salvar", primario = true)
+        boxTi.addView(btSalvar, ui.lp(topo = 18))
+        boxTi.addView(txStatus, ui.lp(topo = 10))
+
+        rotuloTi("QUIOSQUE", 26)
+        boxTi.addView(ui.botao("Modo quiosque…").apply { setOnClickListener { Kiosk.menu(this@ConfigActivity) } })
 
         btSalvar.setOnClickListener {
             esconderTeclado(it)

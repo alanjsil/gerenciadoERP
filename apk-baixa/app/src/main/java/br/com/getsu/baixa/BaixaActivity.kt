@@ -130,8 +130,15 @@ class BaixaActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (!cfg.completa) startActivity(Intent(this, ConfigActivity::class.java))
+        if (!cfg.completa) { startActivity(Intent(this, ConfigActivity::class.java)); return }
+        // o login do Focco é pedido ao entrar na tela; cancelar volta para o painel
+        if (!SessaoFocco.valida && !loginAberto) {
+            loginAberto = true
+            comLogin({ loginAberto = false; finish() }) { loginAberto = false }
+        }
     }
+
+    private var loginAberto = false
 
     private fun api() = Api(cfg.servidor)
 
@@ -570,7 +577,7 @@ class BaixaActivity : AppCompatActivity() {
 
     // ---- login do Focco (só para gravar) ------------------------------------------------------------------
     /** Roda `acao` se há sessão do Focco válida; senão pede usuário e senha antes. Cancelar o login não roda a ação. */
-    private fun comLogin(acao: () -> Unit) {
+    private fun comLogin(aoCancelar: (() -> Unit)? = null, acao: () -> Unit) {
         if (SessaoFocco.valida) { acao(); return }
         val box = caixaDialogo()
         box.addView(ui.texto("Login do Focco", 17f, p.heading, true))
@@ -596,7 +603,8 @@ class BaixaActivity : AppCompatActivity() {
         botoes.addView(btEntrar, LinearLayout.LayoutParams(0, ui.dp(52), 1.4f).apply { marginStart = ui.dp(10) })
         box.addView(botoes, ui.lp(topo = 8))
         val dlg = novoDialogo(box)
-        btCancelar.setOnClickListener { modoQr = false; dlg.dismiss() }
+        btCancelar.setOnClickListener { dlg.cancel() }
+        dlg.setOnCancelListener { modoQr = false; aoCancelar?.invoke() }
 
         fun entrar() {
             val usuario = edUsuario.text.toString().trim()

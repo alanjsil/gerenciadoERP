@@ -33,6 +33,7 @@ class PainelActivity : AppCompatActivity() {
 
     private lateinit var web: WebView
     private lateinit var erroPainel: LinearLayout
+    private lateinit var splash: LinearLayout // logo enquanto a página ainda não chegou (antes era tela preta)
     private lateinit var erroTexto: TextView
     private lateinit var cfg: Config
     private var chaveCarregada = "" // servidor|empresa|tema da página na tela
@@ -66,8 +67,16 @@ class PainelActivity : AppCompatActivity() {
             addView(erroTexto)
             addView(btTentar, ui.lp(LinearLayout.LayoutParams.WRAP_CONTENT, topo = 16))
         }
+        splash = ui.coluna(24).apply {
+            gravity = Gravity.CENTER
+            setBackgroundColor(ui.p.bg)
+            addView(android.widget.ImageView(this@PainelActivity).apply { setImageResource(R.mipmap.ic_launcher) },
+                LinearLayout.LayoutParams(ui.dp(112), ui.dp(112)))
+            addView(ui.texto("Carregando…", 15f, ui.p.text2).apply { gravity = Gravity.CENTER }, ui.lp(topo = 16))
+        }
         setContentView(FrameLayout(this).apply {
             addView(web, FrameLayout.LayoutParams(-1, -1))
+            addView(splash, FrameLayout.LayoutParams(-1, -1))
             addView(erroPainel, FrameLayout.LayoutParams(-1, -1))
         })
 
@@ -96,6 +105,7 @@ class PainelActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView, url: String?) {
                 erroPainel.visibility = if (falhou) View.VISIBLE else View.GONE
+                splash.visibility = View.GONE
             }
 
             override fun onReceivedError(view: WebView, req: WebResourceRequest, erro: WebResourceError) {
@@ -104,6 +114,7 @@ class PainelActivity : AppCompatActivity() {
                 erroTexto.text = "Sem conexão com o Gerenciador\n${cfg.servidor}\n\n" +
                     "Confira se o servidor está ligado e se o celular está no Wi-Fi da empresa.\n\n(${erro.description})"
                 erroPainel.visibility = View.VISIBLE
+                splash.visibility = View.GONE
             }
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -120,6 +131,7 @@ class PainelActivity : AppCompatActivity() {
         if (!cfg.completa) return
         chaveCarregada = chave()
         erroPainel.visibility = View.GONE
+        splash.visibility = View.VISIBLE
         web.loadUrl(cfg.servidor + "/m")
     }
 
@@ -141,7 +153,6 @@ class PainelActivity : AppCompatActivity() {
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menu.add(0, 1, 0, "Atualizar").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
         menu.add(0, 2, 1, R.string.configurar).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
-        menu.add(0, 3, 2, "Quiosque…").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
         return true
     }
 
@@ -152,7 +163,6 @@ class PainelActivity : AppCompatActivity() {
                      if (r != "1") recarregar() // página antiga/sem a função: recarrega inteira
                  }
             2 -> startActivity(Intent(this, ConfigActivity::class.java))
-            3 -> Kiosk.menu(this)
             else -> return super.onOptionsItemSelected(item)
         }
         return true
