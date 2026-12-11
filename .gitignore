@@ -58,3 +58,6 @@ venv/
 
 # Config local dos servidores MCP (caminhos da maquina)
 .mcp.json
+
+# Pacote do WebView (APKMirror, 42 MB) usado por scripts/instalar-aparelho.ps1; baixe de novo, nao versione
+*.apkm
