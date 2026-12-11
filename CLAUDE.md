@@ -2,7 +2,7 @@
 
 Este arquivo orienta o Claude Code (claude.ai/code) ao trabalhar com o código deste repositório.
 
-**Última revisão:** 2026-12-10 — apps Android (`apk-baixa`, `apk-contagem`) com `minSdk` 23 (LG K4, Android 6), WebView mínimo do painel e modo quiosque do Baixa.
+**Última revisão:** 2026-12-10 — apps Android (`apk-baixa`, `apk-contagem`) com `minSdk` 23 (LG K4, Android 6), WebView mínimo do painel, modo quiosque e Área da TI (PIN) do Baixa, login ao entrar na Baixa.
 
 **Índice:** [Identidade visual](#identidade-visual-obrigatório-em-toda-tela-nova-ou-alterada) · [O que é isto](#o-que-é-isto) ·
 [Comandos](#comandos) ([Testes](#testes)) · [Arquitetura](#arquitetura) · [Outro contexto do repositório](#outro-contexto-do-repositório)
@@ -457,8 +457,10 @@ instale com `adb install-multiple -r -d base.apk split_config.pt.apk split_confi
 `adb shell dpm set-device-owner br.com.getsu.baixa/.KioskAdminReceiver` (exige aparelho sem contas e com um só usuário). Faz Lock Task, libera a câmera sem diálogo,
 vira a tela inicial (`activity-alias` `.KioskHome`, desligado por padrão) e **esconde a barra de navegação em toda tela, inclusive a do leitor de QR** (modo imersivo no
 `App.kt`, porque no Android 6 o Lock Task deixa o botão Voltar; arrastar da borda de baixo a mostra por segundos). Home/Recentes/Voltar na raiz não saem do app.
-Saída: menu ⋮ > "Quiosque…" > Sair do modo / Remover Device Owner, ou `adb shell dpm remove-active-admin br.com.getsu.baixa/.KioskAdminReceiver`. A preferência `kiosk/ativo`
-persiste entre instalações (`install -r` não a apaga): se o quiosque não ligar sozinho, use "Reativar o modo quiosque". O menu "Quiosque…" é visível para qualquer usuário do app.
+Saída: Configurar > "Área da TI" (PIN) > "Modo quiosque…" > Sair do modo / Remover Device Owner, ou `adb shell dpm remove-active-admin br.com.getsu.baixa/.KioskAdminReceiver`. A preferência `kiosk/ativo`
+persiste entre instalações (`install -r` não a apaga): se o quiosque não ligar sozinho, use "Reativar o modo quiosque". O menu ⋮ do painel não tem mais "Quiosque…" (2026-12-10).
+**Área da TI e login (2026-12-10):** em Configurar (`ConfigActivity.kt`) Empresa e Tema ficam livres; o botão **Área da TI** pede o PIN fixo `197312` (constante `PIN`, não é segurança forte, como no `apk-contagem`) e só então mostra o endereço do servidor e o "Modo quiosque…". Sem servidor salvo (primeiro uso) a área já vem aberta. A tela de Baixa pede o login do Focco **ao abrir** (`onResume` de `BaixaActivity.kt`; cancelar fecha a tela); o pedido na gravação continua para sessão vencida (2 h). O painel (`PainelActivity.kt`) mostra o logo com "Carregando…" até `onPageFinished`, em vez de tela preta.
+**CSS do `/m` no WebView 105:** `dvh` só existe no Chromium 108+; declaração com `dvh` sem `vh` antes é ignorada (o sheet de detalhe ficou sem teto e não rolava). Sempre escreva `100vh`/`88vh` antes da versão `dvh`.
 **Exportar CSV do `apk-contagem`:** Android 10+ grava por `MediaStore.Downloads`; Android 6–9 grava direto em Downloads e pede `WRITE_EXTERNAL_STORAGE` (declarada com `maxSdkVersion=28`).
 
 Coisas importantes que não ficam óbvias lendo um endpoint isolado:
