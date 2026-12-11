@@ -428,7 +428,7 @@ class MainActivity : Activity() {
     // Area do supervisor: servidor e chave atras de PIN (evita que alguem mude o IP sem querer)
     // ====================================================================================================
     /** PIN fixo do supervisor (protege servidor e chave contra troca sem querer; nao e' seguranca forte). */
-    private val pinSupervisor = "853330"
+    private val pinSupervisor = "197312"
 
     private fun acessoSupervisor() {
         val caixa = coluna().apply { setPadding(dp(20), dp(8), dp(20), 0) }
