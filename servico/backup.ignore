@@ -25,4 +25,5 @@ node_modules
 *opencode.json
 *eslint.config.js
 instantclient-oracle
-apk-*
+apk-baixa
+apk-contagem

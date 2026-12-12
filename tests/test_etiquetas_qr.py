@@ -62,7 +62,7 @@ def test_rota_demanda_recusa_qr_invalido(client):
 
 def test_consumir_recusa_demanda_diferente_do_qr(client, monkeypatch):
     # Desde 2026-12-04 a rota exige o login do Focco (X-Focco-Token); aqui a sessao e' simulada para chegar na checagem do QR.
-    monkeypatch.setattr(srv.login_focco, "exigir_sessao", lambda token: {"login": "TESTE"})
+    monkeypatch.setattr(srv.login_focco, "exigir_sessao", lambda token: {"login": "TESTE", "id": 1})
     qr = srv._etq_qr_montar(1, 555, "99")
     r = client.post("/api/consumo-componentes/consumir", json={"demandaId": 556, "qtde": 1, "qr": qr},
                     headers={"X-Focco-Token": "teste"})

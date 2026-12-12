@@ -16,6 +16,16 @@ from oracle_server import app  # noqa: E402
 EMPRESA_ID = 1
 
 
+@pytest.fixture(autouse=True)
+def _permissao_focco_liberada(monkeypatch):
+    """As rotas que gravam conferem a permissao do usuario no cadastro do ERP (login_focco.exigir_permissao). Nos testes
+    com sessao simulada isso bateria no banco (e falharia em 503); aqui a consulta devolve "tela liberada". Os testes de
+    permissao (test_login_focco.py) sobrescrevem `_consultar_permissao` com o proprio monkeypatch."""
+    import login_focco
+    monkeypatch.setattr(login_focco, "_consultar_permissao", lambda obter, usu_id, prog: [("G", 0, 0)])
+    monkeypatch.setattr(login_focco, "_obter_conexao", lambda: None)
+
+
 @pytest.fixture(scope="session")
 def client():
     with TestClient(app, base_url="http://testserver") as c:

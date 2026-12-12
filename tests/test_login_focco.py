@@ -114,3 +114,81 @@ def test_sem_token_401(client):
 def test_modal_html_servido(client):
     r = client.get("/api/login-focco/modal")
     assert r.status_code == 200 and "focco-formLogin" in r.text
+
+
+# ---------- permissao por programa (2026-12-11) ----------
+
+def _sessao(id_=7):
+    return lf.abrir_sessao({"login": "ALAN", "nome": "A", "id": id_, "superUsuario": False})
+
+
+@pytest.mark.parametrize("linhas,acesso,gravacao", [
+    ([], False, False),                                  # sem a tela
+    ([("U", 0, 0)], True, True),                         # direto, com gravacao
+    ([("G", 0, 0)], True, True),                         # por grupo, com gravacao
+    ([("U", 1, 0)], True, False),                        # so' leitura
+    ([("U", 1, 0), ("G", 1, 0)], True, False),           # todas as origens so' leitura
+    ([("U", 1, 0), ("G", 0, 0)], True, True),            # conflito: a mais permissiva vence (ex.: ALAN em FEST0111)
+    ([("G", 0, 1)], False, False),                       # menu bloqueado no ERP
+    ([(None, None, None)], True, True),                  # NULL = 0
+])
+def test_decidir_permissao(linhas, acesso, gravacao):
+    r = lf.decidir_permissao(linhas)
+    assert (r["acesso"], r["gravacao"]) == (acesso, gravacao)
+
+
+def test_exigir_permissao_libera_e_devolve_sessao(monkeypatch):
+    monkeypatch.setattr(lf, "_consultar_permissao", lambda o, u, p: [("G", 0, 0)])
+    monkeypatch.setattr(lf, "_obter_conexao", lambda: None)
+    s = lf.exigir_permissao(_sessao(), lf.PROG_APONTAMENTO)
+    assert s["login"] == "ALAN"
+
+
+@pytest.mark.parametrize("linhas,trecho", [
+    ([], "não tem permissão"),
+    ([("U", 1, 0)], "somente leitura"),
+    ([("U", 0, 1)], "bloqueada"),
+])
+def test_exigir_permissao_nega_403(monkeypatch, linhas, trecho):
+    monkeypatch.setattr(lf, "_consultar_permissao", lambda o, u, p: linhas)
+    monkeypatch.setattr(lf, "_obter_conexao", lambda: None)
+    with pytest.raises(lf.HTTPException) as e:
+        lf.exigir_permissao(_sessao(), lf.PROG_CONSUMO, descricao="Requisição de Itens")
+    assert e.value.status_code == 403 and trecho in e.value.detail and "FEST0111" in e.value.detail
+
+
+def test_exigir_permissao_sem_token_401():
+    with pytest.raises(lf.HTTPException) as e:
+        lf.exigir_permissao(None, lf.PROG_CONSUMO)
+    assert e.value.status_code == 401
+
+
+def test_exigir_permissao_falha_fechada_503(monkeypatch):
+    def _erro(o, u, p):
+        raise Exception("ORA-00942: table or view does not exist")
+    monkeypatch.setattr(lf, "_consultar_permissao", _erro)
+    monkeypatch.setattr(lf, "_obter_conexao", lambda: None)
+    with pytest.raises(lf.HTTPException) as e:
+        lf.exigir_permissao(_sessao(), lf.PROG_APONTAMENTO)
+    assert e.value.status_code == 503
+
+
+def test_login_devolve_permissoes(client, monkeypatch):
+    _usar(monkeypatch)
+    monkeypatch.setattr(lf, "_consultar_permissao", lambda o, u, p: [("U", 1, 0)] if p == lf.PROG_CONSUMO else [("G", 0, 0)])
+    r = client.post("/api/login-focco", json={"usuario": "alan", "senha": "x"})
+    assert r.status_code == 200
+    assert r.json()["permissoes"] == {
+        "FEST0111": {"acesso": True, "gravacao": False},
+        "FPRD0201": {"acesso": True, "gravacao": True},
+    }
+
+
+def test_rotas_que_gravam_negam_sem_permissao(client, monkeypatch):
+    monkeypatch.setattr(lf, "_consultar_permissao", lambda o, u, p: [])
+    monkeypatch.setattr(lf, "_obter_conexao", lambda: None)
+    h = {"X-Focco-Token": _sessao()}
+    assert client.post("/api/consumo-componentes/consumir", json={"demandaId": 1, "qtde": 1}, headers=h).status_code == 403
+    assert client.post("/api/apontamento/apontar", json={"rotId": 1, "qtde": 1}, headers=h).status_code == 403
+    assert client.post("/api/apontamento/estornar", json={"movtoId": 1}, headers=h).status_code == 403
+

@@ -16,6 +16,14 @@ O main.py so faz:
 e cada rota que grava chama `login_focco.exigir_sessao(x_focco_token)`, que devolve {login, nome, id, ...} ou
 levanta 401.
 
+Permissao por programa (2026-12-11): ter login valido nao basta; a rota que grava chama
+`login_focco.exigir_permissao(token, PROG_...)`, que confere no cadastro do ERP se o usuario tem a TELA equivalente
+(FEST0111 no Consumo, FPRD0201 no Apontamento/Estorno) e se ela nao esta como SOMENTE LEITURA. Fontes (as mesmas do
+cadastro de usuarios do FoccoERP): acesso direto (TUSUARIOS_TMENUS) e acesso por grupo (TUSUARIOS_TGRPUSUS ->
+TGRUPOS_USUARIOS ativo e dentro da vigencia -> TGRPUSUS_TMENUS). Regra: grava se QUALQUER origem tiver a tela sem
+SOMENTE_LEITURA (a mais permissiva vence); so' com origens somente leitura => 403; sem nenhuma origem => 403; menu
+TMENUS.BLOQUEADO => 403. A consulta roda a cada gravacao (revogar no ERP vale na hora) e falha FECHADA (erro => 503).
+
 Rotas:
   POST /api/login-focco          {usuario, senha} -> {ok, token, login, nome, ttlSegundos}  (401 se nao confere)
   GET  /api/login-focco/modal    -> trecho HTML do modal (web/gerenciador/html/login-focco.html), carregado pelo front sob demanda
@@ -44,6 +52,10 @@ MAX_SESSOES = 500  # teto de sessoes em memoria (as expiradas sao descartadas an
 MAX_FALHAS = 5  # tentativas erradas por IP ...
 JANELA_FALHAS_S = 300  # ... dentro desta janela => 429
 
+PROG_CONSUMO = "FEST0111"  # Requisicao de Itens (Planejada): Consumo de Componentes
+PROG_APONTAMENTO = "FPRD0201"  # Apontamento de Operacoes da Ordem: apontar e estornar apontamento
+
+_obter_conexao = None  # preenchido por registrar(); usado por exigir_permissao
 _sessoes = {}  # token -> {"login", "nome", "id", "superUsuario", "expira" (monotonic)}
 _falhas = {}  # ip -> deque de instantes (monotonic) das falhas recentes
 _lock = threading.Lock()
@@ -79,6 +91,79 @@ def exigir_sessao(token) -> dict:
             _sessoes.pop(str(token), None)
             raise HTTPException(status_code=401, detail="Sessão expirada. Faça login novamente.")
         return {**{k: v for k, v in s.items() if k != "expira"}, "restanteSegundos": int(s["expira"] - agora)}
+
+def _consultar_permissao(obter_conexao, usu_id, programa: str) -> list:
+    """Linhas (origem 'U' direto / 'G' grupo, somente_leitura 0/1, menu_bloqueado) que dao a tela `programa` ao usuario."""
+    conn = obter_conexao()
+    try:
+        conn.call_timeout = 15000
+        cur = conn.cursor()
+        cur.execute(
+            """
+            SELECT 'U' AS ORIGEM, NVL(x.SOMENTE_LEITURA, 0) AS RO, NVL(m.BLOQUEADO, 0) AS BLOQ
+              FROM FOCCO3I.TUSUARIOS_TMENUS x
+              JOIN FOCCO3I.TMENUS m ON m.ID = x.TMENUS_ID
+             WHERE x.USU_ID = :usu AND UPPER(m.NOME) = :prog
+            UNION ALL
+            SELECT 'G', NVL(gm.SOMENTE_LEITURA, 0), NVL(m.BLOQUEADO, 0)
+              FROM FOCCO3I.TUSUARIOS_TGRPUSUS g
+              JOIN FOCCO3I.TGRUPOS_USUARIOS gu
+                ON gu.ID = g.GRPUSU_ID AND gu.ATIVO = 1
+               AND TRUNC(SYSDATE) BETWEEN NVL(gu.DATA_INICIO, TRUNC(SYSDATE)) AND NVL(gu.DATA_FIM, TRUNC(SYSDATE))
+              JOIN FOCCO3I.TGRPUSUS_TMENUS gm ON gm.GRPUSU_ID = g.GRPUSU_ID
+              JOIN FOCCO3I.TMENUS m ON m.ID = gm.TMENUS_ID
+             WHERE g.USU_ID = :usu AND UPPER(m.NOME) = :prog
+            """,
+            {"usu": usu_id, "prog": programa.upper()},
+        )
+        return cur.fetchall()
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+def decidir_permissao(linhas) -> dict:
+    """Aplica a regra sobre as linhas de `_consultar_permissao`. Devolve {acesso, gravacao, motivo}."""
+    linhas = [l for l in (linhas or [])]
+    if not linhas:
+        return {"acesso": False, "gravacao": False, "motivo": "sem acesso à tela"}
+    if any(int(l[2] or 0) for l in linhas):
+        return {"acesso": False, "gravacao": False, "motivo": "tela bloqueada no ERP"}
+    gravacao = any(int(l[1] or 0) == 0 for l in linhas)
+    return {"acesso": True, "gravacao": gravacao, "motivo": "" if gravacao else "tela somente leitura"}
+
+def permissao_programa(usu_id, programa: str) -> dict:
+    """{acesso, gravacao, motivo} do usuario para a tela `programa` (consulta o ERP agora)."""
+    if _obter_conexao is None:
+        raise RuntimeError("login_focco.registrar() ainda nao foi chamado")
+    return decidir_permissao(_consultar_permissao(_obter_conexao, usu_id, programa))
+
+def exigir_permissao(token, programa: str, *, descricao: str = "") -> dict:
+    """exigir_sessao + confere se o usuario pode GRAVAR na tela `programa` do ERP. 401 sem sessao; 403 sem permissao;
+    503 se o cadastro de permissoes nao puder ser lido (falha fechada, nunca libera)."""
+    sessao = exigir_sessao(token)
+    try:
+        perm = permissao_programa(sessao["id"], programa)
+    except HTTPException:
+        raise
+    except Exception as e:
+        if "ORA-00942" in str(e) or "ORA-01031" in str(e):
+            erro = f"O usuário de consumo não pode ler o cadastro de permissões (grants em schema.sql): {str(e)[:160]}"
+        else:
+            erro = f"Não foi possível conferir a permissão no ERP: {str(e)[:160]}"
+        print(f"[login_focco] permissao {programa} usuario={sessao['login']} ERRO {erro}", flush=True)
+        raise HTTPException(status_code=503, detail="Não foi possível conferir sua permissão no ERP agora. Tente novamente.")
+    if not (perm["acesso"] and perm["gravacao"]):
+        nome = descricao or programa
+        if perm["motivo"] == "tela somente leitura":
+            detalhe = f"Seu usuário ({sessao['login']}) tem {nome} ({programa}) apenas como somente leitura no Focco."
+        elif perm["motivo"] == "tela bloqueada no ERP":
+            detalhe = f"A tela {nome} ({programa}) está bloqueada no Focco."
+        else:
+            detalhe = f"Seu usuário ({sessao['login']}) não tem permissão no Focco para {nome} ({programa})."
+        raise HTTPException(status_code=403, detail=detalhe)
+    return sessao
 
 def _bloqueado(ip: str) -> bool:
     agora = time.monotonic()
@@ -118,7 +203,11 @@ def _conferir_no_erp(obter_conexao, login: str, senha: str):
 
 def registrar(app, *, rota_api, log_evento, obter_conexao) -> None:
     """Registra as rotas de login. `obter_conexao()` devolve uma conexao Oracle do usuario com EXECUTE em
-    BR_UTL_USUARIOS e SELECT em TUSUARIOS (o chamador a fecha/devolve ao pool: aqui o `close()` e' chamado)."""
+    BR_UTL_USUARIOS e SELECT em TUSUARIOS (o chamador a fecha/devolve ao pool: aqui o `close()` e' chamado).
+    A mesma conexao le' o cadastro de permissoes (SELECT em TMENUS, TUSUARIOS_TMENUS, TUSUARIOS_TGRPUSUS,
+    TGRUPOS_USUARIOS, TGRPUSUS_TMENUS; ver schema.sql)."""
+    global _obter_conexao
+    _obter_conexao = obter_conexao
 
     @app.post("/api/login-focco")
     @rota_api
@@ -162,10 +251,17 @@ def registrar(app, *, rota_api, log_evento, obter_conexao) -> None:
             raise HTTPException(status_code=403, detail=motivo)
 
         super_usuario = codigo == "OK_01"
+        permissoes = {}
+        for prog in (PROG_CONSUMO, PROG_APONTAMENTO):  # informativo p/ a tela; a gravacao confere de novo
+            try:
+                p = permissao_programa(usu_id, prog)
+                permissoes[prog] = {"acesso": p["acesso"], "gravacao": p["gravacao"]}
+            except Exception:
+                permissoes[prog] = None  # nao deu para conferir: a tela nao esconde nada, a rota decide
         token = abrir_sessao({"login": usu_login, "nome": nome, "id": usu_id, "superUsuario": super_usuario})
         log_evento(f"Login Focco OK usuario={usu_login} codigo={codigo} ip={ip}", ip="servidor")
         return {"ok": True, "token": token, "login": usu_login, "nome": nome, "superUsuario": super_usuario,
-                "ttlSegundos": SESSAO_TTL_S}
+                "permissoes": permissoes, "ttlSegundos": SESSAO_TTL_S}
 
     @app.get("/api/login-focco/modal", response_class=HTMLResponse)
     def login_focco_modal():

@@ -119,11 +119,6 @@ Refeitos os mesmos três casos de teste dos fixes anteriores, direto contra o se
   caminho/máscara — só a base de cálculo da posição consolidada ficou mais precisa (soma por nó
   real, não mais uma agregação genérica única).
 
-## Limpeza pós-migração
-
-- Endpoint temporário de diagnóstico `/api/debug/consulta-ep` (usado só durante a investigação)
-  **removido** (do `oracle_server.py` da época; hoje `main.py`, onde não existe) após a validação acima.
-
 ## Pontos em aberto (não bloqueiam a migração, mas vale acompanhar)
 
 - **Semântica de `QUANTIDADE`:** os testes confirmam que é a quantidade por unidade do PAI

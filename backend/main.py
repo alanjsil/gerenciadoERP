@@ -4799,7 +4799,7 @@ def consumo_componentes_consumir(body: dict, empresa_id: int = 1, x_focco_token:
     # body = {demandaId, qtde, token (opcional, evita duplicar)}. Exige o login do Focco (header X-Focco-Token, ver login_focco.py):
     # o login validado e' o usuario gravado no ERP (TMOV_ESTQ.USUARIO = "COLETOR#I#<LOGIN>").
     papel = "focco"
-    usuario = login_focco.exigir_sessao(x_focco_token)["login"]
+    usuario = login_focco.exigir_permissao(x_focco_token, login_focco.PROG_CONSUMO, descricao="Requisição de Itens")["login"]
     try:
         demanda_id = _int_obrig(body.get("demandaId"))
         qtde = float(str(body.get("qtde")).replace(",", "."))
@@ -5405,8 +5405,9 @@ def apontamento_apontar(body: dict, empresa_id: int = 1, x_focco_token: str | No
     # (header X-Focco-Token): o login validado vai em TORDENS_MOVTO.USUARIO como "MAZI_APONT-<LOGIN>" (o prefixo marca os
     # apontamentos feitos por esta tela, que sao os que ela pode estornar).
     papel = "focco"
+    usuario_focco = login_focco.exigir_permissao(x_focco_token, login_focco.PROG_APONTAMENTO, descricao="Apontamento de Operações da Ordem")["login"]
     p = _apont_parse(body)
-    p["usuario"] = login_focco.exigir_sessao(x_focco_token)["login"]
+    p["usuario"] = usuario_focco
     token = p["token"]
     if token:
         agora = time.monotonic()
@@ -5473,7 +5474,7 @@ def apontamento_estornar(body: dict, empresa_id: int = 1, x_focco_token: str | N
     # body = {movtoId}. Desfaz o apontamento inteiro (movimentos de estoque + o proprio apontamento) pelo
     # EXCLUI_BAIXA_AUTOMATICA. Por padrao so' os feitos por esta tela (usuario MAZI_APONT-...). Exige o login do Focco.
     papel = "focco"
-    usuario = login_focco.exigir_sessao(x_focco_token)["login"]
+    usuario = login_focco.exigir_permissao(x_focco_token, login_focco.PROG_APONTAMENTO, descricao="Apontamento de Operações da Ordem")["login"]
     try:
         movto_id = _int_obrig(body.get("movtoId"))
     except (TypeError, ValueError):
