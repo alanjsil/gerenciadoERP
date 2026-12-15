@@ -5,6 +5,7 @@ let eu = null;
 let dados = null,
   carregando = false;
 const podeEditar = () => !!(eu && eu.editar && eu.gravacao);
+const podeExcluir = () => !!(eu && eu.excluir && eu.gravacao);
 
 // ---- helpers de DOM (nunca innerHTML com dado do servidor) ----------------------------------------------------
 function el(tag, props, filhos) {
@@ -277,8 +278,11 @@ async function atualizar() {
 
 // Quem esta usando e o que pode: "ver" so consulta; "editar" gera base, congela saldo e faz aceite manual.
 function aplicarAcesso() {
-  $("quem").textContent = eu.nome + " · " + (eu.editar ? "pode editar" : "só consulta");
+  $("quem").textContent = eu.nome + " · " + (eu.excluir ? "pode editar e excluir" : eu.editar ? "pode editar" : "só consulta");
   $("avisoGravacao").hidden = !!eu.gravacao;
+  const motivoZ = !eu.excluir ? 'Só com nível "excluir" (peça ao TI).' : !eu.gravacao ? "Gravação desativada no servidor." : "";
+  $("zerar").disabled = !podeExcluir();
+  $("zerar").title = motivoZ;
   const motivo = !eu.editar ? 'Seu acesso é só de consulta (peça nível "editar" ao TI).' : !eu.gravacao ? "Gravação desativada no servidor." : "";
   for (const id of ["gerar", "congelar"]) {
     $(id).disabled = !podeEditar();
@@ -503,6 +507,7 @@ function montarEmpresas() {
   for (const [alvoId, classe] of [
     ["empsBase", "empB"],
     ["empsSaldo", "empS"],
+    ["empsZerar", "empZ"],
   ]) {
     const alvo = $(alvoId);
     if (alvo.dataset.pronto === lista.join(",")) continue;
@@ -1628,6 +1633,29 @@ $("congelar").onclick = async () => {
     mensagem($("msgSaldo"), "erro", "Falha ao congelar o saldo: " + e.message);
   } finally {
     $("congelar").disabled = !podeEditar();
+  }
+};
+
+$("zerar").onclick = async () => {
+  const empresas = marcadas("empZ");
+  if (empresas.length !== 1) return mensagem($("msgZerar"), "aviso", "Marque uma única empresa.");
+  const emp = empresas[0];
+  if (!confirm("ZERAR o inventário da empresa " + emp + "?\nApaga contagens, aceites, saldo congelado e base. Não tem como desfazer.")) return;
+  const texto = prompt("Para confirmar, digite ZERAR (empresa " + emp + "):");
+  if (texto === null) return;
+  $("zerar").disabled = true;
+  try {
+    const r = await api("/inventario/api/zerar", {
+      method: "POST",
+      body: JSON.stringify({ empresa: emp, confirmacao: texto }),
+    });
+    const partes = Object.entries(r.apagados || {}).map(([t, n]) => t.replace("INV_", "").toLowerCase() + ": " + fmt(n));
+    mensagem($("msgZerar"), r.aviso ? "aviso" : "ok", "Empresa " + emp + " zerada — " + partes.join(" · ") + (r.aviso ? ". " + r.aviso : ""));
+    atualizar();
+  } catch (e) {
+    mensagem($("msgZerar"), "erro", "Falha ao zerar: " + e.message);
+  } finally {
+    $("zerar").disabled = !podeExcluir();
   }
 };
 
