@@ -926,42 +926,6 @@
                 <button class="btn-secundario" id="faturamento-btnVoltar" type="button"><i class="fa-solid fa-arrow-left"></i> Voltar</button>
                 <h2>Faturamento</h2>
               </div>
-              <div id="faturamento-resumoProtegido" style="display: none">
-                <div class="faturamento-resumo-grid" id="faturamento-resumoGrid">
-                  <div class="faturamento-resumo-card produtos">
-                    <span class="faturamento-resumo-label">Faturamento (produtos)</span>
-                    <span class="faturamento-resumo-valor" id="faturamento-resumoProdutos">—</span>
-                  </div>
-                  <div class="faturamento-resumo-card impostos">
-                    <span class="faturamento-resumo-label">Impostos (IPI + ICMS)</span>
-                    <span class="faturamento-resumo-valor" id="faturamento-resumoImpostos">—</span>
-                  </div>
-                  <div class="faturamento-resumo-card frete">
-                    <span class="faturamento-resumo-label">Frete</span>
-                    <span class="faturamento-resumo-valor" id="faturamento-resumoFrete">—</span>
-                  </div>
-                  <div class="faturamento-resumo-card outras">
-                    <span class="faturamento-resumo-label">Outras despesas</span>
-                    <span class="faturamento-resumo-valor" id="faturamento-resumoOutras">—</span>
-                  </div>
-                </div>
-                <div class="faturamento-resumo-rodape">
-                  <span id="faturamento-resumoPeriodo"></span>
-                  <span>Faturamento total (oficial): <strong id="faturamento-resumoTotal">—</strong></span>
-                </div>
-              </div>
-              <div class="faturamento-card">
-                <div id="faturamento-mensalBloqueado" style="height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center">
-                  <i class="fa-solid fa-lock" style="font-size: 28px; opacity: 0.6"></i>
-                  <span>Resumo do mês e faturamento dos últimos 12 meses — protegidos por senha</span>
-                  <form id="faturamento-formSenhaMensal" style="display: flex; gap: 8px" autocomplete="off">
-                    <input type="password" id="faturamento-senhaMensal" placeholder="Senha" autocomplete="new-password" />
-                    <button class="btn-limpar" type="submit"><i class="fa-solid fa-unlock"></i> Desbloquear</button>
-                  </form>
-                  <span id="faturamento-senhaMensalErro" style="color: #ef4444; min-height: 1em"></span>
-                </div>
-                <canvas id="faturamento-chartMensal" style="display: none"></canvas>
-              </div>
               <div class="filtros">
                 <div class="filtros-esq">
                   <div class="filtros-titulo"><i class="fa-solid fa-filter"></i> Período dos gráficos por produto e por máscara (abaixo)</div>

@@ -9,23 +9,25 @@ rotas/funções/ids conferidos contra o código; corrigidos o início dos feriad
 
 ## Índice
 
-- [1. Fonte de dados — `GET /api/carga-maquina/ordens`](#1-fonte-de-dados--get-apicarga-maquinaordens)
-  - [Query 1 — cabeçalho da ordem](#query-1--cabeçalho-da-ordem)
-  - [Query 2 — roteiro de TODAS as ordens abertas de uma vez](#query-2--roteiro-de-todas-as-ordens-abertas-de-uma-vez)
-  - [Query 3 — componentes por operação](#query-3--componentes-por-operação)
-- [2. Modelo de dados — "operação agendável" (`construirOperacoesDeOrdens`)](#2-modelo-de-dados--operação-agendável-construiroperacoesdeordens)
-- [3. Configuração compartilhada](#3-configuração-compartilhada)
-- [4. Motor de agendamento (fill-forward) e `carga-comum.js`](#4-motor-de-agendamento-fill-forward-e-carga-comumjs)
-  - [Primitivas compartilhadas (`window.CargaComum`)](#primitivas-compartilhadas-windowcargacomum)
-  - [Busca de vaga (`primeiroSlotLivre`)](#busca-de-vaga-primeiroslotlivre)
-  - [Passe único (`executarPasseAgendamento(...)`)](#passe-único-executarpasseagendamentoops-agora-respeitarpisoerp-pisosmateriais)
-  - [Orquestrador (`calcularAgendamento`)](#orquestrador-calcularagendamento)
-- [5. Checagem de disponibilidade de material](#5-checagem-de-disponibilidade-de-material)
-- [6. Violações de prazo (`analisarViolacoes`)](#6-violações-de-prazo-analisarviolacoes)
-- [7. Setas de precedência/dependência (Gantt)](#7-setas-de-precedênciadependência-gantt)
-- [8. Snapshot, cenários e senha](#8-snapshot-cenários-e-senha)
-- [9. Frontend: Gantt, layout, config UI](#9-frontend-gantt-layout-config-ui)
-- [10. Limitações conhecidas / decisões de escopo](#10-limitações-conhecidas--decisões-de-escopo)
+- [Carga Máquina — arquitetura e cálculos](#carga-máquina--arquitetura-e-cálculos)
+  - [Índice](#índice)
+  - [1. Fonte de dados — `GET /api/carga-maquina/ordens`](#1-fonte-de-dados--get-apicarga-maquinaordens)
+    - [Query 1 — cabeçalho da ordem](#query-1--cabeçalho-da-ordem)
+    - [Query 2 — roteiro de TODAS as ordens abertas de uma vez](#query-2--roteiro-de-todas-as-ordens-abertas-de-uma-vez)
+    - [Query 3 — componentes por operação](#query-3--componentes-por-operação)
+  - [2. Modelo de dados — "operação agendável" (`construirOperacoesDeOrdens`)](#2-modelo-de-dados--operação-agendável-construiroperacoesdeordens)
+  - [3. Configuração compartilhada](#3-configuração-compartilhada)
+  - [4. Motor de agendamento (fill-forward) e `carga-comum.js`](#4-motor-de-agendamento-fill-forward-e-carga-comumjs)
+    - [Primitivas compartilhadas (`window.CargaComum`)](#primitivas-compartilhadas-windowcargacomum)
+    - [Busca de vaga (`primeiroSlotLivre`)](#busca-de-vaga-primeiroslotlivre)
+    - [Passe único (`executarPasseAgendamento(ops, agora, respeitarPisoErp, pisosMateriais)`)](#passe-único-executarpasseagendamentoops-agora-respeitarpisoerp-pisosmateriais)
+    - [Orquestrador (`calcularAgendamento`)](#orquestrador-calcularagendamento)
+  - [5. Checagem de disponibilidade de material](#5-checagem-de-disponibilidade-de-material)
+  - [6. Violações de prazo (`analisarViolacoes`)](#6-violações-de-prazo-analisarviolacoes)
+  - [7. Setas de precedência/dependência (Gantt)](#7-setas-de-precedênciadependência-gantt)
+  - [8. Snapshot, cenários e senha](#8-snapshot-cenários-e-senha)
+  - [9. Frontend: Gantt, layout, config UI](#9-frontend-gantt-layout-config-ui)
+  - [10. Limitações conhecidas / decisões de escopo](#10-limitações-conhecidas--decisões-de-escopo)
 
 Arquivos: frontend em [`../web/gerenciador/js/janelas/cargamaquina.js`](../web/gerenciador/js/janelas/cargamaquina.js)
 (primitivas em [`../web/gerenciador/js/carga-comum.js`](../web/gerenciador/js/carga-comum.js)), rotas em
@@ -44,7 +46,7 @@ _Histórico: revisão completa anterior em 2026-10-29, conferida contra `main.py
 Rota `carga_maquina_ordens` em [`../backend/main.py`](../backend/main.py). Endpoint **bulk** (3 queries, sem N+1): traz de uma vez todas as ordens de produção abertas da
 empresa, cada uma com o roteiro completo e, por operação, os componentes que ela consome. Exige o
 header `X-Senha-Faturamento` (mesma senha do Faturamento; 401 se errada, via
-`_exigir_senha_faturamento_mensal`) — gerar um cálculo novo é protegido, ver §8.
+`_exigir_senha_faturamento_mensal`, que sobrou do Faturamento e hoje só protege Carga Máquina, Calendário de Máquinas e afins) — gerar um cálculo novo é protegido, ver §8.
 
 Escopo (igual a `/api/ordens-producao/listar`): `TORDENS.FINAL = 0 AND TIPO_ORDEM <> 'OFE'`,
 filtrado por `empresa_id`.
@@ -202,12 +204,12 @@ mais criada (bancos antigos a mantêm vazia).
 janelas e concentra as primitivas **puras** de calendário, capacidade, config e material: recebem
 `turnos`/`feriados`/`recursosCentros` por parâmetro e nunca leem estado de módulo.
 
-| Grupo                 | Funções                                                                                                                                                      |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Calendário (forward)  | `fmtDataIso`, `paraSegundos`, `turnosPadrao`, `obterTurnosConfig`, `ehDiaUtil`, `proximoInstanteUtil`, `avancarHorasUteis`, `clampFuturo`, `contarDiasUteis` |
-| Calendário (backward) | `instanteUtilAnterior`, `recuarHorasUteis`, `ultimoSlotLivreAntes` — **sem consumidor hoje**; o motor é só forward                                           |
-| Capacidade            | `recursoCentro`, `capacidadeCentroHoraria`, `primeiroSlotLivre`                                                                                              |
-| Config                | `configGet`, `configSet` (§3)                                                                                                                                |
+| Grupo                 | Funções                                                                                                                                                                   |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Calendário (forward)  | `fmtDataIso`, `paraSegundos`, `turnosPadrao`, `obterTurnosConfig`, `ehDiaUtil`, `proximoInstanteUtil`, `avancarHorasUteis`, `clampFuturo`, `contarDiasUteis`              |
+| Calendário (backward) | `instanteUtilAnterior`, `recuarHorasUteis`, `ultimoSlotLivreAntes` — **sem consumidor hoje**; o motor é só forward                                                        |
+| Capacidade            | `recursoCentro`, `capacidadeCentroHoraria`, `primeiroSlotLivre`                                                                                                           |
+| Config                | `configGet`, `configSet` (§3)                                                                                                                                             |
 | Material              | `construirSaldoEstoquePorItem`, `construirComprasPendentesPorCodigo`, `construirComprasVencidasPorCodigo`, `resolverProducao`, `construirTimelineItem`, `saldoNoInstante` |
 
 Em `cargamaquina.js`, `obterTurnosConfig()`, `proximoInstanteUtil(date)`, `clampFuturo`,

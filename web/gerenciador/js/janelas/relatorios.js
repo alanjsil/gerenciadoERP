@@ -15,10 +15,8 @@ window.Janelas.relatorios = (function () {
   var filtrosInline = [];
   var mascaraEstado = { obrigatoria: !1, itemVerificado: null, token: 0 };
   var itensAcumulados = [];
-  var graficoMensal = null;
   var graficosBarra = {};
   var faturamentoToken = 0;
-  var senhaFaturamentoMensal = null;
   var EMPRESA_ID = window.Mazi.empresaId();
   var GRUPOS_ICONE = {
     PPCP: "fa-industry",
@@ -2087,67 +2085,6 @@ window.Janelas.relatorios = (function () {
     $("faturamento-feedback").textContent = texto || "";
   }
 
-  function formatarMoedaBR(valor) {
-    return (
-      "R$ " +
-      (Number(valor) || 0).toLocaleString("pt-BR", {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      })
-    );
-  }
-
-  function formatarDataBR(iso) {
-    if (!iso) return "";
-    var partes = String(iso).split("-");
-    return partes.length === 3 ? partes[2] + "/" + partes[1] + "/" + partes[0] : iso;
-  }
-
-  async function carregarFaturamentoResumoMes(senha) {
-    var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/fiscal/faturamento-resumo-mes?empresa_id=" + EMPRESA_ID, { headers: { "X-Senha-Faturamento": senha || "" } });
-    if (res.status === 401) {
-      var erroSenha = new Error("Senha incorreta.");
-      erroSenha.senhaInvalida = !0;
-      throw erroSenha;
-    }
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    return res.json();
-  }
-
-  function renderizarCardsFaturamento(dados) {
-    $("faturamento-resumoProdutos").textContent = formatarMoedaBR(dados.produtos);
-    $("faturamento-resumoImpostos").textContent = formatarMoedaBR(dados.impostos);
-    $("faturamento-resumoFrete").textContent = formatarMoedaBR(dados.frete);
-    $("faturamento-resumoOutras").textContent = formatarMoedaBR(dados.outras_despesas);
-    $("faturamento-resumoTotal").textContent = formatarMoedaBR(dados.total);
-    $("faturamento-resumoPeriodo").textContent = "Período: " + formatarDataBR(dados.dt_ini) + " a " + formatarDataBR(dados.dt_fim);
-  }
-
-  async function carregarFaturamentoMensal(senha) {
-    var res = await window.Mazi.fetchComTimeout(API_BASE + "/api/fiscal/faturamento-mensal?empresa_id=" + EMPRESA_ID, { headers: { "X-Senha-Faturamento": senha || "" } });
-    if (res.status === 401) {
-      var erroSenha = new Error("Senha incorreta.");
-      erroSenha.senhaInvalida = !0;
-      throw erroSenha;
-    }
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    var data = await res.json();
-    var porMes = {};
-    (data.rows || []).forEach(function (r) {
-      porMes[r[0]] = r[1];
-    });
-    var labels = [];
-    var valores = [];
-    var hoje = new Date();
-    for (var i = 11; i >= 0; i--) {
-      var d = new Date(hoje.getFullYear(), hoje.getMonth() - i, 1);
-      var chave = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
-      labels.push(chave);
-      valores.push(porMes[chave] || 0);
-    }
-    return { labels: labels, valores: valores };
-  }
-
   async function carregarFaturamentoAgrupado(endpoint, ordem, dtIni, dtFim) {
     var qs = new URLSearchParams({
       empresa_id: String(EMPRESA_ID),
@@ -2167,38 +2104,6 @@ window.Janelas.relatorios = (function () {
       console.error(e);
     });
     return !1;
-  }
-
-  function renderizarGraficoMensal(dados) {
-    if (
-      !comChart(function () {
-        renderizarGraficoMensal(dados);
-      })
-    )
-      return;
-    if (graficoMensal) graficoMensal.destroy();
-    graficoMensal = new Chart($("faturamento-chartMensal").getContext("2d"), {
-      type: "bar",
-      data: {
-        labels: dados.labels,
-        datasets: [
-          {
-            label: "Faturamento",
-            data: dados.valores,
-            backgroundColor: corGrafico(),
-          },
-        ],
-      },
-      options: {
-        responsive: !0,
-        maintainAspectRatio: !1,
-        plugins: {
-          legend: { display: !1 },
-          title: { display: !0, text: "Faturamento - últimos 12 meses" },
-        },
-        scales: { y: { beginAtZero: !0 } },
-      },
-    });
   }
 
   function renderizarGraficoBarra(canvasId, rows, valorIdx, titulo) {
@@ -2247,19 +2152,6 @@ window.Janelas.relatorios = (function () {
     try {
       var dtIni = $("faturamento-dtIni").value;
       var dtFim = $("faturamento-dtFim").value;
-      if (senhaFaturamentoMensal) {
-        try {
-          var resumoMes = await carregarFaturamentoResumoMes(senhaFaturamentoMensal);
-          if (!aindaValido()) return;
-          renderizarCardsFaturamento(resumoMes);
-          var mensal = await carregarFaturamentoMensal(senhaFaturamentoMensal);
-          if (!aindaValido()) return;
-          renderizarGraficoMensal(mensal);
-        } catch (eMensal) {
-          if (!eMensal.senhaInvalida) throw eMensal;
-          bloquearGraficoMensal("Senha incorreta.");
-        }
-      }
       var porValor = await carregarFaturamentoAgrupado("/api/fiscal/faturamento-por-produto", "valor", dtIni, dtFim);
       if (!aindaValido()) return;
       renderizarGraficoBarra("faturamento-chartValor", porValor, 2, "Top produtos por valor faturado");
@@ -2290,46 +2182,6 @@ window.Janelas.relatorios = (function () {
   function voltarFaturamento() {
     $("relatorios-faturamento").style.display = "none";
     $("relatorios-hub").style.display = "block";
-    bloquearGraficoMensal("");
-  }
-
-  function bloquearGraficoMensal(mensagemErro) {
-    senhaFaturamentoMensal = null;
-    if (graficoMensal) {
-      graficoMensal.destroy();
-      graficoMensal = null;
-    }
-    $("faturamento-chartMensal").style.display = "none";
-    $("faturamento-resumoProtegido").style.display = "none";
-    ["faturamento-resumoProdutos", "faturamento-resumoImpostos", "faturamento-resumoFrete", "faturamento-resumoOutras", "faturamento-resumoTotal"].forEach(function (id) {
-      $(id).textContent = "—";
-    });
-    $("faturamento-resumoPeriodo").textContent = "";
-    $("faturamento-mensalBloqueado").style.display = "flex";
-    $("faturamento-senhaMensal").value = "";
-    $("faturamento-senhaMensalErro").textContent = mensagemErro || "";
-  }
-
-  async function desbloquearGraficoMensal(ev) {
-    ev.preventDefault();
-    var senha = $("faturamento-senhaMensal").value;
-    if (!senha) return;
-    $("faturamento-senhaMensalErro").textContent = "Verificando...";
-    try {
-      var resumoMes = await carregarFaturamentoResumoMes(senha);
-      var mensal = await carregarFaturamentoMensal(senha);
-      senhaFaturamentoMensal = senha;
-      renderizarCardsFaturamento(resumoMes);
-      $("faturamento-resumoProtegido").style.display = "block";
-      $("faturamento-senhaMensal").value = "";
-      $("faturamento-senhaMensalErro").textContent = "";
-      $("faturamento-mensalBloqueado").style.display = "none";
-      $("faturamento-chartMensal").style.display = "block";
-      renderizarGraficoMensal(mensal);
-    } catch (e) {
-      $("faturamento-senhaMensal").value = "";
-      $("faturamento-senhaMensalErro").textContent = e.senhaInvalida ? "Senha incorreta." : "Erro: " + e.message;
-    }
   }
 
   function imprimirRelatorioAtual() {
@@ -2765,7 +2617,6 @@ window.Janelas.relatorios = (function () {
     $("relatorios-btnFinanceiro").addEventListener("click", gerarRelatorioFinanceiro);
     $("faturamento-btnVoltar").addEventListener("click", voltarFaturamento);
     $("faturamento-btnAtualizar").addEventListener("click", atualizarFaturamento);
-    $("faturamento-formSenhaMensal").addEventListener("submit", desbloquearGraficoMensal);
     $("relatorios-fecharModalDemandas").addEventListener("click", function () {
       $("relatorios-modalDemandas").classList.remove("aberto");
     });
