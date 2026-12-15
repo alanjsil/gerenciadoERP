@@ -328,6 +328,61 @@ def aplicar_conferencia_focco(plano: list, sem_mov: set, ja_no_focco: dict) -> l
             p["jaAjustado"], p["lctoFocco"] = True, lcto
     return plano
 
+# Movimento lancado DEPOIS do congelamento: o saldo congelado ja nao bate com o que foi contado (ex.: nota lancada durante
+# a contagem e material contado junto = ajuste em dobro). Item com movimento ate o ultimo lancamento de contagem fica
+# bloqueado; movimento depois da contagem so e' listado. Sem filtro por DT: nota com data retroativa tambem vale.
+SQL_CONTAGENS = """
+SELECT COD_ITEM, MASCARA, TO_CHAR(MIN(DT_REGISTRO), 'YYYY-MM-DD HH24:MI:SS'), TO_CHAR(MAX(DT_REGISTRO), 'YYYY-MM-DD HH24:MI:SS')
+  FROM MAZI_CONSUMO.INV_CONTAGEM
+ WHERE COD_EMPRESA = :emp AND CANCELADO = 'N'
+ GROUP BY COD_ITEM, MASCARA"""
+
+SQL_MOV_APOS = """
+SELECT TO_CHAR(m.DT_SIST, 'YYYY-MM-DD HH24:MI:SS'), m.ENT_SAI, m.QTDE, m.NRO_DOC, m.USUARIO,
+       CASE WHEN m.ENT_SAI = 'S' THEN m.ALMOX_ID_ORIG ELSE m.ALMOX_ID_DEST END
+  FROM FOCCO3I.TMOV_ESTQ m
+ WHERE m.EMPR_ID = :emp AND m.ITESTQ_ID = :itestq AND NVL(m.TMASC_ITEM_ID, 0) = NVL(:masc, 0)
+   AND m.DT_SIST > TO_DATE(:cong, 'YYYY-MM-DD HH24:MI:SS')
+   AND NVL(m.NRO_DOC, ' ') <> 'INVENTARIO'
+ ORDER BY m.DT_SIST"""
+
+def classificar_movimento(quando: str, primeira: str | None, ultima: str | None) -> str:
+    """ANTES (da 1a contagem) | DURANTE | DEPOIS (da ultima) | SEM CONTAGEM. Datas 'AAAA-MM-DD HH:MM:SS'. Funcao pura."""
+    if not primeira or not ultima:
+        return "SEM CONTAGEM"
+    if quando < primeira:
+        return "ANTES"
+    return "DEPOIS" if quando > ultima else "DURANTE"
+
+def conferir_movimentos(cur, empresa: int, plano: list, congelado: str | None, contagens: dict, almox: dict,
+                        ids_almox: dict) -> list:
+    """Preenche "movAposCongelamento" em cada item a ajustar e bloqueia os que tiveram movimento ate o fim da contagem.
+    Reserva e terceiros ficam fora (nao sao contados). contagens: {(cod, masc): (primeira, ultima)}."""
+    ignorar = {ids_almox[c] for c, (tp, desc) in almox.items()
+               if c in ids_almox and (c == RESERVA.get(empresa) or almox_terceiro(tp, desc))}
+    nome = {i: c for c, i in ids_almox.items()}
+    for p in plano:
+        p.setdefault("movAposCongelamento", [])
+        if not congelado or not p["movimentos"] or p.get("jaAjustado") or p.get("bloqueio"):
+            continue
+        chave = (p["codItem"], p["mascara"])
+        try:
+            itestq, masc_id = ids_item(cur, empresa, chave[0], chave[1])
+        except ValueError:
+            continue
+        cur.execute(SQL_MOV_APOS, {"emp": empresa, "itestq": itestq, "masc": masc_id, "cong": str(congelado)[:19]})
+        primeira, ultima = contagens.get(chave, (None, None))
+        for quando, es, qtd, doc, usuario, almox_id in cur.fetchall():
+            if almox_id is not None and int(almox_id) in ignorar:
+                continue
+            p["movAposCongelamento"].append({
+                "quando": quando, "es": es, "qtd": r3(qtd), "doc": doc or "", "usuario": usuario or "",
+                "dep": nome.get(None if almox_id is None else int(almox_id), ""),
+                "momento": classificar_movimento(quando, primeira, ultima)})
+        if any(m["momento"] != "DEPOIS" for m in p["movAposCongelamento"]):
+            p["bloqueio"] = "movimento depois do congelamento (conferir e ajustar à mão)"
+    return plano
+
 PLSQL_TRANSF = """
 DECLARE
   v FOCCO3I.TMOV_ESTQ%ROWTYPE;
@@ -419,12 +474,15 @@ def registrar_rotas_ajustes(app, *, exigir_sessao, obter_conexao_leitura, dsn_pa
             dados = json.loads(Path(fonte_teste).read_text(encoding="utf-8"))
             linhas = [tuple(l) for l in dados.get(str(empresa), [])]
             congelado = dados.get("congelado")
+            contagens = {}
         else:
             cur.execute(SQL_LINHAS_INV, {"emp": empresa})
             linhas = cur.fetchall()
             cur.execute("SELECT TO_CHAR(MAX(DT_CONGELADO), 'YYYY-MM-DD HH24:MI:SS') FROM MAZI_CONSUMO.INV_SALDO WHERE COD_EMPRESA = :1",
                         [empresa])
             congelado = cur.fetchone()[0]
+            cur.execute(SQL_CONTAGENS, {"emp": empresa})
+            contagens = {(c, m or SEM_MASCARA): (pri, ult) for c, m, pri, ult in cur.fetchall()}
         cur.execute(SQL_ALMOX, {"emp": empresa})
         almox, ids_almox = {}, {}
         for cod, tp, desc, aid in cur.fetchall():
@@ -435,7 +493,7 @@ def registrar_rotas_ajustes(app, *, exigir_sessao, obter_conexao_leitura, dsn_pa
         if res is not None and res in almox:
             cur.execute(SQL_SALDO_RESERVA, {"emp": empresa, "res": res})
             saldo_res = {(c, m): float(s) for c, m, s in cur.fetchall()}
-        return linhas, almox, ids_almox, saldo_res, congelado
+        return linhas, almox, ids_almox, saldo_res, congelado, contagens
 
     def nome_banco(cur):
         cur.execute("SELECT SYS_CONTEXT('USERENV', 'DB_NAME') FROM DUAL")
@@ -450,12 +508,13 @@ def registrar_rotas_ajustes(app, *, exigir_sessao, obter_conexao_leitura, dsn_pa
         try:
             conn.call_timeout = 120000
             cur = conn.cursor()
-            linhas, almox, _ids, saldo_res, congelado = ler_fonte(cur, empresa, bool(naoContados))
+            linhas, almox, ids_almox, saldo_res, congelado, contagens = ler_fonte(cur, empresa, bool(naoContados))
             banco_leitura = nome_banco(cur)
             banco = banco_esperado() or banco_leitura
             hist = ler_historico(empresa)
             plano = montar_plano(empresa, linhas, almox, saldo_res, ajustados_desde(hist, banco, congelado), bool(naoContados))
             aplicar_conferencia_focco(plano, *conferir_no_focco(cur, empresa, plano, congelado))
+            conferir_movimentos(cur, empresa, plano, congelado, contagens, almox, ids_almox)
         finally:
             conn.close()
         return JSONResponse({
@@ -494,7 +553,7 @@ def registrar_rotas_ajustes(app, *, exigir_sessao, obter_conexao_leitura, dsn_pa
                 leitura = obter_conexao_leitura(120000)
                 try:
                     leitura.call_timeout = 120000
-                    linhas, almox, _ids_leit, _sr, congelado = ler_fonte(leitura.cursor(), corpo.empresa, corpo.naoContados)
+                    linhas, almox, _ids_leit, _sr, congelado, contagens = ler_fonte(leitura.cursor(), corpo.empresa, corpo.naoContados)
                 finally:
                     leitura.close()
                 # saldo da reserva e IDs dos almoxarifados vem do banco onde vai gravar
@@ -509,6 +568,7 @@ def registrar_rotas_ajustes(app, *, exigir_sessao, obter_conexao_leitura, dsn_pa
                                      corpo.naoContados)
                 # confere no banco onde vai gravar: ja lancado com NRO_DOC INVENTARIO depois do congelamento? sem movimento?
                 aplicar_conferencia_focco(plano, *conferir_no_focco(cur, corpo.empresa, plano, congelado))
+                conferir_movimentos(cur, corpo.empresa, plano, congelado, contagens, almox, ids_almox)
                 por_chave = {(p["codItem"], p["mascara"]): p for p in plano}
                 cur.callproc("FOCCO3I.FF_SESSION.SET_FORM", ["INVENTARIO"])
                 usuario_mov = f"{quem['usuario']} (portal)"[:60]

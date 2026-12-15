@@ -30,6 +30,13 @@
     return "Transferir " + fmt(m.qtd) + ": " + m.de + " → " + m.para;
   }
 
+  const MOMENTO = { ANTES: "antes da contagem", DURANTE: "durante a contagem", DEPOIS: "depois da contagem", "SEM CONTAGEM": "sem contagem" };
+
+  function textoMovApos(m) {
+    const quando = m.quando.slice(8, 10) + "/" + m.quando.slice(5, 7) + " " + m.quando.slice(11, 16);
+    return quando + " · " + (m.es === "E" ? "+" : "−") + fmt(m.qtd) + (m.dep ? " no " + m.dep : "") + " · doc " + (m.doc || "—") + " · " + m.usuario + " · " + MOMENTO[m.momento];
+  }
+
   function situacao(i) {
     if (i.jaAjustado) return etiqueta("já ajustado", "ok");
     if (i.bloqueio) return etiqueta("bloqueado: " + i.bloqueio, "aviso");
@@ -94,6 +101,7 @@
             el("div", {}, [
               ...i.movimentos.map((m) => el("div", { textContent: textoMov(m, p.empresa) })),
               ...i.semDestino.map((s) => el("div", { class: "suave", textContent: "Sobra " + fmt(s.qtd) + " no " + s.dep + " (sem reserva: baixar à mão)" })),
+              ...(i.movAposCongelamento || []).map((m) => el("div", { class: "suave", textContent: "Movimentado: " + textoMovApos(m) })),
               ...(i.terceiros.length ? [el("div", { class: "suave", textContent: "Terceiros não mexe: " + i.terceiros.join(", ") })] : []),
             ]),
         },

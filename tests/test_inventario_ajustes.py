@@ -319,6 +319,10 @@ class CursorAj:
             self._res = [tuple(r) for r in self.cfg.get("saldo_res", [])]
         elif "FROM FOCCO3I.TALMOXARIFADOS" in s:
             self._res = [tuple(a) for a in self.cfg["almox"]]
+        elif "FROM MAZI_CONSUMO.INV_CONTAGEM" in s:
+            self._res = [tuple(r) for r in self.cfg.get("contagens", [])]
+        elif "m.DT_SIST > TO_DATE" in s:  # movimentos depois do congelamento (padrao: nenhum)
+            self._res = [tuple(r) for r in self.cfg.get("mov_apos", [])]
         elif "COUNT(*) FROM DUAL WHERE EXISTS" in s:  # o item ja teve algum movimento no Focco? (padrao: sim)
             self._res = [(self.cfg.get("tem_movimento", 1),)]
         elif "MAX(m.LCTO)" in s:  # ja existe movimento de INVENTARIO depois do congelamento? (padrao: nao)
@@ -660,3 +664,44 @@ def test_executar_so_uma_execucao_por_vez(ambiente, monkeypatch):
     assert resposta["r"].status_code == 200
     # a trava foi liberada: nova execucao e' aceita (so IGNORADO, ja ajustado)
     assert cli.post("/inventario/api/ajustes/executar", json=pedido()).status_code == 200
+
+
+# ---- movimento no Focco depois do congelamento -------------------------------------------------------------------
+
+def mov(quando, almox_id=101, es="E", qtd=10, doc="NF123"):
+    return (quando, es, qtd, doc, "FISCAL", almox_id)
+
+
+CONTAGEM_A = [("A", "-", "2026-12-08 09:00:00", "2026-12-08 11:00:00")]
+
+
+@pytest.mark.parametrize("quando,esperado", [("2026-12-08 08:00:00", "ANTES"), ("2026-12-08 10:00:00", "DURANTE"),
+                                             ("2026-12-08 12:00:00", "DEPOIS")])
+def test_classificar_movimento(quando, esperado):
+    assert aj.classificar_movimento(quando, "2026-12-08 09:00:00", "2026-12-08 11:00:00") == esperado
+    assert aj.classificar_movimento(quando, None, None) == "SEM CONTAGEM"
+
+
+@pytest.mark.parametrize("quando,bloqueia", [("2026-12-08 08:00:00", True), ("2026-12-08 10:00:00", True),
+                                             ("2026-12-08 12:00:00", False)])
+def test_movimento_bloqueia_ate_o_fim_da_contagem_e_nao_grava(ambiente, quando, bloqueia):
+    cli, cfg, estado = ambiente
+    cfg["contagens"], cfg["mov_apos"] = CONTAGEM_A, [mov(quando)]
+    item = {i["codItem"]: i for i in cli.get("/inventario/api/ajustes", params={"empresa": 1}).json()["itens"]}["A"]
+    assert bool(item["bloqueio"]) is bloqueia
+    assert item["movAposCongelamento"][0]["dep"] == "1" and item["movAposCongelamento"][0]["doc"] == "NF123"
+    r = cli.post("/inventario/api/ajustes/executar", json=pedido()).json()
+    assert r["resumo"]["IGNORADO" if bloqueia else "OK"] == 1
+    assert bool(estado["ex"]._cur.plsql) is not bloqueia
+
+
+def test_item_sem_contagem_com_movimento_fica_bloqueado(ambiente):
+    cli, cfg, _ = ambiente
+    cfg["mov_apos"] = [mov("2026-12-08 08:00:00")]
+    assert all(i["bloqueio"] for i in cli.get("/inventario/api/ajustes", params={"empresa": 1}).json()["itens"])
+
+
+def test_movimento_so_na_reserva_ou_em_terceiro_nao_bloqueia(ambiente):
+    cli, cfg, _ = ambiente
+    cfg["mov_apos"] = [mov("2026-12-08 08:00:00", 900), mov("2026-12-08 08:00:00", 107)]
+    assert not any(i["bloqueio"] for i in cli.get("/inventario/api/ajustes", params={"empresa": 1}).json()["itens"])
