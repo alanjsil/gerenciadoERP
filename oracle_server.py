@@ -442,6 +442,37 @@ else:
                    " - /inventario desativado", ip="servidor", erro=True)
 #endregion
 
+#region Gestao de Projetos (/projetos e /api/projetos) - sistema independente, ver GestaoProjetos/projetos_rotas.py
+# Banco SQLite proprio e login proprio; do Gerenciador usa so este arquivo (app, log) e o esquema de cores.
+def _achar_pasta_gp():
+    _aqui = Path(__file__).resolve().parent
+    _cands = []
+    if os.environ.get("GP_PASTA"):
+        _cands.append(Path(os.environ["GP_PASTA"].strip().strip('"')))
+    _cands.append(_aqui / "GestaoProjetos")
+    for _p in _cands:
+        if (_p / "projetos_rotas.py").exists():
+            return _p
+    return None
+
+_pasta_gp = _achar_pasta_gp()
+if _pasta_gp is None:
+    log_evento("[projetos] GestaoProjetos/projetos_rotas.py nao encontrado (ajuste GP_PASTA no .env) - /projetos desativado",
+               ip="servidor", erro=True)
+else:
+    try:
+        sys.path.append(str(_pasta_gp))  # para o "import projetos_seg / projetos_db"
+        _spec_gp = importlib.util.spec_from_file_location("gestao_projetos_rotas", _pasta_gp / "projetos_rotas.py")
+        _mod_gp = importlib.util.module_from_spec(_spec_gp)
+        sys.modules[_spec_gp.name] = _mod_gp
+        _spec_gp.loader.exec_module(_mod_gp)
+        app.include_router(_mod_gp.criar_router_projetos(db_cursor, log_evento, rota_api))
+        log_evento(f"[projetos] GestaoProjetos carregado de {_pasta_gp}", ip="servidor")
+    except Exception as _e:
+        log_evento(f"[projetos] falha ao carregar GestaoProjetos de {_pasta_gp}: {type(_e).__name__}: {_e}"
+                   " - /projetos desativado", ip="servidor", erro=True)
+#endregion
+
 #region Etiqueta PCP
 ETIQUETA_EMPR_ID = int(os.environ.get("ETIQUETA_EMPR_ID", "3"))
 

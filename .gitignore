@@ -60,3 +60,7 @@ venv/
 
 # Pacote do WebView (APKMirror, 42 MB) usado por scripts/instalar-aparelho.ps1; baixe de novo, nao versione
 *.apkm
+
+# Banco do sistema de projetos (usuarios, senhas com hash, projetos)
+GestaoProjetos/dados/
+GestaoProjetos/__pycache__/

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Projetos</title>
+    <link rel="icon" href="/favicon.png" />
+    <script src="/js/mazi-tema.js"></script>
+    <link rel="stylesheet" href="/css/mazi-tokens.css" />
+    <link rel="stylesheet" href="/projetos/css/projetos.css" />
+  </head>
+  <body>
+    <header class="topo" id="topo">
+      <a class="marca" href="#/" title="Projetos"><span class="marca-ponto"></span><span id="marcaNome">Projetos</span></a>
+      <nav class="menu" id="menu" hidden>
+        <a href="#/" data-nav="home">Projetos</a>
+        <a href="#/usuarios" data-nav="usuarios" hidden>Usuários</a>
+        <a href="#/config" data-nav="config">Configurações</a>
+      </nav>
+      <span class="topo-folga"></span>
+      <span class="usuario-chip" id="usuarioChip" hidden>
+        <span class="avatar" id="usuarioAv"></span><span id="usuarioNome"></span>
+        <button class="btn btn-leve btn-pequeno" data-a="sair">Sair</button>
+      </span>
+      <button class="tema-toggle" data-a="tema" role="switch" aria-checked="true" aria-label="Tema escuro">
+        <span class="tt-ico" aria-hidden="true">☀</span><span class="tt-trilho"><i></i></span><span class="tt-ico" aria-hidden="true">☾</span>
+      </button>
+    </header>
+    <main class="principal" id="principal"><div class="vazio-linha">Carregando…</div></main>
+
+    <div id="modal" class="modal" hidden>
+      <form id="modalForm" class="modal-caixa" autocomplete="off"></form>
+    </div>
+
+    <script src="/projetos/js/projetos.js"></script>
+  </body>
+</html>
