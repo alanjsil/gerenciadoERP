@@ -2,7 +2,7 @@
 
 Este arquivo orienta o Claude Code (claude.ai/code) ao trabalhar com o código deste repositório.
 
-**Última revisão:** 2026-12-10 — apps Android (`apk-baixa`, `apk-contagem`) com `minSdk` 23 (LG K4, Android 6), WebView mínimo do painel, modo quiosque e Área da TI (PIN) do Baixa, login ao entrar na Baixa.
+**Última revisão:** 2026-12-14 — tela de Faturamento sem o resumo do mês e sem o gráfico mensal (rotas `/api/fiscal/faturamento-mensal` e `/faturamento-resumo-mes`, testes e CSS removidos; a senha `X-Senha-Faturamento` continua nas outras rotas). Antes, 2026-12-10: apps Android (`apk-baixa`, `apk-contagem`) com `minSdk` 23 (LG K4, Android 6), WebView mínimo do painel, modo quiosque e Área da TI (PIN) do Baixa, login ao entrar na Baixa.
 
 **Índice:** [Identidade visual](#identidade-visual-obrigatório-em-toda-tela-nova-ou-alterada) · [O que é isto](#o-que-é-isto) ·
 [Comandos](#comandos) ([Testes](#testes)) · [Arquitetura](#arquitetura) · [Outro contexto do repositório](#outro-contexto-do-repositório)
@@ -117,7 +117,7 @@ pytest tests -q
   voltaram a ser testes normais (sem `xfail`; o terceiro foi removido junto com o Plano-Alvo). Se algum desses voltar a falhar depois de um
   restore/clone de banco, suspeite de objetos `INVALID` de novo antes de investigar o código.
 
-**Cobertura de testes (2026-12-10): `pytest tests -q` = 595 passam, 1 pula (Calendário de Máquinas sem snap no banco de desenvolvimento), 0 `xfail`** (contra o banco de desenvolvimento, restaurado da produção). Testes de contrato/offline por área:
+**Cobertura de testes (2026-12-10; em 2026-12-14 saíram 2 testes, os das rotas de faturamento mensal e resumo do mês, e não houve nova contagem só de `tests/`): `pytest tests -q` = 595 passam, 1 pula (Calendário de Máquinas sem snap no banco de desenvolvimento), 0 `xfail`** (contra o banco de desenvolvimento, restaurado da produção). Testes de contrato/offline por área:
 `test_controle_ordens.py` (senha por papel, marcar/desmarcar, limpeza semanal; JSON em diretório temporário),
 `test_recebimento.py`, `test_apontamento_ordens.py`, `test_consumo_componentes.py`, `test_etiquetas_qr.py`,
 `test_calendario_maquinas.py`, `test_carga_maquina_json.py` e **`test_rotas_complementares.py`**, que cobre o que antes não tinha
@@ -757,7 +757,7 @@ código, o caminho sobe um nível (`../backend/main.py`, `../web/gerenciador/js/
   (Relatórios > Suprimentos): rotas `/api/estoque-analise/*`, painel
   `web/gerenciador/js/janelas/relatorios-estoque.js` (`window.RelatorioEstoque`), cache em memória por
   `(empresa_id, d0, d1)` e as regras de parado/excesso/compra evitável. **Sem senha** (decisão do
-  usuário) — diferente de `/api/fiscal/faturamento-mensal`. Desde 2026-12-07 a tela é lida por pergunta (abas _Quanto
+  usuário) — diferente das rotas com senha `X-Senha-Faturamento` (Calendário de Máquinas, Carga Máquina). Desde 2026-12-07 a tela é lida por pergunta (abas _Quanto
   tenho? / O que está sobrando? / Estou comprando demais?_, conclusão no topo, tabela _Itens para agir primeiro_, % ao lado
   dos valores); só o front mudou, as rotas não — detalhes na seção "Leitura da tela" do doc.
 - `Claude outputs/funcao-relatorio-extrato-item.md` documenta o relatório **Extrato de Item**

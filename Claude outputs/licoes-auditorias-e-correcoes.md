@@ -132,9 +132,12 @@ razões por trás de decisões que não são óbvias lendo um trecho isolado.
   era só o campo somado). Hoje, em `main.py`: `FATURAMENTO_TOTAL_SQL` (`VLR_CONTABIL`) no total mensal;
   `FATURAMENTO_VALOR_SQL` (produto líquido) continua nos rankings por produto/máscara/detalhado, porque
   rankear por receita de produto faz mais sentido que por valor com frete/IPI; e
-  `/api/fiscal/faturamento-resumo-mes` decompõe produtos + IPI + frete + outras despesas = total (4
-  cards + rodapé na tela). O total mensal exige a senha `X-Senha-Faturamento`, hoje **hardcoded em
-  `main.py`** (`SENHA_FATURAMENTO_MENSAL`; o Controle de Ordens tem `CONTROLE_ORDENS_SENHAS`, também no
+  `/api/fiscal/faturamento-resumo-mes` decompunha produtos + IPI + frete + outras despesas = total (4
+  cards + rodapé na tela). **Em 2026-12-14 o resumo do mês, o gráfico dos 12 meses e as duas rotas
+  (`/faturamento-mensal` e `/faturamento-resumo-mes`) foram removidos**; `FATURAMENTO_FRETE_SQL`,
+  `FATURAMENTO_OUTRAS_DESPESAS_SQL` e `FATURAMENTO_IMPOSTO_SQL` foram apagadas do `main.py` (ficaram sem uso). A regra do `VLR_CONTABIL` vale para
+  quem voltar a somar o total. A senha `X-Senha-Faturamento` continua exigida por outras rotas e está
+  **hardcoded em `main.py`** (`SENHA_FATURAMENTO_MENSAL`; o Controle de Ordens tem `CONTROLE_ORDENS_SENHAS`, também no
   código) — não cite nem copie esses valores em documento. **Metodologia:** quando um número não bate com o oficial, primeiro compare as
   linhas (se forem as mesmas, o problema é o campo, não o filtro) e reconcilie item a item.
 
@@ -220,6 +223,6 @@ necessidade` (uma OF aberta é motivo válido para não abrir uma ordem nova daq
 - Estabilidade do servidor (rotas `def`, pool, health, serviço Windows): [feat-plano-estabilidade-servidor-24x7.md](feat-plano-estabilidade-servidor-24x7.md).
 - Plano de ler só o `FOCCO3I`: [plano-remover-dependencia-otimiza.md](plano-remover-dependencia-otimiza.md).
 - Divisão do backend em `oracle_server.py` + `main.py`: [feat-plano-modularizar-oracle-server.md](feat-plano-modularizar-oracle-server.md).
-- Fórmulas do MPS: [função-MPS-calculos.md](<função-MPS-calculos.md>); Carga Máquina: [função-carga-máquina.md](<função-carga-máquina.md>); relatório
+- Fórmulas do MPS: [função-MPS-calculos.md](função-MPS-calculos.md); Carga Máquina: [função-carga-máquina.md](função-carga-máquina.md); relatório
   financeiro: [funcao-relatorio-financeiro-posicao-estrutura.md](funcao-relatorio-financeiro-posicao-estrutura.md).
 - O que ainda está em aberto: [Ações pendentes](<../Ações pendentes.md>).

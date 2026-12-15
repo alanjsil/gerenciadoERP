@@ -46,7 +46,8 @@ Prefixo `/api/estoque-analise`: `/config`, `/resumo`, `/grupos`, `/itens`, `/ite
   diferente do projeto original (`SIT_NF='I'`, `VLR_TOTAL`); por isso os números batem com o
   dashboard de Faturamento. A coluna "Notas" do original foi removida.
 - **Sem senha**: `/faturado-mensal` e `/faturado-mes` são abertas por decisão do usuário. A senha de
-  `/api/fiscal/faturamento-mensal` continua valendo só para aquela rota.
+  `X-Senha-Faturamento` continua valendo só para as rotas que a exigem (Calendário de Máquinas, Carga
+  Máquina). A rota `/api/fiscal/faturamento-mensal`, citada aqui antes, foi removida em 2026-12-14.
 
 ## Leitura da tela (redesenho de 2026-12-07)
 

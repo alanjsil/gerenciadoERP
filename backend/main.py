@@ -2372,15 +2372,6 @@ FATURAMENTO_VALOR_SQL = "(tn.VLR_LIQ - NVL(tn.VLR_DESC, 0) - NVL(tn.VLR_DESC_ZF,
 # do "Faturamento do mes" no dashboard.
 FATURAMENTO_TOTAL_SQL = "tn.VLR_CONTABIL"
 
-# Quebra do total: VLR_CONTABIL = produtos + IPI + frete + outras despesas (seguro,
-# despesas acessorias, ICMS-ST e ajustes de ZF). O ICMS ja esta embutido em produtos,
-# entao o card de Impostos (IPI + ICMS) e informativo e nao soma ao total.
-FATURAMENTO_IMPOSTO_SQL = "(NVL(tn.VLR_IPI, 0) + NVL(tn.VLR_ICMS, 0))"
-FATURAMENTO_FRETE_SQL = "NVL(tn.VLR_FRETE, 0)"
-FATURAMENTO_OUTRAS_DESPESAS_SQL = (
-    f"({FATURAMENTO_TOTAL_SQL} - {FATURAMENTO_VALOR_SQL} - NVL(tn.VLR_IPI, 0) - NVL(tn.VLR_FRETE, 0))"
-)
-
 # Join e filtro comuns: so nota nao cancelada de tipo que gera receita.
 FATURAMENTO_JOIN_TIPO_NF = "JOIN FOCCO3I.TTIPOS_NF tp ON tp.ID = tn.TPNF_ID"
 FATURAMENTO_FILTRO_RECEITA = "ts.SIT_NF <> 'C' AND tp.RECEITA = 1"
@@ -2393,79 +2384,13 @@ def primeiro_dia_meses_atras(quantidade):
     mes = mes_total % 12 + 1
     return datetime(ano, mes, 1).strftime("%Y-%m-%d")
 
-# Senha do grafico "Faturamento - ultimos 12 meses": o endpoint recusa (401) chamada
-# sem o header X-Senha-Faturamento correto, nao basta esconder o grafico no HTML.
+# Senha do faturamento / Calendario de Maquinas / Carga Maquina: o endpoint recusa (401) chamada
+# sem o header X-Senha-Faturamento correto, nao basta esconder o campo no HTML.
 SENHA_FATURAMENTO_MENSAL = "197312"
 
 def _exigir_senha_faturamento_mensal(senha: str | None):
     if not senha or not secrets.compare_digest(senha.encode("utf-8"), SENHA_FATURAMENTO_MENSAL.encode("utf-8")):
         raise HTTPException(status_code=401, detail="Senha incorreta.")
-
-@app.get("/api/fiscal/faturamento-mensal")
-@rota_api
-def fiscal_faturamento_mensal(empresa_id: int = 1, x_senha_faturamento: str | None = Header(default=None)):
-    _exigir_senha_faturamento_mensal(x_senha_faturamento)
-    with db_cursor() as (_conn, cursor):
-        cursor.execute(f"""
-            SELECT TO_CHAR(ts.DT_EMIS, 'YYYY-MM') MES, SUM({FATURAMENTO_TOTAL_SQL}) VLR_TOTAL
-              FROM FOCCO3I.TNFS_SAIDA ts
-              JOIN FOCCO3I.TITENS_NFS tn ON ts.ID = tn.NFS_ID
-              {FATURAMENTO_JOIN_TIPO_NF}
-             WHERE {FATURAMENTO_FILTRO_RECEITA}
-               AND ts.EMPR_ID = :empresa_id
-               AND ts.DT_EMIS >= ADD_MONTHS(TRUNC(SYSDATE, 'MM'), -11)
-             GROUP BY TO_CHAR(ts.DT_EMIS, 'YYYY-MM')
-             ORDER BY MES
-        """, {"empresa_id": empresa_id})
-        rows = [list(row) for row in cursor.fetchall()]
-        return {"rows": rows}
-
-@app.get("/api/fiscal/faturamento-resumo-mes")
-@rota_api
-def fiscal_faturamento_resumo_mes(empresa_id: int = 1, dt_ini: str | None = None, dt_fim: str | None = None, x_senha_faturamento: str | None = Header(default=None)):
-    """
-    Quebra do faturamento do periodo (cards do grafico mensal): produtos, impostos
-    (IPI+ICMS, informativo), frete e outras despesas. produtos + IPI + frete + outras
-    = total oficial (FATURAMENTO_TOTAL_SQL). Padrao: do dia 1 do mes ate hoje.
-    """
-    # Mesma senha do grafico mensal (2026-10-08): os 4 cards + total tambem
-    # ficam ocultos no frontend ate a senha ser digitada.
-    _exigir_senha_faturamento_mensal(x_senha_faturamento)
-    dt_ini_efetivo = dt_ini or datetime.now().strftime("%Y-%m-01")
-    dt_fim_efetivo = dt_fim or datetime.now().strftime("%Y-%m-%d")
-    with db_cursor() as (_conn, cursor):
-        cursor.execute(f"""
-            SELECT SUM({FATURAMENTO_VALOR_SQL}) PRODUTOS,
-                   SUM(NVL(tn.VLR_IPI, 0)) IPI,
-                   SUM(NVL(tn.VLR_ICMS, 0)) ICMS,
-                   SUM({FATURAMENTO_FRETE_SQL}) FRETE,
-                   SUM({FATURAMENTO_OUTRAS_DESPESAS_SQL}) OUTRAS_DESPESAS,
-                   SUM({FATURAMENTO_TOTAL_SQL}) TOTAL
-              FROM FOCCO3I.TNFS_SAIDA ts
-              JOIN FOCCO3I.TITENS_NFS tn ON ts.ID = tn.NFS_ID
-              {FATURAMENTO_JOIN_TIPO_NF}
-             WHERE {FATURAMENTO_FILTRO_RECEITA}
-               AND ts.EMPR_ID = :empresa_id
-               AND ts.DT_EMIS >= TO_DATE(:dt_ini, 'YYYY-MM-DD')
-               AND ts.DT_EMIS <= TO_DATE(:dt_fim, 'YYYY-MM-DD')
-        """, {
-            "empresa_id": empresa_id,
-            "dt_ini": dt_ini_efetivo,
-            "dt_fim": dt_fim_efetivo,
-        })
-        row = cursor.fetchone() or (0, 0, 0, 0, 0, 0)
-        produtos, ipi, icms, frete, outras_despesas, total = [float(v or 0) for v in row]
-        return {
-            "dt_ini": dt_ini_efetivo,
-            "dt_fim": dt_fim_efetivo,
-            "produtos": produtos,
-            "impostos": ipi + icms,
-            "ipi": ipi,
-            "icms": icms,
-            "frete": frete,
-            "outras_despesas": outras_despesas,
-            "total": total,
-        }
 
 @app.get("/api/fiscal/faturamento-por-produto")
 @rota_api

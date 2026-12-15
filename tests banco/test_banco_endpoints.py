@@ -169,25 +169,6 @@ def test_fiscal_notas_saida(client):
     assert_columns_rows_count(dados)
     salvar_snapshot("fiscal_notas_saida", dados)
 
-def test_fiscal_faturamento_mensal(client):
-    dados = assert_ok(client.get(
-        "/api/fiscal/faturamento-mensal",
-        params={"empresa_id": EMPRESA_ID},
-        headers={"X-Senha-Faturamento": "197312"},
-    ))
-    assert "rows" in dados and isinstance(dados["rows"], list)
-    salvar_snapshot("fiscal_faturamento_mensal", dados)
-
-def test_fiscal_faturamento_resumo_mes(client):
-    dados = assert_ok(client.get(
-        "/api/fiscal/faturamento-resumo-mes",
-        params={"empresa_id": EMPRESA_ID},
-        headers={"X-Senha-Faturamento": SENHA},
-    ))
-    for chave in ("dt_ini", "dt_fim", "produtos", "impostos", "ipi", "icms", "frete", "outras_despesas", "total"):
-        assert chave in dados
-    salvar_snapshot("fiscal_faturamento_resumo_mes", dados)
-
 def test_fiscal_faturamento_por_produto(client):
     dados = assert_ok(client.get("/api/fiscal/faturamento-por-produto", params={"empresa_id": EMPRESA_ID}))
     assert "columns" in dados and "rows" in dados
