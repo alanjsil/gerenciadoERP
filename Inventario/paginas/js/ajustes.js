@@ -163,7 +163,18 @@
     const nTra = itens.reduce((s, i) => s + i.movimentos.filter((m) => m.tipo === "TRA").length, 0);
     const nAce = itens.reduce((s, i) => s + i.movimentos.filter((m) => m.tipo === "ACE").length, 0);
     $("ajResumoConf").textContent =
-      "Empresa " + nomeEmp(plano.empresa) + " · banco " + plano.banco + ": " + itens.length + " itens, " + nTra + " transferências e " + nAce + " acertos para mais. Data dos movimentos: hoje.";
+      "Empresa " +
+      nomeEmp(plano.empresa) +
+      " · banco " +
+      plano.banco +
+      ": " +
+      itens.length +
+      " itens, " +
+      nTra +
+      " transferências e " +
+      nAce +
+      " acertos para mais. Data dos movimentos: hoje." +
+      " Itens só com a 1ª contagem (2ª copiada) entram como conferidos: confirme que a 2ª contagem terminou.";
     $("ajSenha").value = "";
     $("ajErroConf").textContent = "";
     $("ajDialogo").showModal();

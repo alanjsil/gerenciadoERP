@@ -386,7 +386,7 @@ async function aceitarItem(l) {
 }
 
 async function desfazerAceite(l) {
-  if (!confirm("Desfazer o aceite de " + l.codItem + "? O item volta a aguardar a 3ª contagem.")) return;
+  if (!confirm("Desfazer o aceite de " + l.codItem + "? O item volta a aguardar decisão (aceite ou 3ª contagem).")) return;
   try {
     await api("/inventario/api/aceite/desfazer", {
       method: "POST",
@@ -408,7 +408,7 @@ function desenharDivergencias(voltaPrimeira) {
     (l) => (!dep || l.empresa + "|" + l.deposito === dep) && (!soPend || l.situacao === "AGUARDA 3A") && contem(l, t, ["codItem", "mascara", "descricao", "deposito"]),
   );
   const pendentes = daEmp(dados.divergencias).filter((l) => l.situacao === "AGUARDA 3A").length;
-  $("infoDiv").textContent = "mostrando " + linhas.length + " de " + daEmp(dados.divergencias).length + " · " + pendentes + " aguardando 3ª";
+  $("infoDiv").textContent = "mostrando " + linhas.length + " de " + daEmp(dados.divergencias).length + " · " + pendentes + " aguardando decisão";
   tabela(
     $("tabDivergencias"),
     [
@@ -437,7 +437,8 @@ function desenharDivergencias(voltaPrimeira) {
       },
       {
         titulo: "Situação",
-        valor: (l) => (l.situacao === "AGUARDA 3A" ? etiqueta("Aguarda 3ª", "erro") : l.situacao === "ACEITO" ? etiqueta("Aceito: " + fmt(l.qtdFinal), "ok") : etiqueta("Decidido na 3ª", "aviso")),
+        valor: (l) =>
+          l.situacao === "AGUARDA 3A" ? etiqueta("Aguarda decisão", "erro") : l.situacao === "ACEITO" ? etiqueta("Aceito: " + fmt(l.qtdFinal), "ok") : etiqueta("Decidido na 3ª", "aviso"),
       },
       {
         titulo: "Aceite manual",
@@ -618,7 +619,7 @@ function cartoesErpEmpresa(t) {
     cartao("Sobras", fmtR(sobraM(t)), "contado a mais que o ERP", true, "pos"),
     cartao("Faltas", fmtR(faltaM(t)), geral() ? "contado a menos que o ERP + itens não contados" : "contado a menos que o ERP", true, "neg"),
     cartao("Diferença total", fmtR(difTotM(t)), "sobras + faltas, sem compensar uma com a outra", true),
-    cartao("Aguardam 3ª contagem", fmt(t.aguarda3), "ainda sem valor final", true),
+    cartao("Aguardam decisão", fmt(t.aguarda3), "1ª ≠ 2ª, ainda sem aceite: sem valor final", true),
     cartao("Não contados", fmt(t.naoContados), fmtR(t.naoContadosVlr) + " em estoque no ERP", true),
     cartao("Valor do estoque (ERP)", fmtR(t.valorErp), fmt(t.itensErp) + " itens com saldo", true),
   ];
@@ -669,8 +670,8 @@ function desenharResumoEmpresas() {
         ]),
         el("h3", { textContent: "Situação da conferência (1ª × 2ª × 3ª)" }),
         el("div", { class: "grade" }, [
-          cartao("Conferidos", fmt(sit["CONFERIDO"] || 0), "1ª = 2ª"),
-          cartao("Aguardam 3ª contagem", fmt(sit["AGUARDA 3A"] || 0), "1ª ≠ 2ª, ainda sem 3ª"),
+          cartao("Conferidos", fmt(sit["CONFERIDO"] || 0), "1ª = 2ª, ou só a 1ª (2ª copiada)"),
+          cartao("Aguardam decisão", fmt(sit["AGUARDA 3A"] || 0), "1ª ≠ 2ª, sem aceite manual nem 3ª"),
           cartao("Decididos na 3ª", fmt(sit["DECIDIDO NA 3A"] || 0), "1ª ≠ 2ª, 3ª lançada"),
           cartao("Aceitos sem 3ª", fmt(sit["ACEITO"] || 0), "1ª ≠ 2ª, fechados pelo responsável"),
         ]),
@@ -713,7 +714,7 @@ const COLUNAS_KPI = [
       }),
     num: true,
   },
-  { titulo: "Aguardam 3ª", valor: (l) => fmt(l.aguarda3), num: true },
+  { titulo: "Aguardam decisão", valor: (l) => fmt(l.aguarda3), num: true },
   { titulo: "Não contados", valor: (l) => fmt(l.naoContados), num: true },
   {
     titulo: "Valor não contado",
@@ -738,7 +739,7 @@ function desenharErp() {
     el("div", {
       class: "msg info",
       textContent:
-        "Comparação da contagem final (1ª = 2ª, ou a 3ª quando divergem) com o saldo congelado. Acuracidade por itens = itens iguais ÷ base. Acuracidade por valor = 1 − (sobras + faltas, somadas sem compensar uma com a outra) ÷ valor da base. Base ‘Contados’ = só os itens avaliados (os que aguardam a 3ª e os não contados ficam de fora); base ‘Geral’ = o estoque todo (avaliados + aguardam a 3ª + não contados), então a acuracidade só chega perto do real quando a contagem termina.",
+        "Comparação da contagem final (1ª = 2ª; só a 1ª quando não houve 2ª, que é copiada; aceite manual ou 3ª quando divergem) com o saldo congelado. Acuracidade por itens = itens iguais ÷ base. Acuracidade por valor = 1 − (sobras + faltas, somadas sem compensar uma com a outra) ÷ valor da base. Base ‘Contados’ = só os itens avaliados (os que aguardam decisão e os não contados ficam de fora); base ‘Geral’ = o estoque todo (avaliados + aguardam decisão + não contados), então a acuracidade só chega perto do real quando a contagem termina.",
     }),
   );
   tabela($("tabEmpresa"), [{ titulo: "Empresa", valor: (l) => empNome(l.empresa) }, ...COLUNAS_KPI], k.porEmpresa, "Sem dados."); // sem filtro de empresa: e' a comparacao entre elas
@@ -849,7 +850,11 @@ function desenharDifErp(voltaPrimeira) {
       },
       {
         titulo: "Origem",
-        valor: (l) => etiqueta(l.situacao === "CONFERIDO" ? "1ª = 2ª" : l.situacao === "ACEITO" ? "Aceito manual" : "3ª contagem", l.situacao === "CONFERIDO" ? "ok" : "aviso"),
+        valor: (l) =>
+          etiqueta(
+            l.situacao === "CONFERIDO" ? (l.copiada2 === "S" ? "Só 1ª (2ª copiada)" : "1ª = 2ª") : l.situacao === "ACEITO" ? "Aceito manual" : "3ª contagem",
+            l.situacao === "CONFERIDO" && l.copiada2 !== "S" ? "ok" : "aviso",
+          ),
       },
     ],
     linhas,
@@ -1102,7 +1107,7 @@ function desenharDashboard() {
 
   const ai = acurItens(t),
     av = acurValor(t);
-  // Em "Geral" os não contados já estão nas Faltas; aqui fica só o que ainda depende da 3ª contagem.
+  // Em "Geral" os não contados já estão nas Faltas; aqui fica só o que ainda depende de decisão (aceite ou 3ª).
   const naoConf = geral() ? t.aguarda3Vlr || 0 : (t.naoContadosVlr || 0) + (t.aguarda3Vlr || 0);
   const cartoes = el("div", { class: "kpis" }, [
     kpi("bullseye", corAcur(ai), "Acuracidade por itens", fmtPct(ai), fmt(t.iguais) + " de " + fmt(geral() ? total : t.avaliados) + " itens batem com o ERP", "", anel(ai, corAcur(ai), pct1(ai))),
@@ -1115,9 +1120,9 @@ function desenharDashboard() {
     kpi(
       "hourglass-half",
       COR.aviso,
-      geral() ? "Aguardam 3ª contagem (valor)" : "Valor ainda não conferido",
+      geral() ? "Aguardam decisão (valor)" : "Valor ainda não conferido",
       fmtR(naoConf),
-      geral() ? fmt(t.aguarda3 || 0) + " itens sem valor final, fora das faltas" : fmt((t.naoContados || 0) + (t.aguarda3 || 0)) + " itens (não contados + aguardam 3ª)",
+      geral() ? fmt(t.aguarda3 || 0) + " itens sem valor final, fora das faltas" : fmt((t.naoContados || 0) + (t.aguarda3 || 0)) + " itens (não contados + aguardam decisão)",
     ),
   ]);
 
@@ -1126,7 +1131,7 @@ function desenharDashboard() {
     { chave: "Certos", icone: "circle-check", cor: COR.ok, valor: t.iguais },
     { chave: "Errados", icone: "circle-xmark", cor: COR.erro, valor: errados },
     {
-      chave: "Aguardam 3ª",
+      chave: "Aguardam decisão",
       icone: "rotate",
       cor: COR.aviso,
       valor: t.aguarda3 || 0,
@@ -1228,7 +1233,7 @@ function desenharDashboard() {
           {
             pct: tot ? (100 * (d.aguarda3 || 0)) / tot : 0,
             cls: "c-aviso",
-            dica: "Aguardam 3ª: " + fmt(d.aguarda3),
+            dica: "Aguardam decisão: " + fmt(d.aguarda3),
           },
           {
             pct: tot ? (100 * (d.naoContados || 0)) / tot : 0,
@@ -1295,7 +1300,7 @@ function desenharDashboard() {
         ...(barrasAndamento.length ? barrasAndamento : [vazio()]),
         legenda([
           ["prim", "Avaliados"],
-          ["aviso", "Aguardam 3ª"],
+          ["aviso", "Aguardam decisão"],
           ["nc", "Não contados"],
         ]),
       ]),
@@ -1349,7 +1354,7 @@ function nomeAba(texto, usados) {
 const ESTILO_STATUS = {
   CERTO: "st_certo",
   ERRADO: "st_erro",
-  "AGUARDA 3A": "st_aguarda",
+  "AGUARDA DECISAO": "st_aguarda",
   "NAO CONTADO": "st_nc",
   "NAO CADASTRADO": "st_ncad",
 };
@@ -1382,7 +1387,7 @@ function abasDaExportacao(r) {
     porDep.get(dep).push(l);
   }
   const deps = [...porDep.keys()].sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true }));
-  const STATUS = ["CERTO", "ERRADO", "AGUARDA 3A", "NAO CONTADO", "NAO CADASTRADO", "SEM SALDO ERP"];
+  const STATUS = ["CERTO", "ERRADO", "AGUARDA DECISAO", "NAO CONTADO", "NAO CADASTRADO", "SEM SALDO ERP"];
   const resumo = deps.map((dep) => {
     const linhas = porDep.get(dep);
     const conta = (s) => linhas.filter((l) => l[idxStatus] === s).length;
@@ -1399,7 +1404,7 @@ function abasDaExportacao(r) {
     {
       nome: "Resumo",
       cab: ["Depósito", "Descrição", "Itens", ...STATUS, "Diferença R$"],
-      larg: [10, 30, 8, 10, 10, 12, 14, 16, 16, 14],
+      larg: [10, 30, 8, 10, 10, 17, 14, 16, 16, 14],
       linhas: linhasResumo,
       semGrade: true,
     },

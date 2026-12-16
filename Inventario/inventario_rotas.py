@@ -433,16 +433,21 @@ CABECALHO_EXPORTACAO = ["Empresa", "Depósito", "Código", "Máscara", "Descriç
                         "Saldo ERP", "1ª contagem", "2ª contagem", "3ª contagem", "Quantidade final", "Diferença (final − ERP)",
                         "Custo", "Valor ERP", "Diferença R$", "Motivo do aceite"]
 
-def classificar_exportacao(situacao, dif_qtd, nao_cadastrado: bool, tem_saldo_congelado: bool):
+ORIGEM_SO_1A = "Só 1ª (2ª copiada)"
+
+def classificar_exportacao(situacao, dif_qtd, nao_cadastrado: bool, tem_saldo_congelado: bool, copiada_2: bool = False):
     """(status, origem) de uma linha da exportacao. Funcao pura (testavel).
-    Status: CERTO | ERRADO | AGUARDA 3A | NAO CONTADO | NAO CADASTRADO | SEM SALDO ERP (empresa sem saldo congelado)."""
-    origem = {"CONFERIDO": "1ª = 2ª", "DECIDIDO NA 3A": "3ª contagem", "ACEITO": "Aceito manual"}.get(situacao, "")
+    Status: CERTO | ERRADO | AGUARDA DECISAO | NAO CONTADO | NAO CADASTRADO | SEM SALDO ERP (empresa sem saldo congelado).
+    Desvio 12/2026: CONFERIDO com a 2a copiada da 1a (COPIADA_2 = 'S') sai com a origem "So 1a (2a copiada)"; o item que
+    diverge e ainda nao foi decidido (SITUACAO interna "AGUARDA 3A") sai como AGUARDA DECISAO (aceite manual ou 3a)."""
+    origem = {"CONFERIDO": ORIGEM_SO_1A if copiada_2 else "1ª = 2ª", "DECIDIDO NA 3A": "3ª contagem",
+              "ACEITO": "Aceito manual"}.get(situacao, "")
     if nao_cadastrado:
         return "NAO CADASTRADO", origem
     if situacao == "NAO CONTADO":
         return "NAO CONTADO", ""
     if situacao == "AGUARDA 3A":
-        return "AGUARDA 3A", ""
+        return "AGUARDA DECISAO", ""
     if not tem_saldo_congelado:
         return "SEM SALDO ERP", origem
     return ("CERTO" if not dif_qtd else "ERRADO"), origem
@@ -453,10 +458,14 @@ def _n(v):
 def montar_linhas_exportacao(linhas: list, empresas_com_saldo: set) -> list:
     """Linhas do SQL de exportacao -> linhas prontas para a planilha (mesma ordem de CABECALHO_EXPORTACAO). Pura (testavel).
     Item NAO CONTADO (tem saldo no ERP e ninguem achou) vira quantidade final 0: a diferenca e' o saldo inteiro a baixar.
-    Item que ainda aguarda a 3a contagem fica sem quantidade final (pendente)."""
+    Item que ainda aguarda decisao (aceite ou 3a) fica sem quantidade final (pendente).
+    A 19a coluna (opcional) e' COPIADA_2 ('S' = so a 1a contagem; desvio 12/2026)."""
     saida = []
-    for (emp, dep, cod, masc, desc, unid, nao_cad, sld, q1, q2, q3, final, dif, custo, vlr_erp, dif_vlr, sit, motivo) in linhas:
-        status, origem = classificar_exportacao(sit, dif, nao_cad == "S", emp in empresas_com_saldo)
+    for linha in linhas:
+        (emp, dep, cod, masc, desc, unid, nao_cad, sld, q1, q2, q3, final, dif, custo, vlr_erp, dif_vlr, sit,
+         motivo) = linha[:18]
+        copiada = len(linha) > 18 and linha[18] == "S"
+        status, origem = classificar_exportacao(sit, dif, nao_cad == "S", emp in empresas_com_saldo, copiada)
         if status == "NAO CONTADO":
             origem = "Não encontrado (final 0)"
             f_final, f_dif, f_dif_vlr = 0.0, -float(sld or 0), -float(vlr_erp or 0)
@@ -481,7 +490,9 @@ SELECT e.COD_EMPRESA, e.COD_DEPOSITO, e.COD_ITEM, e.MASCARA,
        e.SLD_ERP, e.QTD_1, e.QTD_2, e.QTD_3, e.QTD_FINAL, e.DIF_QTD, e.CUSTO, e.VLR_ERP, e.DIF_VLR, e.SITUACAO,
        (SELECT MAX(a.MOTIVO) FROM MAZI_CONSUMO.INV_ACEITE a
          WHERE a.COD_EMPRESA = e.COD_EMPRESA AND a.COD_DEPOSITO = e.COD_DEPOSITO
-           AND a.COD_ITEM = e.COD_ITEM AND a.MASCARA = e.MASCARA) MOTIVO
+           AND a.COD_ITEM = e.COD_ITEM AND a.MASCARA = e.MASCARA
+           AND e.SITUACAO = 'ACEITO') MOTIVO,
+       e.COPIADA_2
   FROM MAZI_CONSUMO.VW_INV_ERP e
  WHERE e.COD_EMPRESA = :empresa AND NOT (e.SITUACAO = 'NAO CONTADO' AND e.SLD_ERP = 0)
  ORDER BY e.COD_EMPRESA, TO_NUMBER(REGEXP_SUBSTR(e.COD_DEPOSITO, '^\\d+')), e.COD_DEPOSITO, e.COD_ITEM, e.MASCARA"""
@@ -879,11 +890,13 @@ def criar_router_inventario(db_cursor, log_evento=None, rota_api=None):
         try:
             conn.call_timeout = 60000
             cur = conn.cursor()
-            cur.execute("SELECT DIF FROM MAZI_CONSUMO.VW_INV_COMPARACAO WHERE COD_EMPRESA = :1 AND COD_DEPOSITO = :2 "
+            cur.execute("SELECT DIF, COPIADA_2 FROM MAZI_CONSUMO.VW_INV_COMPARACAO WHERE COD_EMPRESA = :1 AND COD_DEPOSITO = :2 "
                         "AND COD_ITEM = :3 AND MASCARA = :4", chave)
             linha = cur.fetchone()
             if linha is None:
                 raise HTTPException(status_code=404, detail="Item sem contagem neste depósito.")
+            if linha[1] == "S":  # desvio 12/2026: sem 2a lancada, a 2a e' copiada da 1a e nao ha o que aceitar
+                raise HTTPException(status_code=409, detail="O item só tem a 1ª contagem (2ª copiada); não há divergência para aceitar.")
             if linha[0] == 0:
                 raise HTTPException(status_code=409, detail="A 1ª e a 2ª contagem já conferem; não precisa aceitar.")
             # Binds NOMEADOS: com posicionais, o oracledb conta cada repeticao de :n como um valor a mais (DPY-4009).
@@ -1063,7 +1076,7 @@ def criar_router_inventario(db_cursor, log_evento=None, rota_api=None):
                     f"""SELECT * FROM (
                          SELECT * FROM (
                            SELECT e.COD_EMPRESA, e.COD_DEPOSITO, e.COD_ITEM, e.MASCARA, e.SLD_ERP, e.QTD_FINAL, e.DIF_QTD,
-                                  e.CUSTO, e.DIF_VLR, e.SITUACAO,
+                                  e.CUSTO, e.DIF_VLR, e.SITUACAO, e.COPIADA_2,
                                   (SELECT MAX(i.DESCRICAO) FROM MAZI_CONSUMO.INV_ITEM i
                                     WHERE i.COD_EMPRESA = e.COD_EMPRESA AND i.COD_ITEM = e.COD_ITEM) DESCRICAO
                              FROM MAZI_CONSUMO.VW_INV_ERP e
@@ -1072,7 +1085,7 @@ def criar_router_inventario(db_cursor, log_evento=None, rota_api=None):
                                      ABS(e.DIF_VLR) DESC, ABS(e.DIF_QTD) DESC) WHERE ROWNUM <= 500)
                          ORDER BY ABS(DIF_VLR) DESC, ABS(DIF_QTD) DESC""",
                     ["empresa", "deposito", "codItem", "mascara", "sldErp", "qtdFinal", "difQtd", "custo", "difVlr",
-                     "situacao", "descricao"])
+                     "situacao", "copiada2", "descricao"])
                 nao_contados = consulta(
                     f"""SELECT * FROM (
                          SELECT e.COD_EMPRESA, e.COD_DEPOSITO, e.COD_ITEM, e.MASCARA, e.SLD_ERP, e.CUSTO, e.VLR_ERP,

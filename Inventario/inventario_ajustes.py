@@ -13,7 +13,8 @@ REGRAS (definidas pelo PCP em 08/12/2026)
   acerto fica so listado como "sem movimento no Focco" para lancar a mao.
   Movimentos gravados com Nr. Documento "INVENTARIO" e Motivo "INVENTARIO <MES> <ANO>" do congelamento.
   Almoxarifados de TERCEIROS (TP_ALMOX = 'E', ou com TERCEIRO na descricao) nunca entram: nem origem, nem destino.
-  Item com algum almoxarifado aguardando a 3a contagem fica bloqueado ate decidir.
+  Item com algum almoxarifado aguardando decisao (1a x 2a divergentes, sem aceite nem 3a) fica bloqueado ate decidir.
+  Desvio 12/2026: item so com a 1a contagem (2a copiada, COPIADA_2 = 'S') ja chega como CONFERIDO e entra no plano.
   Nao contado (saldo no ERP e ninguem achou) so entra se o responsavel marcar "incluir nao contados" (final 0).
 
 GRAVACAO
@@ -67,7 +68,7 @@ def planejar_item(linhas: list, reserva: str | None, saldo_reserva: float, inclu
         sit = l.get("situacao")
         if sit == "AGUARDA 3A":
             return {"movimentos": [], "semDestino": [], "terceiros": terceiros,
-                    "bloqueio": f"almoxarifado {dep} aguarda a 3ª contagem"}
+                    "bloqueio": f"almoxarifado {dep} aguarda decisão (aceite manual ou 3ª contagem)"}
         if sit == "NAO CONTADO":
             if not incluir_nc:
                 continue

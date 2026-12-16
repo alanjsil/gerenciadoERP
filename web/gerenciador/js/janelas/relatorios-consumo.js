@@ -135,8 +135,23 @@ window.RelatorioConsumo = (function () {
       (c.final === 1 ? ' <span style="color:var(--red)"><strong>· OF ENCERRADA</strong></span>' : "") +
       (dados.consumoAtivo ? "" : ' <span style="color:var(--red)">· gravação desativada no servidor (falta DB_CONSUMO_USER/DB_CONSUMO_PASSWORD)</span>');
     var ix = indices();
-    tb.innerHTML = dados.rows.length
-      ? dados.rows
+    function jaConsumido(r) {
+      return r[ix.FINAL] === 1 || (r[ix.QTDE_PENDENTE] || 0) <= 0;
+    }
+    // Itens já consumidos vão para o fim da tabela (ordem original mantida dentro de cada grupo).
+    var linhas = dados.rows
+      .map(function (r, i) {
+        return { r: r, i: i };
+      })
+      .sort(function (a, b) {
+        var d = (jaConsumido(a.r) ? 1 : 0) - (jaConsumido(b.r) ? 1 : 0);
+        return d || a.i - b.i;
+      })
+      .map(function (o) {
+        return o.r;
+      });
+    tb.innerHTML = linhas.length
+      ? linhas
           .map(function (r) {
             var pend = r[ix.QTDE_PENDENTE] || 0;
             var aberto = r[ix.FINAL] !== 1 && pend > 0 && c.final !== 1 && dados.consumoAtivo;

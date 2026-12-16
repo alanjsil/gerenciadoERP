@@ -3818,7 +3818,7 @@ RECEB_FLAGS = {
     "avariado": "Avariado",
     "recusado": "Recusado",
 }
-RECEB_EMAIL_PARA_PADRAO = "pcpmaquinas@mazi.com.br;pcpautomotiva@mazi.com.br;compras@mazi.com.br"
+RECEB_EMAIL_PARA_PADRAO = "Colocar email aqui."
 # PROVISORIO ate existir um cadastro de usuarios.
 RECEB_USUARIOS = {"841284": "Eduardo", "853330": "Josue"}
 _RECEB_CTX = (("numPedido", 30), ("fornecedor", 120), ("codigo", 40), ("descricao", 160), ("unidade", 10))

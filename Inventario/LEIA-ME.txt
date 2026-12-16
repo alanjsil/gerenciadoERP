@@ -9,7 +9,7 @@ INV_SALDO, INV_ACEITE) - nada é gravado no Focco.
 O QUE TEM
   Painel do responsável (/inventario/)
     Andamento e resultado     progresso por empresa, corredor e pessoa
-    Por empresa e depósito    diferenças contra o ERP (R$), divergências 1ª x 2ª, aguardando 3ª, aceite manual
+    Por empresa e depósito    diferenças contra o ERP (R$), divergências 1ª x 2ª, aguardando decisão, aceite manual
     Não cadastrados / Não contados / Dashboard
     Configurações             exportar Excel completo por empresa, gerar a base de itens, congelar o saldo do ERP
   Folhas de corredor com QR (/inventario/corredores) para colar nas prateleiras ("MZC|corredor")
@@ -88,7 +88,7 @@ AJUSTES NO FOCCO (aba "Ajustes no Focco", só nível editar) - inventario_ajuste
     3. falta que ainda sobrou                              -> acerto para mais (tipo 133, como a FEST0107)
     4. sobra que sobrou                                    -> transfere para o almox RESERVA (Castersul: só listada)
   NUNCA faz acerto para menos (baixa do excesso é manual). Almoxarifados de TERCEIROS (tipo E ou com TERCEIRO no
-  nome) nunca entram. Item aguardando a 3ª contagem fica bloqueado. "Não contados" só entram se marcar a opção.
+  nome) nunca entram. Item aguardando decisão (1ª x 2ª divergentes sem aceite) fica bloqueado. "Não contados" só entram se marcar a opção.
   Ao gravar, pede usuário e senha do banco (os dois vêm em branco; usuário com permissão de movimentar estoque,
   ex.: FOCCO3I); nada disso é gravado. Cada item é uma transação (grava tudo
   ou nada). Movimentos com a data do dia; no Focco o usuário sai "INVENTARIO#I#<login do portal> (portal)",
@@ -111,6 +111,14 @@ ORDEM DE USO
   2. Com o ERP parado: Configurações > Congelar saldo do ERP.
   3. Imprimir as folhas de QR dos corredores; contagens 1ª e 2ª por pessoas diferentes; 3ª só onde divergir.
   4. Acompanhar no painel; aceite manual quando não for fazer a 3ª.
+
+DESVIO DO INVENTÁRIO 12/2026 (sem 3ª contagem; SDD, seção 7.1)
+  Item com 1ª e sem nenhuma 2ª lançada no depósito: a view usa a 1ª como 2ª ("Só 1ª (2ª copiada)") e o item fecha
+  como conferido. Com 2ª lançada vale a 2ª real; se divergir, fecha pelo aceite manual (maiores divergências: conferir
+  no local). A 3ª continua possível. No celular nada muda (contagem cega). Os Ajustes no Focco avisam (sem bloquear)
+  para conferir se a 2ª terminou antes de gravar, porque o item só com a 1ª já entra como conferido.
+  INSTALAÇÃO: rodar "Claude outputs/Outros Docs/inventario_desvio_2a_copiada.sql" no banco (DBA ou MAZI_CONSUMO)
+  ANTES de reiniciar o serviço com o código novo (o painel lê a coluna COPIADA_2 das views).
   5. Ajustes no Focco > Calcular ajustes > conferir, marcar e gravar (ou Configurações > Baixar Empresa ... (.xlsx)).
 
 Opcional no .env: INV_DB_USER/INV_DB_PASS (outro usuário de gravação), INV_LEITURA_USER/INV_LEITURA_PASS (outro de leitura), INV_CHAVE_SESSAO (64 hex; se faltar, é derivada

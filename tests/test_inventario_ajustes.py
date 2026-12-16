@@ -107,7 +107,7 @@ def test_deposito_reserva_nao_e_contado():
 
 def test_aguarda_3a_contagem_bloqueia_o_item():
     p = aj.planejar_item([L("1", 0, 5), L("3", 4, None, "AGUARDA 3A")], "900", 9)
-    assert p["movimentos"] == [] and "aguarda a 3ª contagem" in p["bloqueio"] and "3" in p["bloqueio"]
+    assert p["movimentos"] == [] and "aguarda decisão" in p["bloqueio"] and "3" in p["bloqueio"]
 
 
 def test_nao_contado_so_entra_se_pedido():

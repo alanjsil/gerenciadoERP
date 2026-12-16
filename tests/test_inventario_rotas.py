@@ -641,7 +641,7 @@ def test_classificar_exportacao_status():
     assert c("CONFERIDO", 3, False, True) == ("ERRADO", "1ª = 2ª")
     assert c("DECIDIDO NA 3A", -2, False, True) == ("ERRADO", "3ª contagem")
     assert c("ACEITO", 0, False, True) == ("CERTO", "Aceito manual")
-    assert c("AGUARDA 3A", None, False, True) == ("AGUARDA 3A", "")
+    assert c("AGUARDA 3A", None, False, True) == ("AGUARDA DECISAO", "")  # desvio 12/2026: aceite manual ou 3a
     assert c("NAO CONTADO", None, False, True) == ("NAO CONTADO", "")
     assert c("CONFERIDO", 0, True, True)[0] == "NAO CADASTRADO"  # item fora da base: o status manda
     assert c("CONFERIDO", 0, False, False)[0] == "SEM SALDO ERP"  # empresa sem saldo congelado: nao julga certo/errado
@@ -663,7 +663,7 @@ def test_montar_linhas_exportacao():
     a = por_cod["A"]
     assert a["Status"] == "CERTO" and a["Quantidade final"] == 10 and a["Custo"] == 1.5 and a["Máscara"] == ""
     b = por_cod["B"]
-    assert b["Status"] == "AGUARDA 3A" and b["Quantidade final"] is None and b["Diferença (final − ERP)"] is None  # pendente
+    assert b["Status"] == "AGUARDA DECISAO" and b["Quantidade final"] is None and b["Diferença (final − ERP)"] is None  # pendente
     c = por_cod["C"]  # nao contado = nao encontrado: final 0, a diferenca e' o saldo inteiro (qtd e R$)
     assert c["Status"] == "NAO CONTADO" and c["Máscara"] == "M1" and c["Quantidade final"] == 0
     assert c["Diferença (final − ERP)"] == -7 and c["Diferença R$"] == -14
@@ -671,3 +671,69 @@ def test_montar_linhas_exportacao():
     assert d["Status"] == "NAO CADASTRADO" and d["Quantidade final"] == 5
     e = por_cod["E"]
     assert e["Origem do resultado"] == "Aceito manual" and e["Motivo do aceite"] == "contei de novo"
+
+
+# ---- desvio 12/2026: 2a contagem copiada da 1a ------------------------------------------------------------------
+def test_classificar_exportacao_so_1a_copiada():
+    c = inv.classificar_exportacao
+    assert c("CONFERIDO", 0, False, True, True) == ("CERTO", "Só 1ª (2ª copiada)")
+    assert c("CONFERIDO", -2, False, True, True) == ("ERRADO", "Só 1ª (2ª copiada)")
+    assert c("CONFERIDO", 0, False, True, False) == ("CERTO", "1ª = 2ª")
+    assert c("CONFERIDO", 0, False, False, True) == ("SEM SALDO ERP", "Só 1ª (2ª copiada)")
+
+
+def test_montar_linhas_exportacao_com_coluna_copiada():
+    cab = inv.CABECALHO_EXPORTACAO
+    linhas = [
+        (1, "1", "A", "-", "Item A", "UN", "N", 10, 8, 8, None, 8, -2, 1.5, 15, -3, "CONFERIDO", None, "S"),
+        (1, "1", "B", "-", "Item B", "UN", "N", 5, 5, 5, None, 5, 0, 1, 5, 0, "CONFERIDO", None, "N"),
+        (1, "1", "C", "-", "Item C", "UN", "N", 5, 5, 3, None, None, None, 1, 5, None, "AGUARDA 3A", None, "N"),
+    ]
+    por_cod = {l[2]: dict(zip(cab, l)) for l in inv.montar_linhas_exportacao(linhas, {1})}
+    assert por_cod["A"]["Origem do resultado"] == "Só 1ª (2ª copiada)" and por_cod["A"]["Status"] == "ERRADO"
+    assert por_cod["A"]["2ª contagem"] == 8 and por_cod["A"]["Quantidade final"] == 8
+    assert por_cod["B"]["Origem do resultado"] == "1ª = 2ª"
+    assert por_cod["C"]["Status"] == "AGUARDA DECISAO" and por_cod["C"]["Quantidade final"] is None
+
+
+def test_sql_exportacao_le_a_coluna_copiada_por_ultimo():
+    s = _norm(inv.SQL_EXPORTACAO)
+    assert "e.COPIADA_2 FROM VW_INV_ERP e" in s
+
+
+class CursorAceite:
+    """Responde a leitura da VW_INV_COMPARACAO do aceite com (DIF, COPIADA_2) e registra o MERGE."""
+    def __init__(self, linha):
+        self.linha, self.sqls = linha, []
+
+    def execute(self, sql, params=None):
+        self.sqls.append(_norm(sql))
+
+    def fetchone(self):
+        return self.linha
+
+
+ACEITE = {"empresa": 1, "deposito": "1", "codItem": "A", "mascara": "-", "qtd": 7, "motivo": "conferido no local"}
+
+
+def test_aceite_recusa_item_so_com_a_1a(monkeypatch):
+    cur = CursorAceite((0, "S"))
+    cli, conns = _cliente(cur, monkeypatch)
+    r = cli.post("/inventario/api/aceite", json=ACEITE)
+    assert r.status_code == 409 and "só tem a 1ª" in r.json()["detail"]
+    assert not any(x.startswith("MERGE") for x in cur.sqls) and conns[0].commits == 0
+    assert "COPIADA_2" in cur.sqls[0]
+
+
+def test_aceite_de_divergencia_real_grava(monkeypatch):
+    cur = CursorAceite((3, "N"))
+    cli, conns = _cliente(cur, monkeypatch)
+    r = cli.post("/inventario/api/aceite", json=ACEITE)
+    assert r.status_code == 200 and any(x.startswith("MERGE INTO INV_ACEITE") for x in cur.sqls)
+    assert conns[0].commits == 1
+
+
+def test_aceite_recusa_quando_1a_e_2a_conferem(monkeypatch):
+    cli, _ = _cliente(CursorAceite((0, "N")), monkeypatch)
+    r = cli.post("/inventario/api/aceite", json=ACEITE)
+    assert r.status_code == 409 and "já conferem" in r.json()["detail"]

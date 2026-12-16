@@ -2,7 +2,7 @@
 
 Este arquivo orienta o Claude Code (claude.ai/code) ao trabalhar com o código deste repositório.
 
-**Última revisão:** 2026-12-14 — tela de Faturamento sem o resumo do mês e sem o gráfico mensal (rotas `/api/fiscal/faturamento-mensal` e `/faturamento-resumo-mes`, testes e CSS removidos; a senha `X-Senha-Faturamento` continua nas outras rotas). Antes, 2026-12-10: apps Android (`apk-baixa`, `apk-contagem`) com `minSdk` 23 (LG K4, Android 6), WebView mínimo do painel, modo quiosque e Área da TI (PIN) do Baixa, login ao entrar na Baixa.
+**Última revisão:** 2026-12-15 — Inventário: **desvio 12/2026** (sem 3ª contagem; item sem 2ª no depósito usa a 1ª como 2ª, coluna `COPIADA_2` nas views `VW_INV_*`, divergência fecha por aceite manual; SDD seção 7.1). Antes, no mesmo dia, Ajustes no Focco do Inventário: histórico por item (S1/S6 corrigido), conferência no Focco por `NRO_DOC='INVENTARIO'`, bloqueio por movimento depois do congelamento, credencial no corpo (S2) aceita como risco conhecido. Antes, 2026-12-14 — tela de Faturamento sem o resumo do mês e sem o gráfico mensal (rotas `/api/fiscal/faturamento-mensal` e `/faturamento-resumo-mes`, testes e CSS removidos; a senha `X-Senha-Faturamento` continua nas outras rotas). Antes, 2026-12-10: apps Android (`apk-baixa`, `apk-contagem`) com `minSdk` 23 (LG K4, Android 6), WebView mínimo do painel, modo quiosque e Área da TI (PIN) do Baixa, login ao entrar na Baixa.
 
 **Índice:** [Identidade visual](#identidade-visual-obrigatório-em-toda-tela-nova-ou-alterada) · [O que é isto](#o-que-é-isto) ·
 [Comandos](#comandos) ([Testes](#testes)) · [Arquitetura](#arquitetura) · [Outro contexto do repositório](#outro-contexto-do-repositório)
@@ -126,7 +126,7 @@ teste: `/api/health` (200 e 503), `/api/empresas`, `/api/ppcp/relatorio-financei
 `/api/etiquetas/ordem` e `/api/etiqueta-pcp/item`. **`test_paginas_estaticas.py` (2026-12-07, pós-reorganização em `web/`+`backend/`, offline)**:
 roteamento de `/`, `/m`, `/ordens`, `/etiquetas`, `/tablet`, `/inventario`, `/inventario/corredores` (celular x desktop, cookie `mazi_forcar_desktop`),
 `?v=<mtime>`, `_StaticComCache` (`/css`, `/js` multi-pasta, `/vendor`, `/icons`, cache imutável, path traversal), 404, `/sw.js`, toda referência
-`src`/`href` local de cada página, nomes `.css`/`.js` únicos entre apps, ausência de `public/`/`tablet/` e de `.py` duplicado na raiz, e (`test_inventario_*.py`, offline, 2026-12-09: 61 de ajustes + rotas do painel/app) o módulo `Inventario/`
+`src`/`href` local de cada página, nomes `.css`/`.js` únicos entre apps, ausência de `public/`/`tablet/` e de `.py` duplicado na raiz, e (`test_inventario_*.py`, offline, 2026-12-15: 81 de ajustes em `test_inventario_ajustes.py` + `test_inventario_ajustes_validacao.py`, mais as rotas do painel/app) o módulo `Inventario/`
 (um `tablet_rotas.py` esquecido na raiz sombreava `backend/tablet_rotas.py`, porque `main.py` põe a raiz na frente do `sys.path`).
 **Ainda sem teste:** o conteúdo do front (só `node --check`/ESLint e uma checagem manual de console no navegador em 2026-12-07). Os 3 testes A/B contra objetos do OTIMIZA (`CLI_PERFIL_PR`, `MAZ_RET_SIT_DEM_ORD_FC`) foram removidos em 2026-12-10: os objetos não existem mais e o app não os usa. **`/api/etiqueta-comercial/item`
 (Etiqueta Loja do Mecânico) não é deste projeto** — é do portal de etiquetas/Metas e o usuário da aplicação não tem `SELECT` em
@@ -415,9 +415,9 @@ contagem cega: celular nunca recebe saldo nem custo. **Conexões:** leitura por 
 gravação das tabelas `MAZI_CONSUMO.INV_*` por `DB_CONSUMO_*` (ou `INV_DB_*`); sem elas o painel abre e a gravação responde 503. **Ajustes no Focco**
 (`inventario_ajustes.py`, nível `editar`) é a terceira rota que **grava no ERP** (transferência tipo 112 e acerto para mais tipo 133, via
 `FOCCO3I.DB_EST_MOV_ESTQ.DO_INSERT`) mas com **usuário e senha do banco digitados na tela**, não com o `MAZI_CONSUMO`; histórico em `.jsonl`
-(`INV_AJUSTES_ARQ`); **ainda não rodou em produção** e há achados abertos (histórico só gravado no fim, credencial no corpo da requisição): ler
+(`INV_AJUSTES_ARQ`); **ainda não rodou em produção**; o histórico é gravado por item logo após o commit e há uma segunda proteção contra lançar duas vezes que olha o Focco (`NRO_DOC='INVENTARIO'`); item sem movimento no Focco não recebe acerto e item com movimento lançado depois do congelamento (até o fim da contagem) fica bloqueado; a credencial do banco no corpo da requisição é risco conhecido e aceito. Achados abertos restantes: ler
 `Claude outputs/funcao-inventario-ajustes.md` antes de tocar. Escopo e regras de negócio: `Claude outputs/SDD - App de Contagem de Inventário.md`.
-`scripts/inventario_teste.py` é um modo de teste local (`INV_TESTE=1`, `/invteste`), só para desenvolvimento, nunca no servidor do portal.
+**Desvio 12/2026 (SDD, seção 7.1):** `VW_INV_COMPARACAO` copia a 1ª como 2ª quando o item não tem nenhuma 2ª lançada no depósito (`COPIADA_2 = 'S'`, fecha como `CONFERIDO`, origem "Só 1ª (2ª copiada)"); o pendente continua `AGUARDA 3A` no banco, mas a tela e o .xlsx mostram "Aguarda decisão"/`AGUARDA DECISAO`; o aceite recusa item só com a 1ª (409). O código lê `COPIADA_2`: rode `Claude outputs/Outros Docs/inventario_desvio_2a_copiada.sql` **antes** de reiniciar o serviço. `scripts/inventario_teste.py` é um modo de teste local (`INV_TESTE=1`, `/invteste`), só para desenvolvimento, nunca no servidor do portal.
 
 **Etiquetas da OF com QR + App Android de baixa (desde 2026-11-30)**: substitui o antigo projeto `Etiquetas/`
 (servidor próprio na porta 1667, já apagado). Análise de Ordens > "Imprimir etiquetas" (barra ou modal) abre
@@ -780,7 +780,7 @@ código, o caminho sobe um nível (`../backend/main.py`, `../web/gerenciador/js/
 - `Claude outputs/sugestao-producao-capacidade-calculos.md` é **proposta**, não implementação —
   confira o cabeçalho de status antes de assumir que algo ali existe no código.
 - `Claude outputs/funcao-apontamento-ordens.md` documenta o **Apontamento de Ordens** (receita no ERP, testes na homologação, pendências).
-- `Claude outputs/funcao-inventario-ajustes.md` documenta a aba **Ajustes no Focco** do Inventário (achados abertos; ler antes de tocar).
+- `Claude outputs/funcao-inventario-ajustes.md` documenta a aba **Ajustes no Focco** do Inventário (conferências antes de gravar, cenário de movimento depois do congelamento e achados abertos; ler antes de tocar).
 - `Claude outputs/sugestao-transferencia-entre-depositos.md` é **sugestão** (decidido em 2026-12-09: sem tela dedicada no Gerenciador): receita de
   **transferência entre depósitos** (FEST0106) provada na homologação, mais desenho de tela, rotas e SQL caso volte.
 - `Claude outputs/SDD - App de Consulta e Baixa.md` e `Claude outputs/SDD - App de Contagem de Inventário.md` são as especificações

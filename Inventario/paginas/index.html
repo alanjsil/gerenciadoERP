@@ -31,12 +31,12 @@
 
     <main id="painel" hidden>
       <nav class="abas" id="abas">
+        <button data-aba="m6">Dashboard</button>
         <button data-aba="m1" class="ativa">Andamento e resultado</button>
         <button data-aba="m2">Por empresa e depósito</button>
         <button data-aba="m3">Não cadastrados</button>
         <button data-aba="m4">Não contados</button>
         <button data-aba="m5">Configurações</button>
-        <button data-aba="m6">Dashboard</button>
         <button data-aba="m7" id="abaAjustes" hidden>Ajustes no Focco</button>
         <label class="filtro-emp" title="Filtra as tabelas e o Dashboard. Não afeta as colunas por empresa da aba Andamento e resultado">
           Empresa
@@ -75,13 +75,17 @@
         </div>
         <div class="tabela" id="tabDivErp"></div>
 
-        <h2>Divergências 1ª × 2ª e itens aguardando 3ª contagem</h2>
+        <h2>Divergências 1ª × 2ª e itens aguardando decisão</h2>
+        <div class="info" style="color: var(--suave); font-size: 13px; margin: -4px 0 8px">
+          Inventário 12/2026 (desvio): item sem 2ª contagem no depósito usa a 1ª como 2ª (copiada) e fecha como conferido; não aparece aqui. Item com 1ª ≠ 2ª fecha pelo
+          <strong>aceite manual</strong> (ou pela 3ª, se alguém lançar).
+        </div>
         <div class="filtro">
           <input id="filtroDiv" placeholder="Filtrar por código, máscara ou descrição" />
           <select id="filtroDepDiv" title="Mostra só as divergências de um depósito" style="padding: 7px 10px; border: 1px solid var(--linha); border-radius: 6px; font-size: 14px; max-width: 280px">
             <option value="">Todos os depósitos</option>
           </select>
-          <button type="button" class="sec alterna" id="soPendentes" aria-pressed="false" title="Esconde os itens já decididos na 3ª ou aceitos manualmente">Só pendentes</button>
+          <button type="button" class="sec alterna" id="soPendentes" aria-pressed="false" title="Esconde os itens já aceitos manualmente ou decididos na 3ª">Só pendentes</button>
           <span class="info" id="infoDiv" style="color: var(--suave); font-size: 13px"></span>
         </div>
         <div class="tabela" id="tabDivergencias"></div>
@@ -116,8 +120,9 @@
           <div class="titulo">Lista completa para lançar no ERP (Excel)</div>
           <div class="info">
             Um arquivo <strong>.xlsx por empresa</strong>, com uma <strong>aba por depósito</strong> e uma aba <strong>Resumo</strong>. Traz <strong>todos</strong> os itens, sem limite de linhas:
-            certos, errados, aguardando 3ª, aceitos manualmente, não contados e não cadastrados. A coluna <strong>Status</strong> permite filtrar. Item <strong>não contado</strong> sai com quantidade
-            final <strong>0</strong> (não foi encontrado) e a diferença é o saldo inteiro; item que aguarda a 3ª fica sem quantidade final.
+            certos, errados, aguardando decisão, aceitos manualmente, não contados e não cadastrados. A <strong>Origem do resultado</strong> mostra “Só 1ª (2ª copiada)” no item que não teve 2ª
+            contagem. A coluna <strong>Status</strong> permite filtrar. Item <strong>não contado</strong> sai com quantidade final <strong>0</strong> (não foi encontrado) e a diferença é o saldo
+            inteiro; item que aguarda decisão fica sem quantidade final.
           </div>
           <div class="acoes">
             <span id="botoesExportar" class="acoes" style="margin: 0"></span>
@@ -161,8 +166,10 @@
         <div class="cartao" style="margin-top: 12px">
           <div class="titulo">Zerar o inventário de uma empresa</div>
           <div class="info">
-            Apaga <strong>contagens, aceites, saldo congelado e base de itens</strong> da empresa escolhida, para começar de novo. Não mexe no Focco nem no histórico dos ajustes já feitos nele. Exige
-            o nível <strong>"excluir"</strong> e não tem como desfazer.
+            Apaga
+            <strong>contagens, aceites, saldo congelado e base de itens</strong>
+            da empresa escolhida, para começar de novo. Não mexe no Focco nem no histórico dos ajustes já feitos nele. Exige o nível
+            <strong>"excluir"</strong> e não tem como desfazer.
           </div>
           <div class="acoes">
             <strong>Empresa:</strong>
@@ -183,8 +190,9 @@
           <div class="info">
             Compara a quantidade final da contagem com o saldo congelado do ERP e monta, por item: <strong>transferência</strong> entre almoxarifados (sobra de um cobre a falta de outro),
             <strong>puxar do almoxarifado reserva</strong> (900 na Mazi Máquinas, 100 na Mazi Automotiva) o que faltar, <strong>acerto para mais</strong> do que ainda faltar e
-            <strong>transferência da sobra para a reserva</strong>. <strong>Nunca faz acerto para menos</strong> e nunca mexe em almoxarifado de <strong>terceiros</strong>. Item aguardando a 3ª
-            contagem fica bloqueado. Item <strong>movimentado no ERP depois do congelamento</strong> e até o fim da contagem também fica bloqueado: conferir e ajustar à mão. Os movimentos saem com a data de hoje e pedem o usuário e a senha do banco na hora de gravar (a senha não fica guardada).
+            <strong>transferência da sobra para a reserva</strong>. <strong>Nunca faz acerto para menos</strong> e nunca mexe em almoxarifado de <strong>terceiros</strong>. Item aguardando decisão (1ª
+            ≠ 2ª sem aceite) fica bloqueado. Item <strong>movimentado no ERP depois do congelamento</strong> e até o fim da contagem também fica bloqueado: conferir e ajustar à mão. Os movimentos saem
+            com a data de hoje e pedem o usuário e a senha do banco na hora de gravar (a senha não fica guardada).
           </div>
           <div class="acoes">
             <label
@@ -195,6 +203,10 @@
               ><input type="checkbox" id="ajNaoContados" /> incluir não contados (final 0)</label
             >
             <button class="principal" id="ajCalcular">Calcular ajustes</button>
+          </div>
+          <div class="msg aviso" id="ajAvisoSo1a">
+            <strong>Atenção (desvio 12/2026):</strong> item que só tem a 1ª contagem entra como conferido (a 2ª é copiada da 1ª) e já gera ajuste. Enquanto a 2ª contagem não terminar, o plano mostra
+            como certos itens que ainda podem ser recontados. Confira se a 2ª acabou antes de gravar.
           </div>
           <div id="ajMsg"></div>
         </div>

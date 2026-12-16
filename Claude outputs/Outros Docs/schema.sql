@@ -189,14 +189,19 @@ SELECT COD_EMPRESA, COD_DEPOSITO, COD_ITEM, MASCARA, NR_CONTAGEM,
  GROUP BY COD_EMPRESA, COD_DEPOSITO, COD_ITEM, MASCARA, NR_CONTAGEM;
 
 -- Comparacao 1a x 2a de TODOS os itens contados (inclui os iguais)
+-- DESVIO inventario 12/2026 (SDD, secao "Desvio"): sem tempo para a 3a contagem e sem 2a em todos os itens. Item com 1a e
+-- SEM nenhum lancamento valido de 2a no deposito (empresa + deposito + SKU + mascara) tem a 2a COPIADA da 1a
+-- (COPIADA_2 = 'S', DIF = 0, fecha como CONFERIDO). Basta um lancamento de 2a do item no deposito para valer a 2a real
+-- (mesmo parcial); divergindo, o responsavel fecha por aceite manual (ou 3a, se houver). O celular nunca ve isso (RN02).
 CREATE OR REPLACE VIEW MAZI_CONSUMO.VW_INV_COMPARACAO AS
 SELECT NVL(c1.COD_EMPRESA,  c2.COD_EMPRESA)  AS COD_EMPRESA,
        NVL(c1.COD_DEPOSITO, c2.COD_DEPOSITO) AS COD_DEPOSITO,
        NVL(c1.COD_ITEM,     c2.COD_ITEM)     AS COD_ITEM,
        NVL(c1.MASCARA,      c2.MASCARA)      AS MASCARA,
        NVL(c1.QTD_TOTAL, 0) AS QTD_1,
-       NVL(c2.QTD_TOTAL, 0) AS QTD_2,
-       NVL(c1.QTD_TOTAL, 0) - NVL(c2.QTD_TOTAL, 0) AS DIF
+       CASE WHEN c2.QTD_TOTAL IS NULL THEN c1.QTD_TOTAL ELSE c2.QTD_TOTAL END AS QTD_2,
+       CASE WHEN c2.QTD_TOTAL IS NULL THEN 0 ELSE NVL(c1.QTD_TOTAL, 0) - c2.QTD_TOTAL END AS DIF,
+       CASE WHEN c2.QTD_TOTAL IS NULL THEN 'S' ELSE 'N' END AS COPIADA_2
   FROM (SELECT * FROM MAZI_CONSUMO.VW_INV_TOTAL WHERE NR_CONTAGEM = 1) c1
   FULL OUTER JOIN
        (SELECT * FROM MAZI_CONSUMO.VW_INV_TOTAL WHERE NR_CONTAGEM = 2) c2
@@ -236,6 +241,8 @@ CREATE TABLE MAZI_CONSUMO.INV_ACEITE (
 
 -- Resultado final por deposito + SKU + mascara (RF21): 1a = 2a vale; senao vale o aceite manual, ou a 3a; sem nenhum
 -- dos dois fica pendente. SITUACAO: CONFERIDO | ACEITO | DECIDIDO NA 3A | AGUARDA 3A.
+-- Desvio 12/2026: CONFERIDO com COPIADA_2 = 'S' = so a 1a contagem (a 2a foi copiada). "AGUARDA 3A" continua o codigo
+-- interno; a tela e a exportacao mostram "Aguarda decisao" (aceite manual, ou 3a se alguem lancar).
 CREATE OR REPLACE VIEW MAZI_CONSUMO.VW_INV_FINAL AS
 SELECT k.COD_EMPRESA, k.COD_DEPOSITO, k.COD_ITEM, k.MASCARA,
        k.QTD_1, k.QTD_2, k.DIF, t3.QTD_TOTAL AS QTD_3,
@@ -246,7 +253,8 @@ SELECT k.COD_EMPRESA, k.COD_DEPOSITO, k.COD_ITEM, k.MASCARA,
             WHEN a.QTD IS NOT NULL THEN 'ACEITO'
             WHEN t3.QTD_TOTAL IS NOT NULL THEN 'DECIDIDO NA 3A'
             ELSE 'AGUARDA 3A' END AS SITUACAO,
-       a.MOTIVO AS MOTIVO_ACEITE
+       a.MOTIVO AS MOTIVO_ACEITE,
+       k.COPIADA_2
   FROM MAZI_CONSUMO.VW_INV_COMPARACAO k
   LEFT JOIN (SELECT * FROM MAZI_CONSUMO.VW_INV_TOTAL WHERE NR_CONTAGEM = 3) t3
     ON t3.COD_EMPRESA = k.COD_EMPRESA AND t3.COD_DEPOSITO = k.COD_DEPOSITO
@@ -277,6 +285,7 @@ SELECT x.*,
                NVL(s.SLD_ERP, 0)                   AS SLD_ERP,
                f.QTD_1, f.QTD_2, f.QTD_3, f.QTD_FINAL,
                NVL(f.SITUACAO, 'NAO CONTADO')      AS SITUACAO,
+               f.COPIADA_2,
                NVL(i.CUSTO, 0)                     AS CUSTO,
                CASE WHEN f.QTD_FINAL IS NULL THEN NULL ELSE f.QTD_FINAL - NVL(s.SLD_ERP, 0) END AS DIF_QTD
           FROM MAZI_CONSUMO.VW_INV_FINAL f
