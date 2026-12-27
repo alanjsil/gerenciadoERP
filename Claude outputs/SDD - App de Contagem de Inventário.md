@@ -4,40 +4,33 @@ Especificação do inventário com contagem cega: app Android de contagem (`apk-
 (pasta [`Inventario/`](../Inventario/)), tabelas/views `MAZI_CONSUMO.INV_*` e ajustes no Focco. Registra requisitos, regras de negócio,
 modelo de dados e o que ainda está em aberto.
 
-**Última revisão:** 2026-12-15 — **desvio do inventário 12/2026** (seção [7.1](#71-desvio-do-inventário-122026-2ª-copiada-da-1ª)): sem tempo para a 3ª contagem, o item sem 2ª no depósito usa a 1ª como 2ª (copiada, coluna `COPIADA_2`) e a divergência 1ª × 2ª fecha por aceite manual; RN03, RN07, RF18, RF23, 9.2, 12 e 13 ajustados. 2026-12-10 — `minSdk` 23 (Android 6, LG K4), `zxing core` 3.3.0 fixado e exportação de CSV com caminho para Android 6–9. 2026-12-09 — rotas, variáveis de ambiente, abas do painel, tabelas Oracle e SQLite do APK conferidas contra o código; corrigidos nomes de colunas do SQLite e a paleta do APK (`Cor`); histórico proposto (6.7) ajustado à decisão de 2026-12-09 (sem senha do responsável, autorização pela permissão do portal no IIS, rotas em `/inventario/api/*`); menções ao `migration.sql` (aplicado e removido) retiradas; links padronizados.
+**Última revisão:** 2026-12-17 — edição de lançamento no detalhe do item (RF29). Antes, 2026-12-15 — **desvio do inventário 12/2026** (seção [7.1](#71-desvio-do-inventário-122026-2ª-copiada-da-1ª)): sem tempo para a 3ª contagem, o item sem 2ª no depósito usa a 1ª como 2ª (copiada, coluna `COPIADA_2`) e a divergência 1ª × 2ª fecha por aceite manual; RN03, RN07, RF18, RF23, 9.2, 12 e 13 ajustados. 2026-12-10 — `minSdk` 23 (Android 6, LG K4), `zxing core` 3.3.0 fixado e exportação de CSV com caminho para Android 6–9. 2026-12-09 — rotas, variáveis de ambiente, abas do painel, tabelas Oracle e SQLite do APK conferidas contra o código; corrigidos nomes de colunas do SQLite e a paleta do APK (`Cor`); histórico proposto (6.7) ajustado à decisão de 2026-12-09 (sem senha do responsável, autorização pela permissão do portal no IIS, rotas em `/inventario/api/*`); menções ao `migration.sql` (aplicado e removido) retiradas; links padronizados.
 
 ## Índice
 
-- [SDD — App de Contagem de Inventário](#sdd--app-de-contagem-de-inventário)
-  - [Índice](#índice)
-  - [1. Contexto](#1-contexto)
-  - [2. Objetivos](#2-objetivos)
-  - [3. Escopo](#3-escopo)
-    - [3.1 Dentro do escopo](#31-dentro-do-escopo)
-    - [3.2 Fora do escopo (v1)](#32-fora-do-escopo-v1)
-  - [4. Premissas e restrições](#4-premissas-e-restrições)
-  - [5. Atores](#5-atores)
-  - [6. Requisitos funcionais](#6-requisitos-funcionais)
-    - [6.1 Identificação da sessão](#61-identificação-da-sessão)
-    - [6.2 Lançamento](#62-lançamento)
-    - [6.3 Funcionamento offline e sincronização](#63-funcionamento-offline-e-sincronização)
-    - [6.4 Carga da base](#64-carga-da-base)
-    - [6.5 Painel do responsável (`/inventario`)](#65-painel-do-responsável-inventario)
-    - [6.6 Conferência (responsável)](#66-conferência-responsável)
-    - [6.7 Histórico de inventários (v0.5, **\[PROPOSTO\]**, ainda não implementado)](#67-histórico-de-inventários-v05-proposto-ainda-não-implementado)
-  - [7. Regras de negócio](#7-regras-de-negócio)
-    - [7.1 Desvio do inventário 12/2026: 2ª copiada da 1ª](#71-desvio-do-inventário-122026-2ª-copiada-da-1ª)
-  - [8. Arquitetura](#8-arquitetura)
-  - [9. Modelo de dados](#9-modelo-de-dados)
-    - [9.1 Oracle (12c)](#91-oracle-12c)
-    - [9.2 Views de apoio](#92-views-de-apoio)
-    - [9.3 SQLite (celular)](#93-sqlite-celular)
-  - [10. Fluxo de telas](#10-fluxo-de-telas)
-  - [11. Requisitos não funcionais](#11-requisitos-não-funcionais)
-  - [12. Calendário operacional](#12-calendário-operacional)
-  - [13. Riscos e mitigação](#13-riscos-e-mitigação)
-  - [14. Critérios de aceite](#14-critérios-de-aceite)
-  - [15. Pendências para definir](#15-pendências-para-definir)
+- [1. Contexto](#1-contexto)
+- [2. Objetivos](#2-objetivos)
+- [3. Escopo](#3-escopo)
+- [4. Premissas e restrições](#4-premissas-e-restrições)
+- [5. Atores](#5-atores)
+- [6. Requisitos funcionais](#6-requisitos-funcionais)
+  - [6.1 Identificação da sessão](#61-identificação-da-sessão)
+  - [6.2 Lançamento](#62-lançamento)
+  - [6.3 Funcionamento offline e sincronização](#63-funcionamento-offline-e-sincronização)
+  - [6.4 Carga da base](#64-carga-da-base)
+  - [6.5 Painel do responsável (`/inventario`)](#65-painel-do-responsável-inventario)
+  - [6.6 Conferência (responsável)](#66-conferência-responsável)
+  - [6.7 Histórico de inventários (proposto)](#67-histórico-de-inventários-v05-proposto-ainda-não-implementado)
+- [7. Regras de negócio](#7-regras-de-negócio)
+  - [7.1 Desvio do inventário 12/2026: 2ª copiada da 1ª](#71-desvio-do-inventário-122026-2ª-copiada-da-1ª)
+- [8. Arquitetura](#8-arquitetura)
+- [9. Modelo de dados](#9-modelo-de-dados)
+- [10. Fluxo de telas](#10-fluxo-de-telas)
+- [11. Requisitos não funcionais](#11-requisitos-não-funcionais)
+- [12. Calendário operacional](#12-calendário-operacional)
+- [13. Riscos e mitigação](#13-riscos-e-mitigação)
+- [14. Critérios de aceite](#14-critérios-de-aceite)
+- [15. Pendências para definir](#15-pendências-para-definir)
 
 | Campo       | Valor                                                                                                        |
 | ----------- | ------------------------------------------------------------------------------------------------------------ |
@@ -142,11 +135,13 @@ A empresa fará inventário geral (duas empresas, todos os depósitos) nos dias 
 ### 6.6 Conferência (responsável)
 
 - **RF17** Comparar 1ª × 2ª contagem por **empresa + depósito + SKU**, somando todos os corredores. **[DEFINIDO]**
-- **RF18** Listar divergências para a 3ª contagem, com detalhamento por corredor para direcionar a recontagem. _Desvio 12/2026 (7.1): a lista serve ao aceite manual e à conferência in loco das maiores divergências; o item sem 2ª não aparece (2ª copiada)._
+- **RF18** Listar divergências para a 3ª contagem, com detalhamento por corredor para direcionar a recontagem. *Desvio 12/2026 (7.1): a lista serve ao aceite manual e à conferência in loco das maiores divergências; o item sem 2ª não aparece (2ª copiada).*
 - **RF19** Comparar o resultado final com o saldo do ERP por depósito + SKU + máscara. **Implementado:** o responsável **congela** saldo e custo com o ERP parado (`POST /inventario/api/saldo/congelar`, grava `INV_SALDO` e `INV_ITEM.CUSTO`; exige a base gerada; o celular nunca recebe saldo nem custo). O painel mostra Saldo ERP, Contado, Dif. qtd, Custo, Dif. R$ e a origem do resultado (1ª = 2ª, Só 1ª (2ª copiada) no desvio 12/2026, 3ª contagem, Aceito manual). **Acurácia** por itens e por valor, com alternância **Geral** (base = estoque todo; item não conferido conta como erro) ou **Contados** (só itens avaliados).
 - **RF20** Exibir progresso por corredor e por pessoa.
 - **RF21** Exportar o resultado para lançamento no ERP: **.xlsx por empresa** (`GET /inventario/api/exportar?empresa=` devolve a lista completa e o navegador monta o arquivo com `xlsx-simples.js`), com uma aba por depósito (ordem numérica) e uma aba **Resumo**, todos os itens sem limite, coluna **Status** (CERTO, ERRADO, AGUARDA DECISAO — era AGUARDA 3A até o desvio 12/2026 —, NAO CONTADO, NAO CADASTRADO, SEM SALDO ERP) com cores, formatos numéricos e de R$, sem linhas de grade e com borda fina. **Item não contado sai com quantidade final 0** (diferença = −saldo); item aguardando decisão (aceite ou 3ª) sai sem quantidade final; item sem saldo e sem contagem fica fora. Também há CSV (`;`, UTF-8 com BOM) das diferenças contra o ERP, respeitando os filtros.
-- **RF23** **Aceite manual:** o responsável pode fechar uma divergência 1ª × 2ª informando a quantidade final e um motivo, sem fazer a 3ª contagem (`POST /inventario/api/aceite`; 404 se o item não tem contagem, 409 se 1ª = 2ª ou se o item só tem a 1ª, com a 2ª copiada). É reversível (`/inventario/api/aceite/desfazer`, o item volta a "Aguarda decisão"). _Desvio 12/2026 (7.1): é o caminho normal para fechar a divergência._ O item aceito entra nas Diferenças contra o ERP e a tela tem o botão **Só pendentes**. **[DEFINIDO]**
+- **RF23** **Aceite manual:** o responsável pode fechar uma divergência 1ª × 2ª informando a quantidade final e um motivo, sem fazer a 3ª contagem (`POST /inventario/api/aceite`; 404 se o item não tem contagem, 409 se 1ª = 2ª ou se o item só tem a 1ª, com a 2ª copiada). É reversível (`/inventario/api/aceite/desfazer`, o item volta a "Aguarda decisão"). *Desvio 12/2026 (7.1): é o caminho normal para fechar a divergência.* O item aceito entra nas Diferenças contra o ERP e a tela tem o botão **Só pendentes**. **[DEFINIDO]**
+
+- **RF29** **Edição de lançamento** (nível `editar`; `POST /inventario/api/lancamento/editar`): no detalhe do item (duplo clique em Diferenças contra o ERP), o botão **Editar** corrige a quantidade e/ou o depósito de um lançamento, inclusive movendo só uma parte. O original **não é sobrescrito**: fica cancelado e entram linhas novas com o mesmo corredor, contagem, contador, aparelho e data da contagem. Motivo obrigatório; quem, quando e por quê ficam em `edicoes.jsonl` (`INV_EDICOES_ARQ`; padrão ao lado do `ajustes.jsonl`). O aceite manual dos depósitos afetados é desfeito; item já ajustado no Focco é bloqueado (409). A quantidade movida **soma** com o que já existe no destino (a tela avisa). **[DEFINIDO]** pelo PCP em 17/12/2026.
 
 - **RF28** **Ajustes no Focco** (aba do painel, nível `editar`; [`Inventario/inventario_ajustes.py`](../Inventario/inventario_ajustes.py); detalhes, achados e riscos em [funcao-inventario-ajustes](funcao-inventario-ajustes.md)). Por item + máscara, compara a quantidade final com o saldo congelado de cada almoxarifado: (1) sobra num almoxarifado cobre a falta de outro por **transferência** (tipo 112, como a FEST0106); (2) falta restante puxa do almoxarifado **reserva** (900 na empresa 1, 100 na 3); (3) falta que ainda sobrar vira **acerto para mais** (tipo 133, FEST0107); (4) sobra restante é transferida para a reserva (empresa 5, sem reserva, só lista). **Nunca há acerto para menos** e almoxarifado de terceiros nunca entra. Item aguardando decisão (1ª ≠ 2ª sem aceite nem 3ª) fica bloqueado; no desvio 12/2026 o item só com a 1ª entra como conferido, com aviso na aba (7.1, D6); não contados só entram se o responsável marcar a opção. A gravação pede usuário e senha do banco (FOCCO3I) digitados na tela, faz um commit por item e registra histórico em `.jsonl`. **[DEFINIDO]** pelo PCP em 08/12/2026; **ainda não rodou em produção** (homologação F3ITES) e tem riscos abertos, ver o documento citado (histórico só gravado ao fim do lote, credencial no corpo da requisição).
 
@@ -185,24 +180,25 @@ CREATE TABLE MAZI_CONSUMO.INV_HISTORICO (
 
 Rotas previstas, no prefixo do painel e com a sessão do portal (decidido em 2026-12-09: **sem senha do responsável**, a autorização vem da permissão do portal no IIS): `POST /inventario/api/encerrar` (`{referencia, dtInicio, dtFim}`, nível `editar`), `GET /inventario/api/historico` e `GET /inventario/api/historico/{id}` (nível `ver`). `/api/inventario/*` continua só para o app de contagem. A pasta da cópia do `.xlsx` fica fora de `data/`, numa variável de ambiente como a `INV_AJUSTES_ARQ` dos ajustes (nome a definir na implementação).
 
+
 **Alternativa descartada por ora:** coluna `ID_INVENTARIO` em todas as tabelas, com as views filtrando o inventário ativo. Não precisa copiar dados, mas mexe em schema, views, rotas, painel e APK (o app teria que saber qual inventário está aberto); só vale se dois inventários rodarem ao mesmo tempo.
 
 Cuidados: antes do primeiro fechamento limpar os dados de teste de `INV_CONTAGEM` e criar as tabelas novas do `schema.sql` em produção; o fechamento é gravação grande, então pede confirmação.
 
 ## 7. Regras de negócio
 
-| #    | Regra                                                                                                                                                                                                                                                                       | Status                             |
-| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| RN01 | Contagem cega: contador não vê saldo do sistema                                                                                                                                                                                                                             | DEFINIDO                           |
-| RN02 | 2ª contagem é independente: o contador não vê a 1ª                                                                                                                                                                                                                          | DEFINIDO                           |
+| #    | Regra                                                                                                                                                                                                                                                                       | Status   |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| RN01 | Contagem cega: contador não vê saldo do sistema                                                                                                                                                                                                                             | DEFINIDO |
+| RN02 | 2ª contagem é independente: o contador não vê a 1ª                                                                                                                                                                                                                          | DEFINIDO |
 | RN03 | 3ª contagem ocorre somente nos itens divergentes entre 1ª e 2ª                                                                                                                                                                                                              | DEFINIDO (desvio 12/2026, ver 7.1) |
-| RN04 | Unidade de contagem = empresa + depósito + corredor + SKU + máscara (`-` quando o item não é configurável)                                                                                                                                                                  | DEFINIDO                           |
-| RN05 | Comparação principal em nível depósito + SKU + máscara; corredor é apenas detalhamento                                                                                                                                                                                      | DEFINIDO                           |
-| RN06 | Na 2ª contagem, as equipes trocam de corredor em relação à 1ª                                                                                                                                                                                                               | DEFINIDO                           |
+| RN04 | Unidade de contagem = empresa + depósito + corredor + SKU + máscara (`-` quando o item não é configurável)                                                                                                                                                                  | DEFINIDO |
+| RN05 | Comparação principal em nível depósito + SKU + máscara; corredor é apenas detalhamento                                                                                                                                                                                      | DEFINIDO |
+| RN06 | Na 2ª contagem, as equipes trocam de corredor em relação à 1ª                                                                                                                                                                                                               | DEFINIDO |
 | RN07 | Tolerância zero: qualquer diferença ≠ 0 entre 1ª e 2ª vai para a 3ª contagem                                                                                                                                                                                                | DEFINIDO (desvio 12/2026, ver 7.1) |
-| RN08 | O app serve para contagem e conferência. O ajuste no ERP existe (RF28, só transferência e acerto para mais, nível `editar` do portal, nunca para menos) mas **não foi validado em produção**; a alçada formal segue em aberto. A exportação xlsx serve ao lançamento manual | PARCIAL                            |
-| RN10 | O aceite manual (RF23) vale por cima da 3ª contagem; se a 1ª passar a bater com a 2ª, o aceite deixa de ter efeito                                                                                                                                                          | DEFINIDO                           |
-| RN09 | Contar sempre na unidade do cadastro; o app exibe a unidade e o contador converte antes de digitar. Sem fator de conversão                                                                                                                                                  | DEFINIDO                           |
+| RN08 | O app serve para contagem e conferência. O ajuste no ERP existe (RF28, só transferência e acerto para mais, nível `editar` do portal, nunca para menos) mas **não foi validado em produção**; a alçada formal segue em aberto. A exportação xlsx serve ao lançamento manual | PARCIAL  |
+| RN10 | O aceite manual (RF23) vale por cima da 3ª contagem; se a 1ª passar a bater com a 2ª, o aceite deixa de ter efeito                                                                                                                                                          | DEFINIDO |
+| RN09 | Contar sempre na unidade do cadastro; o app exibe a unidade e o contador converte antes de digitar. Sem fator de conversão                                                                                                                                                  | DEFINIDO |
 
 ### 7.1 Desvio do inventário 12/2026: 2ª copiada da 1ª
 
@@ -210,14 +206,14 @@ Cuidados: antes do primeiro fechamento limpar os dados de teste de `INV_CONTAGEM
 para a 3ª contagem** no inventário de 19 a 23/12/2026 e mais da metade dos itens deve ter só a 1ª contagem. Para este inventário vale o
 desvio abaixo, registrado aqui para não se perder a regra original.
 
-| #   | Regra do desvio                                                                                                                                                                                                                                                           |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| D1  | Item com 1ª e **sem nenhum lançamento válido de 2ª** no depósito (empresa + depósito + SKU + máscara, RN05) tem a 2ª **copiada da 1ª** pela view (`VW_INV_COMPARACAO.COPIADA_2 = 'S'`, DIF = 0) e fecha como **CONFERIDO**. Nada é gravado: a cópia é só da view.         |
+| #   | Regra do desvio                                                                                                                                                                                                                                         |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | Item com 1ª e **sem nenhum lançamento válido de 2ª** no depósito (empresa + depósito + SKU + máscara, RN05) tem a 2ª **copiada da 1ª** pela view (`VW_INV_COMPARACAO.COPIADA_2 = 'S'`, DIF = 0) e fecha como **CONFERIDO**. Nada é gravado: a cópia é só da view. |
 | D2  | Basta um lançamento de 2ª do item no depósito (mesmo de quantidade zero, mesmo num só corredor) para valer a **2ª real**. 2ª parcial (recontou só um dos corredores) aparece como divergência. Lançamento cancelado não conta: se todos forem cancelados, volta a copiar. |
-| D3  | 1ª ≠ 2ª fecha pelo **aceite manual** (RF23). As maiores divergências são conferidas in loco antes do aceite. A 3ª continua possível: se alguém lançar, vale, e o aceite continua por cima (RN10).                                                                         |
-| D4  | Na tela e na exportação, o item só com a 1ª aparece com a origem **"Só 1ª (2ª copiada)"**; o pendente (SITUACAO interna `AGUARDA 3A`) aparece como **"Aguarda decisão"** (status `AGUARDA DECISAO` no .xlsx). Não há contador separado de itens só com a 1ª.              |
-| D5  | O celular não muda: a contagem continua cega (RN01) e o contador da 2ª não vê a 1ª nem a cópia (RN02).                                                                                                                                                                    |
-| D6  | **Ajustes no Focco (RF28):** o item só com a 1ª entra como conferido e já gera ajuste. A aba mostra um **aviso** (sem bloqueio) para conferir se a 2ª terminou antes de gravar. A necessidade de bloqueio será avaliada nos testes.                                       |
+| D3  | 1ª ≠ 2ª fecha pelo **aceite manual** (RF23). As maiores divergências são conferidas in loco antes do aceite. A 3ª continua possível: se alguém lançar, vale, e o aceite continua por cima (RN10).                                                          |
+| D4  | Na tela e na exportação, o item só com a 1ª aparece com a origem **"Só 1ª (2ª copiada)"**; o pendente (SITUACAO interna `AGUARDA 3A`) aparece como **"Aguarda decisão"** (status `AGUARDA DECISAO` no .xlsx). Não há contador separado de itens só com a 1ª. |
+| D5  | O celular não muda: a contagem continua cega (RN01) e o contador da 2ª não vê a 1ª nem a cópia (RN02).                                                                                                                                                       |
+| D6  | **Ajustes no Focco (RF28):** o item só com a 1ª entra como conferido e já gera ajuste. A aba mostra um **aviso** (sem bloqueio) para conferir se a 2ª terminou antes de gravar. A necessidade de bloqueio será avaliada nos testes.                     |
 
 **Implementação:** views `VW_INV_COMPARACAO`, `VW_INV_DIVERGENCIA`, `VW_INV_FINAL` e `VW_INV_ERP` (coluna `COPIADA_2`) em
 [`schema.sql`](<Outros Docs/schema.sql>) e no script avulso [`inventario_desvio_2a_copiada.sql`](<Outros Docs/inventario_desvio_2a_copiada.sql>)
@@ -246,7 +242,7 @@ desvio abaixo, registrado aqui para não se perder a regra original.
 - Tecnologia do APK: **Kotlin nativo, projeto novo e separado do MAZI Baixa** (`apk-contagem/`, pacote `br.com.getsu.contagem`; telas montadas em código como no Baixa, com paleta própria `Cor` em `Ui.kt` usando os mesmos hex do `Paleta` do MAZI Baixa), minSdk 23 (Android 6+; era 29 até 2026-12-10, baixado para rodar no LG K4). **[DEFINIDO]**
 - Camada de comunicação: o app fala HTTP com o Gerenciador MAZI (FastAPI). O código mora na pasta **[`Inventario/`](../Inventario/)** ([`inventario_rotas.py`](../Inventario/inventario_rotas.py), [`inventario_ajustes.py`](../Inventario/inventario_ajustes.py), `paginas/`), que o [`oracle_server.py`](../oracle_server.py) carrega (`INV_PASTA` no `.env` ou `<raiz>/Inventario`); o `main.py` não o registra e nada nele importa `main`/`oracle_server`. A gravação das tabelas `INV_*` usa o usuário `MAZI_CONSUMO` (`DB_CONSUMO_*` ou `INV_DB_*`; sem eles a gravação responde 503); a leitura usa um usuário só-leitura (`INV_LEITURA_*`, fallback `METAS_DB_*`). Sem acesso direto do celular ao Oracle. O app usa só `/api/inventario/*` com a chave opcional `INVENTARIO_CHAVE` (header `X-Inventario-Chave`); o painel usa a sessão do portal (RF22). A `INVENTARIO_SENHA` não existe mais. Instalação: [`Inventario/LEIA-ME.txt`](../Inventario/LEIA-ME.txt). **[DEFINIDO]**
 - Tabelas e views no schema do `MAZI_CONSUMO` (exige `QUOTA` e `CREATE TABLE/VIEW`; ver [`Claude outputs/Outros Docs/schema.sql`](<Outros Docs/schema.sql>), seção "App de Contagem de Inventario"). **[DEFINIDO]**
-- Rotas do app (`X-Inventario-Chave` opcional): `GET /api/inventario/depositos`, `GET /api/inventario/itens`, `POST /api/inventario/sync`. Rotas do responsável (sessão do portal; `ver` salvo indicação): `GET /inventario/api/eu`, `GET /inventario/api/painel`, `GET /inventario/api/exportar`, `GET /inventario/api/contagens-item`, e com `editar`: `POST /inventario/api/base/gerar`, `POST /inventario/api/saldo/congelar`, `POST /inventario/api/aceite`, `POST /inventario/api/aceite/desfazer`, `GET /inventario/api/ajustes`, `POST /inventario/api/ajustes/executar`. Páginas: `/inventario/`, `/inventario/corredores`, `/inventario/entrar` (chegada do portal).
+- Rotas do app (`X-Inventario-Chave` opcional): `GET /api/inventario/depositos`, `GET /api/inventario/itens`, `POST /api/inventario/sync`. Rotas do responsável (sessão do portal; `ver` salvo indicação): `GET /inventario/api/eu`, `GET /inventario/api/painel`, `GET /inventario/api/exportar`, `GET /inventario/api/contagens-item`, e com `editar`: `POST /inventario/api/base/gerar`, `POST /inventario/api/saldo/congelar`, `POST /inventario/api/aceite`, `POST /inventario/api/aceite/desfazer`, `POST /inventario/api/lancamento/editar`, `GET /inventario/api/ajustes`, `POST /inventario/api/ajustes/executar`. Páginas: `/inventario/`, `/inventario/corredores`, `/inventario/entrar` (chegada do portal).
 - Conferência do responsável: painel `/inventario` (RF22), já implementado. **[DEFINIDO]**
 
 ## 9. Modelo de dados
@@ -320,7 +316,7 @@ Implementação em `schema.sql`: `VW_INV_TOTAL`, `VW_INV_COMPARACAO`, `VW_INV_DI
 
 | Tabela       | Campos principais                                                                                                                                                                                 |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `item`       | empresa, cod, mascara (`-` sem máscara), descricao, unidade; PK (empresa, cod, mascara)                                                                                                           |
+| `item`       | empresa, cod, mascara (`-` sem máscara), descricao, unidade; PK (empresa, cod, mascara)                                                                                                    |
 | `lancamento` | id_local (PK), empresa, deposito, corredor, cod_item, mascara, qtd, nr (nº da contagem), contador, nao_cad, descricao, cancelado, dt_registro, sync (0 pendente / 1 enviado / 2 recusado), motivo |
 
 Fonte: `Db.kt` em `apk-contagem/app/src/main/java/br/com/getsu/contagem/` (versão 2 do banco, que acrescentou `mascara`).
@@ -344,26 +340,26 @@ Fonte: `Db.kt` em `apk-contagem/app/src/main/java/br/com/getsu/contagem/` (vers�
 
 ## 12. Calendário operacional
 
-| Data            | Atividade                                                                                                                               |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Antes do dia 19 | Criar tabelas e views, gerar base de itens, instalar APK, treinar equipes, teste piloto                                                 |
-| Dia 19          | 1ª contagem de todos os depósitos                                                                                                       |
-| Dia 21          | 2ª contagem, com equipes trocadas de corredor                                                                                           |
+| Data            | Atividade                                                                               |
+| --------------- | --------------------------------------------------------------------------------------- |
+| Antes do dia 19 | Criar tabelas e views, gerar base de itens, instalar APK, treinar equipes, teste piloto |
+| Dia 19          | 1ª contagem de todos os depósitos                                                       |
+| Dia 21          | 2ª contagem, com equipes trocadas de corredor                                           |
 | Dia 22          | ~~3ª contagem apenas dos itens divergentes~~ Desvio 12/2026 (7.1): sem 3ª; conferência in loco das maiores divergências e aceite manual |
-| Dia 23          | Análise de causa, aprovação dos ajustes e lançamento no ERP                                                                             |
+| Dia 23          | Análise de causa, aprovação dos ajustes e lançamento no ERP                             |
 
 ## 13. Riscos e mitigação
 
-| Risco                                                                                           | Mitigação                                                                                         |
-| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Queda de Wi-Fi no galpão                                                                        | Modo offline + exportação CSV                                                                     |
-| Digitação errada do código                                                                      | Validação contra base local; exibir descrição para o contador confirmar                           |
-| Divergência falsa por item achado em outro corredor                                             | Comparação por depósito + SKU                                                                     |
-| Duplicidade ao reenviar sincronização                                                           | `ID_LOCAL` único                                                                                  |
-| Celular perdido ou travado                                                                      | Sincronização frequente; CSV de contingência                                                      |
-| Itens com unidade diferente (caixa/unidade)                                                     | Definir regra antes do dia 19 (RN09)                                                              |
-| Desvio 12/2026: item só com a 1ª fecha sem conferência independente                             | Origem "Só 1ª (2ª copiada)" visível no painel e no .xlsx; maiores divergências conferidas in loco |
-| Ajuste no Focco gravado antes de a 2ª terminar (o item ainda aparece como conferido pela cópia) | Aviso na aba Ajustes e no diálogo de confirmação; bloqueio a avaliar nos testes                   |
+| Risco                                               | Mitigação                                                               |
+| --------------------------------------------------- | ----------------------------------------------------------------------- |
+| Queda de Wi-Fi no galpão                            | Modo offline + exportação CSV                                           |
+| Digitação errada do código                          | Validação contra base local; exibir descrição para o contador confirmar |
+| Divergência falsa por item achado em outro corredor | Comparação por depósito + SKU                                           |
+| Duplicidade ao reenviar sincronização               | `ID_LOCAL` único                                                        |
+| Celular perdido ou travado                          | Sincronização frequente; CSV de contingência                            |
+| Itens com unidade diferente (caixa/unidade)         | Definir regra antes do dia 19 (RN09)                                    |
+| Desvio 12/2026: item só com a 1ª fecha sem conferência independente | Origem "Só 1ª (2ª copiada)" visível no painel e no .xlsx; maiores divergências conferidas in loco |
+| Ajuste no Focco gravado antes de a 2ª terminar (o item ainda aparece como conferido pela cópia) | Aviso na aba Ajustes e no diálogo de confirmação; bloqueio a avaliar nos testes |
 
 ## 14. Critérios de aceite
 

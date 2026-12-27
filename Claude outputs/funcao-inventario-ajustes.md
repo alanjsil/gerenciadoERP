@@ -8,26 +8,24 @@ testes e os achados/riscos abertos antes do primeiro uso em produção. Compleme
 
 ## Índice
 
-- [Inventário — Ajustes no Focco (`Inventario/inventario_ajustes.py`)](#inventário--ajustes-no-focco-inventarioinventario_ajustespy)
-  - [Índice](#índice)
-  - [1. O que é](#1-o-que-é)
-  - [2. Onde mora](#2-onde-mora)
-  - [3. Regras de negócio (definidas pelo PCP em 08/12/2026)](#3-regras-de-negócio-definidas-pelo-pcp-em-08122026)
-  - [4. Estrutura do código](#4-estrutura-do-código)
-    - [Fluxo do POST](#fluxo-do-post)
-    - [4.1 Conferências antes de gravar](#41-conferências-antes-de-gravar)
-    - [Variáveis de ambiente (só nomes)](#variáveis-de-ambiente-só-nomes)
-    - [Sessão e acesso](#sessão-e-acesso)
-  - [5. Front (`ajustes.js`)](#5-front-ajustesjs)
-  - [6. Verificação no Oracle de produção (SELECT)](#6-verificação-no-oracle-de-produção-select)
-  - [7. Testes](#7-testes)
-  - [8. Achados e riscos (por prioridade)](#8-achados-e-riscos-por-prioridade)
-    - [Alta](#alta)
-    - [Média](#média)
-    - [Baixa](#baixa)
-    - [Dúvidas de negócio / pontos de atenção do ERP](#dúvidas-de-negócio--pontos-de-atenção-do-erp)
-    - [8.1 Cenário: movimento lançado depois do congelamento (validado em 2026-12-15)](#81-cenário-movimento-lançado-depois-do-congelamento-validado-em-2026-12-15)
-  - [9. Sugestão de ordem de correção](#9-sugestão-de-ordem-de-correção)
+- [1. O que é](#1-o-que-é)
+- [2. Onde mora](#2-onde-mora)
+- [3. Regras de negócio (definidas pelo PCP em 08/12/2026)](#3-regras-de-negócio-definidas-pelo-pcp-em-08122026)
+- [4. Estrutura do código](#4-estrutura-do-código)
+  - [Fluxo do POST](#fluxo-do-post)
+  - [4.1 Conferências antes de gravar](#41-conferências-antes-de-gravar)
+  - [Variáveis de ambiente (só nomes)](#variáveis-de-ambiente-só-nomes)
+  - [Sessão e acesso](#sessão-e-acesso)
+- [5. Front (`ajustes.js`)](#5-front-ajustesjs)
+- [6. Verificação no Oracle de produção (SELECT)](#6-verificação-no-oracle-de-produção-select)
+- [7. Testes](#7-testes)
+- [8. Achados e riscos (por prioridade)](#8-achados-e-riscos-por-prioridade)
+  - [Alta](#alta)
+  - [Média](#média)
+  - [Baixa](#baixa)
+  - [Dúvidas de negócio / pontos de atenção do ERP](#dúvidas-de-negócio--pontos-de-atenção-do-erp)
+  - [8.1 Cenário: movimento lançado depois do congelamento (validado em 2026-12-15)](#81-cenário-movimento-lançado-depois-do-congelamento-validado-em-2026-12-15)
+- [9. Sugestão de ordem de correção](#9-sugestão-de-ordem-de-correção)
 
 Documento de investigação feito em 2026-12-08, por leitura do código, testes offline e consultas **somente SELECT** ao Oracle de produção.
 **Atualizado em 2026-12-09:** o inventário antigo (`backend/inventario_rotas.py` e `web/inventario/`) foi removido; `Inventario/` é a única versão
@@ -51,16 +49,16 @@ Existe **uma só** versão do Inventário, a da pasta `Inventario/`. A antiga (`
 `X-Senha-Inventario`, e o front `web/inventario/`) foi apagada em 2026-12-09, junto com o `import` comentado do `backend/main.py` e a pasta `web/inventario`
 em `_APPS_WEB`. O `main.py` não registra nada do inventário; quem carrega é o `oracle_server.py`.
 
-| Caminho                                                                                                                                    | Papel                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [`Inventario/inventario_ajustes.py`](../Inventario/inventario_ajustes.py)                                                                  | Este módulo (lógica pura + SQL + rotas). Existe **só aqui**.                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| [`Inventario/inventario_rotas.py`](../Inventario/inventario_rotas.py) (1110 linhas)                                                        | Painel atual; nas linhas ~1074-1078 importa e chama `registrar_rotas_ajustes` dentro de `try/except` (se falhar, só loga "ajustes no Focco desativados").                                                                                                                                                                                                                                                                                                                                              |
-| [`Inventario/paginas/js/ajustes.js`](../Inventario/paginas/js/ajustes.js) + [`index.html`](../Inventario/paginas/index.html) (seção `#m7`) | Front da aba.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| [`oracle_server.py`](../oracle_server.py) linhas ~405-442 (região `Inventario`)                                                            | Carrega a pasta: `_achar_pasta_inv()` (env `INV_PASTA`, `<raiz>/Inventario`, `<pai>/Pcp/Inventario`), `sys.path.append`, `spec_from_file_location("inventario_portal_rotas", ...)` e `include_router`. O nome alternativo do módulo era necessário só enquanto existia o `backend/inventario_rotas.py`; hoje é inofensivo, e os testes e o `test_paginas_estaticas.py` dependem dele. (O comentário no código, linha ~430, ainda diz que `backend/` tem um `inventario_rotas.py`; está desatualizado.) |
-| [`scripts/inventario_teste.py`](../scripts/inventario_teste.py)                                                                            | Modo de teste local (`INV_TESTE=1`, `/invteste`); só desenvolvimento.                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| [`Inventario/LEIA-ME.txt`](../Inventario/LEIA-ME.txt)                                                                                      | Instalação no portal (IIS/proxy, .env, ordem de uso). Seção "Ajustes no Focco" nas linhas 80-94.                                                                                                                                                                                                                                                                                                                                                                                                       |
-| [`tests/test_inventario_ajustes.py`](../tests/test_inventario_ajustes.py), [`tests/_inventario_import.py`](../tests/_inventario_import.py) | Testes offline.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| [`scripts/simular_contagens.py`](../scripts/simular_contagens.py)                                                                          | Importa só a constante `SQL_SALDO_RESERVA`.                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Caminho                                                           | Papel                                                                                                                                                                                                                                                                                                                                                                                 |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`Inventario/inventario_ajustes.py`](../Inventario/inventario_ajustes.py) | Este módulo (lógica pura + SQL + rotas). Existe **só aqui**.                                                                                                                                                                                                                                                                                                                          |
+| [`Inventario/inventario_rotas.py`](../Inventario/inventario_rotas.py) (1110 linhas) | Painel atual; nas linhas ~1074-1078 importa e chama `registrar_rotas_ajustes` dentro de `try/except` (se falhar, só loga "ajustes no Focco desativados").                                                                                                                                                                                                                                              |
+| [`Inventario/paginas/js/ajustes.js`](../Inventario/paginas/js/ajustes.js) + [`index.html`](../Inventario/paginas/index.html) (seção `#m7`) | Front da aba.                                                                                                                                                                                                                                                                                                                                                                         |
+| [`oracle_server.py`](../oracle_server.py) linhas ~405-442 (região `Inventario`) | Carrega a pasta: `_achar_pasta_inv()` (env `INV_PASTA`, `<raiz>/Inventario`, `<pai>/Pcp/Inventario`), `sys.path.append`, `spec_from_file_location("inventario_portal_rotas", ...)` e `include_router`. O nome alternativo do módulo era necessário só enquanto existia o `backend/inventario_rotas.py`; hoje é inofensivo, e os testes e o `test_paginas_estaticas.py` dependem dele. (O comentário no código, linha ~430, ainda diz que `backend/` tem um `inventario_rotas.py`; está desatualizado.) |
+| [`scripts/inventario_teste.py`](../scripts/inventario_teste.py)            | Modo de teste local (`INV_TESTE=1`, `/invteste`); só desenvolvimento.                                                                                                                                                                                                                                                                                                                 |
+| [`Inventario/LEIA-ME.txt`](../Inventario/LEIA-ME.txt)             | Instalação no portal (IIS/proxy, .env, ordem de uso). Seção "Ajustes no Focco" nas linhas 80-94.                                                                                                                                                                                                                                                                                      |
+| [`tests/test_inventario_ajustes.py`](../tests/test_inventario_ajustes.py), [`tests/_inventario_import.py`](../tests/_inventario_import.py) | Testes offline.                                                                                                                                                                                                                                                                                                                       |
+| [`scripts/simular_contagens.py`](../scripts/simular_contagens.py) | Importa só a constante `SQL_SALDO_RESERVA`.                                                                                                                                                                                                                                                                                                                                           |
 
 **Armadilhas de estrutura:**
 
@@ -208,14 +206,12 @@ O comentário acima de `SQL_CONTAGENS` descreve: nota lançada durante a contage
 **Como funciona** (`conferir_movimentos`): para cada item com movimento a gravar (e não já ajustado/bloqueado), lê os movimentos de `TMOV_ESTQ` com `DT_SIST` depois do congelamento, exceto `NRO_DOC='INVENTARIO'`, reserva e terceiros. Compara cada um com a primeira e a última contagem do item (`INV_CONTAGEM`, não canceladas) e classifica em `ANTES`, `DURANTE`, `DEPOIS` ou `SEM CONTAGEM`. Qualquer um que **não** seja `DEPOIS` bloqueia o item ("movimento depois do congelamento (conferir e ajustar à mão)"); `DEPOIS` só é listado em `movAposCongelamento`. O POST usa as mesmas funções, então o item bloqueado nunca é gravado.
 
 **Verificado:**
-
 - Nota retroativa lançada durante a contagem bloqueia e nada é gravado; antes da 1ª contagem bloqueia; só depois da última apenas lista; um `DEPOIS` não libera um `DURANTE` (testes novos).
 - O filtro é por `DT_SIST` (hora do lançamento), **não** por `DT`: na produção, 7 de 7.751 movimentos dos últimos 30 dias na empresa 1 tinham `DT` anterior ao `DT_SIST`, e `DT_SIST` nunca veio nulo. Um filtro por `DT` deixaria essas notas passarem.
 - Primeira e última contagem são do item inteiro, não por depósito: pode bloquear a mais, mas não deixa passar o que devia bloquear.
 - Homologação (2026-12-15): 1 congelamento (empresa 1, 1.806 linhas, uma só `DT_CONGELADO`), 1 contagem; os únicos movimentos depois do congelamento eram do próprio portal (`NRO_DOC='INVENTARIO'`), corretamente fora da lista de movimentos externos.
 
 **Lacunas conhecidas:**
-
 1. **Relógio do coletor.** `DT_REGISTRO` vem do celular (`dtRegistro` enviado pelo app). Com o relógio atrasado, a "última contagem" fica antes da real e um movimento que devia bloquear vira `DEPOIS` (só listado). Sugestão: usar `GREATEST(DT_REGISTRO, DT_SYNC)` (hora do servidor) como limite superior. Na homologação os dois diferem em segundos.
 2. **Nota lançada tarde.** Material que entrou e foi contado, com a nota lançada depois da última contagem, cai em `DEPOIS` e o ajuste sai em dobro. É aceito no comentário do código; o almoxarife deve conferir a lista `movAposCongelamento` mesmo nos itens não bloqueados.
 3. **Uma data de congelamento por empresa** (`MAX(DT_CONGELADO)`). Hoje só existe uma; um congelamento parcial posterior deixaria passar movimentos entre as duas datas.
@@ -227,7 +223,7 @@ O comentário acima de `SQL_CONTAGENS` descreve: nota lançada durante a contage
 1. ~~Gravar histórico por item logo após o commit + proteger o `rollback` (S1/S6).~~ Feito e validado em 2026-12-15.
 2. Exigir `INV_AJUSTE_BANCO` quando houver fonte de teste (S3) e enviar do front as quantidades vistas / `naoContados` do cálculo (S4).
 3. ~~Limite de tentativas e decisão sobre credencial no corpo / HTTPS (S2).~~ Aceito como risco conhecido em 2026-12-15.
-   3a. Usar `DT_SYNC` como limite da última contagem em 8.1 (lacuna 1).
+3a. Usar `DT_SYNC` como limite da última contagem em 8.1 (lacuna 1).
 4. Front: respeitar limite de 300, filtro no "Marcar todos", mostrar detalhe do 422, recalcular após erro de rede.
 5. Testes para os itens "sem cobertura" da seção 7.
 6. ~~Atualizar o [CLAUDE.md](../CLAUDE.md) (pasta `Inventario/` e este módulo).~~ Feito em 2026-12-09 (parágrafo "Inventário" na Arquitetura).

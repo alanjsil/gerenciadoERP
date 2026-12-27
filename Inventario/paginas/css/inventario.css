@@ -273,6 +273,38 @@ tr:last-child td {
   justify-content: flex-end;
   margin-top: 12px;
 }
+/* Edicao de um lancamento, dentro do detalhe do item */
+.det-edicao {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--primaria);
+  border-radius: 10px;
+}
+.det-edicao .campos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+}
+.det-edicao .motivo {
+  flex: 1 1 240px;
+}
+.dialogo select {
+  background: var(--fundo);
+  color: var(--texto);
+  padding: 7px 10px;
+  border: 1px solid var(--linha);
+  border-radius: 6px;
+  font-size: 14px;
+  max-width: 280px;
+}
+.det-motivo {
+  white-space: normal;
+  max-width: 220px;
+}
+button.sec.pequeno {
+  padding: 4px 10px;
+  font-size: 12px;
+}
 #tabDivErp tbody tr {
   cursor: pointer;
 }
@@ -745,4 +777,10 @@ button.alterna[aria-pressed="true"] {
 .abas .filtro-emp {
   margin-bottom: 6px;
   margin-right: 4px;
+}
+.det-edicao [hidden] {
+  display: none;
+}
+#detDialogo {
+  width: min(1120px, 96vw);
 }

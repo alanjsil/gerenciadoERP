@@ -437,8 +437,7 @@ function desenharDivergencias(voltaPrimeira) {
       },
       {
         titulo: "Situação",
-        valor: (l) =>
-          l.situacao === "AGUARDA 3A" ? etiqueta("Aguarda decisão", "erro") : l.situacao === "ACEITO" ? etiqueta("Aceito: " + fmt(l.qtdFinal), "ok") : etiqueta("Decidido na 3ª", "aviso"),
+        valor: (l) => (l.situacao === "AGUARDA 3A" ? etiqueta("Aguarda decisão", "erro") : l.situacao === "ACEITO" ? etiqueta("Aceito: " + fmt(l.qtdFinal), "ok") : etiqueta("Decidido na 3ª", "aviso")),
       },
       {
         titulo: "Aceite manual",
@@ -731,6 +730,8 @@ function desenharErp() {
     $("tabDeposito").replaceChildren();
     $("tabDivErp").replaceChildren();
     $("tabNaoContados").replaceChildren();
+    ncChave = null;
+    ncLinhas = [];
     $("infoErp").textContent = "";
     $("infoNc").textContent = "";
     return;
@@ -753,12 +754,39 @@ function desenharErp() {
   desenharNaoContados();
 }
 
-function desenharNaoContados() {
-  montarSeletorDep($("filtroDepNc"), daEmp(dados.naoContados));
-  const dep = $("filtroDepNc").value;
-  const todas = daEmp(dados.naoContados);
-  const linhas = todas.filter((l) => !dep || l.empresa + "|" + l.deposito === dep);
-  $("infoNc").textContent = "mostrando " + linhas.length + " de " + todas.length + " (máx. 300, por valor)";
+// A lista vem do servidor ja filtrada por empresa/deposito (sem corte); so e' buscada de novo quando o filtro ou as
+// quantidades de nao contados mudam, e nao a cada atualizacao do painel.
+let ncLinhas = [];
+let ncChave = null; // filtro + quantidades da lista carregada (ou em carregamento)
+
+async function desenharNaoContados() {
+  const sel = $("filtroDepNc");
+  montarSeletorDep(sel);
+  const [empSel, depSel] = sel.value ? sel.value.split("|") : [empFiltro(), ""];
+  const q = new URLSearchParams();
+  if (empSel !== null) q.set("empresa", empSel);
+  if (depSel) q.set("deposito", depSel);
+  const resumo = daEmp(dados.porDeposito).filter((d) => !sel.value || d.empresa + "|" + d.deposito === sel.value);
+  const chave = JSON.stringify([q.toString(), resumo.map((d) => [d.empresa, d.deposito, d.naoContados, d.naoContadosVlr]), (dados.saldo || []).map((s) => s.congeladoEm)]);
+  if (chave === ncChave) return mostrarNaoContados();
+  ncChave = chave;
+  $("infoNc").textContent = "carregando...";
+  try {
+    const r = await api("/inventario/api/nao-contados?" + q);
+    if (chave !== ncChave) return; // o filtro mudou enquanto carregava
+    ncLinhas = r.itens;
+    mostrarNaoContados();
+  } catch (e) {
+    if (chave !== ncChave) return;
+    ncChave = null; // tenta de novo na proxima atualizacao
+    ncLinhas = [];
+    $("tabNaoContados").replaceChildren();
+    $("infoNc").textContent = "falha ao carregar a lista: " + e.message;
+  }
+}
+
+function mostrarNaoContados() {
+  $("infoNc").textContent = fmt(ncLinhas.length) + (ncLinhas.length === 1 ? " item não contado" : " itens não contados") + " (maior valor primeiro)";
   tabela(
     $("tabNaoContados"),
     [
@@ -771,8 +799,9 @@ function desenharNaoContados() {
       { titulo: "Custo", valor: (l) => fmtR(l.custo), num: true },
       { titulo: "Valor", valor: (l) => fmtR(l.valorErp), num: true },
     ],
-    linhas,
-    todas.length ? "Nenhum item para o depósito escolhido." : "Nenhum item com saldo ficou sem contagem.",
+    ncLinhas,
+    $("filtroDepNc").value ? "Nenhum item não contado no depósito escolhido." : "Nenhum item com saldo ficou sem contagem.",
+    true,
   );
 }
 
@@ -1536,6 +1565,140 @@ $("filtroErp").oninput = () => dados && dados.kpis && dados.kpis.total && desenh
 $("filtroDepErp").onchange = () => dados && dados.kpis && dados.kpis.total && desenharDifErp(true);
 $("baixarErp").onclick = () => dados && baixarCsvErp();
 
+// ---- edicao de um lancamento (quantidade e/ou deposito) dentro do detalhe do item ---------------------------------
+let edicao = null; // {item, lanc, lista, restoManual, consulta}
+
+function celulaContador(x) {
+  const marca = x.substituido ? " (substituído)" : x.cancelado ? " (cancelado)" : "";
+  const info = x.substituido || x.edicao;
+  const base = el("div", { textContent: x.contador + marca });
+  if (!info) return base;
+  return el("div", {}, [
+    base,
+    el("div", {
+      class: "suave det-motivo",
+      textContent: "editado por " + info.usuario + ": " + info.motivo,
+      title: info.quando,
+    }),
+  ]);
+}
+
+function fecharEdicao() {
+  edicao = null;
+  $("detEdicao").hidden = true;
+  $("detEdicao").reset();
+  $("edInfo").replaceChildren();
+}
+
+function abrirEdicao(item, lanc, lista) {
+  edicao = { item, lanc, lista, restoManual: false, consulta: 0 };
+  $("detMsg").replaceChildren();
+  const deps = ((dados && dados.depositos) || []).filter((d) => d.empresa === item.empresa);
+  if (!deps.some((d) => d.codigo === String(item.deposito))) deps.push({ empresa: item.empresa, codigo: String(item.deposito) });
+  deps.sort((a, b) => String(a.codigo).localeCompare(String(b.codigo), "pt-BR", { numeric: true }));
+  $("edDep").replaceChildren(...deps.map((d) => el("option", { value: d.codigo, textContent: depLabel(item.empresa, d.codigo) })));
+  $("edDep").value = String(item.deposito);
+  $("edQtd").value = lanc.qtd;
+  $("edTitulo").textContent = "Editar: " + lanc.contagem + "ª contagem · corredor " + lanc.corredor + " · " + lanc.contador + " · " + fmt(lanc.qtd);
+  $("detEdicao").hidden = false;
+  ajustarEdicao();
+  $("edDep").focus();
+  $("detEdicao").scrollIntoView({ block: "nearest" });
+}
+
+// Mostra o campo "fica no deposito atual" quando muda o deposito e avisa do que ja existe no destino.
+async function ajustarEdicao() {
+  if (!edicao) return;
+  const { item, lanc, lista } = edicao;
+  const destino = $("edDep").value;
+  const mudou = destino !== String(item.deposito);
+  $("edRestoCampo").hidden = !mudou;
+  $("edResto").required = mudou;
+  $("edQtdRotulo").textContent = mudou ? "Vai para o novo depósito" : "Quantidade";
+  $("edRestoRotulo").textContent = "Fica no depósito " + item.deposito;
+  if (mudou && !edicao.restoManual) {
+    const resto = Math.round((lanc.qtd - Number($("edQtd").value || 0)) * 1000) / 1000;
+    $("edResto").value = Math.max(0, resto);
+  }
+
+  const avisos = [];
+  const outras = [...new Set(lista.filter((x) => !x.cancelado && x.contagem !== lanc.contagem).map((x) => x.contagem + "ª"))];
+  if (outras.length)
+    avisos.push(
+      el("div", {
+        class: "msg aviso",
+        textContent: "Este item também tem " + outras.join(" e ") + " contagem no depósito " + item.deposito + ". Só esta linha será alterada: confira se precisa editar as outras.",
+      }),
+    );
+  const desenhar = (extra) => $("edInfo").replaceChildren(...(extra ? [extra] : []), ...avisos);
+  const vez = ++edicao.consulta;
+  if (!mudou) return desenhar();
+  desenhar(el("div", { class: "msg info", textContent: "Consultando o depósito de destino..." }));
+  let texto, tipo;
+  try {
+    const q = new URLSearchParams({ empresa: item.empresa, deposito: destino, codItem: item.codItem, mascara: item.mascara });
+    const r = await api("/inventario/api/contagens-item?" + q);
+    const soma = {};
+    for (const x of r.lancamentos || []) if (!x.cancelado) soma[x.contagem] = (soma[x.contagem] || 0) + x.qtd;
+    const partes = Object.keys(soma).map((n) => n + "ª contagem: " + fmt(soma[n]));
+    tipo = partes.length ? "aviso" : "info";
+    texto = partes.length
+      ? "Atenção: este item já foi contado no depósito " + destino + " (" + partes.join(" · ") + "). A quantidade movida SOMA com essa."
+      : "Nenhuma contagem deste item no depósito " + destino + ".";
+  } catch (e) {
+    tipo = "erro";
+    texto = "Não foi possível consultar o depósito de destino: " + e.message;
+  }
+  if (edicao && edicao.consulta === vez) desenhar(el("div", { class: "msg " + tipo, textContent: texto }));
+}
+
+$("edDep").onchange = () => {
+  if (edicao) edicao.restoManual = false;
+  ajustarEdicao();
+};
+$("edQtd").oninput = () => {
+  if (!edicao || $("edRestoCampo").hidden || edicao.restoManual) return;
+  const resto = Math.round((edicao.lanc.qtd - Number($("edQtd").value || 0)) * 1000) / 1000;
+  $("edResto").value = Math.max(0, resto);
+};
+$("edResto").oninput = () => edicao && (edicao.restoManual = true);
+$("edCancelar").onclick = fecharEdicao;
+$("detEdicao").onsubmit = async (ev) => {
+  ev.preventDefault();
+  if (!edicao) return;
+  const { item, lanc } = edicao;
+  const destino = $("edDep").value;
+  const mudou = destino !== String(item.deposito);
+  if (!$("edMotivo").value.trim()) return mensagem($("detMsg"), "aviso", "Informe o motivo da edição.");
+  $("edSalvar").disabled = true;
+  try {
+    const r = await api("/inventario/api/lancamento/editar", {
+      method: "POST",
+      body: JSON.stringify({
+        idLocal: lanc.idLocal,
+        deposito: destino,
+        qtd: Number($("edQtd").value),
+        resto: mudou ? Number($("edResto").value) : null,
+        motivo: $("edMotivo").value.trim(),
+      }),
+    });
+    await abrirDetalheItem(item);
+    const desfeitos = r.aceitesDesfeitos || [];
+    mensagem(
+      $("detMsg"),
+      desfeitos.length ? "aviso" : "ok",
+      "Lançamento atualizado." +
+        (mudou ? " O que foi movido aparece no depósito " + destino + "." : "") +
+        (desfeitos.length ? " O aceite manual do depósito " + desfeitos.join(" e ") + " foi desfeito: confira se precisa aceitar de novo." : ""),
+    );
+    atualizar();
+  } catch (e) {
+    mensagem($("detMsg"), "erro", "Não foi possível salvar: " + e.message);
+  } finally {
+    $("edSalvar").disabled = false;
+  }
+};
+
 // Duplo clique numa linha de "Diferenças contra o ERP": quem contou, em que corredor, quando e quanto.
 async function abrirDetalheItem(l) {
   const dlg = $("detDialogo");
@@ -1543,6 +1706,8 @@ async function abrirDetalheItem(l) {
   $("detTitulo").textContent = l.codItem + (mascara ? " · " + mascara : "") + (l.descricao ? " — " + l.descricao : "");
   $("detSub").textContent = empNome(l.empresa) + " · depósito " + depLabel(l.empresa, l.deposito);
   $("detTotais").textContent = "";
+  fecharEdicao();
+  $("detMsg").replaceChildren();
   $("detTabela").replaceChildren(el("div", { class: "vazio", textContent: "Carregando..." }));
   delete ordens.detTabela;
   if (!dlg.open) dlg.showModal();
@@ -1561,13 +1726,23 @@ async function abrirDetalheItem(l) {
         { titulo: "Contagem", valor: (x) => x.contagem + "ª" },
         { titulo: "Corredor", valor: (x) => x.corredor },
         { titulo: "Quantidade", valor: (x) => fmt(x.qtd), num: true },
-        {
-          titulo: "Quem contou",
-          valor: (x) => x.contador + (x.cancelado ? " (cancelado)" : ""),
-        },
+        { titulo: "Quem contou", valor: (x) => celulaContador(x) },
         { titulo: "Quando", valor: (x) => x.registrado },
         { titulo: "Enviado", valor: (x) => x.enviado },
         { titulo: "Aparelho", valor: (x) => x.dispositivo || "" },
+        ...(podeEditar()
+          ? [
+              {
+                titulo: "Ação",
+                valor: (x) => {
+                  if (x.cancelado) return "";
+                  const b = el("button", { type: "button", class: "sec pequeno" }, [fa("pen"), " Editar"]);
+                  b.onclick = () => abrirEdicao(l, x, lista);
+                  return b;
+                },
+              },
+            ]
+          : []),
       ],
       lista,
       "Nenhum lançamento encontrado.",
@@ -1588,9 +1763,12 @@ $("tabDivErp").ondblclick = (ev) => {
 };
 $("detFechar").onclick = () => $("detDialogo").close();
 $("detDialogo").onclick = (ev) => {
-  if (ev.target === ev.currentTarget) ev.currentTarget.close(); // clique no fundo escuro
+  if (ev.target === ev.currentTarget && !edicao) ev.currentTarget.close(); // clique no fundo escuro (nao com edicao aberta)
 };
-$("filtroDepNc").onchange = () => dados && dados.kpis && dados.kpis.total && desenharNaoContados();
+$("filtroDepNc").onchange = () => {
+  delete paginas.tabNaoContados;
+  if (dados && dados.kpis && dados.kpis.total) desenharNaoContados();
+};
 $("filtroCor").oninput = () => dados && desenharCorredores();
 
 $("gerar").onclick = async () => {

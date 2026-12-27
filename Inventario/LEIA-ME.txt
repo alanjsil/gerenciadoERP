@@ -10,6 +10,9 @@ O QUE TEM
   Painel do responsável (/inventario/)
     Andamento e resultado     progresso por empresa, corredor e pessoa
     Por empresa e depósito    diferenças contra o ERP (R$), divergências 1ª x 2ª, aguardando decisão, aceite manual
+                              Duplo clique numa diferença abre os lançamentos; o botão Editar (nível editar) corrige
+                              quantidade/depósito com motivo: o original fica cancelado e o histórico vai para
+                              C:\sites\portal-dados\inventario\edicoes.jsonl (ou INV_EDICOES_ARQ)
     Não cadastrados / Não contados / Dashboard
     Configurações             exportar Excel completo por empresa, gerar a base de itens, congelar o saldo do ERP
   Folhas de corredor com QR (/inventario/corredores) para colar nas prateleiras ("MZC|corredor")

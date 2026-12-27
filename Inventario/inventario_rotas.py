@@ -30,10 +30,13 @@ Rotas:
   GET  /inventario/corredores           folhas de corredor com QR (paginas/corredores.html), para imprimir
   GET  /inventario/entrar?passe=        chegada pelo portal (abre a sessao)
   GET  /inventario/api/painel           (ver) base, progresso, pessoas, divergencias, nao cadastrados, acuracidade, R$
+  GET  /inventario/api/nao-contados?empresa=&deposito=  (ver) itens com saldo e sem contagem (todos os do filtro)
   GET  /inventario/api/exportar?empresa (ver) lista completa de uma empresa (o navegador monta o .xlsx)
   POST /inventario/api/base/gerar       (editar) {empresas:[1,3]} recarrega INV_ITEM a partir do ERP
   POST /inventario/api/saldo/congelar   (editar) {empresas:[1,3]} grava o retrato do saldo e do custo do ERP
   POST /inventario/api/aceite           (editar) aceite manual; /inventario/api/aceite/desfazer desfaz
+  POST /inventario/api/lancamento/editar (editar) corrige quantidade e/ou deposito de um lancamento: o original e'
+                                        cancelado e entram linhas novas; motivo obrigatorio (edicoes.jsonl)
   POST /inventario/api/zerar            (excluir) {empresa, confirmacao:"ZERAR"} apaga contagens, aceites, saldo e base
                                         da empresa; contagem de antes disso reenviada pelo celular e' recusada
   GET  /inventario/api/ajustes?empresa= (editar) plano de ajustes no Focco (inventario_ajustes.py)
@@ -53,6 +56,7 @@ import secrets
 import sys
 import threading
 import time
+import uuid
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -98,6 +102,13 @@ class Aceite(ChaveItem):
     qtd: float = Field(ge=0, le=999999999)
     motivo: str | None = Field(default=None, max_length=200)
 
+class EdicaoLancamento(BaseModel):
+    idLocal: str = Field(min_length=8, max_length=36)
+    deposito: str = Field(min_length=1, max_length=10)
+    qtd: float = Field(ge=0, le=999999999)          # quantidade no deposito escolhido
+    resto: float | None = Field(default=None, ge=0, le=999999999)  # so ao mover: o que fica no deposito atual
+    motivo: str = Field(max_length=200)
+
 class PedidoZerar(BaseModel):
     empresa: int
     confirmacao: str = Field(max_length=20)
@@ -124,6 +135,53 @@ def gravar_zerado(empresa: int, quando: datetime) -> None:
     tmp = arq.with_suffix(".tmp")
     tmp.write_text(json.dumps(z, ensure_ascii=False, indent=1), encoding="utf-8")
     os.replace(tmp, arq)
+
+# Edicoes de lancamento feitas no painel: quem, quando, por que, de onde para onde. Fica num arquivo (como o historico
+# dos ajustes no Focco) porque a INV_CONTAGEM nao tem coluna para isso; o lancamento original continua no banco, cancelado.
+_trava_edicoes = threading.Lock()
+
+def arquivo_edicoes() -> Path:
+    return Path(os.environ.get("INV_EDICOES_ARQ") or r"C:\sites\portal-dados\inventario\edicoes.jsonl")
+
+def gravar_edicao(registro: dict) -> None:
+    arq = arquivo_edicoes()
+    with _trava_edicoes:
+        arq.parent.mkdir(parents=True, exist_ok=True)
+        with arq.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(registro, ensure_ascii=False) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+
+def ler_edicoes() -> list:
+    try:
+        texto = arquivo_edicoes().read_text(encoding="utf-8")
+    except OSError:
+        return []
+    saida = []
+    for linha in texto.splitlines():
+        try:
+            saida.append(json.loads(linha))
+        except ValueError:
+            continue
+    return saida
+
+def planejar_edicao(dep_atual: str, qtd_atual: float, dep_novo: str, qtd: float, resto: float | None) -> list:
+    """[(deposito, quantidade)] das linhas novas que substituem o lancamento. ValueError com o motivo da recusa.
+    Mesmo deposito: corrige a quantidade. Outro deposito: `qtd` vai para la e `resto` fica no atual (0 = vai tudo)."""
+    for v in (qtd, resto):
+        if v is not None and round(v, 3) != v:
+            raise ValueError("Quantidade com mais de 3 casas decimais.")
+    if dep_novo == dep_atual:
+        if resto:
+            raise ValueError("Escolha outro depósito para dividir a quantidade.")
+        if qtd == qtd_atual:
+            raise ValueError("Nada mudou: altere a quantidade ou o depósito.")
+        return [(dep_atual, qtd)]
+    if qtd <= 0:
+        raise ValueError("Informe a quantidade que vai para o outro depósito.")
+    if resto is None:
+        raise ValueError("Informe quanto fica no depósito atual (0 se for tudo).")
+    return [(dep_novo, qtd)] + ([(dep_atual, resto)] if resto > 0 else [])
 
 def _chave_ok(recebida, esperada: str) -> bool:
     return hmac.compare_digest(str(recebida or ""), esperada)
@@ -918,6 +976,107 @@ def criar_router_inventario(db_cursor, log_evento=None, rota_api=None):
         log_evento_inv(f"Inventario: aceite manual por {quem} {chave} qtd={corpo.qtd}", ip="servidor")
         return {"ok": True}
 
+    def recusar_se_ajustado(empresa: int, cod: str, masc: str):
+        """Item com ajuste no Focco depois do congelamento nao e' editado: o movimento ja saiu da contagem atual."""
+        from inventario_ajustes import ajustados_desde, conferir_no_focco, ler_historico
+        conn = obter_conexao_leitura()
+        try:
+            conn.call_timeout = 60000
+            cur = conn.cursor()
+            cur.execute("SELECT TO_CHAR(MAX(DT_CONGELADO), 'YYYY-MM-DD HH24:MI:SS') FROM MAZI_CONSUMO.INV_SALDO "
+                        "WHERE COD_EMPRESA = :1", [empresa])
+            congelado = cur.fetchone()[0]
+            if not congelado:
+                return  # sem saldo congelado nao existe ajuste
+            banco = (E.get("INV_AJUSTE_BANCO") or "").strip()
+            if not banco:
+                cur.execute("SELECT SYS_CONTEXT('USERENV', 'DB_NAME') FROM DUAL")
+                banco = cur.fetchone()[0] or ""
+            ajustado = (cod, masc) in ajustados_desde(ler_historico(empresa), banco, congelado)
+            if not ajustado:  # tambem pelo proprio Focco (NRO_DOC = 'INVENTARIO'), sem depender do arquivo
+                item = {"codItem": cod, "mascara": masc, "movimentos": [{"tipo": "TRA"}]}
+                ajustado = bool(conferir_no_focco(cur, empresa, [item], congelado)[1])
+        finally:
+            conn.close()
+        if ajustado:
+            raise HTTPException(status_code=409, detail="Este item já foi ajustado no Focco; o lançamento não pode "
+                                                        "mais ser editado.")
+
+    @app.post("/inventario/api/lancamento/editar")
+    @rota_api
+    def inventario_lancamento_editar(corpo: EdicaoLancamento, req: Request):
+        """Corrige um lancamento (quantidade e/ou deposito, inclusive movendo so uma parte). Nao sobrescreve: cancela o
+        original e insere linhas novas com o mesmo corredor, contagem, contador, aparelho e data da contagem (a data e'
+        usada pelos ajustes para detectar movimento depois do congelamento). Desfaz o aceite manual dos depositos
+        afetados. Um reenvio do celular nao revive o original (vira "duplicado")."""
+        quem = exigir_sessao(req, "editar")["usuario"]
+        motivo = corpo.motivo.strip()
+        if not motivo:
+            raise HTTPException(status_code=400, detail="Informe o motivo da edição.")
+        destino = corpo.deposito.strip()
+        conn = obter_conexao_escrita()
+        try:
+            conn.call_timeout = 60000
+            cur = conn.cursor()
+            cur.execute(
+                """SELECT COD_EMPRESA, COD_DEPOSITO, CORREDOR, COD_ITEM, MASCARA, QTD, NR_CONTAGEM, CONTADOR,
+                          DISPOSITIVO, NAO_CADASTRADO, DESC_DIGITADA, CANCELADO, DT_REGISTRO
+                     FROM MAZI_CONSUMO.INV_CONTAGEM WHERE ID_LOCAL = :1 FOR UPDATE""", [corpo.idLocal])
+            linha = cur.fetchone()
+            if linha is None:
+                raise HTTPException(status_code=404, detail="Lançamento não encontrado.")
+            (emp, dep, corredor, cod, masc, qtd_atual, nr, contador, dispositivo, nao_cad, descricao, cancelado,
+             dt_registro) = linha
+            emp, qtd_atual = int(emp), float(qtd_atual)
+            if cancelado == "S":
+                raise HTTPException(status_code=409, detail="Este lançamento já foi cancelado ou editado. "
+                                                            "Feche e abra o item de novo.")
+            try:
+                novas = planejar_edicao(dep, qtd_atual, destino, corpo.qtd, corpo.resto)
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e))
+            if destino != dep and destino not in ler_depositos(db_cursor).get(emp, {}):
+                raise HTTPException(status_code=400, detail=f"Depósito '{destino}' não existe na empresa {emp}.")
+            recusar_se_ajustado(emp, cod, masc)
+
+            cur.execute("UPDATE MAZI_CONSUMO.INV_CONTAGEM SET CANCELADO = 'S', DT_CANCELAMENTO = SYSTIMESTAMP "
+                        "WHERE ID_LOCAL = :1", [corpo.idLocal])
+            linhas_novas = []
+            for dep_nova, qtd_nova in novas:
+                id_novo = str(uuid.uuid4())
+                cur.execute(
+                    """INSERT INTO MAZI_CONSUMO.INV_CONTAGEM
+                         (ID_LOCAL, COD_EMPRESA, COD_DEPOSITO, CORREDOR, COD_ITEM, QTD, NR_CONTAGEM, CONTADOR,
+                          DISPOSITIVO, NAO_CADASTRADO, DESC_DIGITADA, CANCELADO, DT_CANCELAMENTO, DT_REGISTRO, MASCARA)
+                       VALUES (:1, :2, :3, :4, :5, :6, :7, :8, :9, :10, :11, :12, :13, :14, :15)""",
+                    [id_novo, emp, dep_nova, corredor, cod, qtd_nova, nr, contador, dispositivo, nao_cad, descricao,
+                     "N", None, dt_registro, masc])
+                linhas_novas.append({"idLocal": id_novo, "deposito": dep_nova, "qtd": qtd_nova})
+            aceites = []
+            for d in dict.fromkeys([dep] + [n[0] for n in novas]):
+                cur.execute("DELETE FROM MAZI_CONSUMO.INV_ACEITE WHERE COD_EMPRESA = :1 AND COD_DEPOSITO = :2 "
+                            "AND COD_ITEM = :3 AND MASCARA = :4", [emp, d, cod, masc])
+                if cur.rowcount:
+                    aceites.append(d)
+            try:  # antes do commit: edicao sem registro de quem e por que nao pode existir
+                gravar_edicao({"quando": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "usuario": quem, "motivo": motivo,
+                               "empresa": emp, "codItem": cod, "mascara": masc, "contagem": int(nr),
+                               "original": {"idLocal": corpo.idLocal, "deposito": dep, "qtd": qtd_atual},
+                               "novas": linhas_novas, "aceitesDesfeitos": aceites})
+            except OSError as e:
+                log_evento_inv(f"Inventario: falha ao gravar {arquivo_edicoes()}: {e}", ip="servidor", erro=True)
+                raise HTTPException(status_code=500, detail="Não foi possível gravar o histórico da edição no servidor. "
+                                                            "Nada foi alterado.")
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+        log_evento_inv(f"Inventario: lancamento editado por {quem} {emp}/{cod}/{masc} {dep}={qtd_atual} -> {novas} "
+                       f"motivo={motivo!r}", ip="servidor")
+        return {"ok": True, "aceitesDesfeitos": aceites}
+
     @app.post("/inventario/api/aceite/desfazer")
     @rota_api
     def inventario_aceite_desfazer(corpo: ChaveItem, req: Request):
@@ -1050,7 +1209,7 @@ def criar_router_inventario(db_cursor, log_evento=None, rota_api=None):
                      FROM MAZI_CONSUMO.INV_SALDO s GROUP BY s.COD_EMPRESA ORDER BY s.COD_EMPRESA""",
                 ["empresa", "linhas", "congeladoEm", "itensComCusto"])
             com_saldo = [s["empresa"] for s in saldo]
-            resumo_dep, div_erp, nao_contados = [], [], []
+            resumo_dep, div_erp = [], []
             if com_saldo:
                 filtro = "COD_EMPRESA IN (" + ",".join(str(int(e)) for e in com_saldo) + ")"
                 resumo_dep = consulta(
@@ -1086,15 +1245,6 @@ def criar_router_inventario(db_cursor, log_evento=None, rota_api=None):
                          ORDER BY ABS(DIF_VLR) DESC, ABS(DIF_QTD) DESC""",
                     ["empresa", "deposito", "codItem", "mascara", "sldErp", "qtdFinal", "difQtd", "custo", "difVlr",
                      "situacao", "copiada2", "descricao"])
-                nao_contados = consulta(
-                    f"""SELECT * FROM (
-                         SELECT e.COD_EMPRESA, e.COD_DEPOSITO, e.COD_ITEM, e.MASCARA, e.SLD_ERP, e.CUSTO, e.VLR_ERP,
-                                (SELECT MAX(i.DESCRICAO) FROM MAZI_CONSUMO.INV_ITEM i
-                                  WHERE i.COD_EMPRESA = e.COD_EMPRESA AND i.COD_ITEM = e.COD_ITEM) DESCRICAO
-                           FROM MAZI_CONSUMO.VW_INV_ERP e
-                          WHERE e.{filtro} AND e.SITUACAO = 'NAO CONTADO' AND e.SLD_ERP <> 0
-                          ORDER BY e.VLR_ERP DESC) WHERE ROWNUM <= 300""",
-                    ["empresa", "deposito", "codItem", "mascara", "sldErp", "custo", "valorErp", "descricao"])
         finally:
             conn.close()
 
@@ -1127,14 +1277,14 @@ def criar_router_inventario(db_cursor, log_evento=None, rota_api=None):
                 "divergencias": divergencias, "naoCadastrados": nao_cadastrados,
                 "empresas": empresas_nomes, "depositos": depositos_nomes,
                 "saldo": saldo, "kpis": kpis, "porDeposito": resumo_dep,
-                "divergenciasErp": div_erp, "naoContados": nao_contados}
+                "divergenciasErp": div_erp}
 
     @app.get("/inventario/api/contagens-item")
     @rota_api
     def inventario_contagens_item(req: Request, empresa: int, deposito: str, codItem: str, mascara: str = SEM_MASCARA):
         """Lancamentos de um item num deposito (quem contou, em que corredor, quando e quanto), para o detalhe do painel.
         Mesma sessao do painel: o resultado das contagens nao pode chegar a quem conta."""
-        exigir_sessao(req, "ver")
+        sessao = exigir_sessao(req, "ver")
         if empresa not in EMPRESAS_PERMITIDAS:
             raise HTTPException(status_code=400, detail="Empresa inválida.")
         conn = obter_conexao_leitura()
@@ -1142,18 +1292,63 @@ def criar_router_inventario(db_cursor, log_evento=None, rota_api=None):
             conn.call_timeout = 60000
             cur = conn.cursor()
             cur.execute(
-                """SELECT NR_CONTAGEM, CORREDOR, QTD, CONTADOR, DISPOSITIVO, DT_REGISTRO, DT_SYNC, CANCELADO
+                """SELECT NR_CONTAGEM, CORREDOR, QTD, CONTADOR, DISPOSITIVO, DT_REGISTRO, DT_SYNC, CANCELADO, ID_LOCAL
                      FROM MAZI_CONSUMO.INV_CONTAGEM
                     WHERE COD_EMPRESA = :emp AND COD_DEPOSITO = :dep AND COD_ITEM = :cod AND MASCARA = :masc
                     ORDER BY NR_CONTAGEM, CORREDOR, DT_REGISTRO""",
                 {"emp": empresa, "dep": deposito, "cod": codItem, "masc": mascara})
-            colunas = ["contagem", "corredor", "qtd", "contador", "dispositivo", "registrado", "enviado", "cancelado"]
+            colunas = ["contagem", "corredor", "qtd", "contador", "dispositivo", "registrado", "enviado", "cancelado",
+                       "idLocal"]
             linhas = [dict(zip(colunas, [_json(v) for v in r])) for r in cur.fetchall()]
         finally:
             conn.close()
+        substituidos, criados = {}, {}
+        for ed in ler_edicoes():
+            info = {k: ed.get(k) for k in ("quando", "usuario", "motivo")}
+            substituidos[(ed.get("original") or {}).get("idLocal")] = info
+            for n in ed.get("novas") or []:
+                criados[n.get("idLocal")] = info
+        pode_editar = ORDEM_NIVEL[sessao["nivel"]] >= ORDEM_NIVEL["editar"]
         for l in linhas:
             l["cancelado"] = l["cancelado"] == "S"
+            id_local = l["idLocal"] if pode_editar else l.pop("idLocal")
+            l["edicao"] = criados.get(id_local)
+            # so conta como "substituido" se o original esta mesmo cancelado (commit que falhou deixa registro orfao)
+            l["substituido"] = substituidos.get(id_local) if l["cancelado"] else None
         return {"lancamentos": linhas}
+
+    @app.get("/inventario/api/nao-contados")
+    @rota_api
+    def inventario_nao_contados(req: Request, empresa: int | None = None, deposito: str | None = None):
+        """Itens com saldo congelado e sem contagem. Filtra no banco e devolve TODOS os do filtro (a tela pagina):
+        um corte "maiores por valor" antes do filtro escondia depositos inteiros."""
+        exigir_sessao(req, "ver")
+        if empresa is not None and empresa not in EMPRESAS_PERMITIDAS:
+            raise HTTPException(status_code=422, detail="Empresa inválida.")
+        if deposito and empresa is None:
+            raise HTTPException(status_code=422, detail="Informe a empresa do depósito.")
+        filtro, binds = "e.SITUACAO = 'NAO CONTADO' AND e.SLD_ERP <> 0", {}
+        if empresa is not None:
+            filtro, binds["emp"] = filtro + " AND e.COD_EMPRESA = :emp", empresa
+        if deposito:
+            filtro, binds["dep"] = filtro + " AND e.COD_DEPOSITO = :dep", deposito
+        conn = obter_conexao_leitura()
+        try:
+            conn.call_timeout = 60000
+            cur = conn.cursor()
+            cur.execute(
+                f"""SELECT e.COD_EMPRESA, e.COD_DEPOSITO, e.COD_ITEM, e.MASCARA, e.SLD_ERP, e.CUSTO, e.VLR_ERP,
+                           (SELECT MAX(i.DESCRICAO) FROM MAZI_CONSUMO.INV_ITEM i
+                             WHERE i.COD_EMPRESA = e.COD_EMPRESA AND i.COD_ITEM = e.COD_ITEM) DESCRICAO
+                      FROM MAZI_CONSUMO.VW_INV_ERP e
+                     WHERE {filtro}
+                     ORDER BY e.VLR_ERP DESC, e.COD_EMPRESA, e.COD_DEPOSITO, e.COD_ITEM, e.MASCARA""",
+                binds)
+            colunas = ["empresa", "deposito", "codItem", "mascara", "sldErp", "custo", "valorErp", "descricao"]
+            itens = [dict(zip(colunas, [_json(v) for v in linha])) for linha in cur.fetchall()]
+        finally:
+            conn.close()
+        return {"itens": itens}
 
     # Ajustes no Focco depois da contagem (transferencia + acerto para mais), ver inventario_ajustes.py
     try:

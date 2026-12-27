@@ -737,3 +737,163 @@ def test_aceite_recusa_quando_1a_e_2a_conferem(monkeypatch):
     cli, _ = _cliente(CursorAceite((0, "N")), monkeypatch)
     r = cli.post("/inventario/api/aceite", json=ACEITE)
     assert r.status_code == 409 and "já conferem" in r.json()["detail"]
+
+
+# ---- nao contados ------------------------------------------------------------------------------------------------
+
+class CursorNaoContados:
+    def __init__(self, linhas=()):
+        self.linhas, self.chamadas = list(linhas), []
+
+    def execute(self, sql, params=None):
+        self.chamadas.append((_norm(sql), params))
+
+    def fetchall(self):
+        return self.linhas
+
+
+def test_nao_contados_filtra_no_banco_e_nao_corta(monkeypatch):
+    linha = (1, "19", "CSC12T", "-", 1, 1895.3, 1895.3, "SACADOR")
+    cur = CursorNaoContados([linha] * 450)
+    cli, _ = _cliente(cur, monkeypatch, nivel="ver")
+    r = cli.get("/inventario/api/nao-contados?empresa=1&deposito=19")
+    assert r.status_code == 200 and len(r.json()["itens"]) == 450
+    assert r.json()["itens"][0]["deposito"] == "19"
+    sql, binds = cur.chamadas[-1]
+    assert binds == {"emp": 1, "dep": "19"} and "ROWNUM" not in sql
+    assert "e.COD_EMPRESA = :emp" in sql and "e.COD_DEPOSITO = :dep" in sql
+
+
+def test_nao_contados_sem_filtro_traz_todas_as_empresas(monkeypatch):
+    cur = CursorNaoContados()
+    cli, _ = _cliente(cur, monkeypatch)
+    assert cli.get("/inventario/api/nao-contados").json() == {"itens": []}
+    assert cur.chamadas[-1][1] == {}
+
+
+def test_nao_contados_valida_filtro_e_exige_sessao(monkeypatch):
+    cli, _ = _cliente(CursorNaoContados(), monkeypatch)
+    assert cli.get("/inventario/api/nao-contados?empresa=9").status_code == 422
+    assert cli.get("/inventario/api/nao-contados?deposito=19").status_code == 422
+    sem, conns = _cliente(CursorNaoContados(), monkeypatch, nivel=None)
+    assert sem.get("/inventario/api/nao-contados").status_code == 403 and conns == []
+
+
+# ---- edicao de lancamento (quantidade / deposito) ---------------------------------------------------------------
+@pytest.mark.parametrize("args,esperado", [
+    (("1", 100, "1", 90, None), [("1", 90)]),                 # corrige a quantidade
+    (("1", 100, "3", 30, 70), [("3", 30), ("1", 70)]),        # move uma parte
+    (("1", 100, "3", 90, 0), [("3", 90)]),                    # move tudo, ja corrigindo
+])
+def test_planejar_edicao(args, esperado):
+    assert inv.planejar_edicao(*args) == esperado
+
+
+@pytest.mark.parametrize("args", [
+    ("1", 100, "1", 100, None),     # nada mudou
+    ("1", 100, "1", 60, 40),        # dividir sem trocar de deposito
+    ("1", 100, "3", 0, 100),        # mover zero
+    ("1", 100, "3", 30, None),      # mover sem dizer o que fica
+    ("1", 100, "1", 1.0001, None),  # casas demais
+])
+def test_planejar_edicao_recusa(args):
+    with pytest.raises(ValueError):
+        inv.planejar_edicao(*args)
+
+
+class CursorEdicao:
+    """Um lancamento na INV_CONTAGEM; registra o que a rota de edicao grava. Sem saldo congelado (nada ajustado)."""
+    def __init__(self, cancelado="N", congelado=None):
+        self.cancelado, self.congelado = cancelado, congelado
+        self.executados, self.rowcount, self._res = [], 0, None
+
+    def execute(self, sql, params=None):
+        s = _norm(sql)
+        self.executados.append((s, params))
+        self.rowcount = 0
+        if s.startswith("SELECT COD_EMPRESA, COD_DEPOSITO, CORREDOR"):
+            self._res = (1, "1", "A1", "30.010.1816", "-", 100, 1, "MARIA", "CEL1", "N", None, self.cancelado,
+                         "2026-12-19 08:30:00")
+        elif s.startswith("SELECT TO_CHAR(MAX(DT_CONGELADO)"):
+            self._res = (self.congelado,)
+        elif s.startswith("DELETE FROM INV_ACEITE"):
+            self.rowcount = 1 if params[1] == "1" else 0
+
+    def fetchone(self):
+        return self._res
+
+    def sqls(self, inicio):
+        return [p for s, p in self.executados if s.startswith(inicio)]
+
+
+def _editar(cli, **kw):
+    corpo = dict(idLocal="11111111-2222-3333-4444-555555555555", deposito="3", qtd=30, resto=70, motivo="misturado")
+    corpo.update(kw)
+    return cli.post("/inventario/api/lancamento/editar", json=corpo)
+
+
+def test_editar_move_parte_cancela_original_e_registra(monkeypatch, tmp_path):
+    monkeypatch.setenv("INV_EDICOES_ARQ", str(tmp_path / "edicoes.jsonl"))
+    cur = CursorEdicao()
+    cli, conns = _cliente(cur, monkeypatch)
+    r = _editar(cli)
+    assert r.status_code == 200, r.text
+    assert r.json()["aceitesDesfeitos"] == ["1"]
+    assert len(cur.sqls("UPDATE INV_CONTAGEM SET CANCELADO")) == 1
+    novas = cur.sqls("INSERT INTO INV_CONTAGEM")
+    assert [(p[2], p[5]) for p in novas] == [("3", 30), ("1", 70)]
+    # mantem corredor, contador, aparelho e a data da contagem
+    assert all((p[3], p[7], p[8], p[13]) == ("A1", "MARIA", "CEL1", "2026-12-19 08:30:00") for p in novas)
+    assert [p[1] for p in cur.sqls("DELETE FROM INV_ACEITE")] == ["1", "3"]
+    ed = inv.ler_edicoes()[0]
+    assert (ed["usuario"], ed["motivo"], ed["original"]["qtd"]) == ("alan", "misturado", 100.0)
+
+
+@pytest.mark.parametrize("kw,codigo", [
+    (dict(motivo="   "), 400),
+    (dict(deposito="999"), 400),                 # nao existe no ERP
+    (dict(deposito="10"), 400),                  # inativo
+    (dict(deposito="1", qtd=100, resto=None), 400),
+])
+def test_editar_recusas_nao_gravam(monkeypatch, tmp_path, kw, codigo):
+    monkeypatch.setenv("INV_EDICOES_ARQ", str(tmp_path / "edicoes.jsonl"))
+    cur = CursorEdicao()
+    cli, _ = _cliente(cur, monkeypatch)
+    assert _editar(cli, **kw).status_code == codigo
+    assert not cur.sqls("INSERT") and not cur.sqls("UPDATE")
+
+
+def test_editar_lancamento_ja_cancelado_409(monkeypatch):
+    cur = CursorEdicao(cancelado="S")
+    cli, _ = _cliente(cur, monkeypatch)
+    assert _editar(cli).status_code == 409
+    assert not cur.sqls("INSERT")
+
+
+def test_editar_item_ja_ajustado_no_focco_409(monkeypatch, tmp_path):
+    hist = tmp_path / "ajustes.jsonl"
+    hist.write_text('{"empresa": 1, "codItem": "30.010.1816", "mascara": "-", "situacao": "OK", "banco": "F3I", '
+                    '"quando": "2026-12-24 10:00:00"}\n', encoding="utf-8")
+    monkeypatch.setenv("INV_AJUSTES_ARQ", str(hist))
+    monkeypatch.setenv("INV_AJUSTE_BANCO", "F3I")
+    monkeypatch.setenv("INV_EDICOES_ARQ", str(tmp_path / "edicoes.jsonl"))
+    cur = CursorEdicao(congelado="2026-12-18 18:00:00")
+    cli, _ = _cliente(cur, monkeypatch)
+    r = _editar(cli)
+    assert r.status_code == 409 and "ajustado" in r.json()["detail"]
+    assert not cur.sqls("INSERT") and not cur.sqls("UPDATE")
+
+
+def test_editar_sem_historico_nao_grava(monkeypatch, tmp_path):
+    arq = tmp_path / "arquivo"
+    arq.write_text("x")
+    monkeypatch.setenv("INV_EDICOES_ARQ", str(arq / "edicoes.jsonl"))  # pasta impossivel
+    cur = CursorEdicao()
+    cli, conns = _cliente(cur, monkeypatch)
+    assert _editar(cli).status_code == 500
+    assert conns[-1].commits == 0
+
+
+def test_editar_exige_nivel_editar(monkeypatch):
+    cli, _ = _cliente(CursorEdicao(), monkeypatch, nivel="ver")
+    assert _editar(cli).status_code == 403
